@@ -1818,6 +1818,7 @@ export class EhabiServer {
       workspaceRoots: this.workspaceRoots,
       policyDigest,
       savedRules: savedRulesOf(folded),
+      preset: folded.preset,
       contextWindow: this.contextWindowTokens,
     };
     return {

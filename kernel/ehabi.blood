@@ -25,6 +25,7 @@ pub struct InitializeResult {
     pub workspaceRoots: Vec<str>
     pub policyDigest: str
     pub savedRules: Option<Vec<SavedRuleJson>>
+    pub preset: Option<str>
     pub contextWindow: Option<u64>
 }
 
@@ -119,6 +120,7 @@ pub struct ApprovalResultJson {
 @derive(std.Json)
 pub struct PolicyStateJson {
     pub policyDigest: str
+    pub preset: Option<str>
     pub savedRules: Option<Vec<SavedRuleJson>>
 }
 

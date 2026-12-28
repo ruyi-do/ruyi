@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -52,6 +54,12 @@ export interface HostHttpServerOptions {
   blobStore?: BlobStore;
   /** Optional shared fixture store for export/import endpoints (§3.7). */
   fixtures?: FixtureStore;
+  /** Optional Bearer client token required on all non-/health endpoints (§8.2). */
+  clientToken?: string;
+  /** If set alongside or without clientToken, writes the active token (0600) to disk. */
+  clientTokenPath?: string;
+  /** Slow-consumer SSE backpressure frame cap (§8.1, default 256). */
+  sseMaxBufferedFrames?: number;
 }
 
 interface JsonObject {
@@ -152,6 +160,8 @@ export class HostHttpServer {
   private readonly mcp?: McpClientManager;
   private readonly blobStore: BlobStore;
   private readonly fixtures: FixtureStore;
+  private readonly clientToken?: string;
+  private readonly sseMaxBufferedFrames: number;
   private readonly server: Server;
   private readonly activeStreams = new Set<ServerResponse>();
   private listening = false;
@@ -166,6 +176,17 @@ export class HostHttpServer {
     this.mcp = options.mcp;
     this.blobStore = options.blobStore ?? new BlobStore();
     this.fixtures = options.fixtures ?? options.sessionManager?.fixtures ?? new FixtureStore();
+    this.sseMaxBufferedFrames = Math.max(1, Math.floor(options.sseMaxBufferedFrames ?? 256));
+    if (options.clientToken !== undefined && options.clientToken.length > 0) {
+      this.clientToken = options.clientToken;
+    } else if (options.clientTokenPath !== undefined) {
+      this.clientToken = randomUUID();
+    }
+    if (options.clientTokenPath !== undefined && this.clientToken !== undefined) {
+      mkdirSync(dirname(options.clientTokenPath), { recursive: true });
+      writeFileSync(options.clientTokenPath, `${this.clientToken}\n`, { mode: 0o600 });
+      chmodSync(options.clientTokenPath, 0o600);
+    }
     this.snapshots =
       options.snapshotService ??
       options.sessionManager?.snapshots ??
@@ -237,6 +258,35 @@ export class HostHttpServer {
     if (method === 'GET' && segments.length === 1 && segments[0] === 'health') {
       sendJson(res, 200, { ok: true, service: 'ruyi-host', version: this.hostVersion });
       return;
+    }
+
+    // Cross-origin CSRF / DNS-rebinding guard for local daemon (§8.2).
+    const origin = req.headers['origin'];
+    if (typeof origin === 'string' && origin.length > 0) {
+      let allowedOrigin = false;
+      try {
+        const parsedOrigin = new URL(origin);
+        allowedOrigin =
+          parsedOrigin.hostname === '127.0.0.1' ||
+          parsedOrigin.hostname === 'localhost' ||
+          parsedOrigin.hostname === '::1';
+      } catch {
+        allowedOrigin = false;
+      }
+      if (!allowedOrigin) {
+        throw new HttpError(403, 'ORIGIN_DENIED', 'cross-origin request rejected');
+      }
+    }
+
+    // Optional Bearer client-token auth (§8.2).
+    if (this.clientToken !== undefined) {
+      const auth = req.headers['authorization'];
+      const expected = Buffer.from(`Bearer ${this.clientToken}`, 'utf8');
+      const actual = Buffer.from(typeof auth === 'string' ? auth : '', 'utf8');
+      const match = expected.length === actual.length && timingSafeEqual(expected, actual);
+      if (!match) {
+        throw new HttpError(401, 'UNAUTHORIZED', 'valid Bearer client token required');
+      }
     }
 
     if (method === 'GET' && segments.length === 1 && segments[0] === 'openapi.json') {
@@ -904,11 +954,26 @@ export class HostHttpServer {
     res.flushHeaders();
     this.activeStreams.add(res);
     let lastSent = after;
+    let backpressureCount = 0;
     const writeEvent = (event: SessionEvent): void => {
-      if (event.seq <= lastSent) return;
+      if (res.writableEnded || event.seq <= lastSent) return;
+      if (res.writableNeedDrain || backpressureCount > 0) {
+        backpressureCount += 1;
+        if (backpressureCount > this.sseMaxBufferedFrames) {
+          cleanup();
+          res.end();
+          return;
+        }
+      }
       lastSent = event.seq;
-      res.write(`id: ${event.seq}\nevent: session.event\ndata: ${JSON.stringify(event)}\n\n`);
+      const ok = res.write(`id: ${event.seq}\nevent: session.event\ndata: ${JSON.stringify(event)}\n\n`);
+      if (ok) backpressureCount = 0;
+      else backpressureCount += 1;
     };
+    const onDrain = (): void => {
+      backpressureCount = 0;
+    };
+    res.on('drain', onDrain);
     for (const event of this.store.readAll(sessionId)) writeEvent(event);
     const unsubscribe = this.store.onEvent((eventSessionId, event) => {
       if (eventSessionId === sessionId) writeEvent(event);
@@ -919,6 +984,7 @@ export class HostHttpServer {
     heartbeat.unref?.();
     const cleanup = (): void => {
       clearInterval(heartbeat);
+      res.off('drain', onDrain);
       unsubscribe();
       this.activeStreams.delete(res);
     };

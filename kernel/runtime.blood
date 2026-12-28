@@ -160,19 +160,30 @@ fn resolve_path(root: str, path: str) -> str {
     }
 }
 
-fn token_json(cap_id: str, session_id: str, turn: u64, step: u64, call_id: str, effect_kind: str, op: str, resource: str, write: bool, policy_digest: str, now_ms: u64) -> str {
+fn token_json(cap_id: str, session_id: str, turn: u64, step: u64, call_id: str, effect_kind: str, op: str, resource: str, write: bool, preset: str, policy_digest: str, now_ms: u64) -> str {
     let session_esc = json_escape(session_id)
     let call_esc = json_escape(call_id)
     let resource_esc = json_escape(resource)
+    let preset_esc = json_escape(preset)
     let digest_esc = json_escape(policy_digest)
     let write_text = if write { "true" } else { "false" }
-    "{\"capId\":\"${cap_id}\",\"sessionId\":\"${session_esc}\",\"turn\":${turn},\"step\":${step},\"callId\":\"${call_esc}\",\"effectKind\":\"${effect_kind}\",\"ops\":[\"${op}\"],\"resources\":[\"${resource_esc}\"],\"write\":${write_text},\"preset\":\"build\",\"policyDigest\":\"${digest_esc}\",\"issuedAt\":${now_ms},\"expiresAt\":${now_ms + 60000}}"
+    "{\"capId\":\"${cap_id}\",\"sessionId\":\"${session_esc}\",\"turn\":${turn},\"step\":${step},\"callId\":\"${call_esc}\",\"effectKind\":\"${effect_kind}\",\"ops\":[\"${op}\"],\"resources\":[\"${resource_esc}\"],\"write\":${write_text},\"preset\":\"${preset_esc}\",\"policyDigest\":\"${digest_esc}\",\"issuedAt\":${now_ms},\"expiresAt\":${now_ms + 60000}}"
 }
 
 fn usage_field(usage: Option<UsageJson>) -> str {
     match usage {
         .None => ""
-        .Some(u) => "\"usage\":{\"inputTokens\":${u.inputTokens},\"cacheReadTokens\":${u.cacheReadTokens},\"cacheWriteTokens\":${u.cacheWriteTokens},\"outputTokens\":${u.outputTokens}}"
+        .Some(u) => {
+            let r_part = match u.reasoningTokens {
+                .Some(r) => ",\"reasoningTokens\":${r}"
+                .None => ""
+            }
+            let t_part = match u.totalTokens {
+                .Some(t) => ",\"totalTokens\":${t}"
+                .None => ""
+            }
+            "\"usage\":{\"inputTokens\":${u.inputTokens},\"cacheReadTokens\":${u.cacheReadTokens},\"cacheWriteTokens\":${u.cacheWriteTokens},\"outputTokens\":${u.outputTokens}${r_part}${t_part}}"
+        }
     }
 }
 
@@ -364,11 +375,11 @@ fn tool_result_history(call_id: str, content: str) -> str {
     "{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}"
 }
 
-fn step_snapshot(session_id: str, workspace_root: str, policy_digest: str, turn: u64, step: u64, phase: str, now_ms: u64, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<()> needs { std.sys.Stdio } {
+fn step_snapshot(session_id: str, workspace_root: str, policy_preset: str, policy_digest: str, turn: u64, step: u64, phase: str, now_ms: u64, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<()> needs { std.sys.Stdio } {
     eff_counter = eff_counter + 1
     let eff_id = "eff_snap_${eff_counter}"
     let call_id = "snapshot_${phase}"
-    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id, "Snapshot", "create", workspace_root, false, policy_digest, now_ms)
+    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id, "Snapshot", "create", workspace_root, false, policy_preset, policy_digest, now_ms)
     let args_hash = sha256_hex_text("${phase}:${turn}:${step}")
     let _ = log_ok(ev_effect_intent_snapshot(eff_id, call_id, args_hash, token.clone()), next_id, mut pending)?
     next_id = next_id + 1
@@ -392,7 +403,7 @@ fn step_snapshot(session_id: str, workspace_root: str, policy_digest: str, turn:
     .Some(())
 }
 
-fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_digest: str, turn: u64, context_window: u64, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -576,7 +587,12 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
             }
             let cur_step = state.step
             if llm_retries == 0 {
-                let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "pre", now_ms, mut pending, mut next_id, mut eff_counter)?
+                // Refresh clock before minting step capability tokens so long turns never hit false expiry.
+                if cur_step > 1 {
+                    now_ms = clock_now(next_id, mut pending)?
+                    next_id = next_id + 1
+                }
+                let _ = step_snapshot(session_id, workspace_root, policy_preset, policy_digest, turn, cur_step, "pre", now_ms, mut pending, mut next_id, mut eff_counter)?
             }
             let request_source = "{\"header\":${header_json},\"messages\":[${history_json}],\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\"}"
             let request_canonical = canonical_json_text(request_source)?
@@ -705,7 +721,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 let resolved = resolve_path(workspace_root, args.path)
                                 eff_counter = eff_counter + 1
                                 let tool_eff = "eff_fs_${eff_counter}"
-                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_digest, now_ms)
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
                                 let args_hash = sha256_hex_text(arguments_raw)
                                 let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
                                 next_id = next_id + 1
@@ -769,11 +785,11 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 let resolved = resolve_path(workspace_root, args.path)
                                 eff_counter = eff_counter + 1
                                 let tool_eff = "eff_fs_${eff_counter}"
-                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "write", resolved, true, policy_digest, now_ms)
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "write", resolved, true, policy_preset, policy_digest, now_ms)
                                 let args_hash = sha256_hex_text(arguments_raw)
                                 let before_id = next_id
                                 next_id = next_id + 1
-                                let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_digest, now_ms)
+                                let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
                                 let before_read = fs_read(resolved.clone(), pre_token, .None, before_id, mut pending)?
                                 let before_hash = if before_read.ok {
                                     let before_content = match before_read.content {
@@ -855,11 +871,11 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 }
                                 eff_counter = eff_counter + 1
                                 let tool_eff = "eff_fs_${eff_counter}"
-                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "edit", resolved, true, policy_digest, now_ms)
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "edit", resolved, true, policy_preset, policy_digest, now_ms)
                                 let args_hash = sha256_hex_text(arguments_raw)
                                 let before_id = next_id
                                 next_id = next_id + 1
-                                let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_digest, now_ms)
+                                let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
                                 let before_read = fs_read(resolved.clone(), pre_token, .None, before_id, mut pending)?
                                 let before_content = if before_read.ok {
                                     match before_read.content {
@@ -969,6 +985,9 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     let ask_id = next_id
                                     next_id = next_id + 1
                                     let approval = permission_ask(call_id, tool_name, "shell", command, "shell command requires approval", suggestion, ask_id, mut pending)?
+                                    // Waiting on human approval may exceed 60s; refresh clock before issuing capability token.
+                                    now_ms = clock_now(next_id, mut pending)?
+                                    next_id = next_id + 1
                                     let approval_outcome = approval.outcome.clone()
                                     let approval_rule = approval.savedRule
                                     match approval.policyDigest {
@@ -1000,7 +1019,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 if permission_ok {
                                     eff_counter = eff_counter + 1
                                     let tool_eff = "eff_shell_${eff_counter}"
-                                    let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "exec", command, true, policy_digest, now_ms)
+                                    let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "exec", command, true, policy_preset, policy_digest, now_ms)
                                     let args_hash = sha256_hex_text(arguments_raw)
                                     let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token), next_id, mut pending)?
                                     next_id = next_id + 1
@@ -1122,7 +1141,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                 // T9: Act -> Settle, close the step, then T11 opens the next step.
                 let settle = advance(state, Signal.BatchSettled)?
                 state = settle.state
-                let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
+                let _ = step_snapshot(session_id, workspace_root, policy_preset, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
                 let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
                 next_id = next_id + 1
                 let next = advance(state, Signal.ToolResultsOweRequest)?
@@ -1164,7 +1183,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
             } else if finish_reason == "stop" {
                 let settle = advance(state, Signal.ThinkTextOnly)?
                 state = settle.state
-                let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
+                let _ = step_snapshot(session_id, workspace_root, policy_preset, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
                 let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
                 next_id = next_id + 1
                 let finishing = advance(state, Signal.SettleFinish { reason: EndReason.Completed })?
@@ -1219,12 +1238,13 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let init = initialize_handshake(session_id, mut pending)?
     let model_esc = json_escape(model)
     let workspace_root = init.result.workspaceRoots.get(0) ?? ""
+    let policy_preset = init.result.preset ?? "build"
     let policy_digest = init.result.policyDigest.clone()
     let next_id: u64 = 2
     let eff_counter: u64 = 0
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
-    run_turn(session_id, model_esc, workspace_root, mut policy_digest, 1, context_window, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    run_turn(session_id, model_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -1232,6 +1252,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let init = initialize_handshake(session_id, mut pending)?
     let model_esc = json_escape(model)
     let workspace_root = init.result.workspaceRoots.get(0) ?? ""
+    let policy_preset = init.result.preset ?? "build"
     let policy_digest = init.result.policyDigest.clone()
     let next_id: u64 = 2
     let eff_counter: u64 = 0
@@ -1249,6 +1270,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                 let policy_id = next_id
                 next_id = next_id + 1
                 let policy = policy_get(policy_id, mut pending)?
+                policy_preset = policy.preset ?? policy_preset
                 policy_digest = policy.policyDigest.clone()
                 saved_rules = local_rules_from(policy.savedRules)
                 let source_kind = match input.sourceKind {
@@ -1263,7 +1285,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                     }
                     .None => input.delivery.clone()
                 }
-                let _ = run_turn(session_id, model_esc, workspace_root, mut policy_digest, turn, context_window, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                let _ = run_turn(session_id, model_esc, workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

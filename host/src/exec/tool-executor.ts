@@ -772,10 +772,26 @@ export class ToolExecutor {
       const writable = new Set<string>(this.roots);
       writable.add(home);
       const allowWrites = [...writable].map((root) => `(allow file-write* (subpath "${sandboxEscape(root)}"))`).join('');
+      const realHome = process.env['HOME'] ?? '';
+      const sensitivePaths = [
+        ...(realHome.length > 0
+          ? [
+              join(realHome, '.ssh'),
+              join(realHome, '.aws'),
+              join(realHome, '.gnupg'),
+              join(realHome, '.kube'),
+              join(realHome, '.config', 'gcloud'),
+            ]
+          : []),
+      ];
+      const denyReads = [
+        ...sensitivePaths.map((p) => `(subpath "${sandboxEscape(p)}")`),
+        '(literal "/etc/shadow")',
+      ].join(' ');
       const deviceWrites = pty
         ? '(allow file-write* (literal "/dev/null") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))'
         : '';
-      const profile = `(version 1)(allow default)(deny network-outbound)(deny file-write*)${allowWrites}${deviceWrites}`;
+      const profile = `(version 1)(allow default)(deny network-outbound)(deny file-read* ${denyReads})(deny file-write*)${allowWrites}${deviceWrites}`;
       if (pty) {
         return {
           ok: true,

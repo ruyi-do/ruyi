@@ -211,7 +211,7 @@ try {
   assert.equal(realSummary.assistantText, 'Modes ok.');
   const realFixtureFile = realFixtures.exportFile();
   assert.ok(realFixtureFile.llm.length >= 3, 'real mode records every LLM stream by requestHash');
-  assert.ok(realFixtureFile.clock.length === 1, 'one turn records one clock value');
+  assert.ok(realFixtureFile.clock.length >= 1, 'turn records clock values for token freshness');
   assert.ok(Object.keys(realFixtureFile.effects).some((key) => key.startsWith('shell.exec:')), 'shell outcome recorded');
   assert.ok(Object.keys(realFixtureFile.effects).some((key) => key.startsWith('permission.ask:')), 'approval recorded');
   report.real = { ...realSummary, llmFixtures: realFixtureFile.llm.length, effectFixtures: Object.keys(realFixtureFile.effects).length };

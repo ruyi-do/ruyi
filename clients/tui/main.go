@@ -112,6 +112,9 @@ func main() {
 			if met, err := client.GetMetrics(ctx, sid); err == nil {
 				model, _ = Update(model, MetricsMsg{Metrics: met})
 			}
+			if approvals, err := client.ListApprovals(ctx, sid); err == nil {
+				model, _ = Update(model, ApprovalListMsg{Approvals: approvals})
+			}
 			fmt.Print("\x1b[2J\x1b[H" + View(model))
 		}
 	}

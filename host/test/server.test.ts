@@ -36,6 +36,7 @@ test('initialize handshake returns grant, workspace roots and policy digest', as
     workspaceRoots: ['/work'],
     policyDigest: genesisPolicyDigest(['/work']),
     savedRules: [],
+    preset: 'build',
     contextWindow: 128000,
   });
   assert.equal(server.state.initialized, true);
