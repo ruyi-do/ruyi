@@ -1,0 +1,366 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { InputDelivery, SessionId } from '../../../protocol/src/core.ts';
+import { SESSION_FORMAT_VERSION } from '../../../protocol/src/core.ts';
+import type { SessionEvent } from '../../../protocol/src/events.ts';
+import { HOST_VERSION } from '../ehabi/server.ts';
+import type { EventStore, InboxKind, InboxStatus } from '../session/event-store.ts';
+
+export class HttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface HostHttpServerOptions {
+  store: EventStore;
+  defaultWorkspaceRoots?: string[];
+  hostVersion?: string;
+  heartbeatMs?: number;
+}
+
+interface JsonObject {
+  [key: string]: unknown;
+}
+
+const MAX_BODY_BYTES = 1024 * 1024;
+const SESSION_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function sendJson(res: ServerResponse, status: number, payload: unknown): void {
+  if (res.writableEnded) return;
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+function sendError(res: ServerResponse, error: HttpError): void {
+  sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) {
+      throw new HttpError(413, 'BODY_TOO_LARGE', `request body exceeds ${MAX_BODY_BYTES} bytes`);
+    }
+    chunks.push(buffer);
+  }
+  if (size === 0) return {};
+  const text = Buffer.concat(chunks).toString('utf8');
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new HttpError(400, 'INVALID_JSON', 'request body must be valid JSON');
+  }
+}
+
+function parseAfter(url: URL): number {
+  const raw = url.searchParams.get('after');
+  if (raw === null) return -1;
+  if (!/^-?\d+$/.test(raw)) throw new HttpError(400, 'INVALID_CURSOR', 'after must be an integer');
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < -1) {
+    throw new HttpError(400, 'INVALID_CURSOR', 'after must be an integer >= -1');
+  }
+  return value;
+}
+
+function parseDelivery(value: unknown): InputDelivery {
+  if (value === undefined) return 'steer';
+  if (value === 'steer' || value === 'queue') return value;
+  throw new HttpError(400, 'INVALID_DELIVERY', 'delivery must be "steer" or "queue"');
+}
+
+function parseKind(value: unknown): InboxKind {
+  if (value === undefined) return 'prompt';
+  if (value === 'prompt' || value === 'system') return value;
+  throw new HttpError(400, 'INVALID_KIND', 'kind must be "prompt" or "system"');
+}
+
+function parseStatus(value: string | null): InboxStatus | undefined {
+  if (value === null) return undefined;
+  if (value === 'admitted' || value === 'promoted' || value === 'cancelled') return value;
+  throw new HttpError(400, 'INVALID_STATUS', 'status must be admitted, promoted or cancelled');
+}
+
+function parseSessionId(params: JsonObject, rawSessionId: string): SessionId {
+  if (!SESSION_ID_PATTERN.test(rawSessionId)) {
+    throw new HttpError(400, 'INVALID_SESSION_ID', 'session id is malformed');
+  }
+  void params;
+  return rawSessionId as SessionId;
+}
+
+/**
+ * Local HTTP + SSE API skeleton (§8.1): sessions, durable prompt admission,
+ * inbox listing/cancel, event reads and an SSE `session.event` stream with
+ * `after` cursor replay. Clients hold no session state.
+ */
+export class HostHttpServer {
+  private readonly store: EventStore;
+  private readonly defaultWorkspaceRoots: string[];
+  private readonly hostVersion: string;
+  private readonly heartbeatMs: number;
+  private readonly server: Server;
+  private readonly activeStreams = new Set<ServerResponse>();
+  private listening = false;
+
+  constructor(options: HostHttpServerOptions) {
+    this.store = options.store;
+    this.defaultWorkspaceRoots = [...(options.defaultWorkspaceRoots ?? [])];
+    this.hostVersion = options.hostVersion ?? HOST_VERSION;
+    this.heartbeatMs = options.heartbeatMs ?? 15000;
+    this.server = createServer((req, res) => {
+      void this.handleRequest(req, res).catch((error: unknown) => {
+        if (res.headersSent) {
+          res.end();
+          return;
+        }
+        if (error instanceof HttpError) {
+          sendError(res, error);
+        } else {
+          sendError(res, new HttpError(500, 'INTERNAL_ERROR', (error as Error).message));
+        }
+      });
+    });
+  }
+
+  start(port = 0, host = '127.0.0.1'): Promise<{ port: number; url: string }> {
+    return new Promise((resolve, reject) => {
+      const onError = (error: Error) => {
+        this.server.off('listening', onListening);
+        reject(error);
+      };
+      const onListening = () => {
+        this.server.off('error', onError);
+        this.listening = true;
+        const address = this.server.address() as AddressInfo;
+        resolve({ port: address.port, url: `http://${host}:${address.port}` });
+      };
+      this.server.once('error', onError);
+      this.server.once('listening', onListening);
+      this.server.listen(port, host);
+    });
+  }
+
+  close(): Promise<void> {
+    for (const stream of this.activeStreams) {
+      try {
+        stream.end();
+      } catch {
+        // ignore already-closed streams
+      }
+    }
+    this.activeStreams.clear();
+    return new Promise((resolve, reject) => {
+      if (!this.listening) {
+        resolve();
+        return;
+      }
+      this.listening = false;
+      this.server.close((error) => {
+        if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
+        else resolve();
+      });
+      this.server.closeAllConnections?.();
+    });
+  }
+
+  private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const method = req.method ?? 'GET';
+    const url = new URL(req.url ?? '/', 'http://tainted.invalid');
+    const segments = url.pathname.split('/').filter((part) => part.length > 0).map(decodeURIComponent);
+
+    if (method === 'GET' && segments.length === 1 && segments[0] === 'health') {
+      sendJson(res, 200, { ok: true, service: 'ruyi-host', version: this.hostVersion });
+      return;
+    }
+
+    if (segments[0] === 'sessions') {
+      if (segments.length === 1) {
+        if (method === 'POST') {
+          await this.createSession(req, res);
+          return;
+        }
+        if (method === 'GET') {
+          sendJson(res, 200, { sessions: this.store.listSessions() });
+          return;
+        }
+      }
+      const sessionId = parseSessionId({}, segments[1] ?? '');
+      const requireSession = (): void => {
+        if (!this.store.hasSession(sessionId)) {
+          throw new HttpError(404, 'SESSION_NOT_FOUND', `unknown session: ${sessionId}`);
+        }
+      };
+      if (segments.length === 2 && method === 'GET') {
+        requireSession();
+        sendJson(res, 200, { sessionId });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'prompt' && method === 'POST') {
+        requireSession();
+        await this.admitPrompt(req, res, sessionId);
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'inputs' && method === 'GET') {
+        requireSession();
+        const status = parseStatus(url.searchParams.get('status'));
+        sendJson(res, 200, { inputs: this.store.listInputs(sessionId, status) });
+        return;
+      }
+      if (segments.length === 5 && segments[2] === 'inputs' && segments[4] === 'cancel' && method === 'POST') {
+        requireSession();
+        await this.cancelInput(req, res, sessionId, segments[3] ?? '');
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'events' && method === 'GET') {
+        requireSession();
+        const after = parseAfter(url);
+        const events = this.store.readAll(sessionId).filter((event) => event.seq > after);
+        sendJson(res, 200, { events });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'stream' && method === 'GET') {
+        requireSession();
+        const after = parseAfter(url);
+        this.streamEvents(req, res, sessionId, after);
+        return;
+      }
+    }
+
+    throw new HttpError(404, 'NOT_FOUND', `no route for ${method} ${url.pathname}`);
+  }
+
+  private async createSession(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJsonBody(req);
+    if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+    let workspaceRoots = this.defaultWorkspaceRoots;
+    if (body['workspaceRoots'] !== undefined) {
+      if (
+        !Array.isArray(body['workspaceRoots']) ||
+        !body['workspaceRoots'].every((item) => typeof item === 'string' && item.length > 0)
+      ) {
+        throw new HttpError(400, 'INVALID_WORKSPACE_ROOTS', 'workspaceRoots must be an array of non-empty strings');
+      }
+      workspaceRoots = body['workspaceRoots'] as string[];
+    }
+    const requestedId = body['sessionId'];
+    let sessionId: SessionId;
+    if (requestedId === undefined) {
+      sessionId = `ses_${randomUUID()}` as SessionId;
+    } else if (typeof requestedId === 'string' && SESSION_ID_PATTERN.test(requestedId)) {
+      sessionId = requestedId as SessionId;
+    } else {
+      throw new HttpError(400, 'INVALID_SESSION_ID', 'sessionId is malformed');
+    }
+    if (this.store.hasSession(sessionId)) {
+      throw new HttpError(409, 'SESSION_EXISTS', `session already exists: ${sessionId}`);
+    }
+    this.store.openSession(sessionId, workspaceRoots);
+    sendJson(res, 201, { sessionId, workspaceRoots, formatVersion: SESSION_FORMAT_VERSION });
+  }
+
+  private async admitPrompt(req: IncomingMessage, res: ServerResponse, sessionId: SessionId): Promise<void> {
+    const body = await readJsonBody(req);
+    if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+    const text = body['text'];
+    if (typeof text !== 'string' || text.trim().length === 0) {
+      throw new HttpError(400, 'INVALID_TEXT', 'text must be a non-empty string');
+    }
+    const delivery = parseDelivery(body['delivery']);
+    const kind = parseKind(body['kind']);
+    let idempotencyKey: string | undefined;
+    if (body['idempotencyKey'] !== undefined) {
+      if (typeof body['idempotencyKey'] !== 'string' || body['idempotencyKey'].length === 0) {
+        throw new HttpError(400, 'INVALID_IDEMPOTENCY_KEY', 'idempotencyKey must be a non-empty string');
+      }
+      idempotencyKey = body['idempotencyKey'];
+    }
+    const result = this.store.admitInput(sessionId, {
+      delivery,
+      kind,
+      ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+      content: { text },
+      source: { kind: 'user' },
+    });
+    sendJson(res, 202, {
+      inputId: result.input.inputId,
+      delivery: result.input.delivery,
+      status: result.input.status,
+      admittedSeq: result.input.admittedSeq,
+      admittedAt: result.input.admittedAt,
+      duplicate: result.duplicate,
+    });
+  }
+
+  private async cancelInput(
+    req: IncomingMessage,
+    res: ServerResponse,
+    sessionId: SessionId,
+    inputId: string,
+  ): Promise<void> {
+    const body = await readJsonBody(req);
+    if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+    const reason = typeof body['reason'] === 'string' && body['reason'].length > 0 ? body['reason'] : 'cancelled';
+    const existing = this.store.getInput(sessionId, inputId);
+    if (existing === undefined) throw new HttpError(404, 'INPUT_NOT_FOUND', `unknown input: ${inputId}`);
+    if (existing.status !== 'admitted') {
+      throw new HttpError(409, 'INPUT_NOT_ADMITTED', `input is ${existing.status}, not admitted`);
+    }
+    const cancelled = this.store.cancelInput(sessionId, inputId, reason);
+    if (!cancelled) throw new HttpError(409, 'INPUT_NOT_ADMITTED', 'input could not be cancelled');
+    sendJson(res, 200, { cancelled: true, inputId });
+  }
+
+  private streamEvents(req: IncomingMessage, res: ServerResponse, sessionId: SessionId, after: number): void {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    res.flushHeaders();
+    this.activeStreams.add(res);
+    let lastSent = after;
+    const writeEvent = (event: SessionEvent): void => {
+      if (event.seq <= lastSent) return;
+      lastSent = event.seq;
+      res.write(`id: ${event.seq}\nevent: session.event\ndata: ${JSON.stringify(event)}\n\n`);
+    };
+    for (const event of this.store.readAll(sessionId)) writeEvent(event);
+    const unsubscribe = this.store.onEvent((eventSessionId, event) => {
+      if (eventSessionId === sessionId) writeEvent(event);
+    });
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(': heartbeat\n\n');
+    }, this.heartbeatMs);
+    heartbeat.unref?.();
+    const cleanup = (): void => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      this.activeStreams.delete(res);
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    void sessionId;
+  }
+}

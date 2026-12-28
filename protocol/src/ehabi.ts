@@ -122,3 +122,35 @@ export interface EhabiReadResult {
   size?: number;
   error?: { code: string; message: string };
 }
+
+export interface EhabiOpError {
+  code: string;
+  message: string;
+}
+
+export interface EhabiWriteResult {
+  ok: boolean;
+  path?: string;
+  size?: number;
+  contentHash?: string;
+  error?: EhabiOpError;
+}
+
+export interface EhabiEditResult extends EhabiWriteResult {
+  replacements?: number;
+}
+
+export interface EhabiShellResult {
+  ok: boolean;
+  exitCode: number;
+  timedOut: boolean;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  durationMs?: number;
+  error?: EhabiOpError;
+}
+
+export interface EhabiClockResult {
+  nowMs: number;
+}

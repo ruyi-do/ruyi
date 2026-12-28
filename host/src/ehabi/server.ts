@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, resolve, sep } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { canonicalDigest, canonicalJson } from '../../../protocol/src/canonical.ts';
 import type { JsonValue } from '../../../protocol/src/canonical.ts';
 import type { LlmFailure, SessionId } from '../../../protocol/src/core.ts';
@@ -22,9 +21,9 @@ import type {
 import type { ChatAdapter, DeepSeekCallRequest } from '../adapter/deepseek/adapter.ts';
 import { LlmRequestError } from '../adapter/deepseek/adapter.ts';
 import { BlockAssembler, StreamProtocolError } from '../adapter/deepseek/block-assembler.ts';
+import { ToolExecutor } from '../exec/tool-executor.ts';
 
 export const HOST_VERSION = '0.1.0';
-const MAX_READ_BYTES = 8 * 1024 * 1024;
 
 export interface EhabiHandshakeState {
   initialized: boolean;
@@ -43,6 +42,8 @@ export interface EhabiServerOptions {
   chatAdapter?: ChatAdapter;
   /** Receives server-to-kernel notifications such as `$/stream`. */
   sendNotification?: (message: JsonRpcNotification) => void;
+  /** Optional preconfigured tool executor (tests may inject platform or clock options). */
+  toolExecutor?: ToolExecutor;
 }
 
 export function genesisPolicyDigest(workspaceRoots: string[]): string {
@@ -70,48 +71,6 @@ function failure(
     : { jsonrpc: '2.0', id, error: { code, message, data: data as JsonRpcFailure['error']['data'] } };
 }
 
-async function readWorkspaceFile(roots: string[], requested: string): Promise<EhabiReadResult> {
-  if (roots.length === 0) {
-    return { ok: false, error: { code: 'PATH_DENIED', message: 'no workspace roots configured' } };
-  }
-  let sawMissing = false;
-  for (const root of roots) {
-    let realRoot: string;
-    try {
-      realRoot = await realpath(root);
-    } catch {
-      continue;
-    }
-    const candidate = isAbsolute(requested) ? resolve(requested) : resolve(realRoot, requested);
-    const prefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
-    let realCandidate: string;
-    try {
-      realCandidate = await realpath(candidate);
-    } catch {
-      if (candidate === realRoot || candidate.startsWith(prefix)) sawMissing = true;
-      continue;
-    }
-    if (realCandidate !== realRoot && !realCandidate.startsWith(prefix)) continue;
-    try {
-      const info = await stat(realCandidate);
-      if (!info.isFile()) {
-        return { ok: false, error: { code: 'NOT_A_FILE', message: 'target is not a regular file' } };
-      }
-      if (info.size > MAX_READ_BYTES) {
-        return { ok: false, error: { code: 'TOO_LARGE', message: `file exceeds ${MAX_READ_BYTES} bytes` } };
-      }
-      const buffer = await readFile(realCandidate);
-      const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
-      return { ok: true, path: realCandidate, content, size: buffer.length };
-    } catch (error) {
-      return { ok: false, error: { code: 'IO_ERROR', message: (error as Error).message } };
-    }
-  }
-  return sawMissing
-    ? { ok: false, error: { code: 'NOT_FOUND', message: 'file not found in workspace' } }
-    : { ok: false, error: { code: 'PATH_DENIED', message: 'path is outside the workspace roots' } };
-}
-
 /**
  * Minimum EHABI JSON-RPC server for §1.3: NDJSON framing lives in framing.ts.
  * Owns request validation, the mandatory `ehabi.initialize` handshake,
@@ -130,15 +89,23 @@ export class EhabiServer {
   private readonly chatAdapter?: ChatAdapter;
   private readonly sendNotification?: (message: JsonRpcNotification) => void;
   private readonly activeCalls = new Map<string, AbortController>();
+  private readonly tools: ToolExecutor;
 
   constructor(options: EhabiServerOptions = {}) {
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
-    this.workspaceRoots = [...(options.workspaceRoots ?? [])];
+    this.workspaceRoots = (options.workspaceRoots ?? []).map((root) => {
+      try {
+        return realpathSync(root);
+      } catch {
+        return root;
+      }
+    });
     this.newGrantId = options.newGrantId ?? (() => `grant_${randomUUID()}`);
     this.policyDigestFor = options.policyDigestFor ?? genesisPolicyDigest;
     this.eventStore = options.eventStore;
     this.chatAdapter = options.chatAdapter;
     this.sendNotification = options.sendNotification;
+    this.tools = options.toolExecutor ?? new ToolExecutor(this.workspaceRoots);
   }
 
   handle(message: unknown): Promise<JsonRpcResponse | null> {
@@ -200,8 +167,27 @@ export class EhabiServer {
       return reply(this.appendLog(request.params, id));
     }
 
+    if (request.method === 'clock.now') {
+      return reply({ jsonrpc: '2.0', id, result: { nowMs: Date.now() } });
+    }
+
     if (request.method === 'fs.read') {
       return reply(await this.handleFsRead(request.params, id));
+    }
+
+    if (request.method === 'fs.write') {
+      const result = await this.tools.write(request.params, this.state.sessionId ?? '');
+      return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
+    }
+
+    if (request.method === 'fs.edit') {
+      const result = await this.tools.edit(request.params, this.state.sessionId ?? '');
+      return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
+    }
+
+    if (request.method === 'shell.exec') {
+      const result = await this.tools.shell(request.params, this.state.sessionId ?? '');
+      return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
     if (request.method === 'llm.call') {
@@ -210,6 +196,10 @@ export class EhabiServer {
     }
 
     return reply(failure(id, JSON_RPC_ERRORS.methodNotFound, `unknown method: ${request.method}`));
+  }
+
+  close(): void {
+    this.tools.cleanup();
   }
 
   private cancelActive(effectId?: string, requestId?: string | number): void {
@@ -267,7 +257,7 @@ export class EhabiServer {
     if (!isRecord(params) || typeof params.path !== 'string' || params.path.length === 0) {
       return failure(id, JSON_RPC_ERRORS.invalidParams, 'fs.read requires params.path');
     }
-    const result = await readWorkspaceFile(this.workspaceRoots, params.path);
+    const result: EhabiReadResult = await this.tools.read(params.path);
     return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
   }
 

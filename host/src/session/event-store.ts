@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { canonicalJson } from '../../../protocol/src/canonical.ts';
-import type { SessionId } from '../../../protocol/src/core.ts';
+import type { InputDelivery, SessionId } from '../../../protocol/src/core.ts';
 import { SESSION_FORMAT_VERSION } from '../../../protocol/src/core.ts';
 import type { EventInput, SessionEvent, SessionEventType } from '../../../protocol/src/events.ts';
 import { validateEventInput } from '../../../protocol/src/events.ts';
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS input (
   content_json TEXT NOT NULL,
   status TEXT NOT NULL,
   admitted_at INTEGER NOT NULL,
+  admitted_seq INTEGER,
   promoted_seq INTEGER,
   reason TEXT,
   UNIQUE (session_id, idempotency_key)
@@ -110,18 +112,116 @@ interface EventRow {
   source_event_seqs_json: string | null;
 }
 
+interface InputRow {
+  input_id: string;
+  session_id: string;
+  delivery: string;
+  kind: string;
+  idempotency_key: string;
+  content_json: string;
+  status: string;
+  admitted_at: number;
+  admitted_seq: number | null;
+  promoted_seq: number | null;
+  reason: string | null;
+}
+
+export type InboxKind = 'prompt' | 'control' | 'system';
+export type InboxStatus = 'admitted' | 'promoted' | 'cancelled';
+export type ClaimBoundary = 'step' | 'idle';
+
+export interface InputRecord {
+  inputId: string;
+  sessionId: string;
+  delivery: InputDelivery;
+  kind: InboxKind;
+  idempotencyKey: string;
+  content: unknown;
+  status: InboxStatus;
+  admittedAt: number;
+  admittedSeq: number | null;
+  promotedSeq: number | null;
+  reason: string | null;
+}
+
+export interface AdmitInputParams {
+  inputId?: string;
+  delivery: InputDelivery;
+  kind?: InboxKind;
+  idempotencyKey?: string;
+  content?: unknown;
+  source?: unknown;
+  time?: number;
+}
+
+export interface AdmitInputResult {
+  input: InputRecord;
+  duplicate: boolean;
+}
+
+export interface ClaimInputResult {
+  input: InputRecord;
+  eventSeq: number;
+}
+
+export type SessionEventListener = (sessionId: SessionId, event: SessionEvent) => void;
+
 export interface OpenSessionOptions {
   header?: unknown;
   parentId?: string | null;
 }
 
+function parseInputRow(row: InputRow): InputRecord {
+  return {
+    inputId: row.input_id,
+    sessionId: row.session_id,
+    delivery: row.delivery as InputDelivery,
+    kind: row.kind as InboxKind,
+    idempotencyKey: row.idempotency_key,
+    content: JSON.parse(row.content_json) as unknown,
+    status: row.status as InboxStatus,
+    admittedAt: Number(row.admitted_at),
+    admittedSeq: row.admitted_seq === null ? null : Number(row.admitted_seq),
+    promotedSeq: row.promoted_seq === null ? null : Number(row.promoted_seq),
+    reason: row.reason,
+  };
+}
+
+function eventFromRow(row: EventRow): SessionEvent {
+  const base: Record<string, unknown> = {
+    seq: Number(row.seq),
+    time: Number(row.time),
+    type: row.type as SessionEventType,
+    data: JSON.parse(row.payload_json) as unknown,
+  };
+  if (row.ignorable === 1) base.ignorable = true;
+  if (row.surface_op_json !== null) {
+    base.surfaceOp = JSON.parse(row.surface_op_json) as unknown;
+    if (row.source_event_seqs_json !== null) {
+      base.sourceEventSeqs = JSON.parse(row.source_event_seqs_json) as unknown;
+    }
+  }
+  return base as unknown as SessionEvent;
+}
+
+function inputText(content: unknown): string {
+  if (typeof content === 'object' && content !== null) {
+    const text = (content as Record<string, unknown>)['text'];
+    if (typeof text === 'string') return text;
+  }
+  return '';
+}
+
 /**
- * SQLite-backed append-only session event store (§2.4). Only INSERT is allowed
- * on `event`; triggers abort UPDATE and DELETE. Seq assignment is contiguous
- * and happens inside one IMMEDIATE transaction per append call.
+ * SQLite-backed append-only session event store plus durable Inbox (§2.4, §2.5).
+ * Only INSERT is allowed on `event`; triggers abort UPDATE and DELETE. Seq
+ * assignment happens inside one IMMEDIATE transaction per write call. Input
+ * admission/promotion/cancellation append their log events in the same
+ * transaction as the inbox row change.
  */
 export class EventStore {
   private readonly db: DatabaseSync;
+  private readonly listeners = new Set<SessionEventListener>();
 
   constructor(path = ':memory:') {
     this.db = new DatabaseSync(path);
@@ -130,6 +230,25 @@ export class EventStore {
       this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
     }
     this.db.exec(SCHEMA_SQL);
+  }
+
+  onEvent(listener: SessionEventListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(sessionId: SessionId, events: SessionEvent[]): void {
+    for (const event of events) {
+      for (const listener of [...this.listeners]) {
+        try {
+          listener(sessionId, event);
+        } catch {
+          // Observers must not turn a committed append into a failure.
+        }
+      }
+    }
   }
 
   openSession(id: SessionId, workspaceRoots: string[], options: OpenSessionOptions = {}): void {
@@ -158,11 +277,55 @@ export class EventStore {
     return row !== undefined;
   }
 
+  listSessions(): { sessionId: SessionId; workspaceRoots: string[]; createdAt: number }[] {
+    const rows = this.db
+      .prepare('SELECT id, workspace_roots_json, created_at FROM session ORDER BY created_at ASC, id ASC')
+      .all() as unknown as { id: string; workspace_roots_json: string; created_at: number }[];
+    return rows.map((row) => ({
+      sessionId: row.id as SessionId,
+      workspaceRoots: JSON.parse(row.workspace_roots_json) as string[],
+      createdAt: Number(row.created_at),
+    }));
+  }
+
   nextSeq(sessionId: SessionId): number {
     const row = this.db
       .prepare('SELECT COALESCE(MAX(seq), -1) AS max_seq FROM event WHERE session_id = ?')
       .get(sessionId) as { max_seq: number };
     return Number(row.max_seq) + 1;
+  }
+
+  private insertEventRow(
+    insert: ReturnType<DatabaseSync['prepare']>,
+    sessionId: SessionId,
+    seq: number,
+    input: EventInput,
+    time: number,
+  ): SessionEvent {
+    insert.run(
+      sessionId,
+      seq,
+      input.type,
+      time,
+      JSON.stringify(input.data),
+      input.ignorable === true ? 1 : 0,
+      input.surfaceOp === undefined ? null : JSON.stringify(input.surfaceOp),
+      input.sourceEventSeqs === undefined ? null : JSON.stringify(input.sourceEventSeqs),
+    );
+    const base: Record<string, unknown> = { seq, time, type: input.type, data: input.data };
+    if (input.ignorable === true) base.ignorable = true;
+    if (input.surfaceOp !== undefined) {
+      base.surfaceOp = input.surfaceOp;
+      if (input.sourceEventSeqs !== undefined) base.sourceEventSeqs = input.sourceEventSeqs;
+    }
+    return base as unknown as SessionEvent;
+  }
+
+  private eventInsertStatement(): ReturnType<DatabaseSync['prepare']> {
+    return this.db.prepare(
+      `INSERT INTO event (session_id, seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
   }
 
   append(sessionId: SessionId, events: EventInput[]): number[] {
@@ -175,27 +338,18 @@ export class EventStore {
         throw new EventStoreError(`unknown session: ${sessionId}`);
       }
       let next = this.nextSeq(sessionId);
-      const insert = this.db.prepare(
-        `INSERT INTO event (session_id, seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
+      const insert = this.eventInsertStatement();
       const seqs: number[] = [];
+      const committed: SessionEvent[] = [];
       for (const input of events) {
         const seq = next;
+        const time = input.time ?? Date.now();
         next += 1;
-        insert.run(
-          sessionId,
-          seq,
-          input.type,
-          input.time ?? Date.now(),
-          JSON.stringify(input.data),
-          input.ignorable === true ? 1 : 0,
-          input.surfaceOp === undefined ? null : JSON.stringify(input.surfaceOp),
-          input.sourceEventSeqs === undefined ? null : JSON.stringify(input.sourceEventSeqs),
-        );
+        committed.push(this.insertEventRow(insert, sessionId, seq, input, time));
         seqs.push(seq);
       }
       this.db.exec('COMMIT');
+      this.emit(sessionId, committed);
       return seqs;
     } catch (error) {
       try {
@@ -214,22 +368,217 @@ export class EventStore {
          FROM event WHERE session_id = ? ORDER BY seq ASC`,
       )
       .all(sessionId) as unknown as EventRow[];
-    return rows.map((row) => {
-      const base: Record<string, unknown> = {
-        seq: Number(row.seq),
-        time: Number(row.time),
-        type: row.type as SessionEventType,
-        data: JSON.parse(row.payload_json) as unknown,
-      };
-      if (row.ignorable === 1) base.ignorable = true;
-      if (row.surface_op_json !== null) {
-        base.surfaceOp = JSON.parse(row.surface_op_json) as unknown;
-        if (row.source_event_seqs_json !== null) {
-          base.sourceEventSeqs = JSON.parse(row.source_event_seqs_json) as unknown;
-        }
+    return rows.map(eventFromRow);
+  }
+
+  // ---- Durable Inbox (§2.5) ------------------------------------------------
+
+  private findInputByKey(sessionId: SessionId, idempotencyKey: string): InputRecord | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM input WHERE session_id = ? AND idempotency_key = ?')
+      .get(sessionId, idempotencyKey) as unknown as InputRow | undefined;
+    return row === undefined ? undefined : parseInputRow(row);
+  }
+
+  getInput(sessionId: SessionId, inputId: string): InputRecord | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM input WHERE session_id = ? AND input_id = ?')
+      .get(sessionId, inputId) as unknown as InputRow | undefined;
+    return row === undefined ? undefined : parseInputRow(row);
+  }
+
+  listInputs(sessionId: SessionId, status?: InboxStatus): InputRecord[] {
+    const rows = (
+      status === undefined
+        ? this.db
+            .prepare('SELECT * FROM input WHERE session_id = ? ORDER BY admitted_at ASC, rowid ASC')
+            .all(sessionId)
+        : this.db
+            .prepare('SELECT * FROM input WHERE session_id = ? AND status = ? ORDER BY admitted_at ASC, rowid ASC')
+            .all(sessionId, status)
+    ) as unknown as InputRow[];
+    return rows.map(parseInputRow);
+  }
+
+  /**
+   * Persist an input before acknowledging it (durable Inbox). Appends
+   * `input/admitted` in the same transaction. A repeated idempotencyKey within
+   * the session returns the original row with `duplicate: true` and appends nothing.
+   */
+  admitInput(sessionId: SessionId, params: AdmitInputParams): AdmitInputResult {
+    if (!this.hasSession(sessionId)) throw new EventStoreError(`unknown session: ${sessionId}`);
+    if (params.delivery !== 'steer' && params.delivery !== 'queue') {
+      throw new EventStoreError(`invalid delivery: ${String(params.delivery)}`);
+    }
+    const kind: InboxKind = params.kind ?? 'prompt';
+    if (kind !== 'prompt' && kind !== 'control' && kind !== 'system') {
+      throw new EventStoreError(`invalid input kind: ${String(kind)}`);
+    }
+    const idempotencyKey = params.idempotencyKey ?? `idem_${randomUUID()}`;
+    if (idempotencyKey.length === 0 || idempotencyKey.length > 200) {
+      throw new EventStoreError('idempotencyKey must be 1..200 characters');
+    }
+    const content = params.content ?? {};
+    let contentJson: string;
+    try {
+      contentJson = JSON.stringify(content);
+    } catch (error) {
+      throw new EventStoreError(`content is not JSON-serializable: ${(error as Error).message}`);
+    }
+    if (contentJson === undefined) throw new EventStoreError('content is not JSON-serializable');
+
+    const existing = this.findInputByKey(sessionId, idempotencyKey);
+    if (existing !== undefined) return { input: existing, duplicate: true };
+
+    const inputId = params.inputId ?? `inp_${randomUUID()}`;
+    const now = params.time ?? Date.now();
+    const source = params.source ?? { kind: 'user' };
+
+    this.db.exec('BEGIN IMMEDIATE');
+    let committedEvent: SessionEvent | undefined;
+    try {
+      const raced = this.findInputByKey(sessionId, idempotencyKey);
+      if (raced !== undefined) {
+        this.db.exec('COMMIT');
+        return { input: raced, duplicate: true };
       }
-      return base as unknown as SessionEvent;
-    });
+      const seq = this.nextSeq(sessionId);
+      const eventInput: EventInput = {
+        type: 'input/admitted',
+        data: {
+          inputId: inputId as never,
+          delivery: params.delivery,
+          kind,
+          source: source as never,
+          idempotencyKey,
+          content: content as never,
+        },
+        time: now,
+      };
+      validateEventInput(eventInput);
+      const insert = this.eventInsertStatement();
+      committedEvent = this.insertEventRow(insert, sessionId, seq, eventInput, now);
+      this.db
+        .prepare(
+          `INSERT INTO input (session_id, input_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq)
+           VALUES (?, ?, ?, ?, ?, ?, 'admitted', ?, ?)`,
+        )
+        .run(sessionId, inputId, params.delivery, kind, idempotencyKey, contentJson, now, seq);
+      this.db.exec('COMMIT');
+      const row = this.getInput(sessionId, inputId);
+      if (row === undefined) throw new EventStoreError('admitted input row disappeared');
+      this.emit(sessionId, [committedEvent]);
+      return { input: row, duplicate: false };
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Claim one admitted input at a delivery boundary. `step` (safe step boundary)
+   * takes the oldest admitted steer input; `idle` takes one admissible input
+   * (steer first, then queue). Promotion appends a surface `user/message`
+   * (sourceEventSeqs = [admittedSeq]) and marks the row promoted atomically.
+   */
+  claimInput(sessionId: SessionId, boundary: ClaimBoundary): ClaimInputResult | null {
+    if (!this.hasSession(sessionId)) throw new EventStoreError(`unknown session: ${sessionId}`);
+    this.db.exec('BEGIN IMMEDIATE');
+    let committed: SessionEvent | undefined;
+    let promoted: InputRecord | undefined;
+    try {
+      const row = (
+        boundary === 'step'
+          ? this.db
+              .prepare(
+                `SELECT * FROM input WHERE session_id = ? AND status = 'admitted' AND delivery = 'steer'
+                 ORDER BY admitted_at ASC, rowid ASC LIMIT 1`,
+              )
+              .get(sessionId)
+          : this.db
+              .prepare(
+                `SELECT * FROM input WHERE session_id = ? AND status = 'admitted'
+                 ORDER BY CASE delivery WHEN 'steer' THEN 0 ELSE 1 END, admitted_at ASC, rowid ASC LIMIT 1`,
+              )
+              .get(sessionId)
+      ) as unknown as InputRow | undefined;
+      if (row === undefined) {
+        this.db.exec('COMMIT');
+        return null;
+      }
+      const record = parseInputRow(row);
+      const seq = this.nextSeq(sessionId);
+      const now = Date.now();
+      const sourceKind =
+        record.kind === 'system' ? 'runtime-context' : record.delivery === 'steer' ? 'steer' : 'queue';
+      const eventInput: EventInput = {
+        type: 'user/message',
+        data: {
+          content: [{ type: 'text', text: inputText(record.content) }],
+          source: { kind: sourceKind, inputId: record.inputId as never },
+          inputId: record.inputId as never,
+          delivery: record.delivery,
+        },
+        surfaceOp: 'append',
+        ...(record.admittedSeq !== null ? { sourceEventSeqs: [record.admittedSeq] } : {}),
+        time: now,
+      };
+      validateEventInput(eventInput);
+      const insert = this.eventInsertStatement();
+      committed = this.insertEventRow(insert, sessionId, seq, eventInput, now);
+      this.db
+        .prepare("UPDATE input SET status = 'promoted', promoted_seq = ? WHERE session_id = ? AND input_id = ?")
+        .run(seq, sessionId, record.inputId);
+      this.db.exec('COMMIT');
+      promoted = this.getInput(sessionId, record.inputId);
+      if (promoted === undefined) throw new EventStoreError('promoted input row disappeared');
+      this.emit(sessionId, [committed]);
+      return { input: promoted, eventSeq: Number(committed.seq) };
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure
+      }
+      throw error;
+    }
+  }
+
+  cancelInput(sessionId: SessionId, inputId: string, reason = 'cancelled'): boolean {
+    if (!this.hasSession(sessionId)) throw new EventStoreError(`unknown session: ${sessionId}`);
+    const record = this.getInput(sessionId, inputId);
+    if (record === undefined || record.status !== 'admitted') return false;
+    this.db.exec('BEGIN IMMEDIATE');
+    let committed: SessionEvent | undefined;
+    try {
+      const seq = this.nextSeq(sessionId);
+      const now = Date.now();
+      const eventInput: EventInput = {
+        type: 'input/cancelled',
+        data: { inputId: record.inputId as never, reason },
+        time: now,
+      };
+      validateEventInput(eventInput);
+      const insert = this.eventInsertStatement();
+      committed = this.insertEventRow(insert, sessionId, seq, eventInput, now);
+      this.db
+        .prepare("UPDATE input SET status = 'cancelled', reason = ? WHERE session_id = ? AND input_id = ?")
+        .run(reason, sessionId, inputId);
+      this.db.exec('COMMIT');
+      this.emit(sessionId, [committed]);
+      return true;
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure
+      }
+      throw error;
+    }
   }
 
   close(): void {

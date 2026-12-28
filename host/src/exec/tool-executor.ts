@@ -1,0 +1,447 @@
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CapabilityVerifier } from './capability.ts';
+import type { CapabilityVerifierOptions } from './capability.ts';
+import {
+  atomicWriteText,
+  readWorkspaceText,
+  resolveWorkspacePath,
+  sha256Text,
+} from './workspace.ts';
+import type { ReadTextResult, WorkspaceOpError } from './workspace.ts';
+
+const MAX_EDIT_BYTES = 8 * 1024 * 1024;
+const DEFAULT_SHELL_TIMEOUT_MS = 120_000;
+const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
+
+export interface WriteResult {
+  ok: boolean;
+  path?: string;
+  size?: number;
+  contentHash?: string;
+  error?: WorkspaceOpError;
+}
+
+export interface EditResult extends WriteResult {
+  replacements?: number;
+}
+
+export interface ShellResult {
+  ok: boolean;
+  exitCode: number;
+  timedOut: boolean;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  durationMs?: number;
+  error?: WorkspaceOpError;
+}
+
+export interface ToolExecutorOptions {
+  verifier?: CapabilityVerifier;
+  verifierOptions?: CapabilityVerifierOptions;
+  shellTimeoutMs?: number;
+  maxOutputBytes?: number;
+  platform?: NodeJS.Platform;
+  sandboxExecPath?: string;
+  bwrapPath?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function fail(code: string, message: string): { ok: false; error: WorkspaceOpError } {
+  return { ok: false, error: { code, message } };
+}
+
+function sandboxEscape(path: string): string {
+  return path.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function countOccurrences(haystack: string, needle: string): number {
+  let count = 0;
+  let from = 0;
+  for (;;) {
+    const index = haystack.indexOf(needle, from);
+    if (index < 0) return count;
+    count += 1;
+    from = index + needle.length;
+  }
+}
+
+/**
+ * Executes host-side effects behind EHABI: read/write/edit are confined to
+ * workspace roots via realpath checks; write/edit/shell require a valid
+ * one-time capability token verified against the concrete effect; shell runs
+ * inside a platform sandbox with a whitelisted environment and timeout.
+ */
+export class ToolExecutor {
+  private readonly roots: string[];
+  private readonly verifier: CapabilityVerifier;
+  private readonly shellTimeoutMs: number;
+  private readonly maxOutputBytes: number;
+  private readonly platform: NodeJS.Platform;
+  private readonly sandboxExecPath: string;
+  private readonly bwrapPath: string;
+  private shellHome: string | undefined;
+
+  constructor(workspaceRoots: string[], options: ToolExecutorOptions = {}) {
+    this.roots = workspaceRoots.map((root) => {
+      try {
+        return realpathSync(root);
+      } catch {
+        return root;
+      }
+    });
+    this.verifier = options.verifier ?? new CapabilityVerifier(options.verifierOptions ?? {});
+    this.shellTimeoutMs = options.shellTimeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS;
+    this.maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+    this.platform = options.platform ?? process.platform;
+    this.sandboxExecPath = options.sandboxExecPath ?? '/usr/bin/sandbox-exec';
+    this.bwrapPath = options.bwrapPath ?? '/usr/bin/bwrap';
+  }
+
+  get capabilityVerifier(): CapabilityVerifier {
+    return this.verifier;
+  }
+
+  read(requested: string): Promise<ReadTextResult> {
+    return readWorkspaceText(this.roots, requested);
+  }
+
+  async write(params: unknown, sessionId: string): Promise<WriteResult> {
+    if (!isRecord(params) || typeof params['path'] !== 'string' || typeof params['content'] !== 'string') {
+      return fail('INVALID_ARGS', 'write requires string path and content');
+    }
+    const resolved = await resolveWorkspacePath(this.roots, params['path'], { allowMissing: true });
+    if (!resolved.ok) return fail(resolved.error.code, resolved.error.message);
+    const check = this.verifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'FsWrite',
+        op: 'write',
+        resource: resolved.path,
+        write: true,
+      },
+      params['token'],
+    );
+    if (!check.ok) return fail(check.code, check.message);
+    const content = params['content'];
+    try {
+      await atomicWriteText(resolved.path, content);
+    } catch (error) {
+      return fail('IO_ERROR', (error as Error).message);
+    }
+    return {
+      ok: true,
+      path: resolved.path,
+      size: Buffer.byteLength(content, 'utf8'),
+      contentHash: sha256Text(content),
+    };
+  }
+
+  async edit(params: unknown, sessionId: string): Promise<EditResult> {
+    if (
+      !isRecord(params) ||
+      typeof params['path'] !== 'string' ||
+      typeof params['oldString'] !== 'string' ||
+      typeof params['newString'] !== 'string'
+    ) {
+      return fail('INVALID_ARGS', 'edit requires string path, oldString and newString');
+    }
+    const oldString = params['oldString'];
+    const newString = params['newString'];
+    if (oldString.length === 0) return fail('INVALID_ARGS', 'oldString must not be empty');
+    const replaceAll = params['replaceAll'] === true;
+    if (params['replaceAll'] !== undefined && typeof params['replaceAll'] !== 'boolean') {
+      return fail('INVALID_ARGS', 'replaceAll must be boolean');
+    }
+    const resolved = await resolveWorkspacePath(this.roots, params['path'], { allowMissing: false });
+    if (!resolved.ok) return fail(resolved.error.code, resolved.error.message);
+    const check = this.verifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'FsWrite',
+        op: 'edit',
+        resource: resolved.path,
+        write: true,
+      },
+      params['token'],
+    );
+    if (!check.ok) return fail(check.code, check.message);
+    let current: string;
+    try {
+      const info = await stat(resolved.path);
+      if (!info.isFile()) return fail('NOT_A_FILE', 'target is not a regular file');
+      if (info.size > MAX_EDIT_BYTES) return fail('TOO_LARGE', `file exceeds ${MAX_EDIT_BYTES} bytes`);
+      current = await readFile(resolved.path, 'utf8');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') return fail('NOT_FOUND', 'file not found in workspace');
+      return fail('IO_ERROR', (error as Error).message);
+    }
+    const occurrences = countOccurrences(current, oldString);
+    if (occurrences === 0) return fail('NOT_FOUND', 'oldString does not occur in the file');
+    if (occurrences > 1 && !replaceAll) {
+      return fail('NOT_UNIQUE_MATCH', `oldString occurs ${occurrences} times; pass replaceAll or a unique match`);
+    }
+    const next = replaceAll
+      ? current.split(oldString).join(newString)
+      : current.slice(0, current.indexOf(oldString)) +
+        newString +
+        current.slice(current.indexOf(oldString) + oldString.length);
+    try {
+      await atomicWriteText(resolved.path, next);
+    } catch (error) {
+      return fail('IO_ERROR', (error as Error).message);
+    }
+    return {
+      ok: true,
+      path: resolved.path,
+      size: Buffer.byteLength(next, 'utf8'),
+      contentHash: sha256Text(next),
+      replacements: replaceAll ? occurrences : 1,
+    };
+  }
+
+  async shell(params: unknown, sessionId: string): Promise<ShellResult> {
+    const invalid = (message: string): ShellResult => ({
+      ok: false,
+      exitCode: -1,
+      timedOut: false,
+      stdout: '',
+      stderr: '',
+      truncated: false,
+      error: { code: 'INVALID_ARGS', message },
+    });
+    if (!isRecord(params) || typeof params['command'] !== 'string' || params['command'].trim().length === 0) {
+      return invalid('shell requires a non-empty string command');
+    }
+    const command = params['command'];
+    const workdirParam = params['workdir'] === undefined ? '.' : params['workdir'];
+    if (typeof workdirParam !== 'string' || workdirParam.length === 0) {
+      return invalid('workdir must be a non-empty string');
+    }
+    let timeoutMs = this.shellTimeoutMs;
+    if (params['timeoutMs'] !== undefined) {
+      if (
+        typeof params['timeoutMs'] !== 'number' ||
+        !Number.isFinite(params['timeoutMs']) ||
+        params['timeoutMs'] <= 0
+      ) {
+        return invalid('timeoutMs must be a positive number');
+      }
+      timeoutMs = Math.min(Math.floor(params['timeoutMs']), this.shellTimeoutMs);
+    }
+    const workdir = await resolveWorkspacePath(this.roots, workdirParam, { allowMissing: false });
+    if (!workdir.ok) {
+      return { ok: false, exitCode: -1, timedOut: false, stdout: '', stderr: '', truncated: false, error: workdir.error };
+    }
+    try {
+      const info = await stat(workdir.path);
+      if (!info.isDirectory()) {
+        return {
+          ok: false,
+          exitCode: -1,
+          timedOut: false,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          error: { code: 'NOT_A_DIRECTORY', message: 'workdir is not a directory' },
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        exitCode: -1,
+        timedOut: false,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+        error: { code: 'NOT_FOUND', message: 'workdir not found' },
+      };
+    }
+    const check = this.verifier.verifyAndConsume(
+      { sessionId, effectKind: 'ShellExec', op: 'exec', resource: command, write: true },
+      params['token'],
+    );
+    if (!check.ok) {
+      return {
+        ok: false,
+        exitCode: -1,
+        timedOut: false,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+        error: { code: check.code, message: check.message },
+      };
+    }
+
+    const sandbox = this.buildSandbox(command, workdir.path);
+    if (!sandbox.ok) {
+      return {
+        ok: false,
+        exitCode: -1,
+        timedOut: false,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+        error: sandbox.error,
+      };
+    }
+    const home = this.ensureShellHome();
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      LANG: 'C.UTF-8',
+      TERM: 'dumb',
+      HOME: home,
+      TMPDIR: home,
+    };
+    const startedAt = Date.now();
+    return await new Promise<ShellResult>((resolve) => {
+      let settled = false;
+      let timedOut = false;
+      let truncated = false;
+      const stdoutChunks: Buffer[] = [];
+      const stderrChunks: Buffer[] = [];
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
+      const finish = (result: ShellResult): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      let child: ReturnType<typeof spawn>;
+      try {
+        child = spawn(sandbox.command, sandbox.args, {
+          cwd: workdir.path,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          detached: this.platform !== 'win32',
+        });
+      } catch (error) {
+        finish({
+          ok: false,
+          exitCode: -1,
+          timedOut: false,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          error: { code: 'SPAWN_FAILED', message: (error as Error).message },
+        });
+        return;
+      }
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try {
+          if (child.pid !== undefined && this.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
+          else child.kill('SIGKILL');
+        } catch {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // process already gone
+          }
+        }
+      }, timeoutMs);
+      child.stdout?.on('data', (chunk: Buffer) => {
+        const remaining = this.maxOutputBytes - stdoutBytes;
+        if (remaining <= 0) {
+          truncated = true;
+          return;
+        }
+        const part = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stdoutChunks.push(part);
+        stdoutBytes += part.length;
+        if (part.length < chunk.length) truncated = true;
+      });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        const remaining = this.maxOutputBytes - stderrBytes;
+        if (remaining <= 0) {
+          truncated = true;
+          return;
+        }
+        const part = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stderrChunks.push(part);
+        stderrBytes += part.length;
+        if (part.length < chunk.length) truncated = true;
+      });
+      child.once('error', (error) => {
+        finish({
+          ok: false,
+          exitCode: -1,
+          timedOut: false,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          error: { code: 'SPAWN_FAILED', message: error.message },
+        });
+      });
+      child.once('close', (code) => {
+        finish({
+          ok: true,
+          exitCode: typeof code === 'number' ? code : -1,
+          timedOut,
+          stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+          stderr: Buffer.concat(stderrChunks).toString('utf8'),
+          truncated,
+          durationMs: Date.now() - startedAt,
+        });
+      });
+    });
+  }
+
+  cleanup(): void {
+    if (this.shellHome !== undefined) {
+      try {
+        rmSync(this.shellHome, { recursive: true, force: true });
+      } catch {
+        // best effort cleanup
+      }
+      this.shellHome = undefined;
+    }
+  }
+
+  private ensureShellHome(): string {
+    if (this.shellHome === undefined) {
+      this.shellHome = mkdtempSync(join(tmpdir(), 'ruyi-shell-home-'));
+    }
+    return this.shellHome;
+  }
+
+  private buildSandbox(
+    command: string,
+    workdir: string,
+  ): { ok: true; command: string; args: string[] } | { ok: false; error: WorkspaceOpError } {
+    const home = this.ensureShellHome();
+    if (this.platform === 'darwin') {
+      if (!existsSync(this.sandboxExecPath)) {
+        return { ok: false, error: { code: 'SANDBOX_UNAVAILABLE', message: 'sandbox-exec is not available' } };
+      }
+      const writable = new Set<string>(this.roots);
+      writable.add(home);
+      const allowWrites = [...writable].map((root) => `(allow file-write* (subpath "${sandboxEscape(root)}"))`).join('');
+      const profile = `(version 1)(allow default)(deny network-outbound)(deny file-write*)${allowWrites}`;
+      return { ok: true, command: this.sandboxExecPath, args: ['-p', profile, '/bin/sh', '-c', command] };
+    }
+    if (this.platform === 'linux') {
+      if (!existsSync(this.bwrapPath)) {
+        return {
+          ok: false,
+          error: { code: 'SANDBOX_UNAVAILABLE', message: 'bubblewrap (bwrap) is required for shell sandboxing' },
+        };
+      }
+      const args: string[] = ['--ro-bind', '/', '/'];
+      for (const root of this.roots) args.push('--bind', root, root);
+      args.push('--bind', home, home, '--dev-bind', '/dev', '/dev', '--unshare-net', '--chdir', workdir, '/bin/sh', '-c', command);
+      return { ok: true, command: this.bwrapPath, args };
+    }
+    return { ok: false, error: { code: 'SANDBOX_UNAVAILABLE', message: `no shell sandbox for platform ${this.platform}` } };
+  }
+
+}
