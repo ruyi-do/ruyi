@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/httpapi"
 	"ruyi.local/host/provider"
@@ -25,6 +26,7 @@ func main() {
 	blobRoot := flag.String("blobs", "", "Blob store directory (default: ~/.local/state/ruyi/blobs)")
 	dbPath := flag.String("db", "", "SQLite session database path (default: ~/.local/share/ruyi/sessions.db, or :memory:)")
 	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
+	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
 	flag.Parse()
 
 	bRoot := *blobRoot
@@ -59,11 +61,16 @@ func main() {
 	defer store.Close()
 
 	reg := provider.NewRegistry(provider.RegistryOptions{DefaultModel: *defaultModel})
+	var sessions *ehabi.SessionManager
+	if *kernelBin != "" {
+		sessions = ehabi.NewSessionManager(store, reg, *kernelBin, reg.DefaultModel())
+	}
 	handler := httpapi.New(httpapi.Options{
 		ClientToken:  *token,
 		Providers:    reg,
 		Blobs:        blob.New(bRoot),
 		Store:        store,
+		Sessions:     sessions,
 		DefaultRoots: []string{ws},
 	})
 
@@ -78,12 +85,19 @@ func main() {
 	defer stop()
 	go func() {
 		<-ctx.Done()
+		if sessions != nil {
+			sessions.StopAll()
+		}
 		sCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(sCtx)
 	}()
 
-	fmt.Printf("[ruyi-host-go] listening at http://%s\n  db:    %s\n  model: %s\n  blobs: %s\n", addr, dbFile, reg.DefaultModel(), bRoot)
+	kernelLabel := "none"
+	if *kernelBin != "" {
+		kernelLabel = *kernelBin
+	}
+	fmt.Printf("[ruyi-host-go] listening at http://%s\n  db:     %s\n  model:  %s\n  blobs:  %s\n  kernel: %s\n", addr, dbFile, reg.DefaultModel(), bRoot, kernelLabel)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "[ruyi-host-go] server error: %v\n", err)
 		os.Exit(1)

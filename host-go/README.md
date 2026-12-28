@@ -15,8 +15,9 @@ Go 1.26 host runtime (`CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `l
 | `jobs` | Background job manager (4-job cap, 16 MiB output cap, live `PeekOutput`, 64 KiB `WriteInput`, TERM kill) |
 | `lsp` | `Content-Length` framed stdio decoder/encoder with line-anchored header validation |
 | `snapshot` | Bare shadow-git repo with persistent index, dangling-symlink deletion, pre-`MkdirAll` ancestor confinement, dir replacement |
-| `httpapi` | `net/http` + SSE server with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`/events`, `/prompt`, `/inputs`, `/archive`, `/stream`) |
-| `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`) with graceful `SIGINT`/`SIGTERM` shutdown |
+| `ehabi` | EHABI v1 NDJSON server (`ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim` long-poll, `fs.read`/`fs.write`/`fs.edit`, sandboxed `shell.exec`, streaming `llm.call`, `$/cancelRequest`) + Blood `ruyi_kernel` `RunKernel` & `SessionManager` |
+| `httpapi` | `net/http` + SSE server with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`/events`, `/prompt`, `/inputs`, `/archive`, `/stream`), optional `ehabi.SessionManager` spawning |
+| `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`, `--kernel`) with graceful `SIGINT`/`SIGTERM` shutdown |
 
 ## Verify
 

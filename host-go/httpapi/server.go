@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 )
@@ -23,6 +25,7 @@ type Options struct {
 	Providers    *provider.Registry
 	Blobs        *blob.Store
 	Store        *eventstore.Store
+	Sessions     *ehabi.SessionManager
 	DefaultRoots []string
 }
 
@@ -31,6 +34,7 @@ type Server struct {
 	providers    *provider.Registry
 	blobs        *blob.Store
 	store        *eventstore.Store
+	sessions     *ehabi.SessionManager
 	defaultRoots []string
 	mux          *http.ServeMux
 }
@@ -45,6 +49,7 @@ func New(opts Options) *Server {
 		providers:    p,
 		blobs:        opts.Blobs,
 		store:        opts.Store,
+		sessions:     opts.Sessions,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
 	}
@@ -226,6 +231,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
+	}
+	if s.sessions != nil {
+		// Tie kernel lifetime to the host lifecycle rather than the HTTP create request.
+		_ = s.sessions.StartSession(context.Background(), ses.SessionID, roots, "")
 	}
 	writeJSON(w, http.StatusCreated, ses)
 }
