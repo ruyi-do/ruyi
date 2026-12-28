@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/eventstore"
 	"ruyi.local/host/httpapi"
 	"ruyi.local/host/provider"
 )
@@ -22,6 +23,8 @@ func main() {
 	token := flag.String("token", os.Getenv("RUYI_CLIENT_TOKEN"), "Optional Bearer client token")
 	defaultModel := flag.String("model", os.Getenv("RUYI_MODEL"), "Default provider/model")
 	blobRoot := flag.String("blobs", "", "Blob store directory (default: ~/.local/state/ruyi/blobs)")
+	dbPath := flag.String("db", "", "SQLite session database path (default: ~/.local/share/ruyi/sessions.db, or :memory:)")
+	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
 	flag.Parse()
 
 	bRoot := *blobRoot
@@ -32,12 +35,36 @@ func main() {
 			bRoot = ".ruyi-blobs"
 		}
 	}
+	dbFile := *dbPath
+	if dbFile == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dbFile = filepath.Join(home, ".local", "share", "ruyi", "sessions.db")
+		} else {
+			dbFile = ":memory:"
+		}
+	}
+	if dbFile != ":memory:" {
+		_ = os.MkdirAll(filepath.Dir(dbFile), 0o700)
+	}
+	ws := *workspaceRoot
+	if ws == "" {
+		ws, _ = os.Getwd()
+	}
+
+	store, err := eventstore.Open(dbFile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[ruyi-host-go] failed to open sqlite store %s: %v\n", dbFile, err)
+		os.Exit(1)
+	}
+	defer store.Close()
 
 	reg := provider.NewRegistry(provider.RegistryOptions{DefaultModel: *defaultModel})
 	handler := httpapi.New(httpapi.Options{
-		ClientToken: *token,
-		Providers:   reg,
-		Blobs:       blob.New(bRoot),
+		ClientToken:  *token,
+		Providers:    reg,
+		Blobs:        blob.New(bRoot),
+		Store:        store,
+		DefaultRoots: []string{ws},
 	})
 
 	addr := fmt.Sprintf("%s:%d", *host, *port)
@@ -56,7 +83,7 @@ func main() {
 		_ = srv.Shutdown(sCtx)
 	}()
 
-	fmt.Printf("[ruyi-host-go] listening at http://%s\n  model: %s\n  blobs: %s\n", addr, reg.DefaultModel(), bRoot)
+	fmt.Printf("[ruyi-host-go] listening at http://%s\n  db:    %s\n  model: %s\n  blobs: %s\n", addr, dbFile, reg.DefaultModel(), bRoot)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "[ruyi-host-go] server error: %v\n", err)
 		os.Exit(1)

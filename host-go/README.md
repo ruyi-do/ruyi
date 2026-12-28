@@ -1,9 +1,10 @@
 # host-go
 
-Pure Go 1.24 standard-library host runtime packages (`CGO_ENABLED=0`, zero external dependencies), replacing non-SQLite Node/TS host subsystems cleanly:
+Go 1.26 host runtime (`CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `linux/amd64`, and `linux/arm64`). Uses only the Go standard library plus pure-Go **`modernc.org/sqlite`** for durable, trigger-enforced append-only SQLite storage schema-compatible with `host/src/session/schema.ts`.
 
 | Package | Responsibility |
 | --- | --- |
+| `eventstore` | Pure-Go SQLite (`modernc.org/sqlite`) append-only `event` table with `BEFORE UPDATE`/`DELETE` abort triggers, durable idempotent `input` inbox, `session` archive/list, schema-compatible with the Node reference host |
 | `blob` | Content-addressed SHA-256 `BlobStore` with atomic writes, dedup, quota errors, list/delete |
 | `workspace` | `realpath` confinement, symlink/traversal/sensitive-dir rejection, atomic write |
 | `capability` | Single-use capability token verifier (`session`, `effect`, `op`, `resource`, `write`, `plan`, `policyDigest`, expiry, replay) |
@@ -14,8 +15,8 @@ Pure Go 1.24 standard-library host runtime packages (`CGO_ENABLED=0`, zero exter
 | `jobs` | Background job manager (4-job cap, 16 MiB output cap, live `PeekOutput`, 64 KiB `WriteInput`, TERM kill) |
 | `lsp` | `Content-Length` framed stdio decoder/encoder with line-anchored header validation |
 | `snapshot` | Bare shadow-git repo with persistent index, dangling-symlink deletion, pre-`MkdirAll` ancestor confinement, dir replacement |
-| `httpapi` | `net/http` server with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs` |
-| `cmd/ruyi-host` | Standalone daemon entrypoint with graceful `SIGINT`/`SIGTERM` shutdown |
+| `httpapi` | `net/http` + SSE server with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`/events`, `/prompt`, `/inputs`, `/archive`, `/stream`) |
+| `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`) with graceful `SIGINT`/`SIGTERM` shutdown |
 
 ## Verify
 
@@ -28,5 +29,5 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o /tmp/ruyi-host ./cm
 
 ## Remaining TS boundary
 
-- `host/src/session/event-store.ts` remains in Node 24 (`node:sqlite` built-in) until a Go SQLite driver choice (`modernc.org/sqlite` for pure-Go zero-CGO cross-compilation) is approved.
 - `clients/web-ide/` remains in TypeScript for browser/VS Code ecosystems.
+- `host/` (Node 24) remains available as the EHABI/TS reference host alongside `host-go/`.

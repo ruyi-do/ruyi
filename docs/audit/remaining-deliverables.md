@@ -76,9 +76,9 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 ## CI / platform
 
 - [x] Linux x86-64/arm64 remote CI & P0 probes: `.github/workflows/ci.yml` and `.github/workflows/p0-probes.yml` install SHA-256 pinned Blood `v0.0.25` via `scripts/install-blood.sh` and run on `node24` action majors with 0 deprecation warnings; verified `8 passing, 0 failing or blocked` on both `linux-x86_64` and `linux-arm64` (Ubuntu 24.04 Azure kernel omits `landlock`, so Linux probe gates on `bwrap`). Remote `macos-15` jobs remain subject to GitHub runner queue availability.
-- [x] Go unification progress (zero external deps, `CGO_ENABLED=0`):
-  - `clients/tui/` now provides the unified single-binary `ruyi` CLI + TUI (15/15 `go test`, cross-compiled `darwin/arm64` & `linux/amd64`).
-  - `host-go/` provides pure-Go `blob`, `workspace`, `capability`, `framing`, `provider`, `adapter`, `executil`, `jobs`, `lsp`, `snapshot`, `httpapi`, and `cmd/ruyi-host` (all 11 packages passing `go test -race` + `go vet` + 3-platform cross-compile).
-  - Remaining TS boundary: `host/src/session/event-store.ts` (`node:sqlite` built-in pending `modernc.org/sqlite` approval) and `clients/web-ide/` (browser/IDE ecosystem).
+- [x] Go unification progress (`CGO_ENABLED=0`, 3-platform cross-compiled):
+  - `clients/tui/` provides the unified single-binary `ruyi` CLI + TUI (pure Go stdlib, 15/15 `go test`, cross-compiled `darwin/arm64` & `linux/amd64`).
+  - `host-go/` provides `eventstore` (pure-Go `modernc.org/sqlite`, schema-compatible with `host/src/session/schema.ts`, append-only triggers enforced), `blob`, `workspace`, `capability`, `framing`, `provider`, `adapter`, `executil`, `jobs`, `lsp`, `snapshot`, `httpapi` (HTTP + SSE), and `cmd/ruyi-host` (all 12 packages passing `go test -race` + `go vet` + 3-platform `CGO_ENABLED=0` cross-compile).
+  - Remaining TS boundary: `clients/web-ide/` (browser/IDE ecosystem) and `host/` (Node 24 reference EHABI host).
 - [x] Blood pure-contract modules (`kernel/{recovery,revert,compaction,policy_fold}.blood`): 40/40 Blood unit tests passing with TS parity tests.
 - [x] CI pipeline for typecheck/tests/invariants/Go TUI/Go Host/Blood/integration scripts (`.github/workflows/ci.yml`) and release packaging (`.github/workflows/release.yml` cross-compiling `darwin-arm64` on `ubuntu-24.04`, with `environment: npmkey` + `secrets.NPM_TOKEN` + `--provenance` idempotent `publish-npm` job, plus `scripts/package-release.sh` producing platform tarballs and SHA-256 checksums).

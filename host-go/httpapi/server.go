@@ -3,27 +3,36 @@ package httpapi
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 )
 
 const HostVersion = "0.1.1"
 
 type Options struct {
-	ClientToken string
-	Providers   *provider.Registry
-	Blobs       *blob.Store
+	ClientToken  string
+	Providers    *provider.Registry
+	Blobs        *blob.Store
+	Store        *eventstore.Store
+	DefaultRoots []string
 }
 
 type Server struct {
-	token     string
-	providers *provider.Registry
-	blobs     *blob.Store
-	mux       *http.ServeMux
+	token        string
+	providers    *provider.Registry
+	blobs        *blob.Store
+	store        *eventstore.Store
+	defaultRoots []string
+	mux          *http.ServeMux
 }
 
 func New(opts Options) *Server {
@@ -32,10 +41,12 @@ func New(opts Options) *Server {
 		p = provider.NewRegistry(provider.RegistryOptions{})
 	}
 	s := &Server{
-		token:     opts.ClientToken,
-		providers: p,
-		blobs:     opts.Blobs,
-		mux:       http.NewServeMux(),
+		token:        opts.ClientToken,
+		providers:    p,
+		blobs:        opts.Blobs,
+		store:        opts.Store,
+		defaultRoots: append([]string(nil), opts.DefaultRoots...),
+		mux:          http.NewServeMux(),
 	}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
@@ -43,6 +54,14 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /models", s.handleModels)
 	s.mux.HandleFunc("GET /blobs", s.handleListBlobs)
 	s.mux.HandleFunc("GET /blobs/{hash}", s.handleGetBlob)
+	s.mux.HandleFunc("GET /sessions", s.handleListSessions)
+	s.mux.HandleFunc("POST /sessions", s.handleCreateSession)
+	s.mux.HandleFunc("GET /sessions/{id}", s.handleGetSession)
+	s.mux.HandleFunc("POST /sessions/{id}/archive", s.handleArchiveSession)
+	s.mux.HandleFunc("GET /sessions/{id}/events", s.handleGetEvents)
+	s.mux.HandleFunc("POST /sessions/{id}/prompt", s.handleAdmitPrompt)
+	s.mux.HandleFunc("GET /sessions/{id}/inputs", s.handleListInputs)
+	s.mux.HandleFunc("GET /sessions/{id}/stream", s.handleStream)
 	return s
 }
 
@@ -99,12 +118,18 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"version": HostVersion,
 		},
 		"paths": map[string]any{
-			"/health":       map[string]any{"get": map[string]string{"summary": "Health check"}},
-			"/openapi.json": map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
-			"/providers":    map[string]any{"get": map[string]string{"summary": "List configured providers"}},
-			"/models":       map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
-			"/blobs":        map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
-			"/blobs/{hash}": map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
+			"/health":               map[string]any{"get": map[string]string{"summary": "Health check"}},
+			"/openapi.json":         map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
+			"/providers":            map[string]any{"get": map[string]string{"summary": "List configured providers"}},
+			"/models":               map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
+			"/blobs":                map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
+			"/blobs/{hash}":         map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
+			"/sessions":             map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
+			"/sessions/{id}":        map[string]any{"get": map[string]string{"summary": "Get session summary"}},
+			"/sessions/{id}/events": map[string]any{"get": map[string]string{"summary": "Read events after cursor"}},
+			"/sessions/{id}/prompt": map[string]any{"post": map[string]string{"summary": "Admit prompt into durable inbox"}},
+			"/sessions/{id}/inputs": map[string]any{"get": map[string]string{"summary": "List inbox inputs"}},
+			"/sessions/{id}/stream": map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
 		},
 	})
 }
@@ -156,4 +181,237 @@ func (s *Server) handleGetBlob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func (s *Server) requireStore(w http.ResponseWriter) bool {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "event store not configured")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	includeArchived := r.URL.Query().Get("includeArchived") == "true"
+	sessions, err := s.store.ListSessions(includeArchived)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+}
+
+func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	var body struct {
+		SessionID      string   `json:"sessionId"`
+		WorkspaceRoots []string `json:"workspaceRoots"`
+		Mode           string   `json:"mode"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	roots := body.WorkspaceRoots
+	if len(roots) == 0 {
+		roots = s.defaultRoots
+	}
+	ses, err := s.store.OpenSession(body.SessionID, roots, body.Mode)
+	if err != nil {
+		if errors.Is(err, eventstore.ErrSessionExists) {
+			writeError(w, http.StatusConflict, "SESSION_EXISTS", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, ses)
+}
+
+func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	ses, ok, err := s.store.GetSession(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
+	writeJSON(w, http.StatusOK, ses)
+}
+
+func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	var body struct {
+		Archived *bool `json:"archived"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	archived := true
+	if body.Archived != nil {
+		archived = *body.Archived
+	}
+	if err := s.store.ArchiveSession(r.PathValue("id"), archived); err != nil {
+		if errors.Is(err, eventstore.ErrSessionNotFound) {
+			writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "archived": archived})
+}
+
+func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	sid := r.PathValue("id")
+	if _, ok, err := s.store.GetSession(sid); err != nil || !ok {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
+	after := -1
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < -1 {
+			writeError(w, http.StatusBadRequest, "INVALID_AFTER", "after must be integer >= -1")
+			return
+		}
+		after = n
+	}
+	events, err := s.store.ReadAfter(sid, after)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
+func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	sid := r.PathValue("id")
+	var body struct {
+		Text           string `json:"text"`
+		Delivery       string `json:"delivery"`
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires a non-empty text field")
+		return
+	}
+	in, dup, err := s.store.AdmitInput(sid, body.Delivery, "prompt", body.IdempotencyKey, map[string]string{"text": body.Text})
+	if err != nil {
+		if errors.Is(err, eventstore.ErrSessionNotFound) {
+			writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"inputId":     in.InputID,
+		"delivery":    in.Delivery,
+		"status":      in.Status,
+		"admittedSeq": in.AdmittedSeq,
+		"admittedAt":  in.AdmittedAt,
+		"duplicate":   dup,
+	})
+}
+
+func (s *Server) handleListInputs(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	inputs, err := s.store.ListInputs(r.PathValue("id"), r.URL.Query().Get("status"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"inputs": inputs})
+}
+
+func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	sid := r.PathValue("id")
+	if _, ok, err := s.store.GetSession(sid); err != nil || !ok {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
+	after := -1
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= -1 {
+			after = n
+		}
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+
+	liveCh := make(chan eventstore.Event, 256)
+	unsub := s.store.OnEvent(func(evSID string, ev eventstore.Event) {
+		if evSID != sid {
+			return
+		}
+		select {
+		case liveCh <- ev:
+		default:
+			// Drop under extreme backpressure to avoid blocking the SQLite writer.
+		}
+	})
+	defer unsub()
+
+	send := func(ev eventstore.Event) {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "id: %d\nevent: session.event\ndata: %s\n\n", ev.Seq, string(b))
+		flusher.Flush()
+	}
+
+	baseline, err := s.store.ReadAfter(sid, after)
+	if err != nil {
+		return
+	}
+	lastSeq := after
+	for _, ev := range baseline {
+		if ev.Seq > lastSeq {
+			lastSeq = ev.Seq
+			send(ev)
+		}
+	}
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-liveCh:
+			if ev.Seq > lastSeq {
+				lastSeq = ev.Seq
+				send(ev)
+			}
+		case <-heartbeat.C:
+			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
+			flusher.Flush()
+		}
+	}
 }

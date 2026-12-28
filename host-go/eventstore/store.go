@@ -1,0 +1,587 @@
+package eventstore
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const SessionFormatVersion = 1
+
+var (
+	ErrSessionExists   = errors.New("SESSION_EXISTS")
+	ErrSessionNotFound = errors.New("SESSION_NOT_FOUND")
+	ErrInputNotFound   = errors.New("INPUT_NOT_FOUND")
+)
+
+// SchemaSQL mirrors host/src/session/schema.ts byte-for-byte in table & trigger layout
+// so session databases are interchangeable between the Node reference host and Go host.
+const SchemaSQL = `
+CREATE TABLE IF NOT EXISTS session (
+  id TEXT PRIMARY KEY,
+  format_version INTEGER NOT NULL,
+  header_json TEXT NOT NULL,
+  workspace_roots_json TEXT NOT NULL,
+  parent_id TEXT,
+  archived_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS event (
+  session_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  time INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  ignorable INTEGER NOT NULL DEFAULT 0,
+  surface_op_json TEXT,
+  source_event_seqs_json TEXT,
+  PRIMARY KEY (session_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS input (
+  session_id TEXT NOT NULL,
+  input_id TEXT PRIMARY KEY,
+  delivery TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  content_json TEXT NOT NULL,
+  source_json TEXT,
+  status TEXT NOT NULL,
+  admitted_at INTEGER NOT NULL,
+  admitted_seq INTEGER,
+  promoted_seq INTEGER,
+  reason TEXT,
+  UNIQUE (session_id, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS blob (
+  hash TEXT PRIMARY KEY,
+  size INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS blob_ref (
+  hash TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  PRIMARY KEY (hash, session_id, seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blob_ref_session ON blob_ref (session_id);
+
+CREATE TABLE IF NOT EXISTS snapshot (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  turn INTEGER NOT NULL,
+  step INTEGER NOT NULL,
+  phase TEXT NOT NULL,
+  repo_oid TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS revert (
+  session_id TEXT NOT NULL,
+  target_seq INTEGER NOT NULL,
+  snapshot_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  PRIMARY KEY (session_id, target_seq)
+);
+
+CREATE TABLE IF NOT EXISTS job (
+  job_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  call_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  pid INTEGER,
+  pgid INTEGER,
+  status TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  exit_code INTEGER,
+  output_blob TEXT
+);
+
+CREATE TRIGGER IF NOT EXISTS event_no_update
+BEFORE UPDATE ON event
+BEGIN
+  SELECT RAISE(ABORT, 'event log is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS event_no_delete
+BEFORE DELETE ON event
+BEGIN
+  SELECT RAISE(ABORT, 'event log is append-only');
+END;
+`
+
+type SessionSummary struct {
+	SessionID      string   `json:"sessionId"`
+	FormatVersion  int      `json:"formatVersion"`
+	WorkspaceRoots []string `json:"workspaceRoots"`
+	ParentID       *string  `json:"parentId,omitempty"`
+	ArchivedAt     *int64   `json:"archivedAt,omitempty"`
+	CreatedAt      int64    `json:"createdAt"`
+	UpdatedAt      int64    `json:"updatedAt"`
+}
+
+type Event struct {
+	Seq  int             `json:"seq"`
+	Time int64           `json:"time"`
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+type EventInput struct {
+	Type string `json:"type"`
+	Data any    `json:"data"`
+	Time int64  `json:"time,omitempty"`
+}
+
+type InputRecord struct {
+	InputID        string          `json:"inputId"`
+	SessionID      string          `json:"sessionId"`
+	Delivery       string          `json:"delivery"`
+	Kind           string          `json:"kind"`
+	IdempotencyKey string          `json:"idempotencyKey"`
+	Content        json.RawMessage `json:"content"`
+	Status         string          `json:"status"`
+	AdmittedAt     int64           `json:"admittedAt"`
+	AdmittedSeq    *int            `json:"admittedSeq,omitempty"`
+	PromotedSeq    *int            `json:"promotedSeq,omitempty"`
+	Reason         *string         `json:"reason,omitempty"`
+}
+
+type Listener func(sessionID string, ev Event)
+
+type Store struct {
+	db        *sql.DB
+	mu        sync.RWMutex
+	listeners map[int]Listener
+	nextSubID int
+}
+
+func randomID(prefix string) string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+// Open opens a pure-Go SQLite EventStore (pass ":memory:" for ephemeral storage).
+func Open(dsn string) (*Store, error) {
+	if dsn == "" {
+		dsn = ":memory:"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// Single writer connection guarantees deterministic seq ordering and zero SQLITE_BUSY races.
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
+		// :memory: may not support WAL; fall back cleanly.
+		if _, err2 := db.Exec(`PRAGMA busy_timeout=5000;`); err2 != nil {
+			_ = db.Close()
+			return nil, err2
+		}
+	}
+	if _, err := db.Exec(SchemaSQL); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return &Store{
+		db:        db,
+		listeners: map[int]Listener{},
+	}, nil
+}
+
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+// DB exposes the underlying *sql.DB for advanced invariant tests (e.g. verifying triggers).
+func (s *Store) DB() *sql.DB {
+	return s.db
+}
+
+func (s *Store) OnEvent(fn Listener) func() {
+	s.mu.Lock()
+	id := s.nextSubID
+	s.nextSubID++
+	s.listeners[id] = fn
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		delete(s.listeners, id)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Store) emit(sessionID string, ev Event) {
+	s.mu.RLock()
+	subs := make([]Listener, 0, len(s.listeners))
+	for _, fn := range s.listeners {
+		subs = append(subs, fn)
+	}
+	s.mu.RUnlock()
+	for _, fn := range subs {
+		fn(sessionID, ev)
+	}
+}
+
+func (s *Store) OpenSession(sessionID string, workspaceRoots []string, mode string) (SessionSummary, error) {
+	if sessionID == "" {
+		sessionID = randomID("ses")
+	}
+	if workspaceRoots == nil {
+		workspaceRoots = []string{}
+	}
+	if mode == "" {
+		mode = "real"
+	}
+	rootsJSON, err := json.Marshal(workspaceRoots)
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	headerJSON, err := json.Marshal(map[string]any{"mode": mode})
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	now := time.Now().UnixMilli()
+	_, err = s.db.Exec(
+		`INSERT INTO session (id, format_version, header_json, workspace_roots_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		sessionID, SessionFormatVersion, string(headerJSON), string(rootsJSON), now, now,
+	)
+	if err != nil {
+		return SessionSummary{}, fmt.Errorf("%w: %v", ErrSessionExists, err)
+	}
+	return SessionSummary{
+		SessionID:      sessionID,
+		FormatVersion:  SessionFormatVersion,
+		WorkspaceRoots: workspaceRoots,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}, nil
+}
+
+func (s *Store) GetSession(sessionID string) (SessionSummary, bool, error) {
+	var out SessionSummary
+	var rootsJSON string
+	var parent sql.NullString
+	var archived sql.NullInt64
+	err := s.db.QueryRow(
+		`SELECT id, format_version, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session WHERE id = ?`,
+		sessionID,
+	).Scan(&out.SessionID, &out.FormatVersion, &rootsJSON, &parent, &archived, &out.CreatedAt, &out.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SessionSummary{}, false, nil
+	}
+	if err != nil {
+		return SessionSummary{}, false, err
+	}
+	_ = json.Unmarshal([]byte(rootsJSON), &out.WorkspaceRoots)
+	if parent.Valid {
+		v := parent.String
+		out.ParentID = &v
+	}
+	if archived.Valid {
+		v := archived.Int64
+		out.ArchivedAt = &v
+	}
+	return out, true, nil
+}
+
+func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
+	q := `SELECT id, format_version, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session`
+	if !includeArchived {
+		q += ` WHERE archived_at IS NULL`
+	}
+	q += ` ORDER BY created_at ASC`
+	rows, err := s.db.Query(q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SessionSummary{}
+	for rows.Next() {
+		var item SessionSummary
+		var rootsJSON string
+		var parent sql.NullString
+		var archived sql.NullInt64
+		if err := rows.Scan(&item.SessionID, &item.FormatVersion, &rootsJSON, &parent, &archived, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(rootsJSON), &item.WorkspaceRoots)
+		if parent.Valid {
+			v := parent.String
+			item.ParentID = &v
+		}
+		if archived.Valid {
+			v := archived.Int64
+			item.ArchivedAt = &v
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ArchiveSession(sessionID string, archived bool) error {
+	var val any
+	now := time.Now().UnixMilli()
+	if archived {
+		val = now
+	}
+	res, err := s.db.Exec(`UPDATE session SET archived_at = ?, updated_at = ? WHERE id = ?`, val, now, sessionID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrSessionNotFound
+	}
+	return nil
+}
+
+func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var nextSeq int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq) + 1, 0) FROM event WHERE session_id = ?`, sessionID).Scan(&nextSeq); err != nil {
+		return nil, err
+	}
+	now := time.Now().UnixMilli()
+	appended := make([]Event, 0, len(inputs))
+	for _, in := range inputs {
+		ts := in.Time
+		if ts == 0 {
+			ts = now
+		}
+		dataBytes, err := json.Marshal(in.Data)
+		if err != nil {
+			return nil, err
+		}
+		if len(dataBytes) == 0 || string(dataBytes) == "null" {
+			dataBytes = []byte("{}")
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO event (session_id, seq, type, time, payload_json) VALUES (?, ?, ?, ?, ?)`,
+			sessionID, nextSeq, in.Type, ts, string(dataBytes),
+		); err != nil {
+			return nil, err
+		}
+		appended = append(appended, Event{
+			Seq:  nextSeq,
+			Time: ts,
+			Type: in.Type,
+			Data: json.RawMessage(dataBytes),
+		})
+		nextSeq++
+	}
+	if _, err := tx.Exec(`UPDATE session SET updated_at = ? WHERE id = ?`, now, sessionID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	for _, ev := range appended {
+		s.emit(sessionID, ev)
+	}
+	return appended, nil
+}
+
+func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
+	rows, err := s.db.Query(
+		`SELECT seq, time, type, payload_json FROM event WHERE session_id = ? AND seq > ? ORDER BY seq ASC`,
+		sessionID, afterSeq,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Event{}
+	for rows.Next() {
+		var ev Event
+		var payload string
+		if err := rows.Scan(&ev.Seq, &ev.Time, &ev.Type, &payload); err != nil {
+			return nil, err
+		}
+		ev.Data = json.RawMessage(payload)
+		out = append(out, ev)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, content any) (InputRecord, bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return InputRecord{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Verify session exists and check idempotency key atomically inside tx.
+	var exists int
+	if err := tx.QueryRow(`SELECT 1 FROM session WHERE id = ?`, sessionID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return InputRecord{}, false, ErrSessionNotFound
+		}
+		return InputRecord{}, false, err
+	}
+	if delivery == "" {
+		delivery = "steer"
+	}
+	if kind == "" {
+		kind = "prompt"
+	}
+	if idempotencyKey == "" {
+		idempotencyKey = randomID("idem")
+	}
+	contentBytes, err := json.Marshal(content)
+	if err != nil {
+		return InputRecord{}, false, err
+	}
+	var existing InputRecord
+	var existingContent string
+	var admSeq, promSeq sql.NullInt64
+	var reason sql.NullString
+	err = tx.QueryRow(
+		`SELECT input_id, session_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq, promoted_seq, reason FROM input WHERE session_id = ? AND idempotency_key = ?`,
+		sessionID, idempotencyKey,
+	).Scan(&existing.InputID, &existing.SessionID, &existing.Delivery, &existing.Kind, &existing.IdempotencyKey, &existingContent, &existing.Status, &existing.AdmittedAt, &admSeq, &promSeq, &reason)
+	if err == nil {
+		existing.Content = json.RawMessage(existingContent)
+		if admSeq.Valid {
+			v := int(admSeq.Int64)
+			existing.AdmittedSeq = &v
+		}
+		if promSeq.Valid {
+			v := int(promSeq.Int64)
+			existing.PromotedSeq = &v
+		}
+		if reason.Valid {
+			v := reason.String
+			existing.Reason = &v
+		}
+		return existing, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return InputRecord{}, false, err
+	}
+
+	var seq int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq) + 1, 0) FROM event WHERE session_id = ?`, sessionID).Scan(&seq); err != nil {
+		return InputRecord{}, false, err
+	}
+	inputID := randomID("inp")
+	now := time.Now().UnixMilli()
+	evPayload, err := json.Marshal(map[string]any{
+		"inputId":  inputID,
+		"delivery": delivery,
+		"kind":     kind,
+		"content":  content,
+	})
+	if err != nil {
+		return InputRecord{}, false, err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO event (session_id, seq, type, time, payload_json) VALUES (?, ?, 'input/admitted', ?, ?)`,
+		sessionID, seq, now, string(evPayload),
+	); err != nil {
+		return InputRecord{}, false, err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO input (session_id, input_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq) VALUES (?, ?, ?, ?, ?, ?, 'admitted', ?, ?)`,
+		sessionID, inputID, delivery, kind, idempotencyKey, string(contentBytes), now, seq,
+	); err != nil {
+		return InputRecord{}, false, err
+	}
+	if _, err := tx.Exec(`UPDATE session SET updated_at = ? WHERE id = ?`, now, sessionID); err != nil {
+		return InputRecord{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return InputRecord{}, false, err
+	}
+	s.emit(sessionID, Event{
+		Seq:  seq,
+		Time: now,
+		Type: "input/admitted",
+		Data: json.RawMessage(evPayload),
+	})
+	return InputRecord{
+		InputID:        inputID,
+		SessionID:      sessionID,
+		Delivery:       delivery,
+		Kind:           kind,
+		IdempotencyKey: idempotencyKey,
+		Content:        json.RawMessage(contentBytes),
+		Status:         "admitted",
+		AdmittedAt:     now,
+		AdmittedSeq:    &seq,
+	}, false, nil
+}
+
+func (s *Store) ListInputs(sessionID, status string) ([]InputRecord, error) {
+	q := `SELECT input_id, session_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq, promoted_seq, reason FROM input WHERE session_id = ?`
+	args := []any{sessionID}
+	if status != "" {
+		q += ` AND status = ?`
+		args = append(args, status)
+	}
+	q += ` ORDER BY admitted_at ASC`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []InputRecord{}
+	for rows.Next() {
+		var r InputRecord
+		var content string
+		var admSeq, promSeq sql.NullInt64
+		var reason sql.NullString
+		if err := rows.Scan(&r.InputID, &r.SessionID, &r.Delivery, &r.Kind, &r.IdempotencyKey, &content, &r.Status, &r.AdmittedAt, &admSeq, &promSeq, &reason); err != nil {
+			return nil, err
+		}
+		r.Content = json.RawMessage(content)
+		if admSeq.Valid {
+			v := int(admSeq.Int64)
+			r.AdmittedSeq = &v
+		}
+		if promSeq.Valid {
+			v := int(promSeq.Int64)
+			r.PromotedSeq = &v
+		}
+		if reason.Valid {
+			v := reason.String
+			r.Reason = &v
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CancelInput(sessionID, inputID, reason string) (bool, error) {
+	res, err := s.db.Exec(
+		`UPDATE input SET status = 'cancelled', reason = ? WHERE session_id = ? AND input_id = ? AND status = 'admitted'`,
+		reason, sessionID, inputID,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}

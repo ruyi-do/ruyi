@@ -1,0 +1,74 @@
+package eventstore
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestEventStoreAppendOnlyTriggersInboxAndReopen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "sessions.db")
+	s, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+
+	ses, err := s.OpenSession("ses_go", []string{"/tmp"}, "real")
+	if err != nil || ses.SessionID != "ses_go" {
+		t.Fatalf("OpenSession failed: %+v err=%v", ses, err)
+	}
+
+	var notified []int
+	unsub := s.OnEvent(func(_ string, ev Event) {
+		notified = append(notified, ev.Seq)
+	})
+	evs, err := s.Append("ses_go", []EventInput{
+		{Type: "turn/start", Data: map[string]any{"turn": 1}},
+		{Type: "turn/end", Data: map[string]any{"turn": 1, "reason": "completed"}},
+	})
+	unsub()
+	if err != nil || len(evs) != 2 || evs[0].Seq != 0 || evs[1].Seq != 1 || len(notified) != 2 {
+		t.Fatalf("Append failed: evs=%+v notified=%v err=%v", evs, notified, err)
+	}
+
+	// Verify append-only SQLite triggers reject UPDATE and DELETE directly.
+	if _, err := s.DB().Exec(`UPDATE event SET type = 'tampered' WHERE session_id = 'ses_go' AND seq = 0`); err == nil || !strings.Contains(err.Error(), "append-only") {
+		t.Fatalf("expected append-only UPDATE abort, got %v", err)
+	}
+	if _, err := s.DB().Exec(`DELETE FROM event WHERE session_id = 'ses_go' AND seq = 0`); err == nil || !strings.Contains(err.Error(), "append-only") {
+		t.Fatalf("expected append-only DELETE abort, got %v", err)
+	}
+
+	// Verify durable idempotent Inbox admission.
+	in1, dup1, err := s.AdmitInput("ses_go", "steer", "prompt", "idem_1", map[string]string{"text": "hi"})
+	if err != nil || dup1 || in1.Status != "admitted" {
+		t.Fatalf("AdmitInput 1 failed: %+v dup=%v err=%v", in1, dup1, err)
+	}
+	in2, dup2, err := s.AdmitInput("ses_go", "steer", "prompt", "idem_1", map[string]string{"text": "hi"})
+	if err != nil || !dup2 || in2.InputID != in1.InputID {
+		t.Fatalf("expected duplicate hit, got %+v dup=%v err=%v", in2, dup2, err)
+	}
+	if ok, err := s.CancelInput("ses_go", in1.InputID, "test"); err != nil || !ok {
+		t.Fatalf("CancelInput failed: ok=%v err=%v", ok, err)
+	}
+
+	if err := s.ArchiveSession("ses_go", true); err != nil {
+		t.Fatalf("ArchiveSession failed: %v", err)
+	}
+	active, _ := s.ListSessions(false)
+	if len(active) != 0 {
+		t.Fatalf("expected archived session hidden, got %+v", active)
+	}
+	_ = s.Close()
+
+	// Reopen and confirm durability.
+	s2, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Reopen failed: %v", err)
+	}
+	defer s2.Close()
+	all, err := s2.ReadAfter("ses_go", -1)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("expected 3 durable events after reopen, got %d err=%v", len(all), err)
+	}
+}

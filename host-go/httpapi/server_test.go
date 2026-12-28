@@ -1,12 +1,16 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 )
 
@@ -62,5 +66,54 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 	srv.ServeHTTP(w, req)
 	if w.Code != http.StatusOK || w.Body.String() != "artifact-bytes" {
 		t.Fatalf("blob fetch failed: code=%d body=%q", w.Code, w.Body.String())
+	}
+}
+
+func TestServerSessionsPromptAndSSEWithSQLite(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+
+	// Create session.
+	req := httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewBufferString(`{"sessionId":"ses_sse"}`))
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create session failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Admit prompt (idempotent).
+	req = httptest.NewRequest(http.MethodPost, "/sessions/ses_sse/prompt", bytes.NewBufferString(`{"text":"hello go host","idempotencyKey":"k1"}`))
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"duplicate":false`) {
+		t.Fatalf("prompt failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Stream replays admitted event over SSE and closes on context cancel.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	req = httptest.NewRequest(http.MethodGet, "/sessions/ses_sse/stream?after=-1", nil).WithContext(ctx)
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "input/admitted") {
+		t.Fatalf("SSE stream missing event: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Archive session hides it from default list.
+	req = httptest.NewRequest(http.MethodPost, "/sessions/ses_sse/archive", bytes.NewBufferString(`{"archived":true}`))
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("archive failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions", nil))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "ses_sse") {
+		t.Fatalf("archived session should be hidden: body=%s", w.Body.String())
 	}
 }
