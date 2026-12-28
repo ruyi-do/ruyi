@@ -387,6 +387,7 @@ export class EventStore {
           row.surface_op_json,
           row.source_event_seqs_json,
         );
+        this.indexBlobRefs(childId, next, JSON.parse(row.payload_json) as unknown, row.payload_json);
         next += 1;
       }
       const endSeedSeq = next;
@@ -530,33 +531,18 @@ export class EventStore {
     return Number(row.max_seq) + 1;
   }
 
-  private insertEventRow(
-    insert: ReturnType<DatabaseSync['prepare']>,
-    sessionId: SessionId,
-    seq: number,
-    input: EventInput,
-    time: number,
-  ): SessionEvent {
-    insert.run(
-      sessionId,
-      seq,
-      input.type,
-      time,
-      JSON.stringify(input.data),
-      input.ignorable === true ? 1 : 0,
-      input.surfaceOp === undefined ? null : JSON.stringify(input.surfaceOp),
-      input.sourceEventSeqs === undefined ? null : JSON.stringify(input.sourceEventSeqs),
-    );
-    const data = input.data as unknown as Record<string, unknown>;
+  private indexBlobRefs(sessionId: SessionId, seq: number, rawData: unknown, serialized: string): void {
     const explicitRefs = new Set<string>();
-    const hex64 = /^[a-f0-9]{64}$/;
-    if (typeof data['resultRef'] === 'string' && hex64.test(data['resultRef'])) {
-      explicitRefs.add(data['resultRef']);
+    if (typeof rawData === 'object' && rawData !== null && !Array.isArray(rawData)) {
+      const data = rawData as Record<string, unknown>;
+      const hex64 = /^[a-f0-9]{64}$/;
+      if (typeof data['resultRef'] === 'string' && hex64.test(data['resultRef'])) {
+        explicitRefs.add(data['resultRef']);
+      }
+      if (typeof data['outputBlob'] === 'string' && hex64.test(data['outputBlob'])) {
+        explicitRefs.add(data['outputBlob']);
+      }
     }
-    if (typeof data['outputBlob'] === 'string' && hex64.test(data['outputBlob'])) {
-      explicitRefs.add(data['outputBlob']);
-    }
-    const serialized = JSON.stringify(input.data);
     for (const match of serialized.matchAll(/blob:([a-f0-9]{64})/g)) {
       if (match[1]) explicitRefs.add(match[1]);
     }
@@ -568,6 +554,27 @@ export class EventStore {
         insertRef.run(hash, sessionId, seq);
       }
     }
+  }
+
+  private insertEventRow(
+    insert: ReturnType<DatabaseSync['prepare']>,
+    sessionId: SessionId,
+    seq: number,
+    input: EventInput,
+    time: number,
+  ): SessionEvent {
+    const serialized = JSON.stringify(input.data);
+    insert.run(
+      sessionId,
+      seq,
+      input.type,
+      time,
+      serialized,
+      input.ignorable === true ? 1 : 0,
+      input.surfaceOp === undefined ? null : JSON.stringify(input.surfaceOp),
+      input.sourceEventSeqs === undefined ? null : JSON.stringify(input.sourceEventSeqs),
+    );
+    this.indexBlobRefs(sessionId, seq, input.data, serialized);
     const base: Record<string, unknown> = { seq, time, type: input.type, data: input.data };
     if (input.ignorable === true) base.ignorable = true;
     if (input.surfaceOp !== undefined) {

@@ -133,3 +133,28 @@ test('POST /sessions/:id/mode records a promoted control inbox input', async () 
     store.close();
   }
 });
+
+test('forkSession copies blob_ref rows so GC preserves blobs after parent deletion', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-fork-blob-'));
+  const store = new EventStore(':memory:');
+  const blobs = new BlobStore({ rootDir: dir, gracePeriodMs: 0, now: () => 5000 });
+  try {
+    const parent = 'ses_fb_parent' as SessionId;
+    const child = 'ses_fb_child' as SessionId;
+    store.openSession(parent, [dir]);
+    const shared = blobs.putWithStore(store, 'shared-fork-blob', 'spill', { createdAt: 100 });
+    store.append(parent, [
+      { type: 'effect/outcome', data: { effectId: 'eff_fb' as never, status: 'ok', resultRef: shared.hash } },
+    ]);
+    store.forkSession(parent, child);
+    assert.equal(store.deleteSession(parent), true);
+
+    const gc = blobs.collectGarbage(store, { gracePeriodMs: 0, now: 5000 });
+    assert.equal(gc.keptReferenced, 1);
+    assert.deepEqual(gc.deleted, []);
+    assert.equal(blobs.has(shared.hash), true);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
