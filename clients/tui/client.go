@@ -53,6 +53,19 @@ type SessionEvent struct {
 	Data json.RawMessage `json:"data"`
 }
 
+// ProviderSummary mirrors GET /providers items (secrets are never exposed).
+type ProviderSummary struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	BaseURL      string   `json:"baseUrl"`
+	Env          []string `json:"env"`
+	Configured   bool     `json:"configured"`
+	AuthSource   string   `json:"authSource"`
+	AuthOptional bool     `json:"authOptional"`
+	ModelCount   int      `json:"modelCount"`
+	Source       string   `json:"source"`
+}
+
 // ModelSummary mirrors GET /models items.
 type ModelSummary struct {
 	ID           string `json:"id"`
@@ -165,19 +178,97 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, out 
 	return nil
 }
 
-func (c *Client) ListModels(ctx context.Context) (string, []ModelSummary, error) {
+func (c *Client) GetHealth(ctx context.Context) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := c.doJSON(ctx, http.MethodGet, "/health", nil, &raw)
+	return raw, err
+}
+
+func (c *Client) ListProviders(ctx context.Context) (string, []ProviderSummary, error) {
+	var resp struct {
+		DefaultModel string            `json:"defaultModel"`
+		Providers    []ProviderSummary `json:"providers"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/providers", nil, &resp)
+	return resp.DefaultModel, resp.Providers, err
+}
+
+func (c *Client) ListModelsFiltered(ctx context.Context, providerID string) (string, []ModelSummary, error) {
+	path := "/models"
+	if providerID != "" {
+		path += "?provider=" + url.QueryEscape(providerID)
+	}
 	var resp struct {
 		DefaultModel string         `json:"defaultModel"`
 		Models       []ModelSummary `json:"models"`
 	}
-	err := c.doJSON(ctx, http.MethodGet, "/models", nil, &resp)
+	err := c.doJSON(ctx, http.MethodGet, path, nil, &resp)
 	return resp.DefaultModel, resp.Models, err
+}
+
+func (c *Client) GetRaw(ctx context.Context, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d %s: %s", resp.StatusCode, path, strings.TrimSpace(string(data)))
+	}
+	return data, nil
+}
+
+func (c *Client) ListModels(ctx context.Context) (string, []ModelSummary, error) {
+	return c.ListModelsFiltered(ctx, "")
 }
 
 func (c *Client) SetModel(ctx context.Context, sessionID, modelRef string) error {
 	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/mode", map[string]any{
 		"route": modelRef,
 	}, nil)
+}
+
+func (c *Client) GetEventsAfter(ctx context.Context, sessionID string, after int) ([]SessionEvent, error) {
+	var resp struct {
+		Events []SessionEvent `json:"events"`
+	}
+	path := fmt.Sprintf("/sessions/%s/events?after=%d", url.PathEscape(sessionID), after)
+	err := c.doJSON(ctx, http.MethodGet, path, nil, &resp)
+	return resp.Events, err
+}
+
+func (c *Client) GetJob(ctx context.Context, sessionID, jobID string) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := c.doJSON(ctx, http.MethodGet, "/sessions/"+url.PathEscape(sessionID)+"/jobs/"+url.PathEscape(jobID), nil, &raw)
+	return raw, err
+}
+
+func (c *Client) GetSession(ctx context.Context, sessionID string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/sessions/"+url.PathEscape(sessionID), nil)
+	if err != nil {
+		return 0, err
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode, nil
 }
 
 func (c *Client) ListSessions(ctx context.Context) ([]SessionSummary, error) {

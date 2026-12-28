@@ -3,75 +3,32 @@ package main
 import (
 	"bufio"
 	"context"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 )
 
-const tuiVersion = "0.1.1"
-
 func main() {
-	defaultURL := os.Getenv("RUYI_HOST_URL")
-	if defaultURL == "" {
-		defaultURL = "http://127.0.0.1:8787"
-	}
-	hostURL := flag.String("url", defaultURL, "Ruyi host HTTP URL (env: RUYI_HOST_URL)")
-	token := flag.String("token", os.Getenv("RUYI_CLIENT_TOKEN"), "Optional Bearer client token (env: RUYI_CLIENT_TOKEN)")
-	sessionID := flag.String("session", "", "Existing session ID (empty creates a new session)")
-	mode := flag.String("mode", "", "Initial preset: build or plan")
-	showVersion := flag.Bool("version", false, "Print version and exit")
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "ruyi-tui %s - Interactive terminal UI for Ruyi\n\n", tuiVersion)
-		fmt.Fprintf(os.Stderr, "Usage:\n  ruyi-tui [options]\n\nOptions:\n")
-		flag.PrintDefaults()
-		fmt.Fprintf(os.Stderr, "\nInteractive commands:\n")
-		fmt.Fprintf(os.Stderr, "  /help               Toggle inline command help\n")
-		fmt.Fprintf(os.Stderr, "  /mode <build|plan>  Switch or toggle build | plan preset\n")
-		fmt.Fprintf(os.Stderr, "  /models             Toggle available provider/model list\n")
-		fmt.Fprintf(os.Stderr, "  /model <id>         Switch session model route (provider/model)\n")
-		fmt.Fprintf(os.Stderr, "  /queue <text>       Queue a prompt for the next turn boundary\n")
-		fmt.Fprintf(os.Stderr, "  /sessions           Toggle session list\n")
-		fmt.Fprintf(os.Stderr, "  /switch <sessionId> Attach to another session\n")
-		fmt.Fprintf(os.Stderr, "  /fork [childId]     Fork current session\n")
-		fmt.Fprintf(os.Stderr, "  /compact            Compact conversation context\n")
-		fmt.Fprintf(os.Stderr, "  /interrupt          Cancel pending admitted inputs\n")
-		fmt.Fprintf(os.Stderr, "  /answer <text>      Answer the active pending question\n")
-		fmt.Fprintf(os.Stderr, "  /jobs               Toggle background jobs panel\n")
-		fmt.Fprintf(os.Stderr, "  /output <jobId>     Inspect job stdout/stderr output\n")
-		fmt.Fprintf(os.Stderr, "  /input <jid> <text> Send stdin line to an interactive PTY job\n")
-		fmt.Fprintf(os.Stderr, "  /kill <jobId>       Terminate a running background job\n")
-		fmt.Fprintf(os.Stderr, "  /rules              Toggle saved permission rules\n")
-		fmt.Fprintf(os.Stderr, "  /unrule <ruleId>    Remove a saved permission rule\n")
-		fmt.Fprintf(os.Stderr, "  /undo / /redo / /commit-revert   Manage snapshot reverts\n")
-		fmt.Fprintf(os.Stderr, "  /clear / /quit      Clear local view or exit\n")
-		fmt.Fprintf(os.Stderr, "\nKeys:\n")
-		fmt.Fprintf(os.Stderr, "  o / a / r           Approve once / allow always (save rule) / reject\n")
-		fmt.Fprintf(os.Stderr, "  Ctrl+P / Ctrl+J / Ctrl+R / Ctrl+Z / Ctrl+Y / Ctrl+X / Ctrl+C\n")
-	}
-	flag.Parse()
-	if *showVersion {
-		fmt.Println(tuiVersion)
-		return
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	os.Exit(dispatchCLI(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
 
-	client := NewClient(*hostURL)
-	client.Token = *token
-	sid := *sessionID
+func runTUI(ctx context.Context, hostURL, token, sessionID, mode string) int {
+	client := NewClient(hostURL)
+	client.Token = token
+	sid := sessionID
 	if sid == "" {
 		created, err := client.CreateSession(ctx, "")
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "failed to create session: %v\n", err)
-			os.Exit(1)
+			return 1
 		}
 		sid = created
 	}
-	if *mode == "build" || *mode == "plan" {
-		if err := client.SetMode(ctx, sid, *mode); err != nil {
+	if mode == "build" || mode == "plan" {
+		if err := client.SetMode(ctx, sid, mode); err != nil {
 			fmt.Fprintf(os.Stderr, "failed to set mode: %v\n", err)
 		}
 	}
@@ -135,7 +92,7 @@ func main() {
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return 0
 		case msg := <-msgs:
 			var actions []Action
 			model, actions = Update(model, msg)
@@ -232,7 +189,7 @@ func main() {
 						model.Notice = "revert committed"
 					}
 				case "quit":
-					return
+					return 0
 				}
 				if err != nil {
 					model.Notice = err.Error()

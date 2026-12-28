@@ -20,10 +20,11 @@ ARCHIVE="$DIST/ruyi-${VERSION}-${PLATFORM}.tar.gz"
 rm -rf "$STAGE" "$ARCHIVE"
 mkdir -p "$STAGE/bin"
 
-echo "Building Go TUI for ${GOOS_VAL}/${GOARCH_VAL}..."
+echo "Building unified Go CLI+TUI binary for ${GOOS_VAL}/${GOARCH_VAL}..."
 (
   cd "$ROOT/clients/tui"
-  CGO_ENABLED=0 GOOS="$GOOS_VAL" GOARCH="$GOARCH_VAL" go build -trimpath -o "$STAGE/bin/ruyi-tui" .
+  CGO_ENABLED=0 GOOS="$GOOS_VAL" GOARCH="$GOARCH_VAL" go build -trimpath -o "$STAGE/bin/ruyi" .
+  cp "$STAGE/bin/ruyi" "$STAGE/bin/ruyi-tui"
 )
 
 if [ -x "$ROOT/.probe-out/ruyi_kernel" ] && [ "$GOOS_VAL" = "$(go env GOOS)" ] && [ "$GOARCH_VAL" = "$(go env GOARCH)" ]; then
