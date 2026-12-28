@@ -10,7 +10,7 @@
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
   4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 64 host-go + 18 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 69 host-go + 18 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -23,9 +23,9 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-136] [L2]` `clients/web-ide/index.html` | Undo/Redo uses nonexistent `snapshot.seq` so stage/cancel revert always 400 | send `snapshotId` + targetSeq/0 and track staged revert; syntax/contract check | 中
 
 ## Done
+- `[EV-136]` `clients/web-ide/index.html` | headless browser contract test PASS (stage snapshotId / commit / cancel) | round-5-of-5
 - `[EV-135]` `host-go/ehabi/{recovery.go,phase1_test.go}` | ehabi race tests PASS | round-4-of-5
 - `[EV-134]` `host-go/httpapi/{otel.go,server.go,server_test.go}` | httpapi race tests PASS | round-3-of-5
 - `[EV-133]` `host-go/ehabi/{server.go,server_test.go}` | ehabi race tests PASS | round-2-of-5

@@ -33,6 +33,7 @@
     <select id="modeSelect"><option value="build">build</option><option value="plan">plan</option></select>
     <button id="undoBtn">Undo</button>
     <button id="redoBtn">Redo</button>
+    <button id="commitRevertBtn">Commit Revert</button>
     <button id="jobsBtn">Jobs</button>
     <span class="spacer"></span>
     <span id="status" class="status">disconnected</span>
@@ -234,6 +235,8 @@
         addCard(`#${event.seq} ${event.type}`, JSON.stringify(event.data, null, 2), event.type === 'assistant/attempt' ? 'error' : '');
         if (event.type === 'approval/asked') pollApprovals().catch(() => {});
         if (event.type === 'question/asked') pollQuestions().catch(() => {});
+        if (event.type === 'revert/staged') stagedRevert = event.data.targetSeq ?? 0;
+        if (event.type === 'revert/committed' || event.type === 'revert/cancelled') stagedRevert = null;
         if (event.type === 'turn/end' || event.type === 'policy/set') refreshStatus().catch(() => {});
       });
       es.onerror = () => { $('status').textContent = `${activeSession} · reconnecting (after=${lastSeq})`; };
@@ -249,6 +252,7 @@
         $('sessionId').value = activeSession;
       }
       lastSeq = -1;
+      stagedRevert = null;
       $('timeline').innerHTML = '';
       connectStream();
       await refreshStatus();
@@ -275,24 +279,57 @@
     };
     $('undoBtn').onclick = async () => {
       if (!activeSession) return;
-      const snaps = await api(`/sessions/${encodeURIComponent(activeSession)}/snapshots`);
-      const pre = snaps.snapshots.filter((s) => s.phase === 'pre').at(-1);
-      if (!pre) return;
-      await api(`/sessions/${encodeURIComponent(activeSession)}/revert/stage`, {
-        method: 'POST',
-        body: JSON.stringify({ targetSeq: pre.seq }),
-      });
-      stagedRevert = pre.seq;
-      await refreshStatus();
+      try {
+        const snaps = await api(`/sessions/${encodeURIComponent(activeSession)}/snapshots`);
+        const pre = snaps.snapshots.filter((s) => s.phase === 'pre').at(-1);
+        if (!pre) {
+          addCard('revert', 'no pre-step snapshot available', 'error');
+          return;
+        }
+        const res = await api(`/sessions/${encodeURIComponent(activeSession)}/revert/stage`, {
+          method: 'POST',
+          body: JSON.stringify({ targetSeq: 0, snapshotId: pre.snapshotId }),
+        });
+        stagedRevert = res.revert?.targetSeq ?? 0;
+        addCard('revert staged', `snapshot ${pre.snapshotId} (targetSeq=${stagedRevert})`);
+        await refreshStatus();
+      } catch (err) {
+        addCard('error', err.message, 'error');
+      }
     };
     $('redoBtn').onclick = async () => {
-      if (!activeSession || stagedRevert === null) return;
-      await api(`/sessions/${encodeURIComponent(activeSession)}/revert/cancel`, {
-        method: 'POST',
-        body: JSON.stringify({ targetSeq: stagedRevert }),
-      });
-      stagedRevert = null;
-      await refreshStatus();
+      if (!activeSession || stagedRevert === null) {
+        addCard('revert', 'no staged revert to cancel', 'error');
+        return;
+      }
+      try {
+        await api(`/sessions/${encodeURIComponent(activeSession)}/revert/cancel`, {
+          method: 'POST',
+          body: JSON.stringify({ targetSeq: stagedRevert }),
+        });
+        addCard('revert cancelled', `targetSeq=${stagedRevert}`);
+        stagedRevert = null;
+        await refreshStatus();
+      } catch (err) {
+        addCard('error', err.message, 'error');
+      }
+    };
+    $('commitRevertBtn').onclick = async () => {
+      if (!activeSession || stagedRevert === null) {
+        addCard('revert', 'no staged revert to commit', 'error');
+        return;
+      }
+      try {
+        await api(`/sessions/${encodeURIComponent(activeSession)}/revert/commit`, {
+          method: 'POST',
+          body: JSON.stringify({ targetSeq: stagedRevert }),
+        });
+        addCard('revert committed', `targetSeq=${stagedRevert}`);
+        stagedRevert = null;
+        await refreshStatus();
+      } catch (err) {
+        addCard('error', err.message, 'error');
+      }
     };
     $('jobsBtn').onclick = () => showJobs().catch((err) => addCard('error', err.message, 'error'));
   </script>
