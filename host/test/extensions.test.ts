@@ -101,4 +101,11 @@ test('validateAttachment enforces adapter capability flags and MIME rules', () =
   );
   assert.equal(badMime.ok, false);
   assert.equal(badMime.code, 'INVALID_ATTACHMENT');
+
+  const badBase64 = validateAttachment(
+    { kind: 'image', mimeType: 'image/png', dataBase64: 'not!valid@@base64===' },
+    { images: true, pdf: false },
+  );
+  assert.equal(badBase64.ok, false);
+  assert.equal(badBase64.code, 'INVALID_ATTACHMENT');
 });

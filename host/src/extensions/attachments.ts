@@ -44,12 +44,11 @@ export function validateAttachment(
   if (input.kind === 'pdf' && input.mimeType !== 'application/pdf') {
     return { ok: false, code: 'INVALID_ATTACHMENT', message: `unsupported PDF MIME type: ${input.mimeType}` };
   }
-  let buf: Buffer;
-  try {
-    buf = Buffer.from(input.dataBase64, 'base64');
-  } catch {
+  const normalized = input.dataBase64.replace(/\s+/g, '');
+  if (normalized.length === 0 || normalized.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
     return { ok: false, code: 'INVALID_ATTACHMENT', message: 'attachment dataBase64 is invalid' };
   }
+  const buf = Buffer.from(normalized, 'base64');
   if (buf.length === 0) {
     return { ok: false, code: 'INVALID_ATTACHMENT', message: 'attachment is empty' };
   }
