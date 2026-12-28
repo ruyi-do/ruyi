@@ -27,8 +27,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -42,8 +40,8 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Run protocol and host tests
-        run: pnpm test
+      - name: Run protocol, host, and invariant tests
+        run: pnpm test && node --test tests/invariants/invariants.test.ts
 
   tui:
     name: Go TUI (${{ matrix.os }})
@@ -95,8 +93,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
