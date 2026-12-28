@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { ExtensionRegistry, FORBIDDEN_EXTENSION_KEYS } from '../src/extensions/registry.ts';
-import { applyWorkspacePatch } from '../src/extensions/patch.ts';
+import { applyWorkspacePatch, parseUnifiedPatch } from '../src/extensions/patch.ts';
 import { validateAttachment } from '../src/extensions/attachments.ts';
 
 test('ExtensionRegistry accepts valid policy-layer extensions', () => {
@@ -326,4 +326,34 @@ test('EHABI fs.patch gates patchEnabled, capability token, fresh read, dry-run, 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('parseUnifiedPatch tracks hunk counts, preserves ---/+++ lines inside hunks, and rejects truncated/empty hunks', () => {
+  const withRuleLines = [
+    '--- a/doc.md',
+    '+++ b/doc.md',
+    '@@ -1,2 +1,2 @@',
+    '--- old',
+    '+++ new',
+    ' keep',
+  ].join('\n');
+  const parsed = parseUnifiedPatch(withRuleLines);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0]!.hunks.length, 1);
+  assert.deepEqual(parsed[0]!.hunks[0]!.oldLines, ['-- old', 'keep']);
+  assert.deepEqual(parsed[0]!.hunks[0]!.newLines, ['++ new', 'keep']);
+
+  const truncated = [
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -1,3 +1,3 @@',
+    ' only-one',
+  ].join('\n');
+  assert.throws(() => parseUnifiedPatch(truncated), /truncated/i);
+
+  const emptyHunks = [
+    '--- a/a.txt',
+    '+++ b/a.txt',
+  ].join('\n');
+  assert.throws(() => parseUnifiedPatch(emptyHunks), /no hunks/i);
 });

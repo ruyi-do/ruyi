@@ -29,13 +29,52 @@ export function parseUnifiedPatch(patchText: string): ParsedFilePatch[] {
   const files: ParsedFilePatch[] = [];
   let current: ParsedFilePatch | null = null;
   let currentHunk: PatchHunk | null = null;
+  let oldRemaining = 0;
+  let newRemaining = 0;
+
+  const finishHunk = (): void => {
+    if (currentHunk !== null && (oldRemaining > 0 || newRemaining > 0)) {
+      throw new Error(
+        `truncated hunk at line ${currentHunk.oldStart}: remaining old=${oldRemaining} new=${newRemaining}`,
+      );
+    }
+    currentHunk = null;
+    oldRemaining = 0;
+    newRemaining = 0;
+  };
 
   for (const line of lines) {
+    if (currentHunk !== null && (oldRemaining > 0 || newRemaining > 0)) {
+      if (line.startsWith('\\ ')) continue;
+      if (line.startsWith(' ')) {
+        const text = line.slice(1);
+        currentHunk.oldLines.push(text);
+        currentHunk.newLines.push(text);
+        oldRemaining -= 1;
+        newRemaining -= 1;
+      } else if (line.startsWith('-')) {
+        currentHunk.oldLines.push(line.slice(1));
+        oldRemaining -= 1;
+      } else if (line.startsWith('+')) {
+        currentHunk.newLines.push(line.slice(1));
+        newRemaining -= 1;
+      } else {
+        throw new Error(`unexpected line inside hunk: ${JSON.stringify(line)}`);
+      }
+      if (oldRemaining < 0 || newRemaining < 0) {
+        throw new Error(`hunk exceeds declared line count at line ${currentHunk.oldStart}`);
+      }
+      if (oldRemaining === 0 && newRemaining === 0) {
+        finishHunk();
+      }
+      continue;
+    }
     if (line.startsWith('--- ')) {
-      currentHunk = null;
+      finishHunk();
       continue;
     }
     if (line.startsWith('+++ ')) {
+      finishHunk();
       const withoutTimestamp = line.slice(4).split('\t')[0] ?? '';
       const rawPath = withoutTimestamp.trim().replace(/^b\//, '');
       if (rawPath.length === 0 || rawPath === '/dev/null') {
@@ -43,30 +82,31 @@ export function parseUnifiedPatch(patchText: string): ParsedFilePatch[] {
       }
       current = { path: rawPath, hunks: [] };
       files.push(current);
-      currentHunk = null;
       continue;
     }
     if (line.startsWith('@@ ')) {
+      finishHunk();
       if (current === null) throw new Error('hunk header before file header');
-      const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (match === null) throw new Error(`malformed hunk header: ${line}`);
+      oldRemaining = match[2] !== undefined ? Number(match[2]) : 1;
+      newRemaining = match[4] !== undefined ? Number(match[4]) : 1;
       currentHunk = {
         oldStart: Number(match[1]),
         oldLines: [],
         newLines: [],
       };
       current.hunks.push(currentHunk);
+      if (oldRemaining === 0 && newRemaining === 0) {
+        finishHunk();
+      }
       continue;
     }
-    if (currentHunk === null) continue;
-    if (line.startsWith(' ')) {
-      const text = line.slice(1);
-      currentHunk.oldLines.push(text);
-      currentHunk.newLines.push(text);
-    } else if (line.startsWith('-')) {
-      currentHunk.oldLines.push(line.slice(1));
-    } else if (line.startsWith('+')) {
-      currentHunk.newLines.push(line.slice(1));
+  }
+  finishHunk();
+  for (const file of files) {
+    if (file.hunks.length === 0) {
+      throw new Error(`file patch for ${file.path} has no hunks`);
     }
   }
   return files;
