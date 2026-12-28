@@ -1,5 +1,5 @@
 {
-  "name": "@ruyi-do/ruyi",
+  "name": "@ruyido/ruyi",
   "version": "0.1.0",
   "description": "Event-sourced coding agent host, EHABI protocol, and headless CLI (Node >= 24)",
   "type": "module",
@@ -13,7 +13,7 @@
     "url": "https://github.com/ruyi-do/ruyi/issues"
   },
   "bin": {
-    "ruyi": "./dist/clients/cli/ruyi.js"
+    "ruyi": "dist/clients/cli/ruyi.js"
   },
   "exports": {
     ".": {
