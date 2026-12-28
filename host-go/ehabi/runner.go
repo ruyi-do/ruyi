@@ -58,20 +58,6 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 
 	runCtx, cancelRun := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	isBlockingMethod := func(raw []byte) bool {
-		var m struct {
-			Method string `json:"method"`
-		}
-		if json.Unmarshal(raw, &m) != nil {
-			return false
-		}
-		switch m.Method {
-		case "permission.ask", "question.ask", "llm.call", "inbox.claim", "shell.exec":
-			return true
-		default:
-			return false
-		}
-	}
 
 	dec := framing.NewNdjsonDecoder(framing.DefaultMaxFrameBytes)
 	buf := make([]byte, 32*1024)
@@ -89,12 +75,12 @@ readLoop:
 				return KernelRunResult{ExitCode: -1, Stderr: stderrBuf.String()}, fmt.Errorf("frame decode error: %w", dErr)
 			}
 			for _, raw := range msgs {
-				if isBlockingMethod(raw) {
+				if isBlockingEhabiMethod(raw) {
 					msg := append([]byte(nil), raw...)
 					wg.Add(1)
 					go func() {
 						defer wg.Done()
-						if resp := srv.Handle(runCtx, msg); resp != nil {
+						if resp := handleEhabiSafely(runCtx, srv, msg); resp != nil {
 							if wErr := writeFrame(resp); wErr != nil {
 								cancelRun()
 							}
@@ -102,7 +88,7 @@ readLoop:
 					}()
 					continue
 				}
-				if resp := srv.Handle(runCtx, raw); resp != nil {
+				if resp := handleEhabiSafely(runCtx, srv, raw); resp != nil {
 					if wErr := writeFrame(resp); wErr != nil {
 						writeFailed = true
 						cancelRun()
@@ -134,4 +120,42 @@ readLoop:
 		}
 	}
 	return KernelRunResult{ExitCode: code, Stderr: stderrBuf.String()}, nil
+}
+
+// isBlockingEhabiMethod lists effect/streaming methods that must run concurrently so a
+// slow effect never stalls log.append or other kernel requests.
+func isBlockingEhabiMethod(raw []byte) bool {
+	var m struct {
+		Method string `json:"method"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	switch m.Method {
+	case "permission.ask", "question.ask", "llm.call", "compact.summarize", "inbox.claim",
+		"shell.exec", "fs.read", "fs.write", "fs.edit", "fs.patch",
+		"lsp.query", "mcp.call", "snapshot.create", "snapshot.restore":
+		return true
+	default:
+		return false
+	}
+}
+
+// handleEhabiSafely isolates handler panics into JSON-RPC errors so one bad request cannot crash the host.
+func handleEhabiSafely(ctx context.Context, srv *Server, raw []byte) (resp *rpcResponse) {
+	defer func() {
+		if recover() == nil {
+			return
+		}
+		var env struct {
+			ID json.RawMessage `json:"id"`
+		}
+		_ = json.Unmarshal(raw, &env)
+		if len(env.ID) == 0 {
+			resp = nil
+			return
+		}
+		resp = errResp(env.ID, -32603, "internal server error", map[string]string{"code": "INTERNAL_ERROR"})
+	}()
+	return srv.Handle(ctx, raw)
 }

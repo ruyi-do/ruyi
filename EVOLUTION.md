@@ -10,7 +10,7 @@
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
   4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 60 host-go + 17 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 62 host-go + 17 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -23,7 +23,6 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-125] [L2]` `host-go/ehabi/runner.go` | only 5 methods run concurrently; mcp.call/lsp.query block kernel loop; handler panics crash host | expand blocking set + recover per request; tests | 中
 - `[EV-126] [L2]` `clients/web-ide/client.ts` | SDK calls missing `/history` and `/jobs/{id}` routes, wrong fork/job shapes, multiline SSE bug | align SDK with Go host + add TS tests | 高
 - `[EV-127] [L2]` `host-go/httpapi/server.go` | job output accepts invalid offset/limit silently; `handleCreateSession` ignores StartSession errors | validate query params, surface kernel start failure; tests | 中
 - `[EV-128] [L6]` `clients/tui/cli.go`, `client.go` | headless/CLI lacks approvals/questions/revert/snapshot commands (ask mode hangs) | add CLI commands matching existing routes + tests | 高
@@ -31,6 +30,7 @@
 - `[EV-130] [L6]` `host-go/ehabi`, `kernel` | `/model <provider/model>` route policy not honored end-to-end | decide route contract (host fold + kernel model selection) or return clear unsupported error; tests | 高
 
 ## Done
+- `[EV-125]` `host-go/ehabi/runner.go`, `runner_test.go` | ehabi race tests PASS | round-24
 - `[EV-123/124]` `host-go/httpapi/server.go`, `snapshot/shadow_git.go`, `eventstore/store.go`, `cmd/ruyi-host/main.go` + test | httpapi+snapshot+eventstore race tests PASS | round-23
 - `[EV-122]` `host-go/ehabi/recovery.go`, `phase1_test.go` | ehabi race tests PASS | round-22
 - `[EV-121]` `host-go/jobs/jobs.go`, `eventstore/store.go`, `ehabi/job_hooks.go`, `httpapi/server.go` + tests | host-go race tests PASS | round-21
