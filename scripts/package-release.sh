@@ -37,19 +37,14 @@ if [ -x "$ROOT/.probe-out/ruyi_kernel" ] && [ "$GOOS_VAL" = "$(go env GOOS)" ] &
   cp "$ROOT/.probe-out/ruyi_kernel" "$STAGE/bin/ruyi_kernel"
 fi
 
-mkdir -p "$STAGE/protocol" "$STAGE/host" "$STAGE/clients/cli" "$STAGE/clients/web-ide"
+mkdir -p "$STAGE/protocol" "$STAGE/clients/web-ide"
 cp -R "$ROOT/protocol/src" "$STAGE/protocol/src"
 cp "$ROOT/protocol/package.json" "$ROOT/protocol/tsconfig.json" "$STAGE/protocol/"
 cp -R "$ROOT/protocol/deepseek" "$ROOT/protocol/rules" "$ROOT/protocol/events" "$STAGE/protocol/"
 
-cp -R "$ROOT/host/src" "$STAGE/host/src"
-cp "$ROOT/host/package.json" "$ROOT/host/tsconfig.json" "$STAGE/host/"
-
-cp "$ROOT/clients/package.json" "$STAGE/clients/package.json"
-cp "$ROOT/clients/cli/ruyi.ts" "$ROOT/clients/cli/README.md" "$STAGE/clients/cli/"
 cp "$ROOT/clients/web-ide/client.ts" "$ROOT/clients/web-ide/index.html" "$ROOT/clients/web-ide/README.md" "$STAGE/clients/web-ide/"
 
-cp "$ROOT/package.json" "$ROOT/pnpm-lock.yaml" "$ROOT/pnpm-workspace.yaml" "$ROOT/tsconfig.base.json" "$ROOT/README.md" "$ROOT/LICENSE" "$STAGE/"
+cp "$ROOT/README.md" "$ROOT/LICENSE" "$STAGE/"
 
 tar -C "$DIST" -czf "$ARCHIVE" "ruyi-${VERSION}-${PLATFORM}"
 rm -rf "$STAGE"

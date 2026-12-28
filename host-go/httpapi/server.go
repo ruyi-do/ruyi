@@ -273,11 +273,15 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		Mode           string   `json:"mode"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if body.Mode != "" && body.Mode != ehabi.ModeReal && body.Mode != ehabi.ModeDryRun && body.Mode != ehabi.ModeReplay {
+		writeError(w, http.StatusBadRequest, "INVALID_MODE", "mode must be real, dry-run, or replay")
+		return
+	}
 	roots := body.WorkspaceRoots
 	if len(roots) == 0 {
 		roots = s.defaultRoots
 	}
-	ses, err := s.store.OpenSession(body.SessionID, roots, body.Mode)
+	ses, err := s.store.OpenSession(body.SessionID, roots, ehabi.NormalizeMode(body.Mode))
 	if err != nil {
 		if errors.Is(err, eventstore.ErrSessionExists) {
 			writeError(w, http.StatusConflict, "SESSION_EXISTS", err.Error())
