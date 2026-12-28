@@ -400,7 +400,8 @@ try {
       if (!approvedMcp) {
         const pending = mcpServer.listPendingApprovals();
         if (pending.length > 0) {
-          mcpServer.respondApproval(pending[0].approvalId, { decision: 'allow-once' });
+          const res = mcpServer.respondApproval(pending[0].approvalId, { decision: 'allow' });
+          assert.equal(res.ok, true);
           approvedMcp = true;
         }
       }
