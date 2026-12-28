@@ -1,0 +1,127 @@
+name: macOS Native CI
+
+# Native macOS checks run off the per-push merge gate to avoid GitHub-hosted macOS
+# runner queue starvation (same pattern as gemini-cli / codex full CI).
+# Triggers: nightly schedule, manual dispatch, release tags, and opt-in **macos-ci** branches.
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+    branches: ['**macos-ci**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tui-macos:
+    name: Go TUI (macos-15)
+    if: github.repository == 'ruyi-do/ruyi'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.24'
+          cache-dependency-path: clients/tui/go.mod
+
+      - name: Test, vet, and build TUI
+        working-directory: clients/tui
+        run: |
+          go test -v ./...
+          go vet ./...
+          go build -o ../../.probe-out/ruyi .
+
+  kernel-macos:
+    name: Blood kernel & integration (macos-arm64)
+    if: github.repository == 'ruyi-do/ruyi'
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Setup Go 1.26
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache-dependency-path: host-go/go.mod
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Blood v0.0.25 if missing
+        run: |
+          if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
+            bash scripts/install-blood.sh
+          fi
+
+      - name: Run Blood check and unit tests
+        run: pnpm kernel:test
+
+      - name: Build Blood kernel and run integration suites
+        run: pnpm kernel:integration
+
+  p0-macos:
+    name: P0 probes (macos-arm64)
+    if: github.repository == 'ruyi-do/ruyi'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
+      P0_REPORT: .probe-out/G1-macos-arm64.md
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install Blood v0.0.25 if missing
+        run: |
+          if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
+            bash scripts/install-blood.sh
+          fi
+
+      - name: Run P0 probes
+        run: bash probe/run-p0.sh
+
+      - name: Upload P0 report and raw logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: g1-probe-macos-arm64
+          path: |
+            .probe-out/G1-macos-arm64.md
+            .probe-out/raw/
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,5 +1,8 @@
 name: P0 Feasibility Probes (G1)
 
+# Linux-only gate for push/PR path filters; the macOS arm64 probe runs in macos-ci.yml
+# (schedule / workflow_dispatch / tags / **macos-ci** branches).
+
 on:
   push:
     branches: [main]
@@ -37,8 +40,6 @@ jobs:
             os: ubuntu-24.04
           - label: linux-arm64
             os: ubuntu-24.04-arm
-          - label: macos-arm64
-            os: macos-15
     env:
       BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
       P0_REPORT: .probe-out/G1-${{ matrix.label }}.md

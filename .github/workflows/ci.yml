@@ -1,5 +1,9 @@
 name: CI
 
+# Linux-first merge gate. Native macOS checks (Seatbelt, macOS arm64 Go/Blood binaries)
+# run in macos-ci.yml on schedule / workflow_dispatch / tags / **macos-ci** branches,
+# avoiding GitHub-hosted macOS runner queue starvation on every push and PR.
+
 on:
   push:
     branches: [main]
@@ -57,13 +61,9 @@ jobs:
         run: pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
 
   tui:
-    name: Go TUI (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Go TUI (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -126,8 +126,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: macos-arm64
-            os: macos-15
           - label: linux-x86_64
             os: ubuntu-24.04
           - label: linux-arm64
