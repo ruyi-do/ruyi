@@ -415,10 +415,12 @@ func (c *Client) KillJob(ctx context.Context, sessionID, jobID string) error {
 	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/jobs/"+url.PathEscape(jobID)+"/kill", nil, nil)
 }
 
-func (c *Client) StageRevert(ctx context.Context, sessionID string, targetSeq int) error {
-	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/revert/stage", map[string]any{
-		"targetSeq": targetSeq,
-	}, nil)
+func (c *Client) StageRevert(ctx context.Context, sessionID string, targetSeq int, snapshotID ...string) error {
+	body := map[string]any{"targetSeq": targetSeq}
+	if len(snapshotID) > 0 && snapshotID[0] != "" {
+		body["snapshotId"] = snapshotID[0]
+	}
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/revert/stage", body, nil)
 }
 
 func (c *Client) CancelRevert(ctx context.Context, sessionID string, targetSeq int) error {

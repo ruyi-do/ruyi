@@ -180,7 +180,7 @@ func runTUI(ctx context.Context, hostURL, token, sessionID, mode string) int {
 						model.Notice = "removed rule " + act.RuleID
 					}
 				case "undo":
-					err = client.StageRevert(ctx, sid, act.TargetSeq)
+					err = client.StageRevert(ctx, sid, act.TargetSeq, act.SnapshotID)
 				case "redo":
 					err = client.CancelRevert(ctx, sid, act.TargetSeq)
 				case "commit-revert":

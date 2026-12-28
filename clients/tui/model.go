@@ -50,6 +50,7 @@ type Action struct {
 	Decision   string // allow | deny | cancel
 	SavedRule  *SavedRule
 	TargetSeq  int
+	SnapshotID string
 }
 
 // Model holds pure view state for the TUI (no durable session store, §8.1).
@@ -83,6 +84,7 @@ type Model struct {
 	ShowModels       bool
 	StagedRevertSeq  *int
 	LastPreSnapSeq   *int
+	LastPreSnapID    string
 	Notice           string
 }
 
@@ -234,8 +236,12 @@ func applyEvent(m Model, ev SessionEvent) Model {
 		} else if key == "route" && val != "" {
 			m.ActiveModel = val
 		}
-	case "compaction/applied":
-		m.Cards = append(m.Cards, Card{Seq: ev.Seq, Kind: "system", Title: "compaction", Body: "context compacted"})
+	case "compaction/applied", "compaction/summary":
+		body := "context compacted"
+		if strategy, _ := data["strategy"].(string); strategy != "" {
+			body = "context compacted (" + strategy + ")"
+		}
+		m.Cards = append(m.Cards, Card{Seq: ev.Seq, Kind: "system", Title: "compaction", Body: body})
 	case "loop/tripped":
 		rule, _ := data["rule"].(string)
 		action, _ := data["action"].(string)
@@ -244,6 +250,9 @@ func applyEvent(m Model, ev SessionEvent) Model {
 		if phase, _ := data["phase"].(string); phase == "pre" {
 			seq := ev.Seq
 			m.LastPreSnapSeq = &seq
+			if sid, _ := data["snapshotId"].(string); sid != "" {
+				m.LastPreSnapID = sid
+			}
 		}
 	case "revert/staged":
 		if target, ok := data["targetSeq"].(float64); ok {
@@ -433,7 +442,7 @@ func handleKey(m Model, key string) (Model, []Action) {
 	case "ctrl+z":
 		if m.LastPreSnapSeq != nil {
 			seq := *m.LastPreSnapSeq
-			return m, []Action{{Kind: "undo", TargetSeq: seq}}
+			return m, []Action{{Kind: "undo", TargetSeq: seq, SnapshotID: m.LastPreSnapID}}
 		}
 		m.Notice = "no pre-step snapshot to undo"
 		return m, nil

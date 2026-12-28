@@ -68,7 +68,7 @@ func TestMVUApprovalDisplaysExactPattern(t *testing.T) {
 
 func TestMVUUndoRedoAndDedup(t *testing.T) {
 	m := NewModel("ses_3")
-	snap := SessionEvent{Seq: 4, Type: "snapshot/created", Data: json.RawMessage(`{"phase":"pre"}`)}
+	snap := SessionEvent{Seq: 4, Type: "snapshot/created", Data: json.RawMessage(`{"phase":"pre","snapshotId":"snap_1"}`)}
 	m, _ = Update(m, EventMsg{Event: snap})
 	// duplicate seq ignored
 	m, _ = Update(m, EventMsg{Event: snap})
@@ -76,8 +76,8 @@ func TestMVUUndoRedoAndDedup(t *testing.T) {
 		t.Fatalf("unexpected snapshot state: seq=%d pre=%v", m.LastSeq, m.LastPreSnapSeq)
 	}
 	m, actions := Update(m, KeyMsg{Key: "ctrl+z"})
-	if len(actions) != 1 || actions[0].Kind != "undo" || actions[0].TargetSeq != 4 {
-		t.Fatalf("expected undo action, got %+v", actions)
+	if len(actions) != 1 || actions[0].Kind != "undo" || actions[0].TargetSeq != 4 || actions[0].SnapshotID != "snap_1" {
+		t.Fatalf("expected undo action with snapshot id, got %+v", actions)
 	}
 	m, _ = Update(m, EventMsg{Event: SessionEvent{Seq: 5, Type: "revert/staged", Data: json.RawMessage(`{"targetSeq":4}`)}})
 	m, actions = Update(m, KeyMsg{Key: "ctrl+y"})
@@ -245,7 +245,7 @@ func TestMVUSlashCommandsViewportAndNewEvents(t *testing.T) {
 		t.Fatalf("expected TurnRunning=false after turn/end")
 	}
 	m, _ = Update(m, EventMsg{Event: SessionEvent{Seq: 3, Type: "loop/tripped", Data: json.RawMessage(`{"rule":"repeat_call","action":"L1"}`)}})
-	m, _ = Update(m, EventMsg{Event: SessionEvent{Seq: 4, Type: "compaction/applied", Data: json.RawMessage(`{}`)}})
+	m, _ = Update(m, EventMsg{Event: SessionEvent{Seq: 4, Type: "compaction/summary", Data: json.RawMessage(`{"strategy":"mechanical"}`)}})
 	m, _ = Update(m, EventMsg{Event: SessionEvent{Seq: 5, Type: "policy/set", Data: json.RawMessage(`{"key":"approval","value":"never"}`)}})
 	if m.ApprovalPolicy != "never" {
 		t.Fatalf("expected approval policy never, got %q", m.ApprovalPolicy)
@@ -387,5 +387,25 @@ func TestMVUModelsAndModelRouteSwitch(t *testing.T) {
 	}
 	if err := c.SetModel(context.Background(), "ses_m", "ollama/qwen3-coder"); err != nil || gotRoute != "ollama/qwen3-coder" {
 		t.Fatalf("SetModel failed: route=%q err=%v", gotRoute, err)
+	}
+}
+
+func TestStageRevertSendsSnapshotID(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sessions/ses_1/revert/stage" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL)
+	if err := c.StageRevert(context.Background(), "ses_1", 4, "snap_1"); err != nil {
+		t.Fatalf("StageRevert failed: %v", err)
+	}
+	if body["targetSeq"].(float64) != 4 || body["snapshotId"] != "snap_1" {
+		t.Fatalf("unexpected stage revert body: %+v", body)
 	}
 }
