@@ -406,7 +406,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     }
                                     let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    let text = "wrote ${size} bytes to ${resolved} (sha256 ${hash})"
+                                    let simulated = write.simulated ?? false
+                                    let text = if simulated { "simulated write ${size} bytes to ${resolved} (sha256 ${hash}); no file was written" } else { "wrote ${size} bytes to ${resolved} (sha256 ${hash})" }
                                     let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
                                     next_id = next_id + 1
                                     history_json = "${history_json},${tool_result_history(call_id, text)}"
@@ -459,7 +460,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     }
                                     let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    let text = "edited ${resolved} (${replacements} replacement(s), sha256 ${hash})"
+                                    let simulated = edit.simulated ?? false
+                                    let text = if simulated { "simulated edit ${resolved} (${replacements} replacement(s), sha256 ${hash}); no file was modified" } else { "edited ${resolved} (${replacements} replacement(s), sha256 ${hash})" }
                                     let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
                                     next_id = next_id + 1
                                     history_json = "${history_json},${tool_result_history(call_id, text)}"
@@ -538,7 +540,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     next_id = next_id + 1
                                     let shell = shell_exec(command, workdir, timeout_ms, token, shell_id, mut pending)?
                                     if shell.ok {
-                                        let text = "exit=${shell.exitCode} timedOut=${shell.timedOut}\nstdout:\n${shell.stdout}\nstderr:\n${shell.stderr}"
+                                        let simulated = shell.simulated ?? false
+                                    let text = if simulated { shell.stdout.clone() } else { "exit=${shell.exitCode} timedOut=${shell.timedOut}\nstdout:\n${shell.stdout}\nstderr:\n${shell.stderr}" }
                                         let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                                         next_id = next_id + 1
                                         let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { EhabiSimulationPreview } from '../../../protocol/src/ehabi.ts';
 import { CapabilityVerifier } from './capability.ts';
 import type { CapabilityVerifierOptions } from './capability.ts';
 import {
@@ -23,6 +24,8 @@ export interface WriteResult {
   size?: number;
   contentHash?: string;
   error?: WorkspaceOpError;
+  simulated?: true;
+  preview?: EhabiSimulationPreview;
 }
 
 export interface EditResult extends WriteResult {
@@ -38,6 +41,8 @@ export interface ShellResult {
   truncated: boolean;
   durationMs?: number;
   error?: WorkspaceOpError;
+  simulated?: true;
+  preview?: EhabiSimulationPreview;
 }
 
 export interface ToolExecutorOptions {
@@ -111,6 +116,218 @@ export class ToolExecutor {
 
   read(requested: string): Promise<ReadTextResult> {
     return readWorkspaceText(this.roots, requested);
+  }
+
+  /** DryRun FsWrite: validate confinement + capability token, compute preview, never touch disk. */
+  async simulateWrite(
+    params: unknown,
+    sessionId: string,
+    policyDecision: 'would_allow' | 'would_ask' | 'would_deny',
+    policyDigest?: string,
+  ): Promise<WriteResult> {
+    if (!isRecord(params) || typeof params['path'] !== 'string' || typeof params['content'] !== 'string') {
+      return fail('INVALID_ARGS', 'write requires string path and content');
+    }
+    const resolved = await resolveWorkspacePath(this.roots, params['path'], { allowMissing: true });
+    if (!resolved.ok) return fail(resolved.error.code, resolved.error.message);
+    const check = this.verifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'FsWrite',
+        op: 'write',
+        resource: resolved.path,
+        write: true,
+        ...(policyDigest !== undefined ? { policyDigest } : {}),
+      },
+      params['token'],
+    );
+    if (!check.ok) return fail(check.code, check.message);
+    const content = params['content'];
+    const size = Buffer.byteLength(content, 'utf8');
+    const contentHash = sha256Text(content);
+    const previewLines = content.length > 400 ? `${content.slice(0, 400)}…` : content;
+    const diff = `--- /dev/null\n+++ ${resolved.path}\n@@ -0,0 +1,${content.length === 0 ? 0 : content.split('\n').length} @@\n${previewLines
+      .split('\n')
+      .map((line) => `+${line}`)
+      .join('\n')}`;
+    const preview: EhabiSimulationPreview = {
+      summary: `would write ${size} bytes to ${resolved.path} (sha256 ${contentHash})`,
+      target: resolved.path,
+      diff,
+      pathConclusion: 'within-workspace',
+      policyDecision,
+    };
+    return { ok: true, path: resolved.path, size, contentHash, simulated: true, preview };
+  }
+
+  /** DryRun FsWrite(edit): validate + read for preview only, never touch disk. */
+  async simulateEdit(
+    params: unknown,
+    sessionId: string,
+    policyDecision: 'would_allow' | 'would_ask' | 'would_deny',
+    policyDigest?: string,
+  ): Promise<EditResult> {
+    if (
+      !isRecord(params) ||
+      typeof params['path'] !== 'string' ||
+      typeof params['oldString'] !== 'string' ||
+      typeof params['newString'] !== 'string'
+    ) {
+      return fail('INVALID_ARGS', 'edit requires string path, oldString and newString');
+    }
+    const oldString = params['oldString'];
+    const newString = params['newString'];
+    if (oldString.length === 0) return fail('INVALID_ARGS', 'oldString must not be empty');
+    const replaceAll = params['replaceAll'] === true;
+    if (params['replaceAll'] !== undefined && typeof params['replaceAll'] !== 'boolean') {
+      return fail('INVALID_ARGS', 'replaceAll must be boolean');
+    }
+    const resolved = await resolveWorkspacePath(this.roots, params['path'], { allowMissing: false });
+    if (!resolved.ok) return fail(resolved.error.code, resolved.error.message);
+    const check = this.verifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'FsWrite',
+        op: 'edit',
+        resource: resolved.path,
+        write: true,
+        ...(policyDigest !== undefined ? { policyDigest } : {}),
+      },
+      params['token'],
+    );
+    if (!check.ok) return fail(check.code, check.message);
+    let current: string;
+    try {
+      const info = await stat(resolved.path);
+      if (!info.isFile()) return fail('NOT_A_FILE', 'target is not a regular file');
+      if (info.size > MAX_EDIT_BYTES) return fail('TOO_LARGE', `file exceeds ${MAX_EDIT_BYTES} bytes`);
+      current = await readFile(resolved.path, 'utf8');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') return fail('NOT_FOUND', 'file not found in workspace');
+      return fail('IO_ERROR', (error as Error).message);
+    }
+    const occurrences = countOccurrences(current, oldString);
+    if (occurrences === 0) return fail('NOT_FOUND', 'oldString does not occur in the file');
+    if (occurrences > 1 && !replaceAll) {
+      return fail('NOT_UNIQUE_MATCH', `oldString occurs ${occurrences} times; pass replaceAll or a unique match`);
+    }
+    const next = replaceAll
+      ? current.split(oldString).join(newString)
+      : current.slice(0, current.indexOf(oldString)) +
+        newString +
+        current.slice(current.indexOf(oldString) + oldString.length);
+    const size = Buffer.byteLength(next, 'utf8');
+    const contentHash = sha256Text(next);
+    const replacements = replaceAll ? occurrences : 1;
+    const preview: EhabiSimulationPreview = {
+      summary: `would edit ${resolved.path} (${replacements} replacement(s), sha256 ${contentHash})`,
+      target: resolved.path,
+      diff: `--- ${resolved.path}\n+++ ${resolved.path}\n-${oldString.slice(0, 200)}\n+${newString.slice(0, 200)}`,
+      pathConclusion: 'within-workspace',
+      policyDecision,
+    };
+    return { ok: true, path: resolved.path, size, contentHash, replacements, simulated: true, preview };
+  }
+
+  /** DryRun ShellExec: validate + capability check, return rendered command preview, never spawn. */
+  async simulateShell(
+    params: unknown,
+    sessionId: string,
+    policyDecision: 'would_allow' | 'would_ask' | 'would_deny',
+    policyDigest?: string,
+  ): Promise<ShellResult> {
+    const invalid = (message: string): ShellResult => ({
+      ok: false,
+      exitCode: -1,
+      timedOut: false,
+      stdout: '',
+      stderr: '',
+      truncated: false,
+      error: { code: 'INVALID_ARGS', message },
+    });
+    if (!isRecord(params) || typeof params['command'] !== 'string' || params['command'].trim().length === 0) {
+      return invalid('shell requires a non-empty string command');
+    }
+    const command = params['command'];
+    const workdirParam = params['workdir'] === undefined ? '.' : params['workdir'];
+    if (typeof workdirParam !== 'string' || workdirParam.length === 0) {
+      return invalid('workdir must be a non-empty string');
+    }
+    if (params['timeoutMs'] !== undefined) {
+      if (typeof params['timeoutMs'] !== 'number' || !Number.isFinite(params['timeoutMs']) || params['timeoutMs'] <= 0) {
+        return invalid('timeoutMs must be a positive number');
+      }
+    }
+    const workdir = await resolveWorkspacePath(this.roots, workdirParam, { allowMissing: false });
+    if (!workdir.ok) {
+      return { ok: false, exitCode: -1, timedOut: false, stdout: '', stderr: '', truncated: false, error: workdir.error };
+    }
+    try {
+      const info = await stat(workdir.path);
+      if (!info.isDirectory()) {
+        return {
+          ok: false,
+          exitCode: -1,
+          timedOut: false,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          error: { code: 'NOT_A_DIRECTORY', message: 'workdir is not a directory' },
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        exitCode: -1,
+        timedOut: false,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+        error: { code: 'NOT_FOUND', message: 'workdir not found' },
+      };
+    }
+    const check = this.verifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'ShellExec',
+        op: 'exec',
+        resource: command,
+        write: true,
+        ...(policyDigest !== undefined ? { policyDigest } : {}),
+      },
+      params['token'],
+    );
+    if (!check.ok) {
+      return {
+        ok: false,
+        exitCode: -1,
+        timedOut: false,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+        error: { code: check.code, message: check.message },
+      };
+    }
+    const summary = `[dry-run] would run: ${command} (cwd ${workdir.path}; policy ${policyDecision}; no command executed)`;
+    const preview: EhabiSimulationPreview = {
+      summary,
+      target: workdir.path,
+      argv: ['/bin/sh', '-c', command],
+      pathConclusion: 'within-workspace',
+      policyDecision,
+    };
+    return {
+      ok: true,
+      exitCode: 0,
+      timedOut: false,
+      stdout: summary,
+      stderr: '',
+      truncated: false,
+      durationMs: 0,
+      simulated: true,
+      preview,
+    };
   }
 
   async write(params: unknown, sessionId: string, policyDigest?: string): Promise<WriteResult> {

@@ -1,6 +1,6 @@
 # Remaining deliverables audit (M0–M6)
 
-Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, the write/edit/shell tool chain, the approval/question broker, and host-folded policy snapshots with restart recovery of saved rules.
+Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, the write/edit/shell tool chain, the approval/question broker, host-folded policy snapshots with restart recovery, and the Real/DryRun/Replay three-mode handler bindings.
 Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[ ]` not started.
 
 ## M0 — Contracts
@@ -16,7 +16,8 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 - [x] Blood `runtime.blood`: single-turn CLI mode and `serve` mode (claim loop from durable Inbox), streaming `llm.call`, read/write/edit/shell tool dispatch with one-time capability tokens, effect intent/outcome journaling, cancel handling, and shell approval gate (`permission.ask` before executing an unsaved command, in-session saved-rule reuse, deny/cancel returns `PERMISSION_DENIED`/`PERMISSION_CANCELLED` without issuing a token).
 - [x] Policy fold + restart recovery: `protocol/src/policy.ts` folds `policy/set`, `permission/rule-added` and `permission/rule-removed` into the canonical snapshot/digest; host `ehabi.initialize` returns the folded digest + saved rules and `policy.get` refreshes them; kernel `serve` seeds saved rules from initialize and refreshes digest/rules at each turn's safe boundary; `permission.ask` responses carry the updated digest after a saved rule. No tool invokes the `question.ask` client helper yet.
 - [x] Live path: HTTP `POST /sessions` spawns a Blood kernel child via `SessionManager`; prompt admission wakes `inbox.claim`; kernel logs `turn/start` + `user/message(inputId)`; `EventStore.append` promotes the input atomically; SSE stream carries the turn to `turn/end`.
-- [ ] Three-mode handler binding tests (Real mock / DryRun / Replay) through the runtime.
+- [x] Three-mode handler binding (Real / DryRun / Replay) at host EHABI endpoints; Blood runtime/state machine unchanged. DryRun simulates `FsWrite`/`ShellExec` with previews and no OS side effects, auto-answers `permission.ask` via folded policy (`would_allow`/`would_ask`/`would_deny`, no UI prompt), and stamps `effect/intent.mode=dry-run` + successful `effect/outcome.status=simulated`. Replay looks up raw LLM streams by recomputed `requestHash`, returns recorded effects/approvals/clock without touching OS, stamps `mode=replay` + `status=replayed`; missing/tampered fixtures return terminal `REPLAY_MISMATCH`.
+- [~] FixtureStore supports in-process export/import (`exportFile`/`fromFile`), but HTTP/CLI fixture file commands and a full policy-precedence preview for DryRun (currently preset + saved rules) are still missing.
 - [~] Request assembly rebuilds history in memory per turn; it does not yet reload projection from the persisted log, and `request/header` is re-logged per turn instead of inherited (`startsSeries` each turn).
 - [ ] Runtime wiring for T8/T16 retries/continuations (currently error/truncation paths abort the turn), ClockNow journaling (clock.now is called without intent/outcome), mid-turn steer boundary delivery, kernel restart/resume.
 
@@ -25,7 +26,7 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 - [x] Append-only SQLite `EventStore` + triggers; durable Inbox (`admitInput`, `peekInput`, `claimInput`, `cancelInput`, idempotency, promotion in the same transaction as `user/message`).
 - [x] EHABI framing, `ehabi.initialize`, `log.append`, streamed `$/stream`, `$/cancelRequest`, `inbox.claim` long-poll (≤30s).
 - [x] HTTP + SSE API: health, sessions (+ `POST /sessions/:id/resume` restarting a kernel on the persisted log), prompts (steer/queue/idempotency), inputs list/cancel, events cursor, SSE baseline + live push, pending approvals list/respond, pending questions list/answer, `GET /policy`, `POST /rules/:ruleId/remove`.
-- [x] `SessionManager` spawns one Blood kernel child per live HTTP session and wires NDJSON stdio ↔ per-session `EhabiServer` ↔ shared `EventStore`.
+- [x] `SessionManager` spawns one Blood kernel child per live HTTP session and wires NDJSON stdio ↔ per-session `EhabiServer` ↔ shared `EventStore`; session metadata records `mode` (`real`/`dry-run`/`replay`) and `POST /sessions` accepts it.
 - [x] Approval broker: EHABI `permission.ask` (audited `approval/asked` + `approval/decided`, `savedRule` validated against the tool-suggested pattern and width limits, `permission/rule-added` appended in the same batch; `approvalPolicy: 'never'` rejects deterministically; `close()` cancels pending approvals fail-closed) and `question.ask` (audited `question/asked` + `question/answered`), exposed over HTTP (`GET approvals`, `POST approvals/:id/respond`, `GET questions`, `POST questions/:id/answer`).
 - [x] Host folds `policy/set` + `permission/rule-added|removed` into the policy snapshot and `policyDigest`; `CapabilityVerifier` rejects tokens whose digest differs from the current host-folded digest, and `permission.ask` results carry the updated digest to the kernel.
 - [~] Approval UI/client integration is still missing (HTTP endpoints exist; TUI/Web clients are not built).

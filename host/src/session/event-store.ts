@@ -277,6 +277,19 @@ export class EventStore {
     return row !== undefined;
   }
 
+  getSession(id: SessionId): { sessionId: SessionId; workspaceRoots: string[]; header: unknown; createdAt: number } | undefined {
+    const row = this.db
+      .prepare('SELECT id, workspace_roots_json, header_json, created_at FROM session WHERE id = ?')
+      .get(id) as { id: string; workspace_roots_json: string; header_json: string; created_at: number } | undefined;
+    if (row === undefined) return undefined;
+    return {
+      sessionId: row.id as SessionId,
+      workspaceRoots: JSON.parse(row.workspace_roots_json) as string[],
+      header: JSON.parse(row.header_json) as unknown,
+      createdAt: Number(row.created_at),
+    };
+  }
+
   listSessions(): { sessionId: SessionId; workspaceRoots: string[]; createdAt: number }[] {
     const rows = this.db
       .prepare('SELECT id, workspace_roots_json, created_at FROM session ORDER BY created_at ASC, id ASC')

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { dirname, isAbsolute, resolve, sep } from 'node:path';
-import { canonicalJson } from '../../../protocol/src/canonical.ts';
+import { canonicalJson, requestHash as computeRequestDigest } from '../../../protocol/src/canonical.ts';
 import type { JsonValue } from '../../../protocol/src/canonical.ts';
 import type { LlmFailure, RuleId, SessionId } from '../../../protocol/src/core.ts';
 import type { EventInput } from '../../../protocol/src/events.ts';
@@ -9,6 +9,7 @@ import { validateEventInput } from '../../../protocol/src/events.ts';
 import {
   basePolicySnapshot,
   foldPolicySnapshot,
+  permissionRuleMatches,
   policyDigestOf,
   savedRulesOf,
 } from '../../../protocol/src/policy.ts';
@@ -36,6 +37,8 @@ import type { ChatAdapter, DeepSeekCallRequest } from '../adapter/deepseek/adapt
 import { LlmRequestError } from '../adapter/deepseek/adapter.ts';
 import { BlockAssembler, StreamProtocolError } from '../adapter/deepseek/block-assembler.ts';
 import { ToolExecutor } from '../exec/tool-executor.ts';
+import { FixtureStore, effectFixtureKey } from './fixtures.ts';
+import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
 
 export const HOST_VERSION = '0.1.0';
 
@@ -60,6 +63,10 @@ export interface EhabiServerOptions {
   toolExecutor?: ToolExecutor;
   /** Approval policy (§3.2/§5.4): `ask` waits for an answerer; `never` rejects without asking. */
   approvalPolicy?: 'ask' | 'never';
+  /** Handler binding mode (§3.7): Real / DryRun / Replay. Kernel is mode-agnostic. */
+  mode?: EffectMode;
+  /** Shared recording/replay fixtures (LLM streams by requestHash, effect outcomes, clock). */
+  fixtures?: FixtureStore;
 }
 
 export type ApprovalRespondResult =
@@ -157,10 +164,12 @@ export function validateSavedRule(
 }
 
 interface PendingApprovalEntry extends PendingApprovalInfo {
+  fixtureKey: string;
   resolve: (result: EhabiApprovalResult) => void;
 }
 
 interface PendingQuestionEntry extends PendingQuestionInfo {
+  fixtureKey: string;
   resolve: (result: EhabiQuestionResult) => void;
 }
 
@@ -193,6 +202,8 @@ function failure(
 export class EhabiServer {
   readonly state: EhabiHandshakeState = { initialized: false };
   readonly cancelRequests: { effectId: string; reason?: string }[] = [];
+  readonly mode: EffectMode;
+  private readonly fixtures: FixtureStore;
   private readonly hostVersion: string;
   private readonly workspaceRoots: string[];
   private readonly newGrantId: () => string;
@@ -207,6 +218,8 @@ export class EhabiServer {
   private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
   private readonly resolvedApprovals = new Set<string>();
   private readonly resolvedQuestions = new Set<string>();
+  private replayClockIndex = 0;
+  private replayNowMs = Date.now();
 
   constructor(options: EhabiServerOptions = {}) {
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
@@ -222,8 +235,61 @@ export class EhabiServer {
     this.eventStore = options.eventStore;
     this.chatAdapter = options.chatAdapter;
     this.sendNotification = options.sendNotification;
-    this.tools = options.toolExecutor ?? new ToolExecutor(this.workspaceRoots);
+    this.mode = options.mode ?? 'real';
+    this.fixtures = options.fixtures ?? new FixtureStore();
+    this.tools =
+      options.toolExecutor ??
+      new ToolExecutor(this.workspaceRoots, {
+        verifierOptions: { now: () => this.effectiveNowMs() },
+      });
     this.approvalPolicy = options.approvalPolicy ?? 'ask';
+  }
+
+  private effectiveNowMs(): number {
+    return this.mode === 'replay' ? this.replayNowMs : Date.now();
+  }
+
+  getFixtureStore(): FixtureStore {
+    return this.fixtures;
+  }
+
+  exportFixtures() {
+    return this.fixtures.exportFile();
+  }
+
+  private simulatedPolicyDecision(action: string, resource: string): 'would_allow' | 'would_ask' | 'would_deny' {
+    const snapshot = this.currentPolicySnapshot();
+    const writeLike = action === 'write' || action === 'edit' || action === 'patch' || action === 'shell';
+    if (snapshot.preset === 'plan' && writeLike) return 'would_deny';
+    let decision: 'allow' | 'ask' | 'deny' = 'ask';
+    for (const saved of snapshot.savedRules) {
+      if (permissionRuleMatches(action, resource, saved.action, saved.resource)) {
+        decision = 'allow';
+      }
+    }
+    if (decision === 'ask' && this.approvalPolicy === 'never') decision = 'deny';
+    return decision === 'allow' ? 'would_allow' : decision === 'deny' ? 'would_deny' : 'would_ask';
+  }
+
+  private stampEventForMode(event: EventInput): EventInput {
+    if (event.type === 'effect/intent') {
+      const data = event.data as unknown as Record<string, JsonValue>;
+      return { ...event, data: { ...data, mode: this.mode } as never } as EventInput;
+    }
+    if (event.type === 'effect/outcome') {
+      const data = event.data as unknown as Record<string, JsonValue>;
+      const status = data['status'];
+      const mapped =
+        this.mode === 'dry-run' && status === 'ok'
+          ? 'simulated'
+          : this.mode === 'replay' && status === 'ok'
+            ? 'replayed'
+            : status;
+      if (mapped !== status) {
+        return { ...event, data: { ...data, status: mapped } as never } as EventInput;
+      }
+    }
+    return event;
   }
 
   private foldedPolicy(eventsSessionId?: SessionId): PolicySnapshot {
@@ -345,7 +411,16 @@ export class EhabiServer {
     }
 
     if (request.method === 'clock.now') {
-      return reply({ jsonrpc: '2.0', id, result: { nowMs: Date.now() } });
+      if (this.mode === 'replay') {
+        const recorded = this.fixtures.clockValue(this.replayClockIndex);
+        this.replayClockIndex += 1;
+        const nowMs = recorded ?? this.replayNowMs;
+        this.replayNowMs = nowMs;
+        return reply({ jsonrpc: '2.0', id, result: { nowMs } });
+      }
+      const nowMs = Date.now();
+      this.fixtures.recordClock(nowMs);
+      return reply({ jsonrpc: '2.0', id, result: { nowMs } });
     }
 
     if (request.method === 'inbox.claim') {
@@ -369,17 +444,17 @@ export class EhabiServer {
     }
 
     if (request.method === 'fs.write') {
-      const result = await this.tools.write(request.params, this.state.sessionId ?? '', this.currentPolicyDigest());
+      const result = await this.handleFsWrite(request.params);
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
     if (request.method === 'fs.edit') {
-      const result = await this.tools.edit(request.params, this.state.sessionId ?? '', this.currentPolicyDigest());
+      const result = await this.handleFsEdit(request.params);
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
     if (request.method === 'shell.exec') {
-      const result = await this.tools.shell(request.params, this.state.sessionId ?? '', this.currentPolicyDigest());
+      const result = await this.handleShellExec(request.params);
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
@@ -507,6 +582,7 @@ export class EhabiServer {
       ...(savedRule !== undefined ? { savedRule } : {}),
       policyDigest: this.currentPolicyDigest(),
     };
+    this.fixtures.recordEffect(entry.fixtureKey, result);
     entry.resolve(result);
     return { ok: true, result };
   }
@@ -538,6 +614,7 @@ export class EhabiServer {
     this.pendingQuestions.delete(questionId);
     this.resolvedQuestions.add(questionId);
     const result: EhabiQuestionResult = { questionId, answered: true, answer };
+    this.fixtures.recordEffect(entry.fixtureKey, result);
     entry.resolve(result);
     return { ok: true, result };
   }
@@ -568,7 +645,111 @@ export class EhabiServer {
       }
       suggestedRule = { action: rawRule['action'], resource: rawRule['resource'] };
     }
+    const fixtureKey = effectFixtureKey('permission.ask', params);
     const approvalId = `apr_${randomUUID()}`;
+
+    if (this.mode === 'replay') {
+      const recordedRaw = this.fixtures.getEffect(fixtureKey);
+      const recorded = isRecord(recordedRaw) ? recordedRaw : undefined;
+      const replayApprovalId =
+        typeof recorded?.['approvalId'] === 'string' ? recorded['approvalId'] : approvalId;
+      const rawOutcome = recorded?.['outcome'];
+      const replayOutcome: EhabiApprovalResult['outcome'] =
+        rawOutcome === 'allowed-once' || rawOutcome === 'rejected' || rawOutcome === 'cancelled' || rawOutcome === 'unavailable'
+          ? rawOutcome
+          : 'unavailable';
+      const rawSavedRule = recorded?.['savedRule'];
+      const replaySavedRule: EhabiSavedRule | undefined =
+        isRecord(rawSavedRule) && typeof rawSavedRule['action'] === 'string' && typeof rawSavedRule['resource'] === 'string'
+          ? { action: rawSavedRule['action'], resource: rawSavedRule['resource'] }
+          : undefined;
+      const events: EventInput[] = [
+        {
+          type: 'approval/asked',
+          data: {
+            approvalId: replayApprovalId as never,
+            ...(callId !== undefined ? { callId: callId as never } : {}),
+            toolName,
+            ...(reason !== undefined ? { reason } : {}),
+          },
+        },
+        {
+          type: 'approval/decided',
+          data: {
+            approvalId: replayApprovalId as never,
+            outcome: replayOutcome,
+            ...(replaySavedRule !== undefined ? { savedRule: replaySavedRule } : {}),
+          },
+        },
+      ];
+      if (replaySavedRule !== undefined) {
+        const exists = this.currentPolicySnapshot().savedRules.some(
+          (rule) => rule.action === replaySavedRule.action && rule.resource === replaySavedRule.resource,
+        );
+        if (!exists) {
+          events.push({
+            type: 'permission/rule-added',
+            data: {
+              ruleId: `rule_${replayApprovalId}` as never,
+              action: replaySavedRule.action,
+              resource: replaySavedRule.resource,
+              sourceApprovalId: replayApprovalId as never,
+              scope: 'project',
+              createdAt: Date.now(),
+            },
+          });
+        }
+      }
+      try {
+        this.eventStore.append(sessionId, events);
+      } catch (error) {
+        return failure(id, JSON_RPC_ERRORS.internalError, `cannot log replay approval: ${(error as Error).message}`);
+      }
+      const result: EhabiApprovalResult = {
+        approvalId: replayApprovalId,
+        outcome: replayOutcome,
+        ...(replaySavedRule !== undefined ? { savedRule: replaySavedRule } : {}),
+        policyDigest: this.currentPolicyDigest(),
+      };
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+
+    if (this.mode === 'dry-run') {
+      const simulatedDecision = this.simulatedPolicyDecision(action, resource);
+      const outcome: EhabiApprovalResult['outcome'] = simulatedDecision === 'would_deny' ? 'rejected' : 'allowed-once';
+      const askedEvent: EventInput = {
+        type: 'approval/asked',
+        data: {
+          approvalId: approvalId as never,
+          ...(callId !== undefined ? { callId: callId as never } : {}),
+          toolName,
+          ...(reason !== undefined ? { reason } : {}),
+        },
+      };
+      const decidedEvent: EventInput = {
+        type: 'approval/decided',
+        data: {
+          approvalId: approvalId as never,
+          outcome,
+          simulatedDecision,
+        } as never,
+      };
+      try {
+        this.eventStore.append(sessionId, [askedEvent, decidedEvent]);
+      } catch (error) {
+        return failure(id, JSON_RPC_ERRORS.internalError, `cannot log simulated approval: ${(error as Error).message}`);
+      }
+      const result: EhabiApprovalResult = {
+        approvalId,
+        outcome,
+        policyDigest: this.currentPolicyDigest(),
+        simulated: true,
+        simulatedDecision,
+      };
+      this.fixtures.recordEffect(fixtureKey, result);
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+
     const askedEvent: EventInput = {
       type: 'approval/asked',
       data: {
@@ -596,11 +777,13 @@ export class EhabiServer {
         outcome: 'rejected',
         policyDigest: this.currentPolicyDigest(),
       };
+      this.fixtures.recordEffect(fixtureKey, result);
       return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
     }
     const result = await new Promise<EhabiApprovalResult>((resolvePromise) => {
       this.pendingApprovals.set(approvalId, {
         approvalId,
+        fixtureKey,
         ...(callId !== undefined ? { callId } : {}),
         toolName,
         action,
@@ -628,6 +811,48 @@ export class EhabiServer {
       return failure(id, JSON_RPC_ERRORS.invalidParams, 'question.ask requires a non-empty questions array');
     }
     const questions = params['questions'];
+    const fixtureKey = effectFixtureKey('question.ask', params);
+
+    if (this.mode === 'replay') {
+      const recordedRaw = this.fixtures.getEffect(fixtureKey);
+      const recorded = isRecord(recordedRaw) ? recordedRaw : undefined;
+      const questionId =
+        typeof recorded?.['questionId'] === 'string' ? recorded['questionId'] : `q_${randomUUID()}`;
+      const answered = recorded?.['answered'] === true;
+      const replay: EhabiQuestionResult = {
+        questionId,
+        answered,
+        ...(recorded !== undefined && 'answer' in recorded ? { answer: recorded['answer'] } : {}),
+        ...(typeof recorded?.['reason'] === 'string' ? { reason: recorded['reason'] } : {}),
+      };
+      const events: EventInput[] = [
+        { type: 'question/asked', data: { questionId, questions: questions as JsonValue[] } },
+      ];
+      if (answered) {
+        events.push({ type: 'question/answered', data: { questionId, answer: recorded?.['answer'] as JsonValue } });
+      }
+      try {
+        this.eventStore.append(sessionId, events);
+      } catch (error) {
+        return failure(id, JSON_RPC_ERRORS.internalError, `cannot log replay question: ${(error as Error).message}`);
+      }
+      return { jsonrpc: '2.0', id, result: replay as unknown as JsonValue };
+    }
+
+    if (this.mode === 'dry-run') {
+      const questionId = `q_${randomUUID()}`;
+      try {
+        this.eventStore.append(sessionId, [
+          { type: 'question/asked', data: { questionId, questions: questions as JsonValue[] } },
+        ]);
+      } catch (error) {
+        return failure(id, JSON_RPC_ERRORS.internalError, `cannot log question/asked: ${(error as Error).message}`);
+      }
+      const result: EhabiQuestionResult = { questionId, answered: false, reason: 'dry-run' };
+      this.fixtures.recordEffect(fixtureKey, result);
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+
     const questionId = `q_${randomUUID()}`;
     try {
       this.eventStore.append(sessionId, [
@@ -640,6 +865,7 @@ export class EhabiServer {
       this.pendingQuestions.set(questionId, {
         questionId,
         questions,
+        fixtureKey,
         createdAt: Date.now(),
         resolve: resolvePromise,
       });
@@ -757,7 +983,7 @@ export class EhabiServer {
       return failure(id, JSON_RPC_ERRORS.invalidParams, 'params.barrier must be boolean');
     }
     try {
-      const events = params.events as EventInput[];
+      const events = (params.events as EventInput[]).map((event) => this.stampEventForMode(event));
       for (const event of events) {
         if (!isRecord(event) || typeof event.type !== 'string' || !('data' in event)) {
           throw new Error('each event requires type and data');
@@ -780,12 +1006,147 @@ export class EhabiServer {
     if (!isRecord(params) || typeof params.path !== 'string' || params.path.length === 0) {
       return failure(id, JSON_RPC_ERRORS.invalidParams, 'fs.read requires params.path');
     }
+    const key = effectFixtureKey('fs.read', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(key);
+      const result: EhabiReadResult =
+        recorded !== undefined
+          ? (recorded as unknown as EhabiReadResult)
+          : { ok: false, error: { code: 'REPLAY_MISMATCH', message: `no recorded fs.read outcome for ${params.path}` } };
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
     const result: EhabiReadResult = await this.tools.read(params.path);
+    this.fixtures.recordEffect(key, result);
     return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
   }
 
+  private async handleFsWrite(params: unknown): Promise<unknown> {
+    const key = effectFixtureKey('fs.write', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(key);
+      return (
+        recorded ?? {
+          ok: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded fs.write outcome for this request' },
+        }
+      );
+    }
+    const sessionId = this.state.sessionId ?? '';
+    if (this.mode === 'dry-run') {
+      const resource = isRecord(params) && typeof params.path === 'string' ? params.path : '';
+      const decision = this.simulatedPolicyDecision('write', resource);
+      const result = await this.tools.simulateWrite(params, sessionId, decision, this.currentPolicyDigest());
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const result = await this.tools.write(params, sessionId, this.currentPolicyDigest());
+    this.fixtures.recordEffect(key, result);
+    return result;
+  }
+
+  private async handleFsEdit(params: unknown): Promise<unknown> {
+    const key = effectFixtureKey('fs.edit', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(key);
+      return (
+        recorded ?? {
+          ok: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded fs.edit outcome for this request' },
+        }
+      );
+    }
+    const sessionId = this.state.sessionId ?? '';
+    if (this.mode === 'dry-run') {
+      const resource = isRecord(params) && typeof params.path === 'string' ? params.path : '';
+      const decision = this.simulatedPolicyDecision('edit', resource);
+      const result = await this.tools.simulateEdit(params, sessionId, decision, this.currentPolicyDigest());
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const result = await this.tools.edit(params, sessionId, this.currentPolicyDigest());
+    this.fixtures.recordEffect(key, result);
+    return result;
+  }
+
+  private async handleShellExec(params: unknown): Promise<unknown> {
+    const key = effectFixtureKey('shell.exec', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(key);
+      return (
+        recorded ?? {
+          ok: false,
+          exitCode: -1,
+          timedOut: false,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded shell.exec outcome for this request' },
+        }
+      );
+    }
+    const sessionId = this.state.sessionId ?? '';
+    if (this.mode === 'dry-run') {
+      const resource = isRecord(params) && typeof params.command === 'string' ? params.command : '';
+      const decision = this.simulatedPolicyDecision('shell', resource);
+      const result = await this.tools.simulateShell(params, sessionId, decision, this.currentPolicyDigest());
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const result = await this.tools.shell(params, sessionId, this.currentPolicyDigest());
+    this.fixtures.recordEffect(key, result);
+    return result;
+  }
+
+  private resolveLlmRequestHash(request: Record<string, unknown>): {
+    requestHash: string;
+    loggedHash?: string;
+    header?: Record<string, unknown>;
+  } {
+    const sessionId = this.state.sessionId;
+    const events = this.eventStore !== undefined && sessionId !== undefined ? this.eventStore.readAll(sessionId) : [];
+    let header: Record<string, unknown> | undefined;
+    let loggedHash: string | undefined;
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const event = events[i];
+      if (event === undefined) continue;
+      if (event.type === 'request/header' && header === undefined) {
+        const candidate = (event.data as { header?: unknown }).header;
+        if (isRecord(candidate)) header = candidate;
+      }
+      if (event.type === 'request/dispatch' && loggedHash === undefined) {
+        const candidate = (event.data as { requestHash?: unknown }).requestHash;
+        if (typeof candidate === 'string') loggedHash = candidate;
+      }
+      if (header !== undefined && loggedHash !== undefined) break;
+    }
+    if (header !== undefined) {
+      const computed = computeRequestDigest({
+        header,
+        messages: request['messages'],
+        adapterVersion: header['adapterVersion'],
+        projectionVersion: header['projectionVersion'],
+      });
+      return {
+        requestHash: computed,
+        ...(loggedHash !== undefined ? { loggedHash } : {}),
+        header,
+      };
+    }
+    return { requestHash: computeRequestDigest({ request }) };
+  }
+
+  private llmMismatchResult(message: string): EhabiLlmCallResult {
+    return {
+      finishReason: 'error',
+      failure: { code: 'REPLAY_MISMATCH', message },
+      blocks: [],
+      blocksJson: '[]',
+      toolCalls: [],
+    };
+  }
+
   private async handleLlmCall(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
-    if (this.chatAdapter === undefined) {
+    if (this.mode !== 'replay' && this.chatAdapter === undefined) {
       return failure(id, JSON_RPC_ERRORS.internalError, 'chat adapter is not configured', {
         code: 'ADAPTER_UNAVAILABLE',
       });
@@ -812,59 +1173,128 @@ export class EhabiServer {
       typeof params.effectId === 'string' && params.effectId.length > 0
         ? params.effectId
         : `llm_${String(id ?? 'notify')}`;
+    const resolved = this.resolveLlmRequestHash(request);
     const controller = new AbortController();
     if (id !== null) this.activeCalls.set(`request:${String(id)}`, controller);
     this.activeCalls.set(`effect:${effectId}`, controller);
-    const assembler = new BlockAssembler();
+    const notifyChunk = (chunk: unknown): void => {
+      this.sendNotification?.({
+        jsonrpc: '2.0',
+        method: '$/stream',
+        params: { requestId: id, effectId, chunk } as unknown as JsonValue,
+      });
+    };
     try {
-      const replayPolicy = request.replayPolicy;
-      const call: DeepSeekCallRequest = {
-        config: config as unknown as DeepSeekCallRequest['config'],
-        messages: request.messages as unknown as DeepSeekCallRequest['messages'],
-        ...(Array.isArray(request.tools) ? { tools: request.tools as DeepSeekCallRequest['tools'] } : {}),
-        ...(replayPolicy === 'normal' || replayPolicy === 'strip-reasoning' ? { replayPolicy } : {}),
-        signal: controller.signal,
-      };
-      for await (const chunk of this.chatAdapter.stream(call)) {
-        assembler.push(chunk);
-        this.sendNotification?.({
-          jsonrpc: '2.0',
-          method: '$/stream',
-          params: { requestId: id, effectId, chunk } as unknown as JsonValue,
+      if (this.mode === 'replay') {
+        if (resolved.loggedHash !== undefined && resolved.loggedHash !== resolved.requestHash) {
+          const result = this.llmMismatchResult(
+            `requestHash mismatch: logged ${resolved.loggedHash}, recomputed ${resolved.requestHash}`,
+          );
+          return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+        }
+        const fixture = this.fixtures.getLlm(resolved.requestHash);
+        if (fixture === undefined) {
+          const result = this.llmMismatchResult(
+            `no recorded LLMCall fixture for requestHash ${resolved.requestHash}`,
+          );
+          return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+        }
+        if (resolved.header !== undefined) {
+          const adapterVersion = resolved.header['adapterVersion'];
+          const projectionVersion = resolved.header['projectionVersion'];
+          if (
+            (fixture.adapterVersion !== undefined && adapterVersion !== fixture.adapterVersion) ||
+            (fixture.projectionVersion !== undefined && projectionVersion !== fixture.projectionVersion)
+          ) {
+            const result = this.llmMismatchResult(
+              `adapter/projection version mismatch: fixture ${fixture.adapterVersion ?? '?'}/${fixture.projectionVersion ?? '?'}, current ${String(adapterVersion)}/${String(projectionVersion)}`,
+            );
+            return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+          }
+        }
+        for (const chunk of fixture.chunks) {
+          if (controller.signal.aborted) break;
+          notifyChunk(chunk);
+        }
+        if (controller.signal.aborted && fixture.result.finishReason !== 'aborted') {
+          const aborted: EhabiLlmCallResult = {
+            finishReason: 'aborted',
+            failure: { code: 'ABORTED', message: 'replay cancelled' },
+            blocks: [],
+            blocksJson: '[]',
+            toolCalls: [],
+          };
+          return { jsonrpc: '2.0', id, result: aborted as unknown as JsonValue };
+        }
+        return { jsonrpc: '2.0', id, result: fixture.result as unknown as JsonValue };
+      }
+
+      const assembler = new BlockAssembler();
+      const chunks: unknown[] = [];
+      try {
+        const replayPolicy = request.replayPolicy;
+        const call: DeepSeekCallRequest = {
+          config: config as unknown as DeepSeekCallRequest['config'],
+          messages: request.messages as unknown as DeepSeekCallRequest['messages'],
+          ...(Array.isArray(request.tools) ? { tools: request.tools as DeepSeekCallRequest['tools'] } : {}),
+          ...(replayPolicy === 'normal' || replayPolicy === 'strip-reasoning' ? { replayPolicy } : {}),
+          signal: controller.signal,
+        };
+        for await (const chunk of this.chatAdapter!.stream(call)) {
+          assembler.push(chunk);
+          chunks.push(chunk);
+          notifyChunk(chunk);
+        }
+        const assembled = assembler.result();
+        const result: EhabiLlmCallResult = {
+          finishReason: assembled.finishReason,
+          blocks: assembled.blocks,
+          blocksJson: canonicalJson(assembled.blocks as unknown as JsonValue),
+          toolCalls: assembled.blocks
+            .filter((block): block is Extract<typeof block, { type: 'tool-call' }> => block.type === 'tool-call')
+            .map((block) => ({ id: block.id, name: block.name, argumentsRaw: block.argumentsRaw })),
+          ...(assembled.failure !== undefined ? { failure: assembled.failure } : {}),
+          ...(assembled.usage !== undefined ? { usage: assembled.usage } : {}),
+          ...(assembled.replayState !== undefined ? { replayState: assembled.replayState } : {}),
+        };
+        const fixture: LlmStreamFixture = {
+          requestHash: resolved.requestHash,
+          chunks: chunks as unknown as LlmStreamFixture['chunks'],
+          result,
+          ...(typeof resolved.header?.['adapterVersion'] === 'string'
+            ? { adapterVersion: resolved.header['adapterVersion'] }
+            : {}),
+          ...(typeof resolved.header?.['projectionVersion'] === 'string'
+            ? { projectionVersion: resolved.header['projectionVersion'] }
+            : {}),
+        };
+        this.fixtures.recordLlm(fixture);
+        return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+      } catch (error) {
+        let finishReason: EhabiLlmCallResult['finishReason'] = 'error';
+        let failurePayload: LlmFailure;
+        if (error instanceof LlmRequestError) {
+          failurePayload = error.failure;
+          if (controller.signal.aborted || error.failure.code === 'ABORTED') finishReason = 'aborted';
+        } else if (error instanceof StreamProtocolError) {
+          failurePayload = { code: 'PROTOCOL_VIOLATION', message: error.message };
+        } else {
+          failurePayload = { code: 'TRANSPORT', message: (error as Error).message };
+        }
+        const result: EhabiLlmCallResult = {
+          finishReason,
+          failure: failurePayload,
+          blocks: [],
+          blocksJson: '[]',
+          toolCalls: [],
+        };
+        this.fixtures.recordLlm({
+          requestHash: resolved.requestHash,
+          chunks: chunks as unknown as LlmStreamFixture['chunks'],
+          result,
         });
+        return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
       }
-      const assembled = assembler.result();
-      const result: EhabiLlmCallResult = {
-        finishReason: assembled.finishReason,
-        blocks: assembled.blocks,
-        blocksJson: canonicalJson(assembled.blocks as unknown as JsonValue),
-        toolCalls: assembled.blocks
-          .filter((block): block is Extract<typeof block, { type: 'tool-call' }> => block.type === 'tool-call')
-          .map((block) => ({ id: block.id, name: block.name, argumentsRaw: block.argumentsRaw })),
-        ...(assembled.failure !== undefined ? { failure: assembled.failure } : {}),
-        ...(assembled.usage !== undefined ? { usage: assembled.usage } : {}),
-        ...(assembled.replayState !== undefined ? { replayState: assembled.replayState } : {}),
-      };
-      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
-    } catch (error) {
-      let finishReason: EhabiLlmCallResult['finishReason'] = 'error';
-      let failurePayload: LlmFailure;
-      if (error instanceof LlmRequestError) {
-        failurePayload = error.failure;
-        if (controller.signal.aborted || error.failure.code === 'ABORTED') finishReason = 'aborted';
-      } else if (error instanceof StreamProtocolError) {
-        failurePayload = { code: 'PROTOCOL_VIOLATION', message: error.message };
-      } else {
-        failurePayload = { code: 'TRANSPORT', message: (error as Error).message };
-      }
-      const result: EhabiLlmCallResult = {
-        finishReason,
-        failure: failurePayload,
-        blocks: [],
-        blocksJson: '[]',
-        toolCalls: [],
-      };
-      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
     } finally {
       if (id !== null) this.activeCalls.delete(`request:${String(id)}`);
       this.activeCalls.delete(`effect:${effectId}`);
@@ -896,7 +1326,7 @@ export class EhabiServer {
     const sessionId = raw.sessionId as SessionId;
     if (this.eventStore !== undefined) {
       try {
-        this.eventStore.openSession(sessionId, this.workspaceRoots);
+        this.eventStore.openSession(sessionId, this.workspaceRoots, { header: { mode: this.mode } });
       } catch (error) {
         return failure(id, JSON_RPC_ERRORS.internalError, `cannot open session: ${(error as Error).message}`);
       }

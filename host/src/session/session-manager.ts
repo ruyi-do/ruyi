@@ -5,6 +5,8 @@ import type { ChatAdapter } from '../adapter/deepseek/adapter.ts';
 import { NdjsonDecoder, encodeFrame } from '../ehabi/framing.ts';
 import { EhabiServer, HOST_VERSION } from '../ehabi/server.ts';
 import type { ToolExecutor } from '../exec/tool-executor.ts';
+import { FixtureStore, parseEffectMode } from '../ehabi/fixtures.ts';
+import type { EffectMode } from '../ehabi/fixtures.ts';
 import type { EventStore } from './event-store.ts';
 
 export interface SessionManagerOptions {
@@ -15,10 +17,15 @@ export interface SessionManagerOptions {
   createChatAdapter?: (sessionId: SessionId) => ChatAdapter | undefined;
   toolExecutorFactory?: (workspaceRoots: string[]) => ToolExecutor;
   newGrantId?: (sessionId: SessionId) => string;
+  /** Default handler binding mode for new sessions (§3.7). */
+  mode?: EffectMode;
+  /** Shared fixture store used for recording and Replay mode. */
+  fixtures?: FixtureStore;
 }
 
 export interface LiveSession {
   sessionId: SessionId;
+  mode: EffectMode;
   workspaceRoots: string[];
   server: EhabiServer;
   child: ChildProcessWithoutNullStreams;
@@ -50,6 +57,8 @@ export class SessionManager {
   private readonly createChatAdapter?: (sessionId: SessionId) => ChatAdapter | undefined;
   private readonly toolExecutorFactory?: (workspaceRoots: string[]) => ToolExecutor;
   private readonly newGrantId?: (sessionId: SessionId) => string;
+  private readonly defaultMode: EffectMode;
+  readonly fixtures: FixtureStore;
   private readonly sessions = new Map<SessionId, LiveSession>();
 
   constructor(options: SessionManagerOptions) {
@@ -60,6 +69,8 @@ export class SessionManager {
     this.createChatAdapter = options.createChatAdapter;
     this.toolExecutorFactory = options.toolExecutorFactory;
     this.newGrantId = options.newGrantId;
+    this.defaultMode = options.mode ?? 'real';
+    this.fixtures = options.fixtures ?? new FixtureStore();
   }
 
   get(sessionId: SessionId): LiveSession | undefined {
@@ -70,13 +81,26 @@ export class SessionManager {
     return [...this.sessions.keys()];
   }
 
-  async createSession(sessionId: SessionId, workspaceRoots: string[]): Promise<LiveSession> {
+  async createSession(
+    sessionId: SessionId,
+    workspaceRoots: string[],
+    options: { mode?: EffectMode } = {},
+  ): Promise<LiveSession> {
     if (this.sessions.has(sessionId)) {
       throw new Error(`session is already running: ${sessionId}`);
     }
     if (!this.store.hasSession(sessionId)) {
-      this.store.openSession(sessionId, workspaceRoots);
+      this.store.openSession(sessionId, workspaceRoots, {
+        header: { mode: options.mode ?? this.defaultMode },
+      });
     }
+    const stored = this.store.getSession(sessionId);
+    const storedHeader = stored?.header;
+    const storedMode =
+      typeof storedHeader === 'object' && storedHeader !== null && !Array.isArray(storedHeader)
+        ? parseEffectMode((storedHeader as Record<string, unknown>)['mode'])
+        : undefined;
+    const mode: EffectMode = storedMode ?? options.mode ?? this.defaultMode;
     const store = this.store;
     const chatAdapter = this.createChatAdapter?.(sessionId) ?? this.chatAdapter;
     const toolExecutor = this.toolExecutorFactory?.(workspaceRoots);
@@ -90,6 +114,8 @@ export class SessionManager {
       eventStore: store,
       ...(chatAdapter !== undefined ? { chatAdapter } : {}),
       ...(toolExecutor !== undefined ? { toolExecutor } : {}),
+      mode,
+      fixtures: this.fixtures,
       newGrantId: () => this.newGrantId?.(sessionId) ?? `grant_${sessionId}`,
       sendNotification: (note) => {
         if (!child.stdin.destroyed && child.stdin.writable) {
@@ -147,6 +173,7 @@ export class SessionManager {
     });
     const session: LiveSession = {
       sessionId,
+      mode,
       workspaceRoots: [...workspaceRoots],
       server,
       child,

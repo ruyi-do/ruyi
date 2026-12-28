@@ -189,6 +189,7 @@ pub struct WriteResultJson {
     pub size: Option<u64>
     pub contentHash: Option<str>
     pub error: Option<ReadErrorJson>
+    pub simulated: Option<bool>
 }
 
 @derive(std.Json)
@@ -206,6 +207,7 @@ pub struct EditResultJson {
     pub contentHash: Option<str>
     pub replacements: Option<u64>
     pub error: Option<ReadErrorJson>
+    pub simulated: Option<bool>
 }
 
 @derive(std.Json)
@@ -224,6 +226,7 @@ pub struct ShellResultJson {
     pub stderr: str
     pub truncated: bool
     pub error: Option<ReadErrorJson>
+    pub simulated: Option<bool>
 }
 
 @derive(std.Json)

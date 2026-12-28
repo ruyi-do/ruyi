@@ -9,6 +9,8 @@ import { foldPolicySnapshot, policyDigestOf, savedRulesOf } from '../../../proto
 import { HOST_VERSION } from '../ehabi/server.ts';
 import type { EventStore, InboxKind, InboxStatus } from '../session/event-store.ts';
 import type { SessionManager } from '../session/session-manager.ts';
+import { parseEffectMode } from '../ehabi/fixtures.ts';
+import type { EffectMode } from '../ehabi/fixtures.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -222,7 +224,14 @@ export class HostHttpServer {
       };
       if (segments.length === 2 && method === 'GET') {
         requireSession();
-        sendJson(res, 200, { sessionId });
+        const live = this.sessionManager?.get(sessionId);
+        const stored = this.store.getSession(sessionId);
+        const storedHeader = stored?.header;
+        const storedMode =
+          typeof storedHeader === 'object' && storedHeader !== null && !Array.isArray(storedHeader)
+            ? parseEffectMode((storedHeader as Record<string, unknown>)['mode'])
+            : undefined;
+        sendJson(res, 200, { sessionId, mode: live?.mode ?? storedMode ?? 'real' });
         return;
       }
       if (segments.length === 3 && segments[2] === 'resume' && method === 'POST') {
@@ -367,6 +376,13 @@ export class HostHttpServer {
       }
       workspaceRoots = body['workspaceRoots'] as string[];
     }
+    let requestedMode: EffectMode | undefined;
+    if (body['mode'] !== undefined) {
+      requestedMode = parseEffectMode(body['mode']);
+      if (requestedMode === undefined) {
+        throw new HttpError(400, 'INVALID_MODE', 'mode must be "real", "dry-run" or "replay"');
+      }
+    }
     const requestedId = body['sessionId'];
     let sessionId: SessionId;
     if (requestedId === undefined) {
@@ -379,16 +395,19 @@ export class HostHttpServer {
     if (this.store.hasSession(sessionId)) {
       throw new HttpError(409, 'SESSION_EXISTS', `session already exists: ${sessionId}`);
     }
+    const mode: EffectMode = requestedMode ?? 'real';
     if (this.sessionManager !== undefined) {
       try {
-        await this.sessionManager.createSession(sessionId, workspaceRoots);
+        await this.sessionManager.createSession(sessionId, workspaceRoots, {
+          ...(requestedMode !== undefined ? { mode: requestedMode } : {}),
+        });
       } catch (error) {
         throw new HttpError(500, 'KERNEL_START_FAILED', (error as Error).message);
       }
     } else {
-      this.store.openSession(sessionId, workspaceRoots);
+      this.store.openSession(sessionId, workspaceRoots, { header: { mode } });
     }
-    sendJson(res, 201, { sessionId, workspaceRoots, formatVersion: SESSION_FORMAT_VERSION });
+    sendJson(res, 201, { sessionId, workspaceRoots, formatVersion: SESSION_FORMAT_VERSION, mode });
   }
 
   private async admitPrompt(req: IncomingMessage, res: ServerResponse, sessionId: SessionId): Promise<void> {

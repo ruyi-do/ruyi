@@ -124,6 +124,16 @@ export interface EhabiStreamNotification {
   chunk: StreamChunk;
 }
 
+/** Preview attached to a DryRun simulated result (§3.7). */
+export interface EhabiSimulationPreview {
+  summary: string;
+  target?: string;
+  diff?: string;
+  argv?: string[];
+  pathConclusion?: string;
+  policyDecision?: 'would_allow' | 'would_ask' | 'would_deny';
+}
+
 /** `fs.read` result: domain failures are returned as `{ok:false,error}` rather than RPC errors. */
 export interface EhabiReadResult {
   ok: boolean;
@@ -131,6 +141,8 @@ export interface EhabiReadResult {
   content?: string;
   size?: number;
   error?: { code: string; message: string };
+  simulated?: true;
+  preview?: EhabiSimulationPreview;
 }
 
 export interface EhabiOpError {
@@ -144,6 +156,8 @@ export interface EhabiWriteResult {
   size?: number;
   contentHash?: string;
   error?: EhabiOpError;
+  simulated?: true;
+  preview?: EhabiSimulationPreview;
 }
 
 export interface EhabiEditResult extends EhabiWriteResult {
@@ -159,6 +173,8 @@ export interface EhabiShellResult {
   truncated: boolean;
   durationMs?: number;
   error?: EhabiOpError;
+  simulated?: true;
+  preview?: EhabiSimulationPreview;
 }
 
 export interface EhabiClockResult {
@@ -176,6 +192,8 @@ export interface EhabiApprovalResult {
   savedRule?: EhabiSavedRule;
   /** Host-folded policy digest after the decision (updated when a savedRule was added). */
   policyDigest?: string;
+  simulated?: true;
+  simulatedDecision?: 'would_allow' | 'would_ask' | 'would_deny';
 }
 
 export interface EhabiQuestionResult {
