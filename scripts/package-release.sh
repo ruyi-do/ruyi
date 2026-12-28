@@ -44,7 +44,7 @@ cp -R "$ROOT/protocol/deepseek" "$ROOT/protocol/rules" "$ROOT/protocol/events" "
 
 cp "$ROOT/clients/web-ide/client.ts" "$ROOT/clients/web-ide/index.html" "$ROOT/clients/web-ide/README.md" "$STAGE/clients/web-ide/"
 
-cp "$ROOT/README.md" "$ROOT/LICENSE" "$STAGE/"
+cp "$ROOT/README.md" "$ROOT/README.zh-CN.md" "$ROOT/LICENSE" "$STAGE/"
 
 tar -C "$DIST" -czf "$ARCHIVE" "ruyi-${VERSION}-${PLATFORM}"
 rm -rf "$STAGE"

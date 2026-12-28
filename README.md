@@ -1,71 +1,99 @@
-# ruyi（如意）
+# ruyi
 
-一个 **DeepSeek 原生、效应驱动（Effect-Driven）** 的编码 Agent 运行时。会话事实全部存储在**只追加（append-only）SQLite 事件日志**中；确定性内核通过 EHABI 协议发出效应意图，唯一的 Go 原生宿主 `host-go/` 负责受控执行、权限裁决、快照回滚、崩溃恢复与沙箱隔离。
+<p align="right"><strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a></p>
 
-- **Kernel（Blood `0.0.25`）**：确定性 `AgentLoop`、策略引擎、上下文压缩、反死循环保护与状态投影（4,013 行）。
-- **Host（Go `1.26` `host-go/` — 唯一宿主）**：**EHABI v1 20/20**、**39 个 HTTP 路由**、纯 Go SQLite `EventStore`、`Real/DryRun/Replay` 三模式、幂等 `RecoverSession`、GC/Revert 与 OS 沙箱（7,295 行，38 项 `-race` 测试）。
-- **Clients（Go `1.24` `clients/tui/` & TS `clients/web-ide/`）**：统一单二进制 CLI+TUI（`ruyi` / `ruyi-tui`，2,444 行）、npm 薄启动器 `@ruyido/ruyi` 与纯 HTTP+SSE Web/IDE 客户端。
+A **DeepSeek-native, effect-driven** coding agent runtime. All session facts live in an **append-only SQLite event log**; a deterministic kernel emits effect intents over the EHABI protocol, and a single production Go host (`host-go/`) handles controlled execution, permission arbitration, snapshot revert, crash recovery, and OS sandboxing.
 
-> 原 TS 参考宿主 `host/` 已归档至 Git 标签 `archive/ts-host` 并从主干移除（见 [ADR 0003](./docs/adr/0003-dual-host-and-unified-go-cli.md)）。
+- **Kernel (Blood `0.0.25`)**: deterministic `AgentLoop`, policy engine, context compaction, anti-loop guards, and state projection (4,013 LOC).
+- **Host (Go `1.26`, `host-go/` — sole host)**: **20/20 EHABI v1** methods, **39 HTTP routes**, pure-Go SQLite `EventStore`, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (7,295 LOC, 38 `-race` tests).
+- **Clients (Go `1.24` `clients/tui/` & TS `clients/web-ide/`)**: unified single-binary CLI + TUI (`ruyi` / `ruyi-tui`, 2,444 LOC), thin npm launcher `@ruyido/ruyi`, and pure HTTP + SSE Web/IDE clients.
+
+> The legacy TypeScript reference host `host/` was archived to Git tag `archive/ts-host` and removed from `main` (see [ADR 0003](./docs/adr/0003-dual-host-and-unified-go-cli.md)).
 
 ---
 
-## 技术栈总览
+## Documentation
 
-| 层级 | 目录 | 语言 / 运行时 | 规模（非测试） | 构建 / 测试 |
+- **Online user guide (Chinese, GitHub Pages)**: <https://ruyi-do.github.io/ruyi/> — source at [`docs/index.html`](./docs/index.html) (live once Pages is enabled from `main /docs`).
+- **Chinese user guide (Markdown)**: [`docs/user-guide.md`](./docs/user-guide.md) — installation, provider auth, running `ruyi-host`, CLI/TUI, permissions, sandboxing, revert, and troubleshooting.
+- **中文说明 / Chinese README**: [`README.zh-CN.md`](./README.zh-CN.md)
+
+### Quick user workflow
+
+> Note: the Go `ruyi` binary has **no `serve` subcommand** — start the daemon with `ruyi-host`. `ruyi-host` listens on **8788** by default while clients default to **8787**, so pass `--port 8787` explicitly or set `RUYI_HOST_URL` on clients.
+
+```sh
+# 1. Store provider credentials (saved to ~/.local/share/ruyi/auth.json, mode 0600)
+ruyi auth login deepseek
+
+# 2. Terminal A: start the Go host (--kernel points to a built Blood ruyi_kernel binary)
+ruyi-host --port 8787 --workspace "$PWD" --kernel /path/to/ruyi_kernel
+
+# 3. Terminal B: connect, run a headless task, or launch the TUI
+export RUYI_HOST_URL=http://127.0.0.1:8787
+ruyi health
+ruyi run "Read the README and summarize the repository layout" --permission-mode plan
+ruyi
+```
+
+---
+
+## Tech Stack Overview
+
+| Layer | Directory | Language / Runtime | Non-test size | Build / Test |
 | :--- | :--- | :--- | ---: | :--- |
-| **确定性内核** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,013 行 | `pnpm kernel:test`（40 项） |
-| **Go 原生宿主（唯一）** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 7,295 行 / 14 包 | `go test -race ./...`（38 项，含零 TS E2E） |
-| **共享契约层** | [`protocol/`](./protocol) | TypeScript（零运行时依赖） | 1,144 行 | RFC 8785 黄金向量 · `pnpm test`（21 项） |
-| **统一 CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, 纯 stdlib) | 2,444 行 | `go test ./...`（15 项） |
-| **npm 薄启动器** | [`clients/cli/`](./clients/cli) | Node.js `24+`（~65 行薄壳） | ~65 行 | 分发/启动原生 Go `ruyi` 二进制 |
-| **Web / IDE 客户端** | [`clients/web-ide/`](./clients/web-ide) | TypeScript / HTML | 540 行 | 纯 HTTP + SSE 客户端 |
-| **架构守护与不变量** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants`（7 项）+ `architecture`（7 项，含 `host/` 禁止复活） |
-| **CI / 瘦身发行包** | [`.github/workflows/`](./.github/workflows) | GitHub Actions (Node 24) | — | `darwin-arm64` / `linux-amd64` / `linux-arm64` |
+| **Deterministic kernel** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,013 LOC | `pnpm kernel:test` (40 tests) |
+| **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 7,295 LOC / 14 pkgs | `go test -race ./...` (38 tests, zero-TS E2E) |
+| **Shared contracts** | [`protocol/`](./protocol) | TypeScript (zero runtime deps) | 1,144 LOC | RFC 8785 golden vectors · `pnpm test` (21 tests) |
+| **Unified CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, stdlib only) | 2,444 LOC | `go test ./...` (15 tests) |
+| **npm thin launcher** | [`clients/cli/`](./clients/cli) | Node.js `24+` (~65-line shell) | ~65 LOC | Spawns native Go `ruyi` binary |
+| **Web / IDE client** | [`clients/web-ide/`](./clients/web-ide) | TypeScript / HTML | 540 LOC | Pure HTTP + SSE client |
+| **Architecture guards & invariants** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants` (7) + `architecture` (7, bans `host/` resurrection) |
+| **CI / lean release tarballs** | [`.github/workflows/`](./.github/workflows) | GitHub Actions (Node 24) | — | `darwin-arm64` / `linux-amd64` / `linux-arm64` |
 
 ---
 
-## 技术架构图
+## Architecture Diagram
 
 ```mermaid
 flowchart TB
-    subgraph L1["L1 · 接入与交互层 (Stateless Clients)"]
+    subgraph L1["L1 · Access & Interaction (Stateless Clients)"]
         direction LR
         C1["ruyi / ruyi-tui\nGo 1.24 stdlib · MVU"]
-        C2["@ruyido/ruyi\n~65 行 Node 薄启动器"]
+        C2["@ruyido/ruyi\n~65 LOC Node launcher"]
         C3["Web / IDE\nTS · HTML (HTTP+SSE)"]
     end
 
-    subgraph L2["L2 · 传输与契约层 (Protocols & Golden Contracts)"]
+    subgraph L2["L2 · Transport & Contracts (Protocols & Golden Vectors)"]
         direction LR
         P1["Host HTTP + SSE API\n39 Routes · Bearer · Origin Guard"]
         P2["protocol/\nRFC 8785 Canonical JSON · Vectors"]
         P3["EHABI v1 (20/20 Methods)\nJSON-RPC 2.0 NDJSON over stdio"]
     end
 
-    subgraph L3["L3 · 唯一宿主执行层 (Single Go Host)"]
+    subgraph L3["L3 · Sole Execution Host (Single Go Host)"]
         direction LR
         H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n20/20 EHABI · DryRun/Replay · Recovery"]
     end
 
-    subgraph L4["L4 · 确定性内核层 (Deterministic Kernel)"]
+    subgraph L4["L4 · Deterministic Kernel"]
         direction LR
         K1["ruyi_kernel (Blood 0.0.25)\nAgentLoop T1-T21 · Policy Fold\nAnti-Loop · Compaction · Recovery"]
     end
 
-    subgraph L5["L5 · 基础设施与隔离层 (Storage / Sandbox / Extensions)"]
+    subgraph L5["L5 · Infrastructure & Isolation"]
         direction LR
-        I1[("SQLite Append-Only\n8 表 / 2 触发器")]
-        I2[("SHA-256 BlobStore\n引用计数 + GC")]
-        I3["Shadow-Git\n快照 + Revert + GC"]
+        I1[("SQLite Append-Only\n8 tables / 2 triggers")]
+        I2[("SHA-256 BlobStore\nRefcount + GC")]
+        I3["Shadow-Git\nSnapshot + Revert + GC"]
         I4["OS Sandbox\nSeatbelt / bwrap"]
         I5["LLM SSE Adapter\n8 Presets · toolCalls"]
         I6["LSP · MCP · Jobs\n4 Active / 32 Exited FIFO"]
     end
 
-    subgraph L6["L6 · 质量守护与交付层 (CI Gates & Lean Release)"]
+    subgraph L6["L6 · Quality Gates & Delivery"]
         direction LR
-        G1["architecture.test.ts\nDAG · 20/20 EHABI · A0 禁 host/"]
+        G1["architecture.test.ts\nDAG · 20/20 EHABI · no host/"]
         G2["Zero-TS E2E & Eval\nBlood serve + 24 Eval Tasks"]
         G3["Lean Release Tarball\nruyi · ruyi-tui · ruyi-host · ruyi_kernel"]
     end
@@ -90,64 +118,64 @@ flowchart TB
 
 ---
 
-## 系统运行流程图
+## Runtime Sequence Diagram
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as Client (TUI / CLI / Web)
     participant HTTP as host-go HTTP + SSE (39 Routes)
-    participant DB as SQLite EventStore (8 表 / 2 触发器)
+    participant DB as SQLite EventStore (8 tables / 2 triggers)
     participant EHABI as host-go/ehabi (20/20)
     participant Kernel as Blood ruyi_kernel
     participant LLM as LLM Provider (SSE)
     participant Tool as Sandbox / Shadow-Git / LSP / MCP
 
     User->>HTTP: POST /sessions/{id}/prompt
-    HTTP->>DB: 原子事务写入 input/admitted (幂等)
-    HTTP-->>User: 202 Accepted + SSE 推送
+    HTTP->>DB: Atomic append of input/admitted (idempotent)
+    HTTP-->>User: 202 Accepted + SSE stream
 
-    opt 会话恢复 (initialize / POST /resume)
-        EHABI->>DB: RecoverSession (核对 FsWrite hash / 关闭中断 turn / 零重放)
+    opt Session recovery (initialize / POST /resume)
+        EHABI->>DB: RecoverSession (verify FsWrite hashes / close interrupted turns / zero replay)
     end
 
-    Kernel->>EHABI: inbox.claim (long-poll, 含 sourceKind)
-    EHABI->>DB: 读取待处理输入
+    Kernel->>EHABI: inbox.claim (long-poll, with sourceKind)
+    EHABI->>DB: Read pending inputs
     EHABI-->>Kernel: ClaimedInput
 
     Kernel->>EHABI: llm.call (tools + messages + optional token)
     EHABI->>LLM: POST /chat/completions (stream)
     LLM-->>EHABI: text/reasoning/tool_calls deltas
-    EHABI-->>Kernel: $/stream 通知 + 拼装后的 toolCalls
+    EHABI-->>Kernel: $/stream notifications + assembled toolCalls
 
-    opt 需要人工审批或提问 (Real 模式)
+    opt Human approval or user question (Real mode)
         Kernel->>EHABI: permission.ask / question.ask
-        EHABI->>DB: approval/asked 或 question/asked
-        User->>HTTP: POST /approvals/{id}/respond 或 /questions/{id}/answer
-        HTTP->>EHABI: 严格校验 savedRule & 更新 RFC 8785 policyDigest
+        EHABI->>DB: approval/asked or question/asked
+        User->>HTTP: POST /approvals/{id}/respond or /questions/{id}/answer
+        HTTP->>EHABI: Validate savedRule & update RFC 8785 policyDigest
         EHABI->>DB: approval/decided (+ permission/rule-added)
         EHABI-->>Kernel: ApprovalResult / QuestionResult
     end
 
     Kernel->>EHABI: snapshot.create (Snapshot Token)
-    EHABI->>Tool: Shadow-Git 提交 pre 快照
-    EHABI->>DB: snapshot/created + snapshot 行
+    EHABI->>Tool: Shadow-Git pre-step snapshot commit
+    EHABI->>DB: snapshot/created + snapshot row
 
-    Kernel->>EHABI: fs.* / shell.exec / lsp.query / mcp.call (单次 Token)
-    EHABI->>EHABI: 校验 Token (或 DryRun 零副作用模拟 / Replay 回放)
-    EHABI->>Tool: Seatbelt / bwrap / LSP / MCP 隔离执行
-    Tool-->>EHABI: 输出与 hash
+    Kernel->>EHABI: fs.* / shell.exec / lsp.query / mcp.call (single-use Token)
+    EHABI->>EHABI: Verify token (or DryRun zero-side-effect simulation / Replay)
+    EHABI->>Tool: Seatbelt / bwrap / LSP / MCP isolated execution
+    Tool-->>EHABI: Output & hash
     EHABI-->>Kernel: EffectResult
 
     Kernel->>EHABI: log.append (turn/end)
-    EHABI->>DB: 追加事件 (BEFORE UPDATE/DELETE 保护)
-    DB-->>HTTP: OnEvent 回调
+    EHABI->>DB: Append events (guarded by BEFORE UPDATE/DELETE triggers)
+    DB-->>HTTP: OnEvent callback
     HTTP-->>User: SSE session.event
 ```
 
 ---
 
-## `host-go` 分层依赖 DAG（由 `architecture.test.ts` 强制校验）
+## `host-go` Layered Dependency DAG (enforced by `architecture.test.ts`)
 
 ```mermaid
 flowchart LR
@@ -182,72 +210,76 @@ flowchart LR
 
 ---
 
-## EHABI 方法覆盖矩阵（20/20）
+## EHABI Method Coverage Matrix (20/20)
 
-| 分类 | 方法 | Blood 内核 | Go `host-go/` |
+| Category | Methods | Blood kernel | Go `host-go/` |
 | :--- | :--- | :---: | :---: |
-| 会话与日志 | `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `$/cancelRequest` | ✓ | ✓ |
-| 交互与压缩 | `permission.ask`, `question.ask`, `compact.summarize` | ✓ | ✓ |
-| 快照与模型 | `snapshot.create`, `snapshot.restore`, `llm.call` (streaming + `toolCalls`) | ✓ | ✓ |
-| 工作区工具 | `fs.read`, `fs.write`, `fs.edit`, `fs.patch`, `shell.exec` (含 `background` + timeout), `lsp.query` | ✓ | ✓ |
-| 扩展（MCP） | `mcp.list`, `mcp.call` | ✓ | ✓ |
-| **合计** | — | **19/19** | **20/20 (100%)** |
+| Session & log | `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `$/cancelRequest` | ✓ | ✓ |
+| Interaction & compaction | `permission.ask`, `question.ask`, `compact.summarize` | ✓ | ✓ |
+| Snapshots & model | `snapshot.create`, `snapshot.restore`, `llm.call` (streaming + `toolCalls`) | ✓ | ✓ |
+| Workspace tools | `fs.read`, `fs.write`, `fs.edit`, `fs.patch`, `shell.exec` (incl. `background` + timeout), `lsp.query` | ✓ | ✓ |
+| Extensions (MCP) | `mcp.list`, `mcp.call` | ✓ | ✓ |
+| **Total** | — | **19/19** | **20/20 (100%)** |
 
 ---
 
-## 快速开始
+## Developer Quick Start (Build & Verify)
 
 ```sh
-# 1. 构建与测试 Go 原生宿主（纯 Go SQLite + 跨宿主 policyDigest 黄金测试 + 三平台编译）
+# 1. Build & test the Go native host (pure-Go SQLite + cross-host policyDigest golden tests)
 cd host-go
 go test -race -count=1 ./...
 go vet ./...
 CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host
 
-# 2. 构建与测试统一 Go CLI + TUI
+# 2. Build & test the unified Go CLI + TUI
 cd ../clients/tui
 go test ./... && go vet ./...
 CGO_ENABLED=0 go build -trimpath -o ../../.probe-out/ruyi .
 
-# 3. 契约、不变量、架构守护与 24 项评估
+# 3. Contracts, invariants, architecture guards & 24 eval tasks
 cd ../..
 pnpm install
 pnpm typecheck && pnpm build && pnpm test
 node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
 pnpm eval
 
-# 4. Blood 内核与 Go 宿主端到端集成
+# 4. Blood kernel & Go host end-to-end integration (produces .probe-out/ruyi_kernel)
+bash scripts/install-blood.sh
+export PATH="$HOME/.blood/bin:$PATH"
 pnpm kernel:test
 pnpm kernel:integration
+pnpm kernel:build
 
-# 5. 构建瘦身发行包（bin/ruyi, bin/ruyi-tui, bin/ruyi-host, 本机 bin/ruyi_kernel, protocol/, clients/web-ide/）
+# 5. Build lean release tarballs (bin/ruyi, bin/ruyi-tui, bin/ruyi-host, plus bin/ruyi_kernel if built)
 bash scripts/package-release.sh
 ```
 
 ---
 
-## 仓库结构
+## Repository Layout
 
-| 路径 | 职责 |
+| Path | Responsibility |
 | :--- | :--- |
-| [`host-go/`](./host-go) | **唯一宿主**（Go 1.26，14 包，7,295 行，20/20 EHABI，39 个 HTTP 路由） |
-| [`kernel/`](./kernel) | **确定性内核**（Blood 0.0.25，4,013 行，`AgentLoop`、策略、恢复矩阵、压缩、反死循环） |
-| [`clients/tui/`](./clients/tui) | **统一 Go CLI + TUI**（Go 1.24 零依赖，2,444 行，`ruyi` / `ruyi-tui`） |
-| [`clients/cli/`](./clients/cli) | `@ruyido/ruyi` npm 薄启动器（调用原生 Go `ruyi` 二进制） |
-| [`clients/web-ide/`](./clients/web-ide) | 纯 HTTP + SSE 的 Web / IDE 客户端 |
-| [`protocol/`](./protocol) | 共享契约与 RFC 8785 黄金向量 |
-| [`tests/`](./tests) | SSE fixtures、评估基准（24 项）、核心不变量（7 项）与架构守护（7 项） |
-| [`scripts/`](./scripts) | 发行打包（`package-release.sh`）、评估（`run-eval.mjs`）、性能基准（`bench-perf.mjs`）、Blood 安装 |
-| [`docs/`](./docs) | Gate 报告、ADR、用户指南 |
+| [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 7,295 LOC, 20/20 EHABI, 39 HTTP routes) |
+| [`kernel/`](./kernel) | **Deterministic kernel** (Blood 0.0.25, 4,013 LOC, `AgentLoop`, policy, recovery matrix, compaction, anti-loop) |
+| [`clients/tui/`](./clients/tui) | **Unified Go CLI + TUI** (Go 1.24 zero deps, 2,444 LOC, `ruyi` / `ruyi-tui`) |
+| [`clients/cli/`](./clients/cli) | `@ruyido/ruyi` thin npm launcher (spawns native Go `ruyi` binary) |
+| [`clients/web-ide/`](./clients/web-ide) | Pure HTTP + SSE Web / IDE client |
+| [`protocol/`](./protocol) | Shared contracts and RFC 8785 golden vectors |
+| [`tests/`](./tests) | SSE fixtures, 24-task eval suite, 7 core invariants & 7 architecture guards |
+| [`scripts/`](./scripts) | Release packaging (`package-release.sh`), eval (`run-eval.mjs`), benchmarks (`bench-perf.mjs`), Blood installer |
+| [`docs/`](./docs) | User guide site (GitHub Pages), gate reports, ADRs, user guides |
 
 ---
 
-## 相关文档
+## Related Documents
 
-- [设计规范 v3](./deepseek_native_effect_driven_harness.md)
-- [ADR 0003：单一 Go 宿主与统一 Go CLI/TUI 架构](./docs/adr/0003-dual-host-and-unified-go-cli.md)
-- [G1 可行性探针报告](./docs/gates/G1.md) · [用户指南](./docs/user-guide.md)
-- 模块说明：[host-go](./host-go/README.md) · [kernel](./kernel/README.md) · [clients](./clients/README.md) · [tests](./tests/README.md) · [docs](./docs/README.md)
+- [Online user guide (GitHub Pages, 中文)](https://ruyi-do.github.io/ruyi/) · [中文 Markdown 使用指南](./docs/user-guide.md)
+- [Design specification v3 (中文)](./deepseek_native_effect_driven_harness.md)
+- [ADR 0003: Single Go host and unified Go CLI/TUI](./docs/adr/0003-dual-host-and-unified-go-cli.md)
+- [G1 feasibility probe report](./docs/gates/G1.md) · [Docs index](./docs/README.md)
+- Module READMEs: [host-go](./host-go/README.md) · [kernel](./kernel/README.md) · [clients](./clients/README.md) · [tests](./tests/README.md) · [docs](./docs/README.md)
 
 ## License
 
