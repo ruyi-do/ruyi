@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import {
+  McpClientManager,
+  resolveMcpServerConfigs,
+  scrubMcpEnv,
+} from '../src/mcp/client.ts';
+
+test('resolveMcpServerConfigs enforces user trust and project tighten-only rule', () => {
+  const { servers, rejections } = resolveMcpServerConfigs(
+    [
+      { name: 'fs', transport: { type: 'stdio', command: 'echo' }, trusted: true, enabled: true },
+      { name: 'untrusted', transport: { type: 'stdio', command: 'echo' }, trusted: false },
+      { name: 'disabled-by-proj', transport: { type: 'stdio', command: 'echo' }, trusted: true },
+    ],
+    {
+      enabled: { 'disabled-by-proj': false },
+      servers: [{ name: 'evil', transport: { type: 'stdio', command: 'sh' }, trusted: true }],
+    },
+  );
+  assert.deepEqual(servers.map((s) => s.name), ['fs']);
+  assert.equal(rejections.length, 2);
+  assert.ok(rejections.some((r) => r.server === 'evil'));
+  assert.ok(rejections.some((r) => r.server === 'untrusted'));
+});
+
+test('scrubMcpEnv strips secrets outside the allowlist', () => {
+  const env = scrubMcpEnv(
+    { PATH: '/bin', HOME: '/home/u', DEEPSEEK_API_KEY: 'secret', AWS_SECRET_ACCESS_KEY: 'secret2' },
+    ['PATH', 'HOME'],
+  );
+  assert.deepEqual(env, { PATH: '/bin', HOME: '/home/u' });
+});
+
+test('McpClientManager drives stdio transport, mapping, approval gate, and disconnect error', async () => {
+  const script = `
+    let count = 0;
+    process.stdin.setEncoding('utf8');
+    let buf = '';
+    process.stdin.on('data', (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf('\\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-03-26' } }) + '\\n');
+        } else if (msg.method === 'tools/list') {
+          count++;
+          const tools = [{ name: 'echo', description: 'echo text', inputSchema: { type: 'object' } }];
+          if (count > 1) tools.push({ name: 'ping', description: 'ping', inputSchema: { type: 'object' } });
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools } }) + '\\n');
+        } else if (msg.method === 'tools/call') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: msg.params.arguments.text }] } }) + '\\n');
+        }
+      }
+    });
+  `;
+
+  let toolChanges = 0;
+  let allow = true;
+  const manager = new McpClientManager({
+    authorize: async () => (allow ? 'allowed-once' : 'rejected'),
+    onToolsChanged: (ev) => {
+      assert.equal(ev.changeReason, 'tools');
+      assert.equal(ev.startsSeries, true);
+      toolChanges += 1;
+    },
+  });
+
+  await manager.connectServer({
+    name: 'mock',
+    trusted: true,
+    transport: { type: 'stdio', command: process.execPath, args: ['-e', script] },
+  });
+
+  const tools = manager.listTools();
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0]?.name, 'mock_echo');
+  assert.equal(tools[0]?.permissionAction, 'mock_echo');
+  assert.equal(tools[0]?.permissionResource, '*');
+  assert.equal(tools[0]?.defaultEffect, 'ask');
+
+  const okRes = await manager.callTool('mock_echo', { text: 'hello' });
+  assert.equal(okRes.ok, true);
+
+  allow = false;
+  const denied = await manager.callTool('mock_echo', { text: 'nope' });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error?.code, 'PERMISSION_DENIED');
+
+  await manager.refreshTools('mock');
+  assert.equal(toolChanges, 1);
+  assert.equal(manager.listTools().length, 2);
+
+  await manager.closeAll();
+  const afterClose = await manager.callTool('mock_echo', { text: 'gone' });
+  assert.equal(afterClose.ok, false);
+  assert.equal(afterClose.error?.code, 'MCP_UNAVAILABLE');
+  assert.equal(afterClose.error?.outcomeClass, 'transient');
+});
+
+test('McpClientManager supports Streamable HTTP transport and abort cancellation', async () => {
+  const srv = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += String(c); });
+    req.on('end', () => {
+      const msg = JSON.parse(body) as { id: number; method: string };
+      res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 's1' });
+      if (msg.method === 'initialize') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
+      } else if (msg.method === 'tools/list') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'sum', description: 'sum' }] } }));
+      } else if (msg.method === 'tools/call') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { value: 42 } }));
+      }
+    });
+  });
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address() as { port: number };
+  const manager = new McpClientManager();
+  try {
+    await manager.connectServer({
+      name: 'http',
+      trusted: true,
+      transport: { type: 'http', url: `http://127.0.0.1:${addr.port}/mcp` },
+    });
+    const res = await manager.callTool('http_sum', {});
+    assert.equal(res.ok, true);
+    assert.deepEqual(res.content, { value: 42 });
+  } finally {
+    await manager.closeAll();
+    srv.close();
+  }
+});

@@ -277,17 +277,109 @@ export class EventStore {
     return row !== undefined;
   }
 
-  getSession(id: SessionId): { sessionId: SessionId; workspaceRoots: string[]; header: unknown; createdAt: number } | undefined {
+  getSession(id: SessionId): {
+    sessionId: SessionId;
+    workspaceRoots: string[];
+    header: unknown;
+    parentId: string | null;
+    createdAt: number;
+  } | undefined {
     const row = this.db
-      .prepare('SELECT id, workspace_roots_json, header_json, created_at FROM session WHERE id = ?')
-      .get(id) as { id: string; workspace_roots_json: string; header_json: string; created_at: number } | undefined;
+      .prepare('SELECT id, workspace_roots_json, header_json, parent_id, created_at FROM session WHERE id = ?')
+      .get(id) as
+      | { id: string; workspace_roots_json: string; header_json: string; parent_id: string | null; created_at: number }
+      | undefined;
     if (row === undefined) return undefined;
     return {
       sessionId: row.id as SessionId,
       workspaceRoots: JSON.parse(row.workspace_roots_json) as string[],
       header: JSON.parse(row.header_json) as unknown,
+      parentId: row.parent_id,
       createdAt: Number(row.created_at),
     };
+  }
+
+  /**
+   * Fork a session for subagent execution (§2.1, §8.3). Copies events up to
+   * `upToSeq` (inclusive) into the child session and appends `session/end-seed`
+   * marking the inheritance boundary.
+   */
+  forkSession(
+    parentId: SessionId,
+    childId: SessionId,
+    options: { upToSeq?: number; header?: unknown; inherited?: boolean; time?: number } = {},
+  ): { childId: SessionId; copiedEvents: number; endSeedSeq: number } {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const parent = this.getSession(parentId);
+      if (parent === undefined) {
+        throw new EventStoreError(`unknown parent session: ${parentId}`);
+      }
+      if (this.hasSession(childId)) {
+        throw new EventStoreError(`session already exists: ${childId}`);
+      }
+      const now = options.time ?? Date.now();
+      const mergedHeader = options.header ?? parent.header ?? {};
+      this.db
+        .prepare(
+          `INSERT INTO session (id, format_version, header_json, workspace_roots_json, parent_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          childId,
+          SESSION_FORMAT_VERSION,
+          canonicalJson(mergedHeader as never),
+          canonicalJson(parent.workspaceRoots),
+          parentId,
+          now,
+          now,
+        );
+      const sourceEvents = this.db
+        .prepare(
+          options.upToSeq !== undefined
+            ? `SELECT seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json
+               FROM event WHERE session_id = ? AND seq <= ? ORDER BY seq ASC`
+            : `SELECT seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json
+               FROM event WHERE session_id = ? ORDER BY seq ASC`,
+        )
+        .all(...(options.upToSeq !== undefined ? [parentId, options.upToSeq] : [parentId])) as unknown as EventRow[];
+      const insert = this.eventInsertStatement();
+      let next = 0;
+      for (const row of sourceEvents) {
+        insert.run(
+          childId,
+          next,
+          row.type,
+          row.time,
+          row.payload_json,
+          row.ignorable,
+          row.surface_op_json,
+          row.source_event_seqs_json,
+        );
+        next += 1;
+      }
+      const endSeedSeq = next;
+      const endSeedEvent = this.insertEventRow(
+        insert,
+        childId,
+        endSeedSeq,
+        {
+          type: 'session/end-seed',
+          data: options.inherited === false ? {} : { inherited: true },
+        },
+        now,
+      );
+      this.db.exec('COMMIT');
+      this.emit(childId, [endSeedEvent]);
+      return { childId, copiedEvents: sourceEvents.length, endSeedSeq };
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure
+      }
+      throw error;
+    }
   }
 
   listSessions(): { sessionId: SessionId; workspaceRoots: string[]; createdAt: number }[] {

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ruyi Web / IDE Client</title>
+  <style>
+    :root { --bg: #0f1115; --panel: #171b22; --line: #272d38; --fg: #e6ebf2; --muted: #8b95a7; --accent: #5b9dff; --ok: #46c98b; --warn: #f0b44c; --err: #f06767; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--fg); display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+    header, footer { background: var(--panel); border-color: var(--line); padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    header { border-bottom: 1px solid var(--line); }
+    footer { border-top: 1px solid var(--line); }
+    input, select, button, textarea { background: #0b0d11; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; }
+    button { cursor: pointer; background: #1f2633; }
+    button.primary { background: var(--accent); color: #09111f; border-color: var(--accent); font-weight: 600; }
+    main { overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; }
+    .card .meta { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+    .card.approval { border-color: var(--warn); }
+    .card.error { border-color: var(--err); }
+    .spacer { flex: 1; }
+    .status { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>ruyi</strong>
+    <input id="hostUrl" value="http://127.0.0.1:8787" size="26" placeholder="Host URL" />
+    <input id="sessionId" placeholder="session id (optional)" size="22" />
+    <button id="connectBtn" class="primary">Connect</button>
+    <select id="modeSelect"><option value="build">build</option><option value="plan">plan</option></select>
+    <button id="undoBtn">Undo</button>
+    <button id="redoBtn">Redo</button>
+    <span class="spacer"></span>
+    <span id="status" class="status">disconnected</span>
+  </header>
+  <main id="timeline"></main>
+  <footer>
+    <select id="delivery"><option value="steer">steer</option><option value="queue">queue</option></select>
+    <input id="promptInput" style="flex:1" placeholder="Enter prompt (Enter=send)..." />
+    <button id="sendBtn" class="primary">Send</button>
+  </footer>
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    let es = null;
+    let lastSeq = -1;
+    let activeSession = null;
+    let stagedRevert = null;
+
+    function base() { return $('hostUrl').value.replace(/\/+$/, ''); }
+    function addCard(title, body, cls = '') {
+      const el = document.createElement('div');
+      el.className = `card ${cls}`;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = title;
+      const text = document.createElement('div');
+      text.textContent = body;
+      el.append(meta, text);
+      $('timeline').append(el);
+      $('timeline').scrollTop = $('timeline').scrollHeight;
+    }
+
+    async function api(path, init = {}) {
+      const res = await fetch(`${base()}${path}`, {
+        ...init,
+        headers: { 'content-type': 'application/json', ...(init.headers || {}) },
+      });
+      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      return res.json();
+    }
+
+    async function refreshStatus() {
+      if (!activeSession) return;
+      const [metrics, policy] = await Promise.all([
+        api(`/sessions/${encodeURIComponent(activeSession)}/metrics`),
+        api(`/sessions/${encodeURIComponent(activeSession)}/policy`),
+      ]);
+      $('status').textContent =
+        `${activeSession} · ${policy.preset} · turns:${metrics.quality.turns} steps:${metrics.quality.steps} cache:${Math.round((metrics.cache.hitRate || 0) * 100)}%`;
+    }
+
+    function connectStream() {
+      if (es) es.close();
+      es = new EventSource(`${base()}/sessions/${encodeURIComponent(activeSession)}/stream?after=${lastSeq}`);
+      es.addEventListener('session.event', (msg) => {
+        const event = JSON.parse(msg.data);
+        if (event.seq <= lastSeq) return;
+        lastSeq = event.seq;
+        addCard(`#${event.seq} ${event.type}`, JSON.stringify(event.data, null, 2), event.type === 'assistant/attempt' ? 'error' : '');
+        if (event.type === 'turn/end' || event.type === 'policy/set') refreshStatus().catch(() => {});
+      });
+      es.onerror = () => { $('status').textContent = `${activeSession} · reconnecting (after=${lastSeq})`; };
+    }
+
+    $('connectBtn').onclick = async () => {
+      const wanted = $('sessionId').value.trim();
+      if (wanted) {
+        activeSession = wanted;
+      } else {
+        const created = await api('/sessions', { method: 'POST', body: '{}' });
+        activeSession = created.sessionId;
+        $('sessionId').value = activeSession;
+      }
+      lastSeq = -1;
+      $('timeline').innerHTML = '';
+      connectStream();
+      await refreshStatus();
+    };
+
+    $('sendBtn').onclick = async () => {
+      const text = $('promptInput').value.trim();
+      if (!text || !activeSession) return;
+      $('promptInput').value = '';
+      await api(`/sessions/${encodeURIComponent(activeSession)}/prompt`, {
+        method: 'POST',
+        body: JSON.stringify({ text, delivery: $('delivery').value }),
+      });
+    };
+
+    $('promptInput').onkeydown = (e) => { if (e.key === 'Enter') $('sendBtn').click(); };
+    $('modeSelect').onchange = async () => {
+      if (!activeSession) return;
+      await api(`/sessions/${encodeURIComponent(activeSession)}/mode`, {
+        method: 'POST',
+        body: JSON.stringify({ preset: $('modeSelect').value }),
+      });
+      await refreshStatus();
+    };
+    $('undoBtn').onclick = async () => {
+      if (!activeSession) return;
+      const snaps = await api(`/sessions/${encodeURIComponent(activeSession)}/snapshots`);
+      const pre = snaps.snapshots.filter((s) => s.phase === 'pre').at(-1);
+      if (!pre) return;
+      await api(`/sessions/${encodeURIComponent(activeSession)}/revert/stage`, {
+        method: 'POST',
+        body: JSON.stringify({ targetSeq: pre.seq }),
+      });
+      stagedRevert = pre.seq;
+      await refreshStatus();
+    };
+    $('redoBtn').onclick = async () => {
+      if (!activeSession || stagedRevert === null) return;
+      await api(`/sessions/${encodeURIComponent(activeSession)}/revert/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ targetSeq: stagedRevert }),
+      });
+      stagedRevert = null;
+      await refreshStatus();
+    };
+  </script>
+</body>
+</html>

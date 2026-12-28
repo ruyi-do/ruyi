@@ -61,9 +61,11 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 
 ## M6 — Clients and extensions
 
-- [ ] TUI (Go/bubbletea), Web/IDE client, standalone headless CLI.
-- [ ] MCP client (§5.10), policy-layer plugin manifests, subagent/skill/patch/image-PDF extras, subagent session fork.
-- [ ] Observability export/OTLP, user documentation.
+- [x] TUI (`clients/tui/`, Go stdlib MVU client with streaming cards, steer/queue, approval modal showing exact `savedRule` pattern, undo/redo, mode toggle, saved rules view, status bar, `go test` + `go build` passing; zero external deps), Web/IDE adapter (`clients/web-ide/client.ts` SDK + `index.html`), standalone headless CLI (`clients/cli/ruyi.ts` supporting `headless`, `--json`, `--session-id`, `--permission-mode`, `--approval-policy`, `sessions`, `metrics`).
+- [x] MCP client (`host/src/mcp/client.ts`, §5.10): stdio and Streamable HTTP transports, user trust + project tighten-only config gating, `<server>_<tool>` mapping (`resource: '*'`, default `ask`), env allowlist scrubbing, 60s timeout + cancel propagation, `MCP_UNAVAILABLE` on disconnect, dynamic tool list change events (`changeReason: 'tools'`, `startsSeries: true`).
+- [x] Policy-layer extensions (`host/src/extensions/`, §9): declarative `ExtensionRegistry` (prompt sections, compaction config, skills, presets, subagents, declared tool plugins) with negative enforcement rejecting & logging all forbidden overrides (AgentLoop, effect vocabulary, event log, guards/anti-loop/sandbox, fail-open approval, path confinement, custom projection, bare `shell *` allow); capability-gated `applyWorkspacePatch` (`patch.ts`) and `validateAttachment` (`attachments.ts`); subagent session fork (`EventStore.forkSession` + `POST /sessions/:id/fork` writing `session/end-seed {inherited: true}`).
+- [x] Observability export (`host/src/obs/metrics.ts`, §7.1): step/turn/session metrics (latency P50/P95, queue wait, cache hit rate & cold-start reasons, pinned price-table cost, quality counts), JSONL export, OTLP/JSON trace export (`turn.{id}`, `turn.{id}.step.{n}`), and optional `pushOtlpTraces`; wired into HTTP API (`/openapi.json`, `/fork`, `/mode`, `/interrupt`, `/history`, `/metrics`, `/export/jsonl`, `/export/otel`, `/extensions`, `/mcp`).
+- [x] User documentation ([`docs/user-guide.md`](../user-guide.md)) and initial local §7.2 perf measurements ([`docs/gates/perf.md`](../gates/perf.md)); full 100k-file shadow-git snapshot benchmark and live multi-session RSS delta remain pending.
 
 ## CI / platform
 

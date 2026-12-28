@@ -13,6 +13,11 @@ import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 import { cancelRevert, commitRevert, foldRevertState, RevertError, stageRevert } from '../session/revert.ts';
 import { parseEffectMode } from '../ehabi/fixtures.ts';
 import type { EffectMode } from '../ehabi/fixtures.ts';
+import { projectConversationEvents } from '../../../protocol/src/revert.ts';
+import { computeSessionMetrics, exportMetricsJsonl, exportOtelTraces } from '../obs/metrics.ts';
+import type { ExtensionRegistry } from '../extensions/registry.ts';
+import type { McpClientManager } from '../mcp/client.ts';
+import { buildOpenApiSpec } from './openapi.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -36,6 +41,10 @@ export interface HostHttpServerOptions {
   /** Shared shadow-git snapshot service (defaults to sessionManager.snapshots or a new service). */
   snapshotService?: ShadowGitSnapshots;
   snapshotRoot?: string;
+  /** Optional policy-layer extension registry (§9). */
+  extensions?: ExtensionRegistry;
+  /** Optional MCP client manager (§5.10). */
+  mcp?: McpClientManager;
 }
 
 interface JsonObject {
@@ -132,6 +141,8 @@ export class HostHttpServer {
   private readonly heartbeatMs: number;
   private readonly sessionManager?: SessionManager;
   private readonly snapshots: ShadowGitSnapshots;
+  private readonly extensions?: ExtensionRegistry;
+  private readonly mcp?: McpClientManager;
   private readonly server: Server;
   private readonly activeStreams = new Set<ServerResponse>();
   private listening = false;
@@ -142,6 +153,8 @@ export class HostHttpServer {
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
     this.heartbeatMs = options.heartbeatMs ?? 15000;
     this.sessionManager = options.sessionManager;
+    this.extensions = options.extensions;
+    this.mcp = options.mcp;
     this.snapshots =
       options.snapshotService ??
       options.sessionManager?.snapshots ??
@@ -212,6 +225,11 @@ export class HostHttpServer {
 
     if (method === 'GET' && segments.length === 1 && segments[0] === 'health') {
       sendJson(res, 200, { ok: true, service: 'ruyi-host', version: this.hostVersion });
+      return;
+    }
+
+    if (method === 'GET' && segments.length === 1 && segments[0] === 'openapi.json') {
+      sendJson(res, 200, buildOpenApiSpec(this.hostVersion));
       return;
     }
 
@@ -419,6 +437,115 @@ export class HostHttpServer {
         const after = parseAfter(url);
         const events = this.store.readAll(sessionId).filter((event) => event.seq > after);
         sendJson(res, 200, { events });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'history' && method === 'GET') {
+        requireSession();
+        const events = projectConversationEvents(this.store.readAll(sessionId));
+        sendJson(res, 200, { sessionId, events });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'fork' && method === 'POST') {
+        requireSession();
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        const requestedChild = body['childSessionId'];
+        const childId =
+          typeof requestedChild === 'string' && SESSION_ID_PATTERN.test(requestedChild)
+            ? (requestedChild as SessionId)
+            : (`ses_${randomUUID()}` as SessionId);
+        const upToSeq =
+          typeof body['upToSeq'] === 'number' && Number.isInteger(body['upToSeq']) && body['upToSeq'] >= 0
+            ? body['upToSeq']
+            : undefined;
+        if (this.store.hasSession(childId)) {
+          throw new HttpError(409, 'SESSION_EXISTS', `session already exists: ${childId}`);
+        }
+        const forked = this.store.forkSession(sessionId, childId, {
+          ...(upToSeq !== undefined ? { upToSeq } : {}),
+        });
+        sendJson(res, 201, { parentSessionId: sessionId, ...forked });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'mode' && method === 'POST') {
+        requireSession();
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        const changes: Array<{ type: 'policy/set'; data: { key: 'preset' | 'approval'; value: string } }> = [];
+        if (body['preset'] !== undefined) {
+          if (body['preset'] !== 'build' && body['preset'] !== 'plan') {
+            throw new HttpError(400, 'INVALID_PRESET', 'preset must be "build" or "plan"');
+          }
+          changes.push({ type: 'policy/set', data: { key: 'preset', value: body['preset'] } });
+        }
+        if (body['approval'] !== undefined) {
+          if (body['approval'] !== 'ask' && body['approval'] !== 'never') {
+            throw new HttpError(400, 'INVALID_APPROVAL', 'approval must be "ask" or "never"');
+          }
+          changes.push({ type: 'policy/set', data: { key: 'approval', value: body['approval'] } });
+        }
+        if (changes.length === 0) {
+          throw new HttpError(400, 'INVALID_BODY', 'provide preset and/or approval');
+        }
+        const seqs = this.store.append(sessionId, changes);
+        sendJson(res, 200, { ok: true, seqs, policy: this.policyPayload(sessionId) });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'interrupt' && method === 'POST') {
+        requireSession();
+        const admitted = this.store.listInputs(sessionId, 'admitted');
+        const cancelledIds: string[] = [];
+        for (const item of admitted) {
+          if (this.store.cancelInput(sessionId, item.inputId, 'interrupted')) {
+            cancelledIds.push(item.inputId);
+          }
+        }
+        sendJson(res, 200, { ok: true, cancelledInputIds: cancelledIds });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'metrics' && method === 'GET') {
+        requireSession();
+        sendJson(res, 200, computeSessionMetrics(sessionId, this.store.readAll(sessionId)));
+        return;
+      }
+      if (segments.length === 4 && segments[2] === 'export' && segments[3] === 'jsonl' && method === 'GET') {
+        requireSession();
+        const jsonl = exportMetricsJsonl(sessionId, this.store.readAll(sessionId));
+        res.writeHead(200, {
+          'content-type': 'application/x-ndjson; charset=utf-8',
+          'content-length': Buffer.byteLength(jsonl),
+        });
+        res.end(jsonl);
+        return;
+      }
+      if (segments.length === 4 && segments[2] === 'export' && segments[3] === 'otel' && method === 'GET') {
+        requireSession();
+        sendJson(res, 200, exportOtelTraces(sessionId, this.store.readAll(sessionId)));
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'extensions' && method === 'GET') {
+        requireSession();
+        sendJson(
+          res,
+          200,
+          this.extensions?.summary() ?? {
+            promptSections: 0,
+            skills: [],
+            presets: [],
+            subagents: [],
+            tools: [],
+            rejections: [],
+          },
+        );
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'mcp' && method === 'GET') {
+        requireSession();
+        sendJson(res, 200, {
+          servers: this.mcp?.listServers() ?? [],
+          tools: this.mcp?.listTools() ?? [],
+          rejections: this.mcp?.rejections ?? [],
+        });
         return;
       }
       if (segments.length === 3 && segments[2] === 'stream' && method === 'GET') {

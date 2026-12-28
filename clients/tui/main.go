@@ -1,0 +1,118 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+)
+
+func main() {
+	hostURL := flag.String("url", "http://127.0.0.1:8787", "Ruyi host HTTP URL")
+	sessionID := flag.String("session", "", "Existing session ID (empty creates a new session)")
+	mode := flag.String("mode", "", "Initial preset: build or plan")
+	flag.Parse()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	client := NewClient(*hostURL)
+	sid := *sessionID
+	if sid == "" {
+		created, err := client.CreateSession(ctx, "")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "failed to create session: %v\n", err)
+			os.Exit(1)
+		}
+		sid = created
+	}
+	if *mode == "build" || *mode == "plan" {
+		if err := client.SetMode(ctx, sid, *mode); err != nil {
+			fmt.Fprintf(os.Stderr, "failed to set mode: %v\n", err)
+		}
+	}
+
+	model := NewModel(sid)
+	msgs := make(chan Msg, 64)
+
+	go func() {
+		msgs <- ConnectedMsg{Connected: true}
+		_ = client.Subscribe(ctx, sid, -1, func(ev SessionEvent) {
+			msgs <- EventMsg{Event: ev}
+		})
+		msgs <- ConnectedMsg{Connected: false}
+	}()
+
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "/mode ") {
+				msgs <- KeyMsg{Key: "ctrl+p"}
+				continue
+			}
+			if line == "/undo" {
+				msgs <- KeyMsg{Key: "ctrl+z"}
+				continue
+			}
+			if line == "/redo" {
+				msgs <- KeyMsg{Key: "ctrl+y"}
+				continue
+			}
+			if line == "/rules" {
+				msgs <- KeyMsg{Key: "ctrl+r"}
+				continue
+			}
+			if strings.HasPrefix(line, "/queue ") {
+				for _, r := range strings.TrimPrefix(line, "/queue ") {
+					msgs <- KeyMsg{Key: string(r)}
+				}
+				msgs <- KeyMsg{Key: "ctrl+x"}
+				msgs <- KeyMsg{Key: "enter"}
+				continue
+			}
+			for _, r := range line {
+				msgs <- KeyMsg{Key: string(r)}
+			}
+			msgs <- KeyMsg{Key: "enter"}
+		}
+	}()
+
+	fmt.Print(View(model))
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg := <-msgs:
+			var actions []Action
+			model, actions = Update(model, msg)
+			for _, act := range actions {
+				switch act.Kind {
+				case "send-prompt":
+					_ = client.SendPrompt(ctx, sid, act.Text, act.Delivery)
+				case "set-mode":
+					_ = client.SetMode(ctx, sid, act.Preset)
+				case "approve":
+					_ = client.RespondApproval(ctx, sid, act.ApprovalID, act.Outcome, act.SaveRule, "")
+				case "undo":
+					_ = client.StageRevert(ctx, sid, act.TargetSeq)
+				case "redo":
+					_ = client.CancelRevert(ctx, sid, act.TargetSeq)
+				case "quit":
+					return
+				}
+			}
+			if pol, err := client.GetPolicy(ctx, sid); err == nil {
+				model, _ = Update(model, PolicyMsg{Policy: pol})
+			}
+			if met, err := client.GetMetrics(ctx, sid); err == nil {
+				model, _ = Update(model, MetricsMsg{Metrics: met})
+			}
+			fmt.Print("\x1b[2J\x1b[H" + View(model))
+		}
+	}
+}
