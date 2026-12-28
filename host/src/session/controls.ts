@@ -134,6 +134,16 @@ export function applyControlInput(
       return { ok: false, action, inputId: input.inputId, error: { code: 'INVALID_RANGE', message: msg, status: 400 } };
     }
     const rangeEvents = allEvents.filter((ev) => ev.seq >= startSeq! && ev.seq <= endSeq! && isSurfaceEventType(ev.type));
+    if (rangeEvents.length === 0) {
+      const msg = `no surface events in compact range [${startSeq}, ${endSeq}]`;
+      store.cancelInput(sessionId, input.inputId, msg);
+      return { ok: false, action, inputId: input.inputId, error: { code: 'NOTHING_TO_COMPACT', message: msg, status: 409 } };
+    }
+    if (rangeEvents.some((ev) => ev.type === 'system/message')) {
+      const msg = `compact range [${startSeq}, ${endSeq}] cannot include system/message`;
+      store.cancelInput(sessionId, input.inputId, msg);
+      return { ok: false, action, inputId: input.inputId, error: { code: 'INVALID_RANGE', message: msg, status: 400 } };
+    }
     const replacedSeqs = rangeEvents.map((ev) => ev.seq);
     const strategy: 'model' | 'mechanical' = params['strategy'] === 'model' ? 'model' : 'mechanical';
     const summary =

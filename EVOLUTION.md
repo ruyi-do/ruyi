@@ -8,7 +8,7 @@
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 118 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
+- Health: 0 typecheck errors, 21 protocol + 119 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.
@@ -17,10 +17,14 @@
 - Compact control ranges must never mask `system/message` headers or emit empty `replace` ranges (§6.3).
 
 ## Open
-- `[EV-003] [L2]` `host/src/session/controls.ts` (`compact`) | Explicit `startSeq`/`endSeq` can mask `system/message` or emit empty `compaction/summary` replace range | Reject empty range or `system/message` overlap with HTTP 400/409 | 中
+- `[EV-004] [L2]` `host/src/extensions/attachments.ts` | `Buffer.from(s, 'base64')` silently strips invalid chars instead of rejecting malformed base64 | Enforce strict base64 validation before decode | 高
+- `[EV-005] [L2]` `host/src/extensions/patch.ts` | Duplicate target files overwrite silently, `oldStart < 1` unchecked, timestamped `+++ b/file\t...` headers fail, temp file leaked on rename error | Reject duplicates/bad hunks, strip header timestamps, preserve mode & unlink temp on failure | 高
+- `[EV-006] [L2]` `host/src/obs/metrics.ts` (`addUsage`) | Incremental 6-decimal USD rounding drops sub-microdollar step costs to 0 | Accumulate full precision and round at output boundary | 中
+- `[EV-007] [L2]` `host/src/blob/blob-store.ts` (`put`) & `host/src/context/spill.ts` (`readBlobRange`) | Temp file leak if `renameSync` fails; `readBlobRange` delegates invalid hash check implicitly | Unlink temp file on failure and validate 64-hex hash explicitly | 中
 
 ## Done
-- `[EV-002]` `host/src/mcp/client.ts`, `host/test/mcp.test.ts` | typecheck + 118 host + 21 protocol + 7 invariants PASS | (pending commit)
+- `[EV-003]` `host/src/session/controls.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + lifecycle-blob-controls PASS(5/5) | (pending commit)
+- `[EV-002]` `host/src/mcp/client.ts`, `host/test/mcp.test.ts` | typecheck + 118 host + 21 protocol + 7 invariants PASS | `4119e62`
 - `[EV-001]` `host/src/session/event-store.ts`, `host/test/p1-wiring.test.ts` | typecheck + 117 host + 21 protocol + 7 invariants PASS | `6798f7c`
 
 ## Blocked & Proposals

@@ -248,3 +248,48 @@ test('recovery notices stay queued as system inputs and are never injected mid-t
   assert.equal(kinds.includes('runtime-context'), false);
   store.close();
 });
+
+test('compact control rejects empty surface ranges and ranges containing system/message', async () => {
+  const store = new EventStore(':memory:');
+  const snapshots = new ShadowGitSnapshots(store);
+  const http = new HostHttpServer({ store, defaultWorkspaceRoots: ['/tmp'], snapshotService: snapshots });
+  const { url } = await http.start(0);
+  try {
+    const sid = 'ses_ctrl_guard' as SessionId;
+    store.openSession(sid, ['/tmp']);
+    store.append(sid, [
+      {
+        type: 'system/message',
+        surfaceOp: 'append',
+        data: {
+          message: {
+            id: 'sys_1',
+            role: 'system',
+            content: [{ type: 'text', text: 'You are ruyi.' }],
+            source: { kind: 'system-prompt', sections: [{ name: 'base', text: 'You are ruyi.' }] },
+          },
+          source: { kind: 'system-prompt' },
+        },
+      },
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'user/message', surfaceOp: 'append', data: { content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } } },
+    ]);
+
+    const sysOverlap = await fetch(`${url}/sessions/${sid}/control`, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'compact', params: { startSeq: 0, endSeq: 2 } }),
+    });
+    assert.equal(sysOverlap.status, 400);
+
+    const emptyRange = await fetch(`${url}/sessions/${sid}/control`, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'compact', params: { startSeq: 1, endSeq: 1 } }),
+    });
+    assert.equal(emptyRange.status, 409);
+
+    assert.equal(store.readAll(sid).filter((e) => e.type === 'compaction/summary').length, 0);
+  } finally {
+    await http.close();
+    store.close();
+  }
+});
