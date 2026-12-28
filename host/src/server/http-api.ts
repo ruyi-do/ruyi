@@ -4,12 +4,12 @@ import { dirname } from 'node:path';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { InputDelivery, RuleId, SessionId } from '../../../protocol/src/core.ts';
+import type { RuleId, SessionId } from '../../../protocol/src/core.ts';
 import { SESSION_FORMAT_VERSION } from '../../../protocol/src/core.ts';
 import type { SessionEvent } from '../../../protocol/src/events.ts';
 import { foldPolicySnapshot, policyDigestOf, savedRulesOf } from '../../../protocol/src/policy.ts';
 import { HOST_VERSION } from '../ehabi/server.ts';
-import type { EventStore, InboxKind, InboxStatus } from '../session/event-store.ts';
+import type { EventStore } from '../session/event-store.ts';
 import type { SessionManager } from '../session/session-manager.ts';
 import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 import { cancelRevert, commitRevert, foldRevertState, RevertError, stageRevert } from '../session/revert.ts';
@@ -23,18 +23,20 @@ import { buildOpenApiSpec } from './openapi.ts';
 import { BlobStore } from '../blob/blob-store.ts';
 import { applyControlInput, drainControlInputs } from '../session/controls.ts';
 import { FixtureStore } from '../ehabi/fixtures.ts';
-
-export class HttpError extends Error {
-  readonly status: number;
-  readonly code: string;
-
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.name = 'HttpError';
-    this.status = status;
-    this.code = code;
-  }
-}
+import {
+  HttpError,
+  SESSION_ID_PATTERN,
+  isRecord,
+  parseAfter,
+  parseDelivery,
+  parseKind,
+  parseSessionId,
+  parseStatus,
+  readJsonBody,
+  sendError,
+  sendJson,
+} from './http-helpers.ts';
+export { HttpError } from './http-helpers.ts';
 
 export interface HostHttpServerOptions {
   store: EventStore;
@@ -60,88 +62,6 @@ export interface HostHttpServerOptions {
   clientTokenPath?: string;
   /** Slow-consumer SSE backpressure frame cap (§8.1, default 256). */
   sseMaxBufferedFrames?: number;
-}
-
-interface JsonObject {
-  [key: string]: unknown;
-}
-
-const MAX_BODY_BYTES = 1024 * 1024;
-const SESSION_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
-
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-  if (res.writableEnded) return;
-  const body = JSON.stringify(payload);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(body),
-  });
-  res.end(body);
-}
-
-function sendError(res: ServerResponse, error: HttpError): void {
-  sendJson(res, error.status, { error: { code: error.code, message: error.message } });
-}
-
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += buffer.length;
-    if (size > MAX_BODY_BYTES) {
-      throw new HttpError(413, 'BODY_TOO_LARGE', `request body exceeds ${MAX_BODY_BYTES} bytes`);
-    }
-    chunks.push(buffer);
-  }
-  if (size === 0) return {};
-  const text = Buffer.concat(chunks).toString('utf8');
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new HttpError(400, 'INVALID_JSON', 'request body must be valid JSON');
-  }
-}
-
-function parseAfter(url: URL): number {
-  const raw = url.searchParams.get('after');
-  if (raw === null) return -1;
-  if (!/^-?\d+$/.test(raw)) throw new HttpError(400, 'INVALID_CURSOR', 'after must be an integer');
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < -1) {
-    throw new HttpError(400, 'INVALID_CURSOR', 'after must be an integer >= -1');
-  }
-  return value;
-}
-
-function parseDelivery(value: unknown): InputDelivery {
-  if (value === undefined) return 'steer';
-  if (value === 'steer' || value === 'queue') return value;
-  throw new HttpError(400, 'INVALID_DELIVERY', 'delivery must be "steer" or "queue"');
-}
-
-function parseKind(value: unknown): InboxKind {
-  if (value === undefined) return 'prompt';
-  if (value === 'prompt' || value === 'system' || value === 'control') return value;
-  throw new HttpError(400, 'INVALID_KIND', 'kind must be "prompt", "system" or "control"');
-}
-
-function parseStatus(value: string | null): InboxStatus | undefined {
-  if (value === null) return undefined;
-  if (value === 'admitted' || value === 'promoted' || value === 'cancelled') return value;
-  throw new HttpError(400, 'INVALID_STATUS', 'status must be admitted, promoted or cancelled');
-}
-
-function parseSessionId(params: JsonObject, rawSessionId: string): SessionId {
-  if (!SESSION_ID_PATTERN.test(rawSessionId)) {
-    throw new HttpError(400, 'INVALID_SESSION_ID', 'session id is malformed');
-  }
-  void params;
-  return rawSessionId as SessionId;
 }
 
 /**

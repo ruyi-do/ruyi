@@ -8,7 +8,7 @@
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 127 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
+- Health: 0 typecheck errors, 21 protocol + 135 host + 7 invariant + 6 Go TUI + 29 Blood tests passing, 8/8 kernel integration scenarios passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.
@@ -40,5 +40,5 @@
 - `[EV-001]` `host/src/session/event-store.ts`, `host/test/p1-wiring.test.ts` | typecheck + 117 host + 21 protocol + 7 invariants PASS | `6798f7c`
 
 ## Blocked & Proposals
-- `RFC-001`: Split `host/src/ehabi/server.ts` (~2.0k LOC), `kernel/runtime.blood` (~1.6k LOC), and `host/src/session/event-store.ts` (1.2k LOC) into cohesive modules once feature churn settles.
-- ~~`RFC-002`~~ (Done): `question`, capability-gated `patch`, and dynamic `MCP` (`mcp.list`/`mcp.call` + default `ask` approval gate) are wired into `kernel/runtime.blood` and verified end-to-end.
+- `RFC-001` (in progress): Extracted `host/src/ehabi/saved-rules.ts` (92 LOC), `host/src/session/schema.ts` (222 LOC), and `host/src/server/http-helpers.ts` (97 LOC) with full re-export compatibility. Remaining splits: `host/src/ehabi/server.ts` (2,060 LOC), `kernel/runtime.blood` (~1.6k LOC), `host/src/session/event-store.ts` (1,032 LOC), `host/src/server/http-api.ts` (1,030 LOC).
+- ~~`RFC-002`~~ (Done): `question`, capability-gated `patch`, dynamic `MCP` (`mcp.list`/`mcp.call` + default `ask` approval gate), and read-only `LSP` (`lsp.query`) are wired into `kernel/runtime.blood` and verified end-to-end.
