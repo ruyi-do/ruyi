@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS revert (
   target_seq INTEGER NOT NULL,
   snapshot_id TEXT NOT NULL,
   status TEXT NOT NULL,
+  redo_snapshot_id TEXT,
   PRIMARY KEY (session_id, target_seq)
 );
 
@@ -199,6 +200,8 @@ func Open(dsn string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	// One-time forward migration for pre-redo revert tables; duplicate-column errors are ignored.
+	_, _ = db.Exec(`ALTER TABLE revert ADD COLUMN redo_snapshot_id TEXT`)
 	return &Store{
 		db:        db,
 		listeners: map[int]Listener{},
@@ -775,24 +778,25 @@ func (s *Store) SessionMode(sessionID string) string {
 }
 
 type RevertRecord struct {
-	SessionID  string `json:"sessionId"`
-	TargetSeq  int    `json:"targetSeq"`
-	SnapshotID string `json:"snapshotId"`
-	Status     string `json:"status"`
+	SessionID      string  `json:"sessionId"`
+	TargetSeq      int     `json:"targetSeq"`
+	SnapshotID     string  `json:"snapshotId"`
+	Status         string  `json:"status"`
+	RedoSnapshotID *string `json:"redoSnapshotId,omitempty"`
 }
 
 func (s *Store) UpsertRevert(rec RevertRecord) error {
 	_, err := s.db.Exec(
-		`INSERT INTO revert (session_id, target_seq, snapshot_id, status) VALUES (?, ?, ?, ?)
-		 ON CONFLICT(session_id, target_seq) DO UPDATE SET snapshot_id = excluded.snapshot_id, status = excluded.status`,
-		rec.SessionID, rec.TargetSeq, rec.SnapshotID, rec.Status,
+		`INSERT INTO revert (session_id, target_seq, snapshot_id, status, redo_snapshot_id) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(session_id, target_seq) DO UPDATE SET snapshot_id = excluded.snapshot_id, status = excluded.status, redo_snapshot_id = excluded.redo_snapshot_id`,
+		rec.SessionID, rec.TargetSeq, rec.SnapshotID, rec.Status, rec.RedoSnapshotID,
 	)
 	return err
 }
 
 func (s *Store) ListReverts(sessionID string) ([]RevertRecord, error) {
 	rows, err := s.db.Query(
-		`SELECT session_id, target_seq, snapshot_id, status FROM revert WHERE session_id = ? ORDER BY target_seq ASC`,
+		`SELECT session_id, target_seq, snapshot_id, status, redo_snapshot_id FROM revert WHERE session_id = ? ORDER BY target_seq ASC`,
 		sessionID,
 	)
 	if err != nil {
@@ -802,8 +806,13 @@ func (s *Store) ListReverts(sessionID string) ([]RevertRecord, error) {
 	out := []RevertRecord{}
 	for rows.Next() {
 		var rec RevertRecord
-		if err := rows.Scan(&rec.SessionID, &rec.TargetSeq, &rec.SnapshotID, &rec.Status); err != nil {
+		var redo sql.NullString
+		if err := rows.Scan(&rec.SessionID, &rec.TargetSeq, &rec.SnapshotID, &rec.Status, &redo); err != nil {
 			return nil, err
+		}
+		if redo.Valid {
+			v := redo.String
+			rec.RedoSnapshotID = &v
 		}
 		out = append(out, rec)
 	}

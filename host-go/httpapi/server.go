@@ -18,6 +18,7 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/snapshot"
 )
 
 const HostVersion = "0.2.1"
@@ -29,6 +30,7 @@ type Options struct {
 	Store        *eventstore.Store
 	Jobs         *jobs.Manager
 	Sessions     *ehabi.SessionManager
+	Snapshots    *snapshot.ShadowGit
 	DefaultRoots []string
 }
 
@@ -39,6 +41,7 @@ type Server struct {
 	store        *eventstore.Store
 	jobs         *jobs.Manager
 	sessions     *ehabi.SessionManager
+	snapshots    *snapshot.ShadowGit
 	defaultRoots []string
 	mux          *http.ServeMux
 }
@@ -55,6 +58,7 @@ func New(opts Options) *Server {
 		store:        opts.Store,
 		jobs:         opts.Jobs,
 		sessions:     opts.Sessions,
+		snapshots:    opts.Snapshots,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
 	}
@@ -1000,6 +1004,9 @@ func (s *Server) handleSnapshotsGC(w http.ResponseWriter, r *http.Request) {
 	pinned := map[string]bool{}
 	for _, rv := range reverts {
 		pinned[rv.SnapshotID] = true
+		if rv.RedoSnapshotID != nil {
+			pinned[*rv.RedoSnapshotID] = true
+		}
 	}
 	deleted := []string{}
 	if len(snaps) > retain {
@@ -1028,6 +1035,42 @@ func (s *Server) handleListReverts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"reverts": reverts})
 }
 
+func (s *Server) snapshotForTarget(sid string, targetSeq int) (eventstore.SnapshotRecord, bool, error) {
+	events, err := s.store.ReadAfter(sid, -1)
+	if err != nil {
+		return eventstore.SnapshotRecord{}, false, err
+	}
+	var snapID string
+	for _, ev := range events {
+		if ev.Seq > targetSeq {
+			break
+		}
+		if ev.Type != "snapshot/created" {
+			continue
+		}
+		var data struct {
+			SnapshotID string `json:"snapshotId"`
+		}
+		if json.Unmarshal(ev.Data, &data) == nil && data.SnapshotID != "" {
+			snapID = data.SnapshotID
+		}
+	}
+	if snapID == "" {
+		return eventstore.SnapshotRecord{}, false, nil
+	}
+	return s.store.GetSnapshot(sid, snapID)
+}
+
+func (s *Server) revertWorktree(ses eventstore.SessionSummary) string {
+	if len(ses.WorkspaceRoots) > 0 {
+		return ses.WorkspaceRoots[0]
+	}
+	if len(s.defaultRoots) > 0 {
+		return s.defaultRoots[0]
+	}
+	return ""
+}
+
 func (s *Server) handleStageRevert(w http.ResponseWriter, r *http.Request) {
 	ses, ok := s.requireSession(w, r.PathValue("id"))
 	if !ok {
@@ -1037,23 +1080,80 @@ func (s *Server) handleStageRevert(w http.ResponseWriter, r *http.Request) {
 		TargetSeq  int    `json:"targetSeq"`
 		SnapshotID string `json:"snapshotId"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.SnapshotID == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires snapshotId and targetSeq")
+	if !decodeJSONBody(w, r, 1<<20, &body, false) {
 		return
 	}
-	if _, found, err := s.store.GetSnapshot(ses.SessionID, body.SnapshotID); err != nil || !found {
-		writeError(w, http.StatusNotFound, "SNAPSHOT_NOT_FOUND", "unknown snapshot")
+	if body.SnapshotID == "" && body.TargetSeq < 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "stage revert requires snapshotId or targetSeq >= 0")
 		return
 	}
-	rec := eventstore.RevertRecord{SessionID: ses.SessionID, TargetSeq: body.TargetSeq, SnapshotID: body.SnapshotID, Status: "staged"}
+	var snap eventstore.SnapshotRecord
+	if body.SnapshotID != "" {
+		rec, found, err := s.store.GetSnapshot(ses.SessionID, body.SnapshotID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		if !found {
+			writeError(w, http.StatusNotFound, "SNAPSHOT_NOT_FOUND", "unknown snapshot")
+			return
+		}
+		snap = rec
+	} else {
+		rec, found, err := s.snapshotForTarget(ses.SessionID, body.TargetSeq)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		if !found {
+			writeError(w, http.StatusNotFound, "SNAPSHOT_NOT_FOUND", "no snapshot recorded at or before targetSeq")
+			return
+		}
+		snap = rec
+	}
+	rec := eventstore.RevertRecord{SessionID: ses.SessionID, TargetSeq: body.TargetSeq, SnapshotID: snap.SnapshotID, Status: "staged"}
+	restored, deleted := []string{}, []string{}
+	if s.snapshots != nil && s.store != nil {
+		worktree := s.revertWorktree(ses)
+		if worktree == "" {
+			writeError(w, http.StatusConflict, "WORKSPACE_UNAVAILABLE", "session has no workspace root for file revert")
+			return
+		}
+		redoOid, err := s.snapshots.CreateSnapshot(ses.SessionID, worktree, fmt.Sprintf("revert redo before target %d", body.TargetSeq))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "REVERT_FAILED", "capture redo snapshot: "+err.Error())
+			return
+		}
+		redoID := fmt.Sprintf("snap_redo_%d", time.Now().UnixNano())
+		if err := s.store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: redoID, SessionID: ses.SessionID, Turn: 0, Step: 0, Phase: "redo", RepoOID: redoOid}); err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		rec.RedoSnapshotID = &redoID
+		paths, err := s.snapshots.DiffPaths(ses.SessionID, worktree, snap.RepoOID, redoOid)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "REVERT_FAILED", "diff snapshots: "+err.Error())
+			return
+		}
+		if len(paths) > 0 {
+			restored, deleted, err = s.snapshots.RestorePaths(ses.SessionID, worktree, snap.RepoOID, paths)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "REVERT_FAILED", "restore snapshot: "+err.Error())
+				return
+			}
+		}
+	}
 	if err := s.store.UpsertRevert(rec); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	_, _ = s.store.Append(ses.SessionID, []eventstore.EventInput{
-		{Type: "revert/staged", Data: map[string]any{"targetSeq": body.TargetSeq, "snapshotId": body.SnapshotID}},
-	})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revert": rec})
+	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{
+		{Type: "revert/staged", Data: map[string]any{"targetSeq": body.TargetSeq, "snapshotId": snap.SnapshotID}},
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revert": rec, "restored": restored, "deleted": deleted})
 }
 
 func (s *Server) handleCommitRevert(w http.ResponseWriter, r *http.Request) {
@@ -1096,15 +1196,38 @@ func (s *Server) transitionRevert(w http.ResponseWriter, r *http.Request, nextSt
 		writeError(w, http.StatusNotFound, "REVERT_NOT_FOUND", "no matching staged revert")
 		return
 	}
+	restored, deleted := []string{}, []string{}
+	if nextStatus == "cancelled" && s.snapshots != nil && s.store != nil && chosen.RedoSnapshotID != nil {
+		worktree := s.revertWorktree(ses)
+		if worktree != "" {
+			redoRec, found, gErr := s.store.GetSnapshot(ses.SessionID, *chosen.RedoSnapshotID)
+			if gErr == nil && found {
+				curOid, cErr := s.snapshots.CreateSnapshot(ses.SessionID, worktree, "revert cancel current")
+				if cErr == nil {
+					paths, dErr := s.snapshots.DiffPaths(ses.SessionID, worktree, redoRec.RepoOID, curOid)
+					if dErr == nil && len(paths) > 0 {
+						restored, deleted, err = s.snapshots.RestorePaths(ses.SessionID, worktree, redoRec.RepoOID, paths)
+						if err != nil {
+							writeError(w, http.StatusInternalServerError, "REVERT_FAILED", "restore redo snapshot: "+err.Error())
+							return
+						}
+					}
+				}
+			}
+		}
+	}
 	chosen.Status = nextStatus
 	if err := s.store.UpsertRevert(*chosen); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	_, _ = s.store.Append(ses.SessionID, []eventstore.EventInput{
+	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{
 		{Type: eventType, Data: map[string]any{"targetSeq": chosen.TargetSeq, "snapshotId": chosen.SnapshotID}},
-	})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revert": chosen})
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revert": chosen, "restored": restored, "deleted": deleted})
 }
 
 func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {

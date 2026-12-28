@@ -18,6 +18,7 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/snapshot"
 )
 
 func TestServerSecurityAndEndpoints(t *testing.T) {
@@ -801,5 +802,91 @@ func TestServerJobOutputPersistedBlobFallback(t *testing.T) {
 	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_jblob/jobs/job_blob_1/output?offset=0&limit=1024", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "persisted output") {
 		t.Fatalf("live job output failed: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestServerRevertRestoresSnapshotAndCancelRedoes(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	snaps := snapshot.New(t.TempDir())
+	if _, err := store.OpenSession("ses_rev", []string{root}, "real"); err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+	writeFile := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	writeFile("a.txt", "v1")
+	writeFile("b.txt", "keep")
+	preOid, err := snaps.CreateSnapshot("ses_rev", root, "pre")
+	if err != nil {
+		t.Fatalf("pre snapshot: %v", err)
+	}
+	_ = store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: "s_pre", SessionID: "ses_rev", Turn: 1, Step: 1, Phase: "pre", RepoOID: preOid})
+	_, _ = store.Append("ses_rev", []eventstore.EventInput{{Type: "snapshot/created", Data: map[string]any{"snapshotId": "s_pre", "phase": "pre", "turn": 1, "step": 1}}})
+
+	// Mutate workspace after the pre snapshot.
+	writeFile("a.txt", "v2")
+	writeFile("c.txt", "temp")
+	postOid, _ := snaps.CreateSnapshot("ses_rev", root, "post")
+	_ = store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: "s_post", SessionID: "ses_rev", Turn: 1, Step: 2, Phase: "post", RepoOID: postOid})
+	_, _ = store.Append("ses_rev", []eventstore.EventInput{{Type: "snapshot/created", Data: map[string]any{"snapshotId": "s_post", "phase": "post", "turn": 1, "step": 2}}})
+
+	srv := New(Options{Store: store, Snapshots: snaps, DefaultRoots: []string{root}})
+	// Stage using only targetSeq (auto-resolves the snapshot recorded at seq 0).
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_rev/revert/stage", strings.NewReader(`{"targetSeq":0}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("stage revert failed: %d %s", w.Code, w.Body.String())
+	}
+	var staged map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &staged)
+	rec := staged["revert"].(map[string]any)
+	redoID, _ := rec["redoSnapshotId"].(string)
+	if redoID == "" {
+		t.Fatalf("expected redoSnapshotId, got %+v", staged)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(got) != "v1" {
+		t.Fatalf("expected a.txt restored to v1, got %q", string(got))
+	}
+	if _, err := os.Stat(filepath.Join(root, "c.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected c.txt deleted by revert, err=%v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "b.txt")); string(got) != "keep" {
+		t.Fatalf("untouched file b.txt changed: %q", string(got))
+	}
+	// Cancel restores the redo snapshot (a.txt back to v2, c.txt recreated).
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_rev/revert/cancel", strings.NewReader(`{"targetSeq":0}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"cancelled"`) {
+		t.Fatalf("cancel revert failed: %d %s", w.Code, w.Body.String())
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(got) != "v2" {
+		t.Fatalf("expected cancel to restore a.txt v2, got %q", string(got))
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "c.txt")); string(got) != "temp" {
+		t.Fatalf("expected cancel to restore c.txt, got %q", string(got))
+	}
+
+	// Stage again and commit: files stay restored and status becomes committed.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_rev/revert/stage", strings.NewReader(`{"targetSeq":0}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("re-stage failed: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_rev/revert/commit", strings.NewReader(`{"targetSeq":0}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"committed"`) {
+		t.Fatalf("commit revert failed: %d %s", w.Code, w.Body.String())
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(got) != "v1" {
+		t.Fatalf("expected committed revert to keep v1, got %q", string(got))
 	}
 }

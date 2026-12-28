@@ -88,6 +88,7 @@ func main() {
 		Store:        store,
 		Jobs:         jobMgr,
 		Sessions:     sessions,
+		Snapshots:    snaps,
 		DefaultRoots: []string{ws},
 	})
 

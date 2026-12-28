@@ -173,6 +173,33 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 	return oid, nil
 }
 
+// DiffPaths returns paths that differ between two shadow commits.
+func (s *ShadowGit) DiffPaths(sessionID, worktree, fromOid, toOid string) ([]string, error) {
+	realRoot, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return nil, err
+	}
+	repoDir := s.repoDir(sessionID, realRoot)
+	out, err := s.gitCmd(repoDir, realRoot, []string{"diff", "--name-only", "-z", fromOid, toOid}, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{}
+	seen := map[string]bool{}
+	for _, raw := range strings.Split(string(out), "\x00") {
+		if raw == "" || seen[raw] {
+			continue
+		}
+		safe, ok := safeRelPath(raw)
+		if !ok {
+			continue
+		}
+		seen[safe] = true
+		paths = append(paths, safe)
+	}
+	return paths, nil
+}
+
 // confinedAncestor verifies the nearest existing ancestor of target resolves inside realRoot.
 func confinedAncestor(realRoot, target string) error {
 	prefix := realRoot + string(filepath.Separator)
