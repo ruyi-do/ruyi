@@ -32,6 +32,48 @@ struct ShellArgs {
     timeoutMs: Option<u64>
 }
 
+struct LocalRule {
+    action: str
+    resource: str
+}
+
+fn shell_pattern_match(pattern: str, command: str) -> bool {
+    if pattern.ends_with(" *") {
+        let prefix = pattern[0..pattern.len() - 2]
+        if command == prefix {
+            return true
+        }
+    }
+    wildcard_match(pattern, command)
+}
+
+fn shell_allowed(saved: Vec<LocalRule>, command: str) -> bool {
+    for rule in saved {
+        if rule.action == "shell" && shell_pattern_match(rule.resource, command) {
+            return true
+        }
+    }
+    false
+}
+
+fn shell_suggestion(command: str) -> Option<str> {
+    let space = command.find(" ") ?? return .None
+    if space == 0 {
+        return .None
+    }
+    let token = command[0..space]
+    let i: u64 = 0
+    while i < command.len() {
+        let b = command.byte(i)
+        if b == 59u8 || b == 38u8 || b == 124u8 || b == 60u8 || b == 62u8 || b == 96u8 || b == 36u8 || b == 40u8 || b == 41u8 || b == 10u8 || b == 13u8 || b == 0u8 || b == 92u8 {
+            return .None
+        }
+        i = i + 1
+    }
+    let pattern = "${token} *"
+    .Some("{\"action\":\"shell\",\"resource\":\"${json_escape(pattern)}\"}")
+}
+
 fn advance(state: LoopState, signal: Signal) -> Option<StepResult> {
     try {
         .Some(step(state, signal)?)
@@ -180,7 +222,7 @@ fn tool_result_history(call_id: str, content: str) -> str {
     "{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}"
 }
 
-fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_digest: str, turn: u64, now_ms: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_digest: str, turn: u64, now_ms: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -435,6 +477,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_digest:
                     } else if tool_name == "shell" {
                         match decode_args<ShellArgs>(arguments_raw) {
                             .Some(args) => {
+                                let command = args.command.clone()
                                 let workdir = match args.workdir {
                                     .Some(value) => value,
                                     .None => "."
@@ -443,37 +486,63 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_digest:
                                     .Some(value) => value,
                                     .None => 120000
                                 }
-                                eff_counter = eff_counter + 1
-                                let tool_eff = "eff_shell_${eff_counter}"
-                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "exec", args.command, true, policy_digest, now_ms)
-                                let args_hash = sha256_hex_text(arguments_raw)
-                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token), next_id, mut pending)?
-                                next_id = next_id + 1
-                                let shell_id = next_id
-                                next_id = next_id + 1
-                                let shell = shell_exec(args.command, workdir, timeout_ms, token, shell_id, mut pending)?
-                                if shell.ok {
-                                    let text = "exit=${shell.exitCode} timedOut=${shell.timedOut}\nstdout:\n${shell.stdout}\nstderr:\n${shell.stderr}"
-                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                let permission_ok = true
+                                if !shell_allowed(saved_rules, command) {
+                                    let suggestion = shell_suggestion(command)
+                                    let ask_id = next_id
                                     next_id = next_id + 1
-                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
-                                    next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
-                                } else {
-                                    let code = match shell.error {
-                                        .Some(err) => err.code.clone(),
-                                        .None => "SHELL_ERROR"
+                                    let approval = permission_ask(call_id, tool_name, "shell", command, "shell command requires approval", suggestion, ask_id, mut pending)?
+                                    let approval_outcome = approval.outcome.clone()
+                                    let approval_rule = approval.savedRule
+                                    if approval_outcome == "allowed-once" {
+                                        match approval_rule {
+                                            .Some(rule) => {
+                                                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                                            }
+                                            .None => {}
+                                        }
+                                    } else {
+                                        permission_ok = false
+                                        let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                                        let text = "${code}: approval outcome ${approval_outcome}"
+                                        let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        history_json = "${history_json},${tool_result_history(call_id, text)}"
                                     }
-                                    let message = match shell.error {
-                                        .Some(err) => err.message.clone(),
-                                        .None => "shell failed"
+                                }
+                                if permission_ok {
+                                    eff_counter = eff_counter + 1
+                                    let tool_eff = "eff_shell_${eff_counter}"
+                                    let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "exec", command, true, policy_digest, now_ms)
+                                    let args_hash = sha256_hex_text(arguments_raw)
+                                    let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let shell_id = next_id
+                                    next_id = next_id + 1
+                                    let shell = shell_exec(command, workdir, timeout_ms, token, shell_id, mut pending)?
+                                    if shell.ok {
+                                        let text = "exit=${shell.exitCode} timedOut=${shell.timedOut}\nstdout:\n${shell.stdout}\nstderr:\n${shell.stderr}"
+                                        let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                    } else {
+                                        let code = match shell.error {
+                                            .Some(err) => err.code.clone(),
+                                            .None => "SHELL_ERROR"
+                                        }
+                                        let message = match shell.error {
+                                            .Some(err) => err.message.clone(),
+                                            .None => "shell failed"
+                                        }
+                                        let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        let text = "${code}: ${message}"
+                                        let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        history_json = "${history_json},${tool_result_history(call_id, text)}"
                                     }
-                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
-                                    next_id = next_id + 1
-                                    let text = "${code}: ${message}"
-                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
-                                    next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
                                 }
                             }
                             .None => {
@@ -542,9 +611,10 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let policy_digest = init.result.policyDigest.clone()
     let next_id: u64 = 2
     let eff_counter: u64 = 0
+    let saved_rules = Vec.new<LocalRule>()
     let now_ms = clock_now(next_id, mut pending)?
     next_id = next_id + 1
-    run_turn(session_id, model_esc, workspace_root, policy_digest, 1, now_ms, .None, .None, "user", prompt, mut pending, mut next_id, mut eff_counter)
+    run_turn(session_id, model_esc, workspace_root, policy_digest, 1, now_ms, .None, .None, "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -556,6 +626,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let next_id: u64 = 2
     let eff_counter: u64 = 0
     let turn: u64 = 0
+    let saved_rules = Vec.new<LocalRule>()
     let running = true
     while running {
         let claim = inbox_claim("idle", 5000, next_id, mut pending)?
@@ -565,7 +636,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                 turn = turn + 1
                 let now_ms = clock_now(next_id, mut pending)?
                 next_id = next_id + 1
-                let _ = run_turn(session_id, model_esc, workspace_root, policy_digest, turn, now_ms, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), input.text.clone(), mut pending, mut next_id, mut eff_counter)?
+                let _ = run_turn(session_id, model_esc, workspace_root, policy_digest, turn, now_ms, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

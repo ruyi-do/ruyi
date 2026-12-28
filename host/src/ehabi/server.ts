@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
+import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import { canonicalDigest, canonicalJson } from '../../../protocol/src/canonical.ts';
 import type { JsonValue } from '../../../protocol/src/canonical.ts';
 import type { LlmFailure, SessionId } from '../../../protocol/src/core.ts';
@@ -8,15 +9,20 @@ import { validateEventInput } from '../../../protocol/src/events.ts';
 import type { EventStore } from '../session/event-store.ts';
 import { EHABI_PROTOCOL_VERSION, JSON_RPC_ERRORS } from '../../../protocol/src/ehabi.ts';
 import type {
+  EhabiApprovalResult,
   EhabiInitializeParams,
   EhabiInitializeResult,
   EhabiLlmCallResult,
+  EhabiQuestionResult,
   EhabiReadResult,
+  EhabiSavedRule,
   JsonRpcFailure,
   JsonRpcNotification,
   JsonRpcRequest,
   JsonRpcResponse,
   JsonRpcSuccess,
+  PendingApprovalInfo,
+  PendingQuestionInfo,
 } from '../../../protocol/src/ehabi.ts';
 import type { ChatAdapter, DeepSeekCallRequest } from '../adapter/deepseek/adapter.ts';
 import { LlmRequestError } from '../adapter/deepseek/adapter.ts';
@@ -44,6 +50,110 @@ export interface EhabiServerOptions {
   sendNotification?: (message: JsonRpcNotification) => void;
   /** Optional preconfigured tool executor (tests may inject platform or clock options). */
   toolExecutor?: ToolExecutor;
+  /** Approval policy (§3.2/§5.4): `ask` waits for an answerer; `never` rejects without asking. */
+  approvalPolicy?: 'ask' | 'never';
+}
+
+export type ApprovalRespondResult =
+  | { ok: true; result: EhabiApprovalResult }
+  | { ok: false; status: number; code: string; message: string };
+
+export type QuestionAnswerResult =
+  | { ok: true; result: EhabiQuestionResult }
+  | { ok: false; status: number; code: string; message: string };
+
+export interface SavedRuleContext {
+  action: string;
+  resource: string;
+  suggestedRule?: EhabiSavedRule;
+  workspaceRoots: string[];
+}
+
+const SHELL_FORBIDDEN = /[;&|<>`$()\n\r\0\\]/;
+
+function isWithinRoot(root: string, candidate: string): boolean {
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  return candidate === root || candidate.startsWith(prefix);
+}
+
+/**
+ * Validate an `Allow always` savedRule (§5.4): it must be exactly the tool's
+ * suggested pattern; shell patterns must be a safe command prefix (never bare
+ * `*`), edit/write patterns must stay under a workspace root and never be `*`
+ * or `**` (wildcards allowed only after a concrete in-root prefix), and
+ * wildcard `*` for read-like actions requires explicit second confirmation.
+ */
+export function validateSavedRule(
+  raw: unknown,
+  context: SavedRuleContext,
+  confirmWildcard: boolean,
+): { ok: true; rule: EhabiSavedRule } | { ok: false; code: string; message: string } {
+  const invalid = (code: string, message: string) => ({ ok: false as const, code, message });
+  if (!isRecord(raw) || typeof raw.action !== 'string' || typeof raw.resource !== 'string') {
+    return invalid('INVALID_SAVED_RULE', 'savedRule must be {action, resource} strings');
+  }
+  const action = raw.action;
+  const resource = raw.resource;
+  if (action.length === 0 || resource.length === 0) {
+    return invalid('INVALID_SAVED_RULE', 'savedRule action and resource must be non-empty');
+  }
+  if (action !== context.action) {
+    return invalid('INVALID_SAVED_RULE', 'savedRule action must match the requested action');
+  }
+  if (context.suggestedRule === undefined) {
+    return invalid('SAVED_RULE_NOT_SUGGESTED', 'this request has no suggested saved pattern');
+  }
+  if (action !== context.suggestedRule.action || resource !== context.suggestedRule.resource) {
+    return invalid('SAVED_RULE_NOT_SUGGESTED', 'savedRule must equal the tool-suggested pattern');
+  }
+  if (action === 'shell') {
+    if (resource === '*' || !resource.endsWith(' *')) {
+      return invalid('INVALID_SAVED_RULE', 'shell savedRule must be a command prefix ending with " *"');
+    }
+    const prefix = resource.slice(0, -2);
+    if (prefix.trim().length === 0 || prefix.includes('*') || SHELL_FORBIDDEN.test(prefix)) {
+      return invalid('INVALID_SAVED_RULE', 'shell savedRule prefix contains forbidden characters or is empty');
+    }
+    return { ok: true, rule: { action, resource } };
+  }
+  if (action === 'edit' || action === 'write' || action === 'patch') {
+    if (resource === '*' || resource === '**') {
+      return invalid('INVALID_SAVED_RULE', 'edit savedRule cannot be a bare wildcard');
+    }
+    if (resource.split(/[\\/]/).includes('..')) {
+      return invalid('INVALID_SAVED_RULE', 'savedRule cannot contain .. segments');
+    }
+    if (!isAbsolute(resource)) {
+      return invalid('INVALID_SAVED_RULE', 'edit savedRule must be an absolute workspace path');
+    }
+    const wildcardAt = resource.search(/[\*\?]/);
+    const concrete = wildcardAt >= 0 ? resource.slice(0, wildcardAt) : resource;
+    const base = concrete.endsWith('/') ? concrete : dirname(concrete);
+    const baseResolved = resolve(base);
+    if (!context.workspaceRoots.some((root) => isWithinRoot(root, baseResolved))) {
+      return invalid('SAVED_RULE_OUTSIDE_WORKSPACE', 'edit savedRule must stay inside a workspace root');
+    }
+    if (baseResolved === '/' || concrete.replace(/[\*\/]/g, '').length === 0) {
+      return invalid('INVALID_SAVED_RULE', 'edit savedRule needs a concrete in-workspace path');
+    }
+    return { ok: true, rule: { action, resource } };
+  }
+  if (action === 'read' || action === 'glob' || action === 'grep') {
+    if (resource === '*' && !confirmWildcard) {
+      return invalid('WILDCARD_CONFIRMATION_REQUIRED', 'saving "*" for read-like actions requires confirmWildcard');
+    }
+  } else if (resource === '*' && !confirmWildcard) {
+    return invalid('WILDCARD_CONFIRMATION_REQUIRED', 'saving a bare wildcard requires confirmWildcard');
+  }
+  return { ok: true, rule: { action, resource } };
+}
+
+interface PendingApprovalEntry extends PendingApprovalInfo {
+  resolve: (result: EhabiApprovalResult) => void;
+}
+
+interface PendingQuestionEntry extends PendingQuestionInfo {
+  resolve: (result: EhabiQuestionResult) => void;
 }
 
 export function genesisPolicyDigest(workspaceRoots: string[]): string {
@@ -90,6 +200,11 @@ export class EhabiServer {
   private readonly sendNotification?: (message: JsonRpcNotification) => void;
   private readonly activeCalls = new Map<string, AbortController>();
   private readonly tools: ToolExecutor;
+  private readonly approvalPolicy: 'ask' | 'never';
+  private readonly pendingApprovals = new Map<string, PendingApprovalEntry>();
+  private readonly pendingQuestions = new Map<string, PendingQuestionEntry>();
+  private readonly resolvedApprovals = new Set<string>();
+  private readonly resolvedQuestions = new Set<string>();
 
   constructor(options: EhabiServerOptions = {}) {
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
@@ -106,6 +221,7 @@ export class EhabiServer {
     this.chatAdapter = options.chatAdapter;
     this.sendNotification = options.sendNotification;
     this.tools = options.toolExecutor ?? new ToolExecutor(this.workspaceRoots);
+    this.approvalPolicy = options.approvalPolicy ?? 'ask';
   }
 
   handle(message: unknown): Promise<JsonRpcResponse | null> {
@@ -175,6 +291,14 @@ export class EhabiServer {
       return reply(await this.handleInboxClaim(request.params, id));
     }
 
+    if (request.method === 'permission.ask') {
+      return reply(await this.handlePermissionAsk(request.params, id));
+    }
+
+    if (request.method === 'question.ask') {
+      return reply(await this.handleQuestionAsk(request.params, id));
+    }
+
     if (request.method === 'fs.read') {
       return reply(await this.handleFsRead(request.params, id));
     }
@@ -203,7 +327,254 @@ export class EhabiServer {
   }
 
   close(): void {
+    for (const entry of [...this.pendingApprovals.values()]) {
+      this.pendingApprovals.delete(entry.approvalId);
+      this.resolvedApprovals.add(entry.approvalId);
+      try {
+        this.eventStore?.append(this.state.sessionId as SessionId, [
+          { type: 'approval/decided', data: { approvalId: entry.approvalId as never, outcome: 'cancelled' } },
+        ]);
+      } catch {
+        // fail closed even if the audit append fails during shutdown
+      }
+      entry.resolve({ approvalId: entry.approvalId, outcome: 'cancelled' });
+    }
+    for (const entry of [...this.pendingQuestions.values()]) {
+      this.pendingQuestions.delete(entry.questionId);
+      this.resolvedQuestions.add(entry.questionId);
+      entry.resolve({ questionId: entry.questionId, answered: false, reason: 'cancelled' });
+    }
     this.tools.cleanup();
+  }
+
+  listPendingApprovals(): PendingApprovalInfo[] {
+    return [...this.pendingApprovals.values()].map((entry) => ({
+      approvalId: entry.approvalId,
+      ...(entry.callId !== undefined ? { callId: entry.callId } : {}),
+      toolName: entry.toolName,
+      action: entry.action,
+      resource: entry.resource,
+      ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
+      ...(entry.suggestedRule !== undefined ? { suggestedRule: entry.suggestedRule } : {}),
+      createdAt: entry.createdAt,
+    }));
+  }
+
+  listPendingQuestions(): PendingQuestionInfo[] {
+    return [...this.pendingQuestions.values()].map((entry) => ({
+      questionId: entry.questionId,
+      questions: entry.questions,
+      createdAt: entry.createdAt,
+    }));
+  }
+
+  respondApproval(approvalId: string, input: unknown): ApprovalRespondResult {
+    const entry = this.pendingApprovals.get(approvalId);
+    if (entry === undefined) {
+      if (this.resolvedApprovals.has(approvalId)) {
+        return { ok: false, status: 409, code: 'APPROVAL_ALREADY_RESOLVED', message: 'approval was already resolved' };
+      }
+      return { ok: false, status: 404, code: 'APPROVAL_NOT_FOUND', message: `unknown approval: ${approvalId}` };
+    }
+    if (!isRecord(input)) {
+      return { ok: false, status: 400, code: 'INVALID_BODY', message: 'response body must be an object' };
+    }
+    const decision = input['decision'];
+    let outcome: EhabiApprovalResult['outcome'];
+    if (decision === 'allow') outcome = 'allowed-once';
+    else if (decision === 'deny') outcome = 'rejected';
+    else if (decision === 'cancel') outcome = 'cancelled';
+    else {
+      return { ok: false, status: 400, code: 'INVALID_DECISION', message: 'decision must be allow, deny or cancel' };
+    }
+
+    let savedRule: EhabiSavedRule | undefined;
+    if (input['savedRule'] !== undefined) {
+      if (outcome !== 'allowed-once') {
+        return { ok: false, status: 400, code: 'SAVED_RULE_NOT_ALLOWED', message: 'savedRule requires decision allow' };
+      }
+      const checked = validateSavedRule(
+        input['savedRule'],
+        {
+          action: entry.action,
+          resource: entry.resource,
+          ...(entry.suggestedRule !== undefined ? { suggestedRule: entry.suggestedRule } : {}),
+          workspaceRoots: this.workspaceRoots,
+        },
+        input['confirmWildcard'] === true,
+      );
+      if (!checked.ok) return { ok: false, status: 400, code: checked.code, message: checked.message };
+      savedRule = checked.rule;
+    }
+
+    const decided = {
+      type: 'approval/decided' as const,
+      data: {
+        approvalId: approvalId as never,
+        outcome,
+        ...(savedRule !== undefined ? { savedRule } : {}),
+      },
+    };
+    const events: EventInput[] = [decided];
+    if (savedRule !== undefined) {
+      events.push({
+        type: 'permission/rule-added',
+        data: {
+          ruleId: `rule_${randomUUID()}` as never,
+          action: savedRule.action,
+          resource: savedRule.resource,
+          sourceApprovalId: approvalId as never,
+          scope: 'project',
+          createdAt: Date.now(),
+        },
+      });
+    }
+    try {
+      this.eventStore?.append(this.state.sessionId as SessionId, events);
+    } catch (error) {
+      return { ok: false, status: 500, code: 'LOG_APPEND_FAILED', message: (error as Error).message };
+    }
+    this.pendingApprovals.delete(approvalId);
+    this.resolvedApprovals.add(approvalId);
+    const result: EhabiApprovalResult = {
+      approvalId,
+      outcome,
+      ...(savedRule !== undefined ? { savedRule } : {}),
+    };
+    entry.resolve(result);
+    return { ok: true, result };
+  }
+
+  answerQuestion(questionId: string, input: unknown): QuestionAnswerResult {
+    const entry = this.pendingQuestions.get(questionId);
+    if (entry === undefined) {
+      if (this.resolvedQuestions.has(questionId)) {
+        return { ok: false, status: 409, code: 'QUESTION_ALREADY_ANSWERED', message: 'question was already answered' };
+      }
+      return { ok: false, status: 404, code: 'QUESTION_NOT_FOUND', message: `unknown question: ${questionId}` };
+    }
+    if (!isRecord(input) || !('answer' in input)) {
+      return { ok: false, status: 400, code: 'INVALID_ANSWER', message: 'body requires an answer field' };
+    }
+    const answer = input['answer'];
+    try {
+      JSON.stringify(answer);
+    } catch {
+      return { ok: false, status: 400, code: 'INVALID_ANSWER', message: 'answer must be JSON-serializable' };
+    }
+    try {
+      this.eventStore?.append(this.state.sessionId as SessionId, [
+        { type: 'question/answered', data: { questionId, answer: answer as JsonValue } },
+      ]);
+    } catch (error) {
+      return { ok: false, status: 500, code: 'LOG_APPEND_FAILED', message: (error as Error).message };
+    }
+    this.pendingQuestions.delete(questionId);
+    this.resolvedQuestions.add(questionId);
+    const result: EhabiQuestionResult = { questionId, answered: true, answer };
+    entry.resolve(result);
+    return { ok: true, result };
+  }
+
+  private async handlePermissionAsk(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (this.eventStore === undefined) {
+      return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {
+        code: 'EVENT_STORE_UNAVAILABLE',
+      });
+    }
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined) {
+      return failure(id, JSON_RPC_ERRORS.invalidRequest, 'session is not initialized');
+    }
+    if (!isRecord(params) || typeof params['toolName'] !== 'string' || typeof params['action'] !== 'string' || typeof params['resource'] !== 'string') {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'permission.ask requires toolName, action and resource strings');
+    }
+    const toolName = params['toolName'];
+    const action = params['action'];
+    const resource = params['resource'];
+    const callId = typeof params['callId'] === 'string' ? params['callId'] : undefined;
+    const reason = typeof params['reason'] === 'string' ? params['reason'] : undefined;
+    let suggestedRule: EhabiSavedRule | undefined;
+    if (params['suggestedRule'] !== undefined) {
+      const rawRule = params['suggestedRule'];
+      if (!isRecord(rawRule) || typeof rawRule['action'] !== 'string' || typeof rawRule['resource'] !== 'string') {
+        return failure(id, JSON_RPC_ERRORS.invalidParams, 'suggestedRule must be {action, resource} strings');
+      }
+      suggestedRule = { action: rawRule['action'], resource: rawRule['resource'] };
+    }
+    const approvalId = `apr_${randomUUID()}`;
+    const askedEvent: EventInput = {
+      type: 'approval/asked',
+      data: {
+        approvalId: approvalId as never,
+        ...(callId !== undefined ? { callId: callId as never } : {}),
+        toolName,
+        ...(reason !== undefined ? { reason } : {}),
+      },
+    };
+    try {
+      this.eventStore.append(sessionId, [askedEvent]);
+    } catch (error) {
+      return failure(id, JSON_RPC_ERRORS.internalError, `cannot log approval/asked: ${(error as Error).message}`);
+    }
+    if (this.approvalPolicy === 'never') {
+      try {
+        this.eventStore.append(sessionId, [
+          { type: 'approval/decided', data: { approvalId: approvalId as never, outcome: 'rejected' } },
+        ]);
+      } catch (error) {
+        return failure(id, JSON_RPC_ERRORS.internalError, `cannot log approval/decided: ${(error as Error).message}`);
+      }
+      const result: EhabiApprovalResult = { approvalId, outcome: 'rejected' };
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+    const result = await new Promise<EhabiApprovalResult>((resolvePromise) => {
+      this.pendingApprovals.set(approvalId, {
+        approvalId,
+        ...(callId !== undefined ? { callId } : {}),
+        toolName,
+        action,
+        resource,
+        ...(reason !== undefined ? { reason } : {}),
+        ...(suggestedRule !== undefined ? { suggestedRule } : {}),
+        createdAt: Date.now(),
+        resolve: resolvePromise,
+      });
+    });
+    return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+  }
+
+  private async handleQuestionAsk(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (this.eventStore === undefined) {
+      return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {
+        code: 'EVENT_STORE_UNAVAILABLE',
+      });
+    }
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined) {
+      return failure(id, JSON_RPC_ERRORS.invalidRequest, 'session is not initialized');
+    }
+    if (!isRecord(params) || !Array.isArray(params['questions']) || params['questions'].length === 0) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'question.ask requires a non-empty questions array');
+    }
+    const questions = params['questions'];
+    const questionId = `q_${randomUUID()}`;
+    try {
+      this.eventStore.append(sessionId, [
+        { type: 'question/asked', data: { questionId, questions: questions as JsonValue[] } },
+      ]);
+    } catch (error) {
+      return failure(id, JSON_RPC_ERRORS.internalError, `cannot log question/asked: ${(error as Error).message}`);
+    }
+    const result = await new Promise<EhabiQuestionResult>((resolvePromise) => {
+      this.pendingQuestions.set(questionId, {
+        questionId,
+        questions,
+        createdAt: Date.now(),
+        resolve: resolvePromise,
+      });
+    });
+    return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
   }
 
   private cancelActive(effectId?: string, requestId?: string | number): void {

@@ -154,3 +154,38 @@ export interface EhabiShellResult {
 export interface EhabiClockResult {
   nowMs: number;
 }
+
+export interface EhabiSavedRule {
+  action: string;
+  resource: string;
+}
+
+export interface EhabiApprovalResult {
+  approvalId: string;
+  outcome: 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
+  savedRule?: EhabiSavedRule;
+}
+
+export interface EhabiQuestionResult {
+  questionId: string;
+  answered: boolean;
+  answer?: unknown;
+  reason?: string;
+}
+
+export interface PendingApprovalInfo {
+  approvalId: string;
+  callId?: string;
+  toolName: string;
+  action: string;
+  resource: string;
+  reason?: string;
+  suggestedRule?: EhabiSavedRule;
+  createdAt: number;
+}
+
+export interface PendingQuestionInfo {
+  questionId: string;
+  questions: unknown[];
+  createdAt: number;
+}

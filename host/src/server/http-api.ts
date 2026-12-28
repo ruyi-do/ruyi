@@ -240,6 +240,40 @@ export class HostHttpServer {
         await this.cancelInput(req, res, sessionId, segments[3] ?? '');
         return;
       }
+      if (segments.length === 3 && segments[2] === 'approvals' && method === 'GET') {
+        requireSession();
+        const live = this.sessionManager?.get(sessionId);
+        sendJson(res, 200, { approvals: live?.server.listPendingApprovals() ?? [] });
+        return;
+      }
+      if (segments.length === 5 && segments[2] === 'approvals' && segments[4] === 'respond' && method === 'POST') {
+        requireSession();
+        const live = this.sessionManager?.get(sessionId);
+        if (live === undefined) throw new HttpError(409, 'SESSION_NOT_LIVE', 'session has no live kernel process');
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        const outcome = live.server.respondApproval(segments[3] ?? '', body);
+        if (!outcome.ok) throw new HttpError(outcome.status, outcome.code, outcome.message);
+        sendJson(res, 200, outcome.result);
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'questions' && method === 'GET') {
+        requireSession();
+        const live = this.sessionManager?.get(sessionId);
+        sendJson(res, 200, { questions: live?.server.listPendingQuestions() ?? [] });
+        return;
+      }
+      if (segments.length === 5 && segments[2] === 'questions' && segments[4] === 'answer' && method === 'POST') {
+        requireSession();
+        const live = this.sessionManager?.get(sessionId);
+        if (live === undefined) throw new HttpError(409, 'SESSION_NOT_LIVE', 'session has no live kernel process');
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        const outcome = live.server.answerQuestion(segments[3] ?? '', body);
+        if (!outcome.ok) throw new HttpError(outcome.status, outcome.code, outcome.message);
+        sendJson(res, 200, outcome.result);
+        return;
+      }
       if (segments.length === 3 && segments[2] === 'events' && method === 'GET') {
         requireSession();
         const after = parseAfter(url);

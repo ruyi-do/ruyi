@@ -101,6 +101,40 @@ struct ReadResponse {
 }
 
 @derive(std.Json)
+pub struct SavedRuleJson {
+    pub action: str
+    pub resource: str
+}
+
+@derive(std.Json)
+pub struct ApprovalResultJson {
+    pub approvalId: str
+    pub outcome: str
+    pub savedRule: Option<SavedRuleJson>
+}
+
+@derive(std.Json)
+struct ApprovalResponse {
+    jsonrpc: str
+    id: u64
+    result: ApprovalResultJson
+}
+
+@derive(std.Json)
+pub struct QuestionResultJson {
+    pub questionId: str
+    pub answered: bool
+    pub reason: Option<str>
+}
+
+@derive(std.Json)
+struct QuestionResponse {
+    jsonrpc: str
+    id: u64
+    result: QuestionResultJson
+}
+
+@derive(std.Json)
 pub struct ClaimedInputJson {
     pub inputId: str
     pub delivery: str
@@ -328,6 +362,37 @@ pub fn inbox_claim(boundary: str, wait_ms: u64, id: u64, mut pending: std.bytes.
     let params = "{\"boundary\":\"${boundary}\",\"waitMs\":${wait_ms}}"
     let line = rpc_request("inbox.claim", params, id, mut pending)?
     let response: ClaimResponse = decode_line<ClaimResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn permission_ask(call_id: str, tool_name: str, action: str, resource: str, reason: str, suggested_rule_json: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ApprovalResultJson> needs { std.sys.Stdio } {
+    let call_esc = json_escape(call_id)
+    let tool_esc = json_escape(tool_name)
+    let action_esc = json_escape(action)
+    let resource_esc = json_escape(resource)
+    let reason_esc = json_escape(reason)
+    let suggested_suffix = match suggested_rule_json {
+        .Some(value) => ",\"suggestedRule\":${value}"
+        .None => ""
+    }
+    let params = "{\"callId\":\"${call_esc}\",\"toolName\":\"${tool_esc}\",\"action\":\"${action_esc}\",\"resource\":\"${resource_esc}\",\"reason\":\"${reason_esc}\"${suggested_suffix}}"
+    let line = rpc_request("permission.ask", params, id, mut pending)?
+    let response: ApprovalResponse = decode_line<ApprovalResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn question_ask(questions_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<QuestionResultJson> needs { std.sys.Stdio } {
+    let params = "{\"questions\":${questions_json}}"
+    let line = rpc_request("question.ask", params, id, mut pending)?
+    let response: QuestionResponse = decode_line<QuestionResponse>(line)?
     if response.id != id {
         .None
     } else {

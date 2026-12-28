@@ -76,6 +76,13 @@ const server = new EhabiServer({
 child = spawn(binary, ['runtime', 'ses_tools_rt', 'Exercise write, edit and shell tools', 'deepseek-chat'], {
   stdio: ['pipe', 'pipe', 'pipe'],
 });
+const autoApproved = [];
+const answerer = setInterval(() => {
+  for (const pending of server.listPendingApprovals()) {
+    const response = server.respondApproval(pending.approvalId, { decision: 'allow' });
+    if (response.ok) autoApproved.push({ approvalId: pending.approvalId, resource: pending.resource });
+  }
+}, 5);
 const decoder = new NdjsonDecoder();
 const errors = [];
 let stderr = '';
@@ -109,6 +116,7 @@ const exit = await new Promise((resolve, reject) => {
 await chain;
 decoder.end();
 
+clearInterval(answerer);
 const events = store.readAll('ses_tools_rt');
 const types = events.map((event) => event.type);
 const intents = events.filter((event) => event.type === 'effect/intent');
@@ -133,6 +141,10 @@ assert.deepEqual(
   intents.map((event) => event.data.effectId),
 );
 assert.equal(outcomes[6].data.error.code, 'PATH_DENIED');
+assert.equal(autoApproved.length, 2, 'both shell commands required approval');
+assert.equal(events.filter((event) => event.type === 'approval/asked').length, 2);
+assert.equal(events.filter((event) => event.type === 'approval/decided').length, 2);
+assert.ok(events.filter((event) => event.type === 'approval/decided').every((event) => event.data.outcome === 'allowed-once'));
 
 // Capability tokens are attached to write/edit/shell intents and unique per effect.
 const tokenIntents = intents.filter(
@@ -199,6 +211,7 @@ console.log(
       notesFile: readFileSync(notesPath, 'utf8'),
       notifications: notifications.length,
       adapterCalls: adapterCalls.length,
+      approvals: autoApproved.length,
       requestTools: intents.length,
       stderr: stderr.trim(),
     },
@@ -208,5 +221,6 @@ console.log(
 );
 
 store.close();
+server.close();
 rmSync(dir, { recursive: true, force: true });
 rmSync(outside, { recursive: true, force: true });

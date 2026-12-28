@@ -1,19 +1,20 @@
 # Remaining deliverables audit (M0–M6)
 
-Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, and the write/edit/shell tool chain.
+Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, the write/edit/shell tool chain, and the approval/question broker (`permission.ask` / `question.ask`).
 Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[ ]` not started.
 
 ## M0 — Contracts
 
 - [x] Core data types, event catalog, `canonicalJson` + vectors, permission/effect/requestHash golden vectors.
 - [x] TS/Blood parity for `canonicalJson`, `requestHash`, permission precedence, closed effect vocabulary, surface fold.
-- [~] EHABI v1: methods implemented in code + tests (initialize, log.append, llm.call, fs.*, shell.exec, clock.now, inbox.claim); machine-readable method schema files under `protocol/ehabi/` still missing.
+- [~] EHABI v1: methods implemented in code + tests (initialize, log.append, llm.call, fs.*, shell.exec, clock.now, inbox.claim, permission.ask, question.ask); machine-readable method schema files under `protocol/ehabi/` still missing.
 - [ ] Bounded default/hard-limit table is specified (§12.4) but runtime enforcement exists only for loop step budgets and capability tokens.
 
 ## M1 — Kernel runtime
 
 - [x] Permission precedence engine (`policy.blood`), AgentLoop T1–T21 state machine + exhaustive exploration (`loop.blood`), effect vocabulary/token checks (`effects.blood`).
-- [x] Blood `runtime.blood`: single-turn CLI mode and `serve` mode (claim loop from durable Inbox), streaming `llm.call`, read/write/edit/shell tool dispatch with one-time capability tokens, effect intent/outcome journaling, cancel handling.
+- [x] Blood `runtime.blood`: single-turn CLI mode and `serve` mode (claim loop from durable Inbox), streaming `llm.call`, read/write/edit/shell tool dispatch with one-time capability tokens, effect intent/outcome journaling, cancel handling, and shell approval gate (`permission.ask` before executing an unsaved command, in-session saved-rule reuse, deny/cancel returns `PERMISSION_DENIED`/`PERMISSION_CANCELLED` without issuing a token).
+- [~] Saved rules live in kernel memory for the process lifetime; they are not yet folded back from the persisted `permission/rule-added` log on restart, and no tool invokes the `question.ask` client helper yet.
 - [x] Live path: HTTP `POST /sessions` spawns a Blood kernel child via `SessionManager`; prompt admission wakes `inbox.claim`; kernel logs `turn/start` + `user/message(inputId)`; `EventStore.append` promotes the input atomically; SSE stream carries the turn to `turn/end`.
 - [ ] Three-mode handler binding tests (Real mock / DryRun / Replay) through the runtime.
 - [~] Request assembly rebuilds history in memory per turn; it does not yet reload projection from the persisted log, and `request/header` is re-logged per turn instead of inherited (`startsSeries` each turn).
@@ -23,9 +24,11 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 
 - [x] Append-only SQLite `EventStore` + triggers; durable Inbox (`admitInput`, `peekInput`, `claimInput`, `cancelInput`, idempotency, promotion in the same transaction as `user/message`).
 - [x] EHABI framing, `ehabi.initialize`, `log.append`, streamed `$/stream`, `$/cancelRequest`, `inbox.claim` long-poll (≤30s).
-- [x] HTTP + SSE API: health, sessions, prompts (steer/queue/idempotency), inputs list/cancel, events cursor, SSE baseline + live push.
+- [x] HTTP + SSE API: health, sessions, prompts (steer/queue/idempotency), inputs list/cancel, events cursor, SSE baseline + live push, pending approvals list/respond, pending questions list/answer.
 - [x] `SessionManager` spawns one Blood kernel child per live HTTP session and wires NDJSON stdio ↔ per-session `EhabiServer` ↔ shared `EventStore`.
-- [ ] Crash recovery/reconciliation (interrupted turn closure, unknown effect outcomes), session archive/delete/export, blob store service and GC, approval broker (`AskPermission`/`AskUser` EHABI methods + UI), control inputs (`mode.set`, `compact`, `revert`) in the HTTP/inbox flow.
+- [x] Approval broker: EHABI `permission.ask` (audited `approval/asked` + `approval/decided`, `savedRule` validated against the tool-suggested pattern and width limits, `permission/rule-added` appended in the same batch; `approvalPolicy: 'never'` rejects deterministically; `close()` cancels pending approvals fail-closed) and `question.ask` (audited `question/asked` + `question/answered`), exposed over HTTP (`GET approvals`, `POST approvals/:id/respond`, `GET questions`, `POST questions/:id/answer`).
+- [~] Approval UI/client integration and persisted-policy digest folding for `permission/rule-added` on the host are still missing; host `policyDigest` does not yet change when a rule is saved.
+- [ ] Crash recovery/reconciliation (interrupted turn closure, unknown effect outcomes), session archive/delete/export, blob store service and GC, control inputs (`mode.set`, `compact`, `revert`) in the HTTP/inbox flow.
 
 ## M3 — DeepSeek adapter
 
@@ -38,7 +41,7 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 - [x] Workspace confinement (`realpath`, symlink/traversal/sensitive-dir rejection), atomic write, `fs.read` / `fs.write` / `fs.edit`, sandboxed `shell.exec` (Seatbelt; bwrap path untested on Linux), env scrubbing, timeout/truncation, capability-token verification for write/edit/shell.
 - [ ] `fs.read` capability-token gating; policy digest verification against the host-folded policy snapshot; read-before-edit (`fs/observed` + `STALE_READ`).
 - [ ] shadow-git snapshots, `/undo` `/redo`, revert projection events.
-- [ ] Background jobs + PTY lifecycle (§5.9), LSP integration, `patch` tool, approval ask/deny interactive flow.
+- [ ] Background jobs + PTY lifecycle (§5.9), LSP integration, `patch` tool, interactive TUI approval prompts.
 
 ## M5 — Context and evaluation
 
