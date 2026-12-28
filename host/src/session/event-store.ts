@@ -348,6 +348,26 @@ export class EventStore {
         committed.push(this.insertEventRow(insert, sessionId, seq, input, time));
         seqs.push(seq);
       }
+      // Appending a user/message with inputId promotes the admitted inbox row in
+      // the same transaction (kernel claim -> log user/message flow, §2.5).
+      for (let i = 0; i < events.length; i += 1) {
+        const input = events[i];
+        if (input === undefined || input.type !== 'user/message') continue;
+        const data = input.data as { inputId?: unknown };
+        if (typeof data.inputId !== 'string') continue;
+        const row = this.db
+          .prepare('SELECT status FROM input WHERE session_id = ? AND input_id = ?')
+          .get(sessionId, data.inputId) as { status: string } | undefined;
+        if (row === undefined) {
+          throw new EventStoreError(`user/message references unknown inputId: ${data.inputId}`);
+        }
+        if (row.status !== 'admitted') {
+          throw new EventStoreError(`input ${data.inputId} is ${row.status}, not admitted`);
+        }
+        this.db
+          .prepare("UPDATE input SET status = 'promoted', promoted_seq = ? WHERE session_id = ? AND input_id = ?")
+          .run(seqs[i] as number, sessionId, data.inputId);
+      }
       this.db.exec('COMMIT');
       this.emit(sessionId, committed);
       return seqs;
@@ -378,6 +398,27 @@ export class EventStore {
       .prepare('SELECT * FROM input WHERE session_id = ? AND idempotency_key = ?')
       .get(sessionId, idempotencyKey) as unknown as InputRow | undefined;
     return row === undefined ? undefined : parseInputRow(row);
+  }
+
+  /** Read-only selection of the next eligible admitted input (no state change). */
+  peekInput(sessionId: SessionId, boundary: ClaimBoundary): InputRecord | null {
+    if (!this.hasSession(sessionId)) throw new EventStoreError(`unknown session: ${sessionId}`);
+    const row = (
+      boundary === 'step'
+        ? this.db
+            .prepare(
+              `SELECT * FROM input WHERE session_id = ? AND status = 'admitted' AND delivery = 'steer'
+               ORDER BY admitted_at ASC, rowid ASC LIMIT 1`,
+            )
+            .get(sessionId)
+        : this.db
+            .prepare(
+              `SELECT * FROM input WHERE session_id = ? AND status = 'admitted'
+               ORDER BY CASE delivery WHEN 'steer' THEN 0 ELSE 1 END, admitted_at ASC, rowid ASC LIMIT 1`,
+            )
+            .get(sessionId)
+    ) as unknown as InputRow | undefined;
+    return row === undefined ? null : parseInputRow(row);
   }
 
   getInput(sessionId: SessionId, inputId: string): InputRecord | undefined {

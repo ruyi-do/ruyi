@@ -7,6 +7,7 @@ import { SESSION_FORMAT_VERSION } from '../../../protocol/src/core.ts';
 import type { SessionEvent } from '../../../protocol/src/events.ts';
 import { HOST_VERSION } from '../ehabi/server.ts';
 import type { EventStore, InboxKind, InboxStatus } from '../session/event-store.ts';
+import type { SessionManager } from '../session/session-manager.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -25,6 +26,8 @@ export interface HostHttpServerOptions {
   defaultWorkspaceRoots?: string[];
   hostVersion?: string;
   heartbeatMs?: number;
+  /** When present, POST /sessions spawns a real Blood kernel child for the session. */
+  sessionManager?: SessionManager;
 }
 
 interface JsonObject {
@@ -119,6 +122,7 @@ export class HostHttpServer {
   private readonly defaultWorkspaceRoots: string[];
   private readonly hostVersion: string;
   private readonly heartbeatMs: number;
+  private readonly sessionManager?: SessionManager;
   private readonly server: Server;
   private readonly activeStreams = new Set<ServerResponse>();
   private listening = false;
@@ -128,6 +132,7 @@ export class HostHttpServer {
     this.defaultWorkspaceRoots = [...(options.defaultWorkspaceRoots ?? [])];
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
     this.heartbeatMs = options.heartbeatMs ?? 15000;
+    this.sessionManager = options.sessionManager;
     this.server = createServer((req, res) => {
       void this.handleRequest(req, res).catch((error: unknown) => {
         if (res.headersSent) {
@@ -161,7 +166,10 @@ export class HostHttpServer {
     });
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
+    if (this.sessionManager !== undefined) {
+      await this.sessionManager.closeAll();
+    }
     for (const stream of this.activeStreams) {
       try {
         stream.end();
@@ -170,7 +178,7 @@ export class HostHttpServer {
       }
     }
     this.activeStreams.clear();
-    return new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       if (!this.listening) {
         resolve();
         return;
@@ -275,7 +283,15 @@ export class HostHttpServer {
     if (this.store.hasSession(sessionId)) {
       throw new HttpError(409, 'SESSION_EXISTS', `session already exists: ${sessionId}`);
     }
-    this.store.openSession(sessionId, workspaceRoots);
+    if (this.sessionManager !== undefined) {
+      try {
+        await this.sessionManager.createSession(sessionId, workspaceRoots);
+      } catch (error) {
+        throw new HttpError(500, 'KERNEL_START_FAILED', (error as Error).message);
+      }
+    } else {
+      this.store.openSession(sessionId, workspaceRoots);
+    }
     sendJson(res, 201, { sessionId, workspaceRoots, formatVersion: SESSION_FORMAT_VERSION });
   }
 

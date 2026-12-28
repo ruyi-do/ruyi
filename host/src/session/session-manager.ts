@@ -1,0 +1,186 @@
+import { spawn } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { SessionId } from '../../../protocol/src/core.ts';
+import type { ChatAdapter } from '../adapter/deepseek/adapter.ts';
+import { NdjsonDecoder, encodeFrame } from '../ehabi/framing.ts';
+import { EhabiServer, HOST_VERSION } from '../ehabi/server.ts';
+import type { ToolExecutor } from '../exec/tool-executor.ts';
+import type { EventStore } from './event-store.ts';
+
+export interface SessionManagerOptions {
+  store: EventStore;
+  kernelBinaryPath: string;
+  model?: string;
+  chatAdapter?: ChatAdapter;
+  createChatAdapter?: (sessionId: SessionId) => ChatAdapter | undefined;
+  toolExecutorFactory?: (workspaceRoots: string[]) => ToolExecutor;
+  newGrantId?: (sessionId: SessionId) => string;
+}
+
+export interface LiveSession {
+  sessionId: SessionId;
+  workspaceRoots: string[];
+  server: EhabiServer;
+  child: ChildProcessWithoutNullStreams;
+  errors: string[];
+  stderrText(): string;
+  exitInfo(): { code: number | null; signal: NodeJS.Signals | null } | null;
+  stop(): Promise<void>;
+}
+
+function cleanupDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+}
+
+/**
+ * Spawns one Blood kernel child process per live session and connects its
+ * stdio NDJSON stream to a per-session EhabiServer + shared EventStore.
+ * HTTP-created sessions with a SessionManager are driven by the real kernel:
+ * prompt admission wakes the kernel's `inbox.claim` long-poll, the kernel logs
+ * events via `log.append`, and clients observe them through SSE.
+ */
+export class SessionManager {
+  private readonly store: EventStore;
+  private readonly kernelBinaryPath: string;
+  private readonly model: string;
+  private readonly chatAdapter?: ChatAdapter;
+  private readonly createChatAdapter?: (sessionId: SessionId) => ChatAdapter | undefined;
+  private readonly toolExecutorFactory?: (workspaceRoots: string[]) => ToolExecutor;
+  private readonly newGrantId?: (sessionId: SessionId) => string;
+  private readonly sessions = new Map<SessionId, LiveSession>();
+
+  constructor(options: SessionManagerOptions) {
+    this.store = options.store;
+    this.kernelBinaryPath = options.kernelBinaryPath;
+    this.model = options.model ?? 'deepseek-chat';
+    this.chatAdapter = options.chatAdapter;
+    this.createChatAdapter = options.createChatAdapter;
+    this.toolExecutorFactory = options.toolExecutorFactory;
+    this.newGrantId = options.newGrantId;
+  }
+
+  get(sessionId: SessionId): LiveSession | undefined {
+    return this.sessions.get(sessionId);
+  }
+
+  list(): SessionId[] {
+    return [...this.sessions.keys()];
+  }
+
+  async createSession(sessionId: SessionId, workspaceRoots: string[]): Promise<LiveSession> {
+    if (this.sessions.has(sessionId)) {
+      throw new Error(`session is already running: ${sessionId}`);
+    }
+    if (!this.store.hasSession(sessionId)) {
+      this.store.openSession(sessionId, workspaceRoots);
+    }
+    const store = this.store;
+    const chatAdapter = this.createChatAdapter?.(sessionId) ?? this.chatAdapter;
+    const toolExecutor = this.toolExecutorFactory?.(workspaceRoots);
+    const errors: string[] = [];
+    let stderr = '';
+    let exited: { code: number | null; signal: NodeJS.Signals | null } | null = null;
+    let child!: ChildProcessWithoutNullStreams;
+    const server = new EhabiServer({
+      hostVersion: HOST_VERSION,
+      workspaceRoots,
+      eventStore: store,
+      ...(chatAdapter !== undefined ? { chatAdapter } : {}),
+      ...(toolExecutor !== undefined ? { toolExecutor } : {}),
+      newGrantId: () => this.newGrantId?.(sessionId) ?? `grant_${sessionId}`,
+      sendNotification: (note) => {
+        if (!child.stdin.destroyed && child.stdin.writable) {
+          child.stdin.write(encodeFrame(note));
+        }
+      },
+    });
+    try {
+      child = spawn(this.kernelBinaryPath, ['serve', sessionId, this.model], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      server.close();
+      throw error;
+    }
+    const decoder = new NdjsonDecoder();
+    let chain = Promise.resolve();
+    child.stdout.on('data', (chunk: Buffer) => {
+      let messages: unknown[];
+      try {
+        messages = decoder.push(chunk);
+      } catch (error) {
+        errors.push(`kernel framing: ${String(error)}`);
+        child.kill('SIGKILL');
+        return;
+      }
+      for (const message of messages) {
+        chain = chain
+          .then(async () => {
+            const response = await server.handle(message);
+            if (response !== null && !child.stdin.destroyed && child.stdin.writable) {
+              child.stdin.write(encodeFrame(response));
+            }
+          })
+          .catch((error) => {
+            errors.push(`ehabi handle: ${String(error)}`);
+          });
+      }
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    child.stdin.on('error', (error) => {
+      errors.push(`kernel stdin: ${error.message}`);
+    });
+    child.once('error', (error) => {
+      errors.push(`kernel process: ${error.message}`);
+    });
+    const exitPromise = new Promise<void>((resolve) => {
+      child.once('exit', (code, signal) => {
+        exited = { code, signal };
+        resolve();
+      });
+    });
+    const session: LiveSession = {
+      sessionId,
+      workspaceRoots: [...workspaceRoots],
+      server,
+      child,
+      errors,
+      stderrText: () => stderr,
+      exitInfo: () => exited,
+      stop: async () => {
+        try {
+          server.close();
+        } catch {
+          // ignore server cleanup errors
+        }
+        try {
+          child.stdin.end();
+        } catch {
+          // stdin may already be closed
+        }
+        if (exited === null) {
+          child.kill('SIGTERM');
+          await Promise.race([exitPromise, cleanupDelay(300)]);
+        }
+        if (exited === null) {
+          child.kill('SIGKILL');
+          await Promise.race([exitPromise, cleanupDelay(300)]);
+        }
+        this.sessions.delete(sessionId);
+      },
+    };
+    this.sessions.set(sessionId, session);
+    return session;
+  }
+
+  async closeAll(): Promise<void> {
+    const active = [...this.sessions.values()];
+    await Promise.all(active.map((session) => session.stop()));
+  }
+}

@@ -63,12 +63,12 @@ pnpm kernel:runtime-test                  # full AgentLoop turn over EHABI
 | :--- | :--- |
 | Specification | v3 committed |
 | P0 gate (G1) | macOS arm64 probes pass 8/8 with Blood 0.0.25 ([report](./docs/gates/G1.md)); Linux probes pending a runner ([ADR 0001](./docs/adr/0001-p0-gate-partial.md), [ADR 0002](./docs/adr/0002-macos-first-gate.md)) |
-| M0 host contracts | `protocol/` frozen shapes + vectors; `host/` EHABI framing, `ehabi.initialize`, `log.append` → SQLite EventStore, streaming `llm.call` with `$/stream` + `$/cancelRequest`, DeepSeek adapter core, HTTP/SSE API and inbox, plus workspace-confined `fs.read`/`fs.write`/`fs.edit` and sandboxed `shell.exec`, `clock.now` |
+| M0 host contracts | `protocol/` frozen shapes + vectors; `host/` EHABI framing, `ehabi.initialize`, `log.append` → SQLite EventStore, `inbox.claim` long-poll, streaming `llm.call` with `$/stream` + `$/cancelRequest`, DeepSeek adapter core, HTTP/SSE API + durable Inbox, `SessionManager` spawning a Blood kernel child per HTTP session, plus workspace-confined `fs.read`/`fs.write`/`fs.edit` and sandboxed `shell.exec`, `clock.now` |
 | M1 kernel (macOS arm64) | `kernel/` policy engine, AgentLoop state machine, effect contracts, `canonicalJson`/`requestHash` parity, surface fold, EHABI client, and `runtime.blood` driving a full turn with `read`/`write`/`edit`/`shell` tool dispatch, one-time capability tokens, effect intent/outcome journaling and cancel handling |
 
-Current automated tests: `pnpm test` runs 15 protocol + 57 host tests; `pnpm kernel:test` runs 26 Blood tests. `pnpm kernel:integration` builds the kernel and runs the three vertical slices: `ehabi-test` (initialize + log.append), `runtime-test` (20-event turn, 16 `$/stream` chunks, 3 paired effects, cancel path) and `tools-test` (40-event turn with `write`/`edit`/`shell`/`read`, 8 effects, capability tokens, sandbox escape blocked, path escape rejected with `PATH_DENIED`).
+Current automated tests: `pnpm test` runs 15 protocol + 60 host tests; `pnpm kernel:test` runs 26 Blood tests. `pnpm kernel:integration` builds the kernel and runs four vertical slices: `ehabi-test` (initialize + log.append), `runtime-test` (20-event turn, 16 `$/stream` chunks, 3 paired effects, cancel path), `tools-test` (40-event turn with `write`/`edit`/`shell`/`read`, 8 effects, capability tokens, sandbox escape blocked, path escape rejected with `PATH_DENIED`) and `http-test` (HTTP-created session → spawned Blood kernel → `inbox.claim` long-poll → steer prompt turn 1 + queue prompt turn 2 via SSE, inputs promoted, kernel stopped on close).
 
-**Next:** kernel claims inputs from the durable Inbox over EHABI and the HTTP API drives live kernel sessions; approval broker, replay/dry-run modes, snapshots/undo, compaction and anti-loop runtime wiring, clients, MCP, background jobs, evaluation suite.
+**Next:** approval broker, replay/dry-run modes, crash recovery, snapshots/undo, compaction and anti-loop runtime wiring, clients, MCP, background jobs, evaluation suite. See [docs/audit/remaining-deliverables.md](./docs/audit/remaining-deliverables.md) for the full M0–M6 checklist.
 
 ## Docs
 

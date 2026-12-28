@@ -171,6 +171,10 @@ export class EhabiServer {
       return reply({ jsonrpc: '2.0', id, result: { nowMs: Date.now() } });
     }
 
+    if (request.method === 'inbox.claim') {
+      return reply(await this.handleInboxClaim(request.params, id));
+    }
+
     if (request.method === 'fs.read') {
       return reply(await this.handleFsRead(request.params, id));
     }
@@ -215,6 +219,84 @@ export class EhabiServer {
     for (const controller of controllers) {
       controller.abort(new Error('cancelled by client'));
     }
+  }
+
+  /**
+   * EHABI inbox.claim (§2.5): read-only selection of the next eligible admitted
+   * input with optional long-poll (waitMs up to 30s). The kernel logs
+   * user/message with inputId; EventStore.append promotes the row atomically.
+   */
+  private async handleInboxClaim(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (this.eventStore === undefined) {
+      return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {
+        code: 'EVENT_STORE_UNAVAILABLE',
+      });
+    }
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined) {
+      return failure(id, JSON_RPC_ERRORS.invalidRequest, 'session is not initialized');
+    }
+    let boundary: 'step' | 'idle' = 'idle';
+    let waitMs = 0;
+    if (params !== undefined && !isRecord(params)) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'inbox.claim params must be an object');
+    }
+    const raw = isRecord(params) ? params : {};
+    if (raw.boundary !== undefined) {
+      if (raw.boundary !== 'step' && raw.boundary !== 'idle') {
+        return failure(id, JSON_RPC_ERRORS.invalidParams, 'boundary must be "step" or "idle"');
+      }
+      boundary = raw.boundary;
+    }
+    if (raw.waitMs !== undefined) {
+      if (typeof raw.waitMs !== 'number' || !Number.isInteger(raw.waitMs) || raw.waitMs < 0 || raw.waitMs > 30000) {
+        return failure(id, JSON_RPC_ERRORS.invalidParams, 'waitMs must be an integer in 0..30000');
+      }
+      waitMs = raw.waitMs;
+    }
+    const toResult = (row: ReturnType<EventStore['peekInput']>): JsonValue => {
+      if (row === null) return {};
+      const text =
+        typeof row.content === 'object' && row.content !== null
+          ? ((row.content as Record<string, unknown>)['text'] as string | undefined) ?? ''
+          : '';
+      return {
+        input: {
+          inputId: row.inputId,
+          delivery: row.delivery,
+          kind: row.kind,
+          text,
+          admittedSeq: row.admittedSeq,
+        },
+      };
+    };
+    let row = this.eventStore.peekInput(sessionId, boundary);
+    if (row === null && waitMs > 0) {
+      const deadline = Date.now() + waitMs;
+      for (;;) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          let timer: NodeJS.Timeout | undefined;
+          let unsubscribe: (() => void) | undefined;
+          const finish = (): void => {
+            if (settled) return;
+            settled = true;
+            if (timer !== undefined) clearTimeout(timer);
+            unsubscribe?.();
+            resolve();
+          };
+          unsubscribe = this.eventStore?.onEvent((eventSessionId, event) => {
+            if (eventSessionId === sessionId && event.type === 'input/admitted') finish();
+          });
+          timer = setTimeout(finish, remaining);
+        });
+        row = this.eventStore.peekInput(sessionId, boundary);
+        if (row !== null) break;
+      }
+    }
+    return { jsonrpc: '2.0', id, result: toResult(row) };
   }
 
   private appendLog(params: unknown, id: string | number | null): JsonRpcSuccess | JsonRpcFailure {

@@ -359,7 +359,7 @@ job(job_id TEXT PK, session_id TEXT, call_id TEXT, kind TEXT, pid INT, pgid INT,
 - `input/admitted` 必须先于 HTTP 202；`UNIQUE(session_id, idempotency_key)` 保证重连重发幂等。
 - 两种交付：`steer`（默认）在当前工具批次结算后的**安全边界**交付，可在一轮内多次插入；`queue` 只在会话即将空闲时逐条交付一条，交付后重新评估 continuation。一批 steer 只重置一次步数额度。
 - 控制型输入（`kind: control`：`mode.set`、`approval.set`、`compact`、`revert.stage|commit|cancel`、`route.set`）与提示词同队列有序，在安全边界应用；`compact`/`revert` 是屏障项：steer 在它们之前停止交付，避免跨越压缩/回滚边界。
-- 晋升是原子事务：`append user/message(surfaceOp=append, sourceEventSeqs=[admittedSeq])` + 更新 input 状态；恢复只依赖日志中的输入/prompt/attempt/tool 状态，不存在“持久 drain”实体。
+- 晋升是原子事务：`append user/message(surfaceOp=append, sourceEventSeqs=[admittedSeq])` + 更新 input 状态；EHABI `inbox.claim` 只做只读选取（可带 ≤30s long-poll），内核随后 `log.append` 的 `user/message` 携带 `inputId` 时由宿主在同一事务把 input 标为 `promoted` 并写 `promoted_seq`。恢复只依赖日志中的输入/prompt/attempt/tool 状态，不存在“持久 drain”实体。
 - 取消输入：`input/cancelled`；已晋升的则由中断路径处理（§3.4）。
 
 ### 2.6 审计、保留与脱敏

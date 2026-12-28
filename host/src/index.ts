@@ -22,3 +22,5 @@ export { HostHttpServer, HttpError } from './server/http-api.ts';
 export { ToolExecutor } from './exec/tool-executor.ts';
 export { CapabilityVerifier } from './exec/capability.ts';
 export type { AdmitInputParams, AdmitInputResult, ClaimInputResult, ClaimBoundary, InboxKind, InboxStatus, InputRecord, SessionEventListener } from './session/event-store.ts';
+export { SessionManager } from './session/session-manager.ts';
+export type { LiveSession, SessionManagerOptions } from './session/session-manager.ts';

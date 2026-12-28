@@ -15,7 +15,8 @@
     "kernel:ehabi-test": "node probe/node/kernel-ehabi-integration.mjs .probe-out/ruyi_kernel",
     "kernel:runtime-test": "node probe/node/kernel-runtime-integration.mjs .probe-out/ruyi_kernel",
     "kernel:tools-test": "node probe/node/kernel-tools-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:integration": "pnpm kernel:build && pnpm kernel:ehabi-test && pnpm kernel:runtime-test && pnpm kernel:tools-test"
+    "kernel:http-test": "node probe/node/http-live-session-integration.mjs .probe-out/ruyi_kernel",
+    "kernel:integration": "pnpm kernel:build && pnpm kernel:ehabi-test && pnpm kernel:runtime-test && pnpm kernel:tools-test && pnpm kernel:http-test"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

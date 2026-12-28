@@ -101,6 +101,27 @@ struct ReadResponse {
 }
 
 @derive(std.Json)
+pub struct ClaimedInputJson {
+    pub inputId: str
+    pub delivery: str
+    pub kind: str
+    pub text: str
+    pub admittedSeq: Option<u64>
+}
+
+@derive(std.Json)
+pub struct ClaimResultJson {
+    pub input: Option<ClaimedInputJson>
+}
+
+@derive(std.Json)
+struct ClaimResponse {
+    jsonrpc: str
+    id: u64
+    result: ClaimResultJson
+}
+
+@derive(std.Json)
 struct ClockResult {
     nowMs: u64
 }
@@ -302,6 +323,17 @@ pub fn fs_read(path: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadR
     }
 }
 
+
+pub fn inbox_claim(boundary: str, wait_ms: u64, id: u64, mut pending: std.bytes.Bytes) -> Option<ClaimResultJson> needs { std.sys.Stdio } {
+    let params = "{\"boundary\":\"${boundary}\",\"waitMs\":${wait_ms}}"
+    let line = rpc_request("inbox.claim", params, id, mut pending)?
+    let response: ClaimResponse = decode_line<ClaimResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
 
 pub fn clock_now(id: u64, mut pending: std.bytes.Bytes) -> Option<u64> needs { std.sys.Stdio } {
     let line = rpc_request("clock.now", "{}", id, mut pending)?

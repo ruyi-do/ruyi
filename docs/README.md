@@ -4,3 +4,4 @@
 - [ADR 0001: P0 gate partial, proceed with M0 contracts](./adr/0001-p0-gate-partial.md) (superseded)
 - [ADR 0002: macOS arm64 is the current development platform](./adr/0002-macos-first-gate.md)
 - Working specification: [../deepseek_native_effect_driven_harness.md](../deepseek_native_effect_driven_harness.md)
+- [Remaining deliverables audit (M0–M6)](./audit/remaining-deliverables.md)

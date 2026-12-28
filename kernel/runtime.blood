@@ -105,6 +105,13 @@ fn ev_user_message(prompt: str) -> str {
     "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}"
 }
 
+fn ev_user_message_input(prompt: str, input_id: str, delivery: str, admitted_seq: u64) -> str {
+    let escaped = json_escape(prompt)
+    let id_esc = json_escape(input_id)
+    let kind = if delivery == "queue" { "queue" } else { "steer" }
+    "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"${kind}\",\"inputId\":\"${id_esc}\"},\"inputId\":\"${id_esc}\",\"delivery\":\"${delivery}\"},\"surfaceOp\":\"append\",\"sourceEventSeqs\":[${admitted_seq}]}"
+}
+
 fn ev_request_header(header_json: str) -> str {
     "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"initial\",\"startsSeries\":true}}"
 }
@@ -173,30 +180,24 @@ fn tool_result_history(call_id: str, content: str) -> str {
     "{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}"
 }
 
-fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { std.sys.Stdio } {
-    let pending = std.bytes.Bytes.new()
-    let init = initialize_handshake(session_id, mut pending)?
-    let _grant = init.result.sessionGrantId.clone()
-    let model_esc = json_escape(model)
+fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_digest: str, turn: u64, now_ms: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
-    let workspace_root = init.result.workspaceRoots.get(0) ?? ""
-    let policy_digest = init.result.policyDigest.clone()
-
-    let next_id: u64 = 2
-    let eff_counter: u64 = 0
-    let turn: u64 = 1
-
-    let now_ms = clock_now(next_id, mut pending)?
-    next_id = next_id + 1
-
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
     let _ = log_ok(ev_turn_start(turn), next_id, mut pending)?;
     next_id = next_id + 1;
 
-    // T3: Claim -> Assemble, promote the prompt and open step 1.
+    // T3: Claim -> Assemble: promote the claimed input (or CLI prompt) and open step 1.
     let r2 = advance(r1.state, Signal.PromotePrompt { steer_batch: false, compact_control: false })?
-    let _ = log_ok(ev_user_message(prompt), next_id, mut pending)?;
+    match input_id {
+        .Some(id) => {
+            let seq = admitted_seq ?? 0
+            let _ = log_ok(ev_user_message_input(prompt, id, delivery, seq), next_id, mut pending)?
+        }
+        .None => {
+            let _ = log_ok(ev_user_message(prompt), next_id, mut pending)?
+        }
+    }
     next_id = next_id + 1;
     let _ = log_ok(ev_step_start(turn, r2.state.step), next_id, mut pending)?;
     next_id = next_id + 1;
@@ -531,6 +532,55 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
         }
     }
     .Some(())
+}
+
+fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { std.sys.Stdio } {
+    let pending = std.bytes.Bytes.new()
+    let init = initialize_handshake(session_id, mut pending)?
+    let model_esc = json_escape(model)
+    let workspace_root = init.result.workspaceRoots.get(0) ?? ""
+    let policy_digest = init.result.policyDigest.clone()
+    let next_id: u64 = 2
+    let eff_counter: u64 = 0
+    let now_ms = clock_now(next_id, mut pending)?
+    next_id = next_id + 1
+    run_turn(session_id, model_esc, workspace_root, policy_digest, 1, now_ms, .None, .None, "user", prompt, mut pending, mut next_id, mut eff_counter)
+}
+
+fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
+    let pending = std.bytes.Bytes.new()
+    let init = initialize_handshake(session_id, mut pending)?
+    let model_esc = json_escape(model)
+    let workspace_root = init.result.workspaceRoots.get(0) ?? ""
+    let policy_digest = init.result.policyDigest.clone()
+    let next_id: u64 = 2
+    let eff_counter: u64 = 0
+    let turn: u64 = 0
+    let running = true
+    while running {
+        let claim = inbox_claim("idle", 5000, next_id, mut pending)?
+        next_id = next_id + 1
+        match claim.input {
+            .Some(input) => {
+                turn = turn + 1
+                let now_ms = clock_now(next_id, mut pending)?
+                next_id = next_id + 1
+                let _ = run_turn(session_id, model_esc, workspace_root, policy_digest, turn, now_ms, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), input.text.clone(), mut pending, mut next_id, mut eff_counter)?
+            }
+            .None => {}
+        }
+    }
+    .Some(())
+}
+
+pub fn serve_run(session_id: str, model: str) -> u8 needs { std.sys.Stdio } {
+    match serve_exec(session_id, model) {
+        .Some(_) => 0
+        .None => {
+            std.sys.Stdio.eprintln("serve stopped session=${session_id}")
+            0
+        }
+    }
 }
 
 pub fn runtime_run(session_id: str, prompt: str, model: str) -> u8 needs { std.sys.Stdio } {
