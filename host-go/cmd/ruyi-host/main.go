@@ -15,6 +15,7 @@ import (
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/httpapi"
+	"ruyi.local/host/jobs"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
 )
@@ -29,6 +30,7 @@ func main() {
 	dbPath := flag.String("db", "", "SQLite session database path (default: ~/.local/share/ruyi/sessions.db, or :memory:)")
 	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
 	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
+	enablePatch := flag.Bool("enable-patch", false, "Enable fs.patch EHABI tool")
 	flag.Parse()
 
 	bRoot := *blobRoot
@@ -72,15 +74,19 @@ func main() {
 
 	reg := provider.NewRegistry(provider.RegistryOptions{DefaultModel: *defaultModel})
 	snaps := snapshot.New(sRoot)
+	jobMgr := jobs.NewManager()
 	var sessions *ehabi.SessionManager
 	if *kernelBin != "" {
 		sessions = ehabi.NewSessionManager(store, reg, snaps, *kernelBin, reg.DefaultModel())
+		sessions.Jobs = jobMgr
+		sessions.PatchEnabled = *enablePatch
 	}
 	handler := httpapi.New(httpapi.Options{
 		ClientToken:  *token,
 		Providers:    reg,
 		Blobs:        blob.New(bRoot),
 		Store:        store,
+		Jobs:         jobMgr,
 		Sessions:     sessions,
 		DefaultRoots: []string{ws},
 	})

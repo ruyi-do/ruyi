@@ -34,9 +34,22 @@ type OutputSlice struct {
 	EOF        bool   `json:"eof"`
 }
 
+type JobSummary struct {
+	JobID     string `json:"jobId"`
+	SessionID string `json:"sessionId"`
+	CallID    string `json:"callId,omitempty"`
+	Kind      string `json:"kind"`
+	PGID      int    `json:"pgid"`
+	Status    string `json:"status"`
+	StartedAt int64  `json:"startedAt"`
+	EndedAt   *int64 `json:"endedAt,omitempty"`
+	ExitCode  *int   `json:"exitCode,omitempty"`
+}
+
 type ActiveJob struct {
 	ID        string
 	SessionID string
+	CallID    string
 	Kind      string
 	PGID      int
 	StartedAt int64
@@ -45,6 +58,37 @@ type ActiveJob struct {
 	stdin     io.WriteCloser
 	truncated bool
 	closed    bool
+	endedAt   *int64
+	exitCode  *int
+	status    string
+}
+
+func (j *ActiveJob) SetCallID(callID string) {
+	j.mu.Lock()
+	j.CallID = callID
+	j.mu.Unlock()
+}
+
+func (j *ActiveJob) summaryLocked() JobSummary {
+	status := j.status
+	if status == "" {
+		if j.closed {
+			status = "exited"
+		} else {
+			status = "running"
+		}
+	}
+	return JobSummary{
+		JobID:     j.ID,
+		SessionID: j.SessionID,
+		CallID:    j.CallID,
+		Kind:      j.Kind,
+		PGID:      j.PGID,
+		Status:    status,
+		StartedAt: j.StartedAt,
+		EndedAt:   j.endedAt,
+		ExitCode:  j.exitCode,
+	}
 }
 
 type Manager struct {
@@ -186,9 +230,83 @@ func (m *Manager) Kill(jobID string) bool {
 		return false
 	}
 	j.mu.Lock()
+	now := time.Now().UnixMilli()
 	j.closed = true
+	j.endedAt = &now
+	j.status = "killed"
+	if j.stdin != nil {
+		_ = j.stdin.Close()
+		j.stdin = nil
+	}
 	j.buf.Reset()
 	j.mu.Unlock()
 	executil.KillGroup(j.PGID, syscall.SIGTERM)
 	return true
+}
+
+func (m *Manager) MarkDone(jobID string, exitCode int) {
+	m.mu.Lock()
+	j, ok := m.active[jobID]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	j.mu.Lock()
+	if !j.closed {
+		now := time.Now().UnixMilli()
+		code := exitCode
+		j.closed = true
+		j.endedAt = &now
+		j.exitCode = &code
+		j.status = "exited"
+		if j.stdin != nil {
+			_ = j.stdin.Close()
+			j.stdin = nil
+		}
+	}
+	j.mu.Unlock()
+}
+
+func (m *Manager) List(sessionID string) []JobSummary {
+	m.mu.Lock()
+	items := make([]*ActiveJob, 0, len(m.active))
+	for _, j := range m.active {
+		if sessionID == "" || j.SessionID == sessionID {
+			items = append(items, j)
+		}
+	}
+	m.mu.Unlock()
+	out := make([]JobSummary, 0, len(items))
+	for _, j := range items {
+		j.mu.Lock()
+		out = append(out, j.summaryLocked())
+		j.mu.Unlock()
+	}
+	return out
+}
+
+func (m *Manager) Get(sessionID, jobID string) (JobSummary, bool) {
+	m.mu.Lock()
+	j, ok := m.active[jobID]
+	m.mu.Unlock()
+	if !ok || (sessionID != "" && j.SessionID != sessionID) {
+		return JobSummary{}, false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.summaryLocked(), true
+}
+
+func (m *Manager) KillSession(sessionID string) {
+	m.mu.Lock()
+	var ids []string
+	for id, j := range m.active {
+		if j.SessionID == sessionID {
+			ids = append(ids, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.Kill(id)
+	}
 }

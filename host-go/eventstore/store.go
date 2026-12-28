@@ -153,6 +153,7 @@ type InputRecord struct {
 	Kind           string          `json:"kind"`
 	IdempotencyKey string          `json:"idempotencyKey"`
 	Content        json.RawMessage `json:"content"`
+	Source         json.RawMessage `json:"source,omitempty"`
 	Status         string          `json:"status"`
 	AdmittedAt     int64           `json:"admittedAt"`
 	AdmittedSeq    *int            `json:"admittedSeq,omitempty"`
@@ -535,7 +536,7 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 }
 
 func (s *Store) ListInputs(sessionID, status string) ([]InputRecord, error) {
-	q := `SELECT input_id, session_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq, promoted_seq, reason FROM input WHERE session_id = ?`
+	q := `SELECT input_id, session_id, delivery, kind, idempotency_key, content_json, source_json, status, admitted_at, admitted_seq, promoted_seq, reason FROM input WHERE session_id = ?`
 	args := []any{sessionID}
 	if status != "" {
 		q += ` AND status = ?`
@@ -551,12 +552,16 @@ func (s *Store) ListInputs(sessionID, status string) ([]InputRecord, error) {
 	for rows.Next() {
 		var r InputRecord
 		var content string
+		var source sql.NullString
 		var admSeq, promSeq sql.NullInt64
 		var reason sql.NullString
-		if err := rows.Scan(&r.InputID, &r.SessionID, &r.Delivery, &r.Kind, &r.IdempotencyKey, &content, &r.Status, &r.AdmittedAt, &admSeq, &promSeq, &reason); err != nil {
+		if err := rows.Scan(&r.InputID, &r.SessionID, &r.Delivery, &r.Kind, &r.IdempotencyKey, &content, &source, &r.Status, &r.AdmittedAt, &admSeq, &promSeq, &reason); err != nil {
 			return nil, err
 		}
 		r.Content = json.RawMessage(content)
+		if source.Valid && source.String != "" {
+			r.Source = json.RawMessage(source.String)
+		}
 		if admSeq.Valid {
 			v := int(admSeq.Int64)
 			r.AdmittedSeq = &v

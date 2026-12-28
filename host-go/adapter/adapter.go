@@ -201,6 +201,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	assembler := NewToolCallAssembler()
+	emittedDone := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -211,6 +212,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 			continue
 		}
 		if raw == "[DONE]" {
+			emittedDone = true
 			onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
 			return nil
 		}
@@ -266,5 +268,11 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 		}
 		onChunk(chunk)
 	}
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if !emittedDone {
+		onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
+	}
+	return nil
 }

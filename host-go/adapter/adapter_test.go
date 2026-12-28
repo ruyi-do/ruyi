@@ -95,3 +95,27 @@ func TestOpenAICompatibleAdapterAssemblesStreamingToolCalls(t *testing.T) {
 		t.Fatalf("unexpected call 1: %+v", assembled[1])
 	}
 }
+
+func TestOpenAICompatibleAdapterEmitsToolCallsOnCleanEOFWithoutDONE(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_eof\",\"function\":{\"name\":\"fs_read\",\"arguments\":\"{\\\"path\\\":\\\"b.txt\\\"}\"}}]}}]}\n\n"))
+		// Close without data: [DONE]
+	}))
+	defer srv.Close()
+
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-test", ThinkingFormat: provider.ThinkingNone}
+	var gotCalls []AssembledToolCall
+	var sawDone bool
+	if err := c.Stream(context.Background(), "m1", []Message{{Role: "user", Content: "hi"}}, "off", func(ch StreamChunk) {
+		if ch.Done {
+			sawDone = true
+			gotCalls = ch.ToolCalls
+		}
+	}); err != nil {
+		t.Fatalf("stream failed: %v", err)
+	}
+	if !sawDone || len(gotCalls) != 1 || gotCalls[0].ID != "tc_eof" {
+		t.Fatalf("expected tool calls flushed on clean EOF, sawDone=%v calls=%+v", sawDone, gotCalls)
+	}
+}

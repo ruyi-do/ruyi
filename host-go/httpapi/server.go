@@ -15,6 +15,7 @@ import (
 	"ruyi.local/host/blob"
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/jobs"
 	"ruyi.local/host/provider"
 )
 
@@ -25,6 +26,7 @@ type Options struct {
 	Providers    *provider.Registry
 	Blobs        *blob.Store
 	Store        *eventstore.Store
+	Jobs         *jobs.Manager
 	Sessions     *ehabi.SessionManager
 	DefaultRoots []string
 }
@@ -34,6 +36,7 @@ type Server struct {
 	providers    *provider.Registry
 	blobs        *blob.Store
 	store        *eventstore.Store
+	jobs         *jobs.Manager
 	sessions     *ehabi.SessionManager
 	defaultRoots []string
 	mux          *http.ServeMux
@@ -49,6 +52,7 @@ func New(opts Options) *Server {
 		providers:    p,
 		blobs:        opts.Blobs,
 		store:        opts.Store,
+		jobs:         opts.Jobs,
 		sessions:     opts.Sessions,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
@@ -72,6 +76,10 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/{id}/questions", s.handleListQuestions)
 	s.mux.HandleFunc("POST /sessions/{id}/questions/{questionId}/answer", s.handleAnswerQuestion)
 	s.mux.HandleFunc("GET /sessions/{id}/snapshots", s.handleListSnapshots)
+	s.mux.HandleFunc("GET /sessions/{id}/jobs", s.handleListJobs)
+	s.mux.HandleFunc("GET /sessions/{id}/jobs/{jobId}/output", s.handleJobOutput)
+	s.mux.HandleFunc("POST /sessions/{id}/jobs/{jobId}/input", s.handleJobInput)
+	s.mux.HandleFunc("POST /sessions/{id}/jobs/{jobId}/kill", s.handleJobKill)
 	s.mux.HandleFunc("GET /sessions/{id}/stream", s.handleStream)
 	return s
 }
@@ -147,6 +155,10 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/questions":                        map[string]any{"get": map[string]string{"summary": "List pending questions"}},
 			"/sessions/{id}/questions/{questionId}/answer":    map[string]any{"post": map[string]string{"summary": "Answer a pending question"}},
 			"/sessions/{id}/snapshots":                        map[string]any{"get": map[string]string{"summary": "List session snapshots"}},
+			"/sessions/{id}/jobs":                             map[string]any{"get": map[string]string{"summary": "List session background jobs"}},
+			"/sessions/{id}/jobs/{jobId}/output":              map[string]any{"get": map[string]string{"summary": "Read background job output slice"}},
+			"/sessions/{id}/jobs/{jobId}/input":               map[string]any{"post": map[string]string{"summary": "Write stdin data to background job"}},
+			"/sessions/{id}/jobs/{jobId}/kill":                map[string]any{"post": map[string]string{"summary": "Kill background job"}},
 			"/sessions/{id}/stream":                           map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
 		},
 	})
@@ -517,6 +529,103 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snaps})
+}
+
+func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	items := []jobs.JobSummary{}
+	if s.jobs != nil {
+		items = s.jobs.List(ses.SessionID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": items})
+}
+
+func (s *Server) handleJobOutput(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.jobs == nil {
+		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "background jobs not configured")
+		return
+	}
+	jobID := r.PathValue("jobId")
+	if _, exists := s.jobs.Get(ses.SessionID, jobID); !exists {
+		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "unknown job")
+		return
+	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	limit := 65536
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	slice, found := s.jobs.PeekOutput(jobID, offset, limit)
+	if !found {
+		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "unknown job")
+		return
+	}
+	writeJSON(w, http.StatusOK, slice)
+}
+
+func (s *Server) handleJobInput(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.jobs == nil {
+		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "background jobs not configured")
+		return
+	}
+	jobID := r.PathValue("jobId")
+	if _, exists := s.jobs.Get(ses.SessionID, jobID); !exists {
+		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "unknown job")
+		return
+	}
+	var body struct {
+		Data string `json:"data"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires data string")
+		return
+	}
+	n, err := s.jobs.WriteInput(jobID, body.Data)
+	if err != nil {
+		if errors.Is(err, jobs.ErrInputTooLarge) {
+			writeError(w, http.StatusBadRequest, "INPUT_TOO_LARGE", err.Error())
+			return
+		}
+		writeError(w, http.StatusConflict, "JOB_NOT_RUNNING", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "writtenBytes": n})
+}
+
+func (s *Server) handleJobKill(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.jobs == nil {
+		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "background jobs not configured")
+		return
+	}
+	jobID := r.PathValue("jobId")
+	if _, exists := s.jobs.Get(ses.SessionID, jobID); !exists {
+		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "unknown job")
+		return
+	}
+	killed := s.jobs.Kill(jobID)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": killed, "jobId": jobID})
 }
 
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {

@@ -15,6 +15,7 @@ import (
 	"ruyi.local/host/blob"
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/jobs"
 	"ruyi.local/host/provider"
 )
 
@@ -235,5 +236,40 @@ read -r _
 	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_live/policy", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"echo *"`) {
 		t.Fatalf("policy missing saved rule: code=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestServerJobEndpoints(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	_, _ = store.OpenSession("ses_jobs", []string{"/tmp"}, "real")
+
+	jm := jobs.NewManager()
+	j, err := jm.Register("job_http_1", "ses_jobs", "shell", 999999, nil)
+	if err != nil {
+		t.Fatalf("Register failed: %v", err)
+	}
+	j.AppendOutput([]byte("hello job"), 1024)
+	srv := New(Options{Store: store, Jobs: jm, DefaultRoots: []string{"/tmp"}})
+
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_jobs/jobs", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"job_http_1"`) {
+		t.Fatalf("list jobs failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_jobs/jobs/job_http_1/output?offset=0&limit=64", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"hello job"`) {
+		t.Fatalf("job output failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_jobs/jobs/job_http_1/kill", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("job kill failed: code=%d body=%s", w.Code, w.Body.String())
 	}
 }

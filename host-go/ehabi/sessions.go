@@ -5,6 +5,8 @@ import (
 	"sync"
 
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/jobs"
+	"ruyi.local/host/lsp"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
 )
@@ -19,6 +21,9 @@ type SessionManager struct {
 	Store        *eventstore.Store
 	Providers    *provider.Registry
 	Snapshots    *snapshot.ShadowGit
+	Jobs         *jobs.Manager
+	LSP          *lsp.Manager
+	PatchEnabled bool
 	KernelBinary string
 	DefaultModel string
 
@@ -55,6 +60,9 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		Store:          m.Store,
 		Providers:      m.Providers,
 		Snapshots:      m.Snapshots,
+		Jobs:           m.Jobs,
+		LSP:            m.LSP,
+		PatchEnabled:   m.PatchEnabled,
 		WorkspaceRoots: roots,
 	})
 	m.sessions[sessionID] = &liveEntry{cancel: cancel, server: srv}

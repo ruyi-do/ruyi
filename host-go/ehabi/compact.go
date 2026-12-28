@@ -1,0 +1,87 @@
+package ehabi
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"ruyi.local/host/adapter"
+	"ruyi.local/host/provider"
+)
+
+func buildMechanicalSummary(texts []string) string {
+	var b strings.Builder
+	b.WriteString("Compacted context summary:\n")
+	for _, t := range texts {
+		line := strings.TrimSpace(t)
+		if line == "" {
+			continue
+		}
+		if len(line) > 300 {
+			line = line[:300] + "..."
+		}
+		b.WriteString("- ")
+		b.WriteString(strings.ReplaceAll(line, "\n", " "))
+		b.WriteByte('\n')
+		if b.Len() > 4000 {
+			break
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.RawMessage) *rpcResponse {
+	var p struct {
+		Texts []string `json:"texts"`
+		Model string   `json:"model"`
+	}
+	if err := json.Unmarshal(rawParams, &p); err != nil || len(p.Texts) == 0 {
+		return errResp(id, -32602, "compact.summarize requires a non-empty texts[] array of strings", nil)
+	}
+	summary := buildMechanicalSummary(p.Texts)
+	strategy := "mechanical"
+
+	if s.providers != nil {
+		modelRef := p.Model
+		if modelRef == "" {
+			modelRef = s.providers.DefaultModel()
+		}
+		parsed := provider.ParseModelRef(modelRef, "deepseek")
+		if def, ok := s.providers.GetProvider(parsed.ProviderID); ok {
+			key, _, _ := s.providers.ResolveAuth(def.ID)
+			if strings.TrimSpace(key) != "" || def.AuthOptional {
+				client := &adapter.Client{
+					ProviderName:   def.Name,
+					BaseURL:        def.BaseURL,
+					APIKey:         key,
+					AuthOptional:   def.AuthOptional,
+					Headers:        s.providers.ResolveHeaders(def.ID),
+					ThinkingFormat: def.ThinkingFormat,
+				}
+				prompt := "Summarize the following compacted conversation context for a coding agent. Keep file paths, commands, decisions, and open tasks. Be concise.\n\n" + strings.Join(p.Texts, "\n---\n")
+				var out strings.Builder
+				finish := ""
+				err := client.Stream(ctx, parsed.ModelID, []adapter.Message{
+					{Role: "user", Content: prompt},
+				}, "off", func(ch adapter.StreamChunk) {
+					if ch.Text != "" {
+						out.WriteString(ch.Text)
+					}
+					if ch.FinishReason != "" {
+						finish = ch.FinishReason
+					}
+				})
+				if err == nil && finish == "stop" {
+					if trimmed := strings.TrimSpace(out.String()); trimmed != "" {
+						summary = trimmed
+						strategy = "model"
+					}
+				}
+			}
+		}
+	}
+	return okResp(id, map[string]any{
+		"summary":  summary,
+		"strategy": strategy,
+	})
+}

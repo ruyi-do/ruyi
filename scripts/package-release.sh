@@ -27,6 +27,12 @@ echo "Building unified Go CLI+TUI binary for ${GOOS_VAL}/${GOARCH_VAL}..."
   cp "$STAGE/bin/ruyi" "$STAGE/bin/ruyi-tui"
 )
 
+echo "Building Go host binary for ${GOOS_VAL}/${GOARCH_VAL}..."
+(
+  cd "$ROOT/host-go"
+  CGO_ENABLED=0 GOOS="$GOOS_VAL" GOARCH="$GOARCH_VAL" go build -trimpath -o "$STAGE/bin/ruyi-host" ./cmd/ruyi-host
+)
+
 if [ -x "$ROOT/.probe-out/ruyi_kernel" ] && [ "$GOOS_VAL" = "$(go env GOOS)" ] && [ "$GOARCH_VAL" = "$(go env GOARCH)" ]; then
   cp "$ROOT/.probe-out/ruyi_kernel" "$STAGE/bin/ruyi_kernel"
 fi

@@ -75,6 +75,8 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 
 	dec := framing.NewNdjsonDecoder(framing.DefaultMaxFrameBytes)
 	buf := make([]byte, 32*1024)
+	writeFailed := false
+readLoop:
 	for {
 		n, rErr := stdout.Read(buf)
 		if n > 0 {
@@ -93,14 +95,18 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 					go func() {
 						defer wg.Done()
 						if resp := srv.Handle(runCtx, msg); resp != nil {
-							_ = writeFrame(resp)
+							if wErr := writeFrame(resp); wErr != nil {
+								cancelRun()
+							}
 						}
 					}()
 					continue
 				}
 				if resp := srv.Handle(runCtx, raw); resp != nil {
 					if wErr := writeFrame(resp); wErr != nil {
-						break
+						writeFailed = true
+						cancelRun()
+						break readLoop
 					}
 				}
 			}
@@ -109,6 +115,9 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 			if rErr != io.EOF {
 				break
 			}
+			break
+		}
+		if writeFailed || runCtx.Err() != nil {
 			break
 		}
 	}

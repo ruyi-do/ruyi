@@ -203,6 +203,9 @@ func (s *Server) Close() {
 	for _, c := range cancels {
 		c()
 	}
+	if s.jobs != nil && sid != "" {
+		s.jobs.KillSession(sid)
+	}
 	for _, a := range approvals {
 		if s.store != nil && sid != "" {
 			_, _ = s.store.Append(sid, []eventstore.EventInput{
@@ -334,6 +337,7 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 	}
 	var p struct {
 		CallID        string     `json:"callId"`
+		EffectID      string     `json:"effectId"`
 		ToolName      string     `json:"toolName"`
 		Action        string     `json:"action"`
 		Resource      string     `json:"resource"`
@@ -343,6 +347,8 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.ToolName == "" || p.Action == "" || p.Resource == "" {
 		return errResp(id, -32602, "permission.ask requires toolName, action, and resource", nil)
 	}
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
 	approvalID := randomBrokerID("apr")
 	now := time.Now().UnixMilli()
 	_, _, approvalPolicy, _ := s.foldedPolicy(sessionID)
@@ -395,7 +401,7 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 	select {
 	case res := <-entry.ch:
 		return okResp(id, res)
-	case <-ctx.Done():
+	case <-callCtx.Done():
 		s.mu.Lock()
 		if _, stillPending := s.pendingApprovals[approvalID]; stillPending {
 			delete(s.pendingApprovals, approvalID)
@@ -416,11 +422,14 @@ func (s *Server) handleQuestionAsk(ctx context.Context, id, rawParams json.RawMe
 		return errResp(id, -32603, "event store unavailable", map[string]string{"code": "EVENT_STORE_UNAVAILABLE"})
 	}
 	var p struct {
+		EffectID  string          `json:"effectId"`
 		Questions json.RawMessage `json:"questions"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || len(p.Questions) == 0 {
 		return errResp(id, -32602, "question.ask requires questions", nil)
 	}
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
 	questionID := randomBrokerID("q")
 	now := time.Now().UnixMilli()
 	if _, err := s.store.Append(sessionID, []eventstore.EventInput{
@@ -443,7 +452,7 @@ func (s *Server) handleQuestionAsk(ctx context.Context, id, rawParams json.RawMe
 	select {
 	case res := <-entry.ch:
 		return okResp(id, res)
-	case <-ctx.Done():
+	case <-callCtx.Done():
 		s.mu.Lock()
 		if _, stillPending := s.pendingQuestions[questionID]; stillPending {
 			delete(s.pendingQuestions, questionID)

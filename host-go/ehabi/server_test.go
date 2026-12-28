@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,8 +17,11 @@ import (
 
 	"ruyi.local/host/capability"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/jobs"
+	"ruyi.local/host/lsp"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
+	"ruyi.local/host/workspace"
 )
 
 func TestEhabiServerCoreMethodsAndCapabilityChecks(t *testing.T) {
@@ -446,5 +450,312 @@ func TestEhabiLlmCallStreamingToolCalls(t *testing.T) {
 	mu.Unlock()
 	if notifCount != 1 {
 		t.Fatalf("expected 1 $/stream notification, got %d", notifCount)
+	}
+}
+
+func TestPolicyDigestMatchesTSCanonicalDigest(t *testing.T) {
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed; skipping cross-host digest golden test")
+	}
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+
+	_, _ = store.OpenSession("ses_golden", []string{"/ws/z", "/ws/a"}, "real")
+	events := []eventstore.EventInput{
+		{Type: "policy/set", Data: map[string]any{"key": "preset", "value": "plan"}},
+		{Type: "policy/set", Data: map[string]any{"key": "approval", "value": "never"}},
+		{Type: "policy/set", Data: map[string]any{"key": "workspace-roots", "value": []string{"/ws/c", "/ws/b"}}},
+		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_b", "action": "shell", "resource": "go test *"}},
+		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_a", "action": "edit", "resource": "/ws/b/src/*"}},
+		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_drop", "action": "read", "resource": "/ws/b/tmp/*"}},
+		{Type: "permission/rule-removed", Data: map[string]any{"ruleId": "rule_drop"}},
+	}
+	if _, err := store.Append("ses_golden", events); err != nil {
+		t.Fatalf("append events failed: %v", err)
+	}
+	goDigest, goPreset, goApproval, goRules := FoldPolicy(store, "ses_golden", []string{"/ws/z", "/ws/a"})
+
+	jsScript := `
+import { foldPolicySnapshot, policyDigestOf } from './protocol/src/policy.ts';
+const evs = [
+  { type: 'policy/set', data: { key: 'preset', value: 'plan' } },
+  { type: 'policy/set', data: { key: 'approval', value: 'never' } },
+  { type: 'policy/set', data: { key: 'workspace-roots', value: ['/ws/c', '/ws/b'] } },
+  { type: 'permission/rule-added', data: { ruleId: 'rule_b', action: 'shell', resource: 'go test *' } },
+  { type: 'permission/rule-added', data: { ruleId: 'rule_a', action: 'edit', resource: '/ws/b/src/*' } },
+  { type: 'permission/rule-added', data: { ruleId: 'rule_drop', action: 'read', resource: '/ws/b/tmp/*' } },
+  { type: 'permission/rule-removed', data: { ruleId: 'rule_drop' } },
+];
+const snap = foldPolicySnapshot(['/ws/z', '/ws/a'], evs);
+console.log(policyDigestOf(snap));
+`
+	repoRoot, _ := filepath.Abs(filepath.Join("..", ".."))
+	cmd := exec.Command(nodePath, "--experimental-strip-types", "--input-type=module", "-e", jsScript)
+	cmd.Dir = repoRoot
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node digest check failed: %v output=%s", err, string(out))
+	}
+	tsDigest := strings.TrimSpace(string(out))
+	if goDigest != tsDigest {
+		t.Fatalf("cross-host policyDigest mismatch!\n  go=%s\n  ts=%s\n  preset=%s approval=%s rules=%+v",
+			goDigest, tsDigest, goPreset, goApproval, goRules)
+	}
+}
+
+func TestCancelRequestAbortsBlockingMethods(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{t.TempDir()}})
+	ctx := context.Background()
+	srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_cancel"}}`))
+
+	// Cancel permission.ask by effectId
+	permCh := make(chan *rpcResponse, 1)
+	go func() {
+		permCh <- srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":10,"method":"permission.ask","params":{"effectId":"eff_perm","toolName":"shell","action":"shell","resource":"sleep 9"}}`))
+	}()
+	waitPending(t, srv.ListPendingApprovals)
+	srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"effectId":"eff_perm"}}`))
+	permResp := <-permCh
+	if permResp.Result.(ApprovalResult).Outcome != "cancelled" {
+		t.Fatalf("expected permission.ask cancelled via $/cancelRequest, got %+v", permResp)
+	}
+
+	// Cancel question.ask by request id
+	qCh := make(chan *rpcResponse, 1)
+	go func() {
+		qCh <- srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":11,"method":"question.ask","params":{"questions":[{"id":"q","prompt":"wait"}]}}`))
+	}()
+	waitPending(t, srv.ListPendingQuestions)
+	srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":11}}`))
+	qResp := <-qCh
+	if qResp.Result.(QuestionResult).Answered || qResp.Result.(QuestionResult).Reason != "cancelled" {
+		t.Fatalf("expected question.ask cancelled via $/cancelRequest, got %+v", qResp)
+	}
+
+	// Cancel inbox.claim long-poll by requestId
+	inCh := make(chan *rpcResponse, 1)
+	start := time.Now()
+	go func() {
+		inCh <- srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":12,"method":"inbox.claim","params":{"boundary":"idle","waitMs":5000}}`))
+	}()
+	time.Sleep(25 * time.Millisecond)
+	srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"requestId":12}}`))
+	<-inCh
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("inbox.claim was not cancelled promptly: %v", elapsed)
+	}
+}
+
+func TestEhabiLlmCallRejectsInvalidTokenWhenProvided(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer ts.Close()
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"local": map[string]any{"name": "Local", "baseUrl": ts.URL, "authOptional": true, "models": map[string]any{"m1": map[string]any{"name": "M1"}}},
+		},
+	})
+	_ = os.WriteFile(cfgPath, cfgJSON, 0o600)
+	reg := provider.NewRegistry(provider.RegistryOptions{AuthFilePath: "/nonexistent/auth.json", ConfigPaths: []string{cfgPath}})
+	srv := NewServer(Options{Providers: reg, WorkspaceRoots: []string{t.TempDir()}})
+	ctx := context.Background()
+	initResp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_tok"}}`))
+	digest := initResp.Result.(map[string]any)["policyDigest"].(string)
+
+	// Bad digest token must fail
+	reqBad, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "llm.call",
+		"params": map[string]any{
+			"token": map[string]any{
+				"capId": "cap_bad", "sessionId": "ses_tok", "turn": 1, "step": 1,
+				"effectKind": "LLMCall", "ops": []string{"call"}, "resources": []string{"local/m1"},
+				"write": false, "preset": "build", "policyDigest": "wrong", "issuedAt": time.Now().UnixMilli(), "expiresAt": time.Now().UnixMilli() + 60000,
+			},
+			"request": map[string]any{"config": map[string]string{"model": "local/m1"}, "messages": []map[string]string{{"role": "user", "content": "hi"}}},
+		},
+	})
+	badResp := srv.Handle(ctx, reqBad)
+	if badResp.Result.(map[string]any)["finishReason"] != "error" {
+		t.Fatalf("expected invalid token rejected, got %+v", badResp)
+	}
+
+	// Valid token succeeds once, replay rejected
+	now := time.Now().UnixMilli()
+	reqGood, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "llm.call",
+		"params": map[string]any{
+			"token": map[string]any{
+				"capId": "cap_ok", "sessionId": "ses_tok", "turn": 1, "step": 1,
+				"effectKind": "LLMCall", "ops": []string{"call"}, "resources": []string{"local/m1"},
+				"write": false, "preset": "build", "policyDigest": digest, "issuedAt": now, "expiresAt": now + 60000,
+			},
+			"request": map[string]any{"config": map[string]string{"model": "local/m1"}, "messages": []map[string]string{{"role": "user", "content": "hi"}}},
+		},
+	})
+	okResp := srv.Handle(ctx, reqGood)
+	if okResp.Result.(map[string]any)["finishReason"] != "stop" {
+		t.Fatalf("expected valid token call to succeed, got %+v", okResp)
+	}
+	replayResp := srv.Handle(ctx, reqGood)
+	if replayResp.Result.(map[string]any)["finishReason"] != "error" {
+		t.Fatalf("expected replayed token rejected, got %+v", replayResp)
+	}
+}
+
+func TestEhabiFsPatchCompactSummarizeAndLspQuery(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	target := filepath.Join(root, "doc.txt")
+	_ = os.WriteFile(target, []byte("alpha\nbeta\ngamma\n"), 0o644)
+
+	// Fake LSP stdio server speaking Content-Length JSON-RPC frames.
+	fakeLsp := filepath.Join(t.TempDir(), "fake-lsp.py")
+	py := `#!/usr/bin/env python3
+import json, sys
+def read_msg():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line: return None
+        s = line.decode().strip()
+        if not s: break
+        k, v = s.split(":", 1)
+        headers[k.lower()] = v.strip()
+    n = int(headers["content-length"])
+    return json.loads(sys.stdin.buffer.read(n).decode())
+def send(obj):
+    b = json.dumps(obj).encode()
+    sys.stdout.buffer.write(f"Content-Length: {len(b)}\r\n\r\n".encode() + b)
+    sys.stdout.buffer.flush()
+while True:
+    m = read_msg()
+    if m is None: break
+    mid = m.get("id")
+    meth = m.get("method")
+    if meth == "initialize":
+        send({"jsonrpc":"2.0","id":mid,"result":{"capabilities":{"documentSymbolProvider":True}}})
+    elif meth == "textDocument/documentSymbol":
+        send({"jsonrpc":"2.0","id":mid,"result":[{"name":"FakeSym","kind":12}]})
+    elif meth == "shutdown":
+        send({"jsonrpc":"2.0","id":mid,"result":None})
+    elif meth == "exit":
+        break
+`
+	_ = os.WriteFile(fakeLsp, []byte(py), 0o755)
+	lspMgr := lsp.NewManager([]lsp.ServerConfig{{Command: []string{"python3", fakeLsp}, Extensions: []string{".txt"}}})
+
+	srv := NewServer(Options{WorkspaceRoots: []string{root}, PatchEnabled: true, LSP: lspMgr})
+	ctx := context.Background()
+	initResp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_ext"}}`))
+	initMap := initResp.Result.(map[string]any)
+	digest := initMap["policyDigest"].(string)
+	if initMap["patchEnabled"] != true || initMap["lspEnabled"] != true {
+		t.Fatalf("expected patchEnabled & lspEnabled true, got %+v", initMap)
+	}
+
+	// fs.patch
+	patch := "--- a/doc.txt\n+++ b/doc.txt\n@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+	now := time.Now().UnixMilli()
+	pTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_p1", SessionID: "ses_ext", Turn: 1, Step: 1,
+		EffectKind: "FsWrite", Ops: []string{"patch"}, Resources: []string{workspace.SHA256Text(patch)},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	patchReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "fs.patch",
+		"params": map[string]any{"patch": patch, "token": json.RawMessage(pTok)},
+	})
+	pResp := srv.Handle(ctx, patchReq)
+	if pResp.Result.(map[string]any)["ok"] != true {
+		t.Fatalf("fs.patch failed: %+v", pResp)
+	}
+	got, _ := os.ReadFile(target)
+	if string(got) != "alpha\nBETA\ngamma\n" {
+		t.Fatalf("unexpected patched content: %q", string(got))
+	}
+
+	// compact.summarize mechanical fallback
+	cResp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":3,"method":"compact.summarize","params":{"texts":["first decision","second step"]}}`))
+	cMap := cResp.Result.(map[string]any)
+	if cMap["strategy"] != "mechanical" || !strings.Contains(cMap["summary"].(string), "first decision") {
+		t.Fatalf("unexpected compact.summarize result: %+v", cMap)
+	}
+
+	// lsp.query
+	if _, err := exec.LookPath("python3"); err == nil {
+		lTok, _ := json.Marshal(&capability.Token{
+			CapID: "cap_l1", SessionID: "ses_ext", Turn: 1, Step: 2,
+			EffectKind: "LspQuery", Ops: []string{"query"}, Resources: []string{target},
+			Write: false, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+		})
+		lReq, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 4, "method": "lsp.query",
+			"params": map[string]any{"op": "documentSymbol", "path": target, "token": json.RawMessage(lTok)},
+		})
+		lResp := srv.Handle(ctx, lReq)
+		lMap := lResp.Result.(map[string]any)
+		if lMap["ok"] != true || !strings.Contains(lMap["content"].(string), "FakeSym") {
+			t.Fatalf("lsp.query failed: %+v", lResp)
+		}
+	}
+}
+
+func TestEhabiShellExecBackgroundJob(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	jm := jobs.NewManager()
+	srv := NewServer(Options{WorkspaceRoots: []string{root}, Jobs: jm})
+	ctx := context.Background()
+	initResp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_bg"}}`))
+	digest := initResp.Result.(map[string]any)["policyDigest"].(string)
+
+	cmdText := "echo job-ready && sleep 5"
+	now := time.Now().UnixMilli()
+	tok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_bg1", SessionID: "ses_bg", Turn: 1, Step: 1,
+		EffectKind: "ShellExec", Ops: []string{"exec"}, Resources: []string{cmdText},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	req, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "shell.exec",
+		"params": map[string]any{"command": cmdText, "background": true, "callId": "c_bg", "token": json.RawMessage(tok)},
+	})
+	resp := srv.Handle(ctx, req)
+	rm := resp.Result.(map[string]any)
+	if rm["ok"] != true {
+		t.Fatalf("background shell.exec failed: %+v", resp)
+	}
+	jobID := rm["jobId"].(string)
+
+	deadline := time.Now().Add(3 * time.Second)
+	gotOut := ""
+	for time.Now().Before(deadline) {
+		sl, ok := jm.PeekOutput(jobID, 0, 1024)
+		if ok && strings.Contains(sl.Content, "job-ready") {
+			gotOut = sl.Content
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(gotOut, "job-ready") {
+		t.Fatalf("expected job-ready output, got %q", gotOut)
+	}
+	// Close kills active session jobs.
+	srv.Close()
+	if jm.ActiveCount("ses_bg") != 0 {
+		t.Fatalf("expected Close() to kill background job, remaining=%d", jm.ActiveCount("ses_bg"))
 	}
 }

@@ -7,17 +7,22 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"ruyi.local/host/adapter"
 	"ruyi.local/host/capability"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/executil"
+	"ruyi.local/host/jobs"
+	"ruyi.local/host/lsp"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
 	"ruyi.local/host/workspace"
@@ -36,6 +41,9 @@ type Options struct {
 	Store          *eventstore.Store
 	Providers      *provider.Registry
 	Snapshots      *snapshot.ShadowGit
+	Jobs           *jobs.Manager
+	LSP            *lsp.Manager
+	PatchEnabled   bool
 	WorkspaceRoots []string
 	ContextWindow  int
 	Notify         NotifyFn
@@ -45,6 +53,9 @@ type Server struct {
 	store         *eventstore.Store
 	providers     *provider.Registry
 	snapshots     *snapshot.ShadowGit
+	jobs          *jobs.Manager
+	lsp           *lsp.Manager
+	patchEnabled  bool
 	verifier      *capability.Verifier
 	roots         []string
 	contextWindow int
@@ -80,6 +91,9 @@ func NewServer(opts Options) *Server {
 		store:             opts.Store,
 		providers:         opts.Providers,
 		snapshots:         opts.Snapshots,
+		jobs:              opts.Jobs,
+		lsp:               opts.LSP,
+		patchEnabled:      opts.PatchEnabled,
 		verifier:          capability.NewVerifier(),
 		roots:             roots,
 		contextWindow:     cw,
@@ -89,6 +103,30 @@ func NewServer(opts Options) *Server {
 		resolvedApprovals: map[string]bool{},
 		pendingQuestions:  map[string]*pendingQuestion{},
 		resolvedQuestions: map[string]bool{},
+	}
+}
+
+func (s *Server) trackActive(parent context.Context, reqID json.RawMessage, effectID string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(parent)
+	keys := make([]string, 0, 2)
+	if trimmed := strings.TrimSpace(string(reqID)); trimmed != "" && trimmed != "null" {
+		keys = append(keys, "request:"+trimmed)
+	}
+	if effectID != "" {
+		keys = append(keys, "effect:"+effectID, effectID)
+	}
+	s.mu.Lock()
+	for _, k := range keys {
+		s.activeCtx[k] = cancel
+	}
+	s.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		for _, k := range keys {
+			delete(s.activeCtx, k)
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -132,10 +170,12 @@ func randomGrantID() string {
 	return "grant_" + hex.EncodeToString(b[:])
 }
 
+// PolicyRule field order MUST stay alphabetically sorted (action, resource, ruleId)
+// to match RFC 8785 canonical JSON in protocol/src/policy.ts.
 type PolicyRule struct {
-	RuleID   string `json:"ruleId,omitempty"`
 	Action   string `json:"action"`
 	Resource string `json:"resource"`
+	RuleID   string `json:"ruleId,omitempty"`
 }
 
 func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []string) (digest, preset, approval string, rules []PolicyRule) {
@@ -164,13 +204,30 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 						if v, ok := data["value"].(string); ok && (v == "ask" || v == "never") {
 							approval = v
 						}
+					} else if k == "workspace-roots" {
+						if rawList, ok := data["value"].([]any); ok {
+							next := make([]string, 0, len(rawList))
+							allValid := true
+							for _, item := range rawList {
+								s, ok := item.(string)
+								if !ok || s == "" {
+									allValid = false
+									break
+								}
+								next = append(next, s)
+							}
+							if allValid {
+								sort.Strings(next)
+								roots = next
+							}
+						}
 					}
 				case "permission/rule-added":
 					rid, _ := data["ruleId"].(string)
 					act, _ := data["action"].(string)
 					res, _ := data["resource"].(string)
 					if rid != "" && act != "" && res != "" {
-						rulesMap[rid] = PolicyRule{RuleID: rid, Action: act, Resource: res}
+						rulesMap[rid] = PolicyRule{Action: act, Resource: res, RuleID: rid}
 					}
 				case "permission/rule-removed":
 					if rid, ok := data["ruleId"].(string); ok {
@@ -224,15 +281,33 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 
 	if req.Method == "$/cancelRequest" {
 		var p struct {
-			EffectID string `json:"effectId"`
+			EffectID  string          `json:"effectId"`
+			ID        json.RawMessage `json:"id"`
+			RequestID json.RawMessage `json:"requestId"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
 		s.mu.Lock()
-		if cancel, ok := s.activeCtx[p.EffectID]; ok {
-			cancel()
-			delete(s.activeCtx, p.EffectID)
+		var toCancel []context.CancelFunc
+		addKey := func(k string) {
+			if c, ok := s.activeCtx[k]; ok {
+				toCancel = append(toCancel, c)
+				delete(s.activeCtx, k)
+			}
+		}
+		if p.EffectID != "" {
+			addKey("effect:" + p.EffectID)
+			addKey(p.EffectID)
+		}
+		if trimmed := strings.TrimSpace(string(p.ID)); trimmed != "" && trimmed != "null" {
+			addKey("request:" + trimmed)
+		}
+		if trimmed := strings.TrimSpace(string(p.RequestID)); trimmed != "" && trimmed != "null" {
+			addKey("request:" + trimmed)
 		}
 		s.mu.Unlock()
+		for _, c := range toCancel {
+			c()
+		}
 		return nil
 	}
 
@@ -279,12 +354,18 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 		resp = s.handleSnapshotCreate(req.ID, req.Params, sid)
 	case "snapshot.restore":
 		resp = s.handleSnapshotRestore(req.ID, req.Params, sid)
+	case "compact.summarize":
+		resp = s.handleCompactSummarize(ctx, req.ID, req.Params)
 	case "fs.read":
 		resp = s.handleFsRead(req.ID, req.Params, sid)
 	case "fs.write":
 		resp = s.handleFsWrite(req.ID, req.Params, sid)
 	case "fs.edit":
 		resp = s.handleFsEdit(req.ID, req.Params, sid)
+	case "fs.patch":
+		resp = s.handleFsPatch(req.ID, req.Params, sid)
+	case "lsp.query":
+		resp = s.handleLspQuery(ctx, req.ID, req.Params, sid)
 	case "shell.exec":
 		resp = s.handleShellExec(ctx, req.ID, req.Params, sid)
 	case "llm.call":
@@ -339,6 +420,8 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"savedRules":      saved,
 		"preset":          preset,
 		"contextWindow":   s.contextWindow,
+		"patchEnabled":    s.patchEnabled,
+		"lspEnabled":      s.lsp.HasServers(),
 	})
 }
 
@@ -387,14 +470,20 @@ func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMes
 	var p struct {
 		Boundary string `json:"boundary"`
 		WaitMs   int    `json:"waitMs"`
+		EffectID string `json:"effectId"`
 	}
 	_ = json.Unmarshal(rawParams, &p)
+	if p.Boundary != "" && p.Boundary != "step" && p.Boundary != "idle" {
+		return errResp(id, -32602, `boundary must be "step" or "idle"`, nil)
+	}
 	if p.WaitMs < 0 {
 		p.WaitMs = 0
 	}
 	if p.WaitMs > 30000 {
 		p.WaitMs = 30000
 	}
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
 
 	peek := func() (map[string]any, bool) {
 		items, err := s.store.ListInputs(sessionID, "admitted")
@@ -408,15 +497,22 @@ func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMes
 			var content map[string]any
 			_ = json.Unmarshal(item.Content, &content)
 			text, _ := content["text"].(string)
-			return map[string]any{
-				"input": map[string]any{
-					"inputId":     item.InputID,
-					"delivery":    item.Delivery,
-					"kind":        item.Kind,
-					"text":        text,
-					"admittedSeq": item.AdmittedSeq,
-				},
-			}, true
+			inMap := map[string]any{
+				"inputId":     item.InputID,
+				"delivery":    item.Delivery,
+				"kind":        item.Kind,
+				"text":        text,
+				"admittedSeq": item.AdmittedSeq,
+			}
+			if len(item.Source) > 0 {
+				var src map[string]any
+				if json.Unmarshal(item.Source, &src) == nil {
+					if sk, ok := src["kind"].(string); ok && sk != "" {
+						inMap["sourceKind"] = sk
+					}
+				}
+			}
+			return map[string]any{"input": inMap}, true
 		}
 		return nil, false
 	}
@@ -442,7 +538,7 @@ func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMes
 
 	for {
 		select {
-		case <-ctx.Done():
+		case <-callCtx.Done():
 			return okResp(id, map[string]any{})
 		case <-deadline.C:
 			return okResp(id, map[string]any{})
@@ -562,10 +658,13 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 
 func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
 	var p struct {
-		Command   string            `json:"command"`
-		Workdir   string            `json:"workdir"`
-		TimeoutMs int               `json:"timeoutMs"`
-		Token     *capability.Token `json:"token"`
+		Command    string            `json:"command"`
+		Workdir    string            `json:"workdir"`
+		TimeoutMs  int               `json:"timeoutMs"`
+		Background bool              `json:"background"`
+		CallID     string            `json:"callId"`
+		EffectID   string            `json:"effectId"`
+		Token      *capability.Token `json:"token"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.Command == "" {
 		return okResp(id, map[string]any{"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "", "truncated": false})
@@ -585,11 +684,110 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			workdir = resolved
 		}
 	}
+	if p.Background {
+		if s.jobs == nil || sessionID == "" {
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "background jobs unavailable", "truncated": false,
+				"error": map[string]string{"code": "BACKGROUND_UNAVAILABLE", "message": "background jobs manager is not configured"},
+			})
+		}
+		if s.jobs.ActiveCount(sessionID) >= jobs.MaxJobsPerSession {
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "job limit exceeded", "truncated": false,
+				"error": map[string]string{"code": "JOB_LIMIT", "message": fmt.Sprintf("session already has %d active background jobs", jobs.MaxJobsPerSession)},
+			})
+		}
+		shellHome, err := os.MkdirTemp("", "ruyi-go-job-home-*")
+		if err != nil {
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
+			})
+		}
+		cmd, err := executil.BuildSandboxCmd(context.Background(), s.roots, workdir, p.Command, shellHome)
+		if err != nil {
+			_ = os.RemoveAll(shellHome)
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
+			})
+		}
+		stdinPipe, _ := cmd.StdinPipe()
+		stdoutPipe, _ := cmd.StdoutPipe()
+		stderrPipe, _ := cmd.StderrPipe()
+		if err := cmd.Start(); err != nil {
+			_ = os.RemoveAll(shellHome)
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "SPAWN_FAILED", "message": err.Error()},
+			})
+		}
+		jobID := randomBrokerID("job")
+		job, err := s.jobs.Register(jobID, sessionID, "shell", cmd.Process.Pid, stdinPipe)
+		if err != nil {
+			executil.KillGroup(cmd.Process.Pid, syscall.SIGKILL)
+			_ = cmd.Wait()
+			_ = os.RemoveAll(shellHome)
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "JOB_LIMIT", "message": err.Error()},
+			})
+		}
+		if p.CallID != "" {
+			job.SetCallID(p.CallID)
+		}
+		go func() {
+			defer os.RemoveAll(shellHome)
+			var pipeWg sync.WaitGroup
+			drain := func(r io.Reader) {
+				defer pipeWg.Done()
+				if r == nil {
+					return
+				}
+				buf := make([]byte, 8192)
+				for {
+					n, rErr := r.Read(buf)
+					if n > 0 {
+						job.AppendOutput(buf[:n], jobs.MaxOutputBytes)
+					}
+					if rErr != nil {
+						return
+					}
+				}
+			}
+			pipeWg.Add(2)
+			go drain(stdoutPipe)
+			go drain(stderrPipe)
+			pipeWg.Wait()
+			waitErr := cmd.Wait()
+			exitCode := 0
+			if waitErr != nil {
+				if ee, ok := waitErr.(*exec.ExitError); ok {
+					exitCode = ee.ExitCode()
+				} else {
+					exitCode = -1
+				}
+			}
+			s.jobs.MarkDone(jobID, exitCode)
+		}()
+		return okResp(id, map[string]any{
+			"ok":        true,
+			"exitCode":  0,
+			"timedOut":  false,
+			"stdout":    "started background job " + jobID,
+			"stderr":    "",
+			"truncated": false,
+			"jobId":     jobID,
+		})
+	}
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
+
 	timeout := time.Duration(p.TimeoutMs) * time.Millisecond
 	if timeout <= 0 {
 		timeout = 120 * time.Second
 	}
-	res, err := executil.RunSandboxed(ctx, s.roots, workdir, p.Command, timeout, executil.DefaultMaxOutput)
+	res, err := executil.RunSandboxed(callCtx, s.roots, workdir, p.Command, timeout, executil.DefaultMaxOutput)
 	if err != nil {
 		return okResp(id, map[string]any{
 			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
@@ -638,20 +836,21 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		})
 	}
 	key, _, _ := s.providers.ResolveAuth(def.ID)
-	callCtx, cancel := context.WithCancel(ctx)
-	if p.EffectID != "" {
-		s.mu.Lock()
-		s.activeCtx[p.EffectID] = cancel
-		s.mu.Unlock()
-		defer func() {
-			cancel()
-			s.mu.Lock()
-			delete(s.activeCtx, p.EffectID)
-			s.mu.Unlock()
-		}()
-	} else {
-		defer cancel()
+	if p.Token != nil {
+		digest, _, _, _ := s.foldedPolicy(sessionID)
+		if err := s.verifier.VerifyAndConsume(capability.Expectation{
+			SessionID: sessionID, EffectKind: "LLMCall", Op: "call", Resource: def.ID + "/" + parsed.ModelID, Write: false, PolicyDigest: digest,
+		}, p.Token); err != nil {
+			return okResp(id, map[string]any{
+				"finishReason": "error",
+				"failure":      map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()},
+				"blocksJson":   "[]",
+				"toolCalls":    []any{},
+			})
+		}
 	}
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
 
 	tools := make([]adapter.ToolSchema, 0, len(p.Request.Tools))
 	for _, t := range p.Request.Tools {
