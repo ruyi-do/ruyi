@@ -113,6 +113,9 @@ export class CapabilityVerifier {
     const now = this.now();
     const issuedAt = token['issuedAt'] as number;
     const expiresAt = token['expiresAt'] as number;
+    if (expiresAt <= issuedAt) {
+      return deny('CAPABILITY_UNKNOWN', 'malformed capability token: expiresAt must be after issuedAt');
+    }
     if (now + this.clockSkewMs < issuedAt) {
       return deny('CAPABILITY_DENIED', 'capability token is issued in the future');
     }

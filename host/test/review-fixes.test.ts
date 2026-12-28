@@ -100,3 +100,27 @@ test('deleteSession preserves event_no_delete trigger on remaining sessions', ()
   assert.throws(() => db.exec('DELETE FROM event'), /append-only/);
   store.close();
 });
+
+test('CapabilityVerifier rejects tokens with non-positive TTL (expiresAt <= issuedAt)', () => {
+  const now = 10_000;
+  const verifier = new CapabilityVerifier({ now: () => now });
+  const bad = verifier.verifyAndConsume(
+    { sessionId: 's', effectKind: 'FsRead', op: 'read', resource: '/a', write: false, policyDigest: 'd' },
+    {
+      capId: 'cap_bad_ttl',
+      sessionId: 's',
+      turn: 1,
+      step: 1,
+      effectKind: 'FsRead',
+      ops: ['read'],
+      resources: ['/a'],
+      write: false,
+      preset: 'build',
+      policyDigest: 'd',
+      issuedAt: now + 500,
+      expiresAt: now + 500,
+    },
+  );
+  assert.equal(bad.ok, false);
+  if (!bad.ok) assert.equal(bad.code, 'CAPABILITY_UNKNOWN');
+});
