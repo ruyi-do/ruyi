@@ -580,11 +580,10 @@ func dispatchCLI(ctx context.Context, argv []string, stdin io.Reader, stdout, st
 			fmt.Fprintln(stderr, "[ruyi] --session-id is required")
 			return 2
 		}
-		path := "/sessions/" + url.PathEscape(opts.SessionID) + "/metrics"
-		if opts.Format == "jsonl" {
-			path = "/sessions/" + url.PathEscape(opts.SessionID) + "/export/jsonl"
-		} else if opts.Format == "otel" {
-			path = "/sessions/" + url.PathEscape(opts.SessionID) + "/export/otel"
+		id := url.PathEscape(opts.SessionID)
+		path := "/sessions/" + id + "/export?format=" + url.QueryEscape(opts.Format)
+		if opts.Command == "metrics" && opts.Format == "json" {
+			path = "/sessions/" + id + "/metrics"
 		}
 		raw, err := client.GetRaw(ctx, path)
 		if err != nil {

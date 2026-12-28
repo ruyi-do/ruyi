@@ -10,7 +10,7 @@
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
   4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 54 host-go (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 54 host-go + 16 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -23,7 +23,6 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-117] [L2]` `clients/tui/cli.go` | `export`/`metrics --format jsonl|otel` hit nonexistent `/export/jsonl` routes | use `/export?format=` and supported formats; CLI tests | 中
 - `[EV-118] [L2]` `clients/tui/model.go`, `clients/tui/client.go`, `clients/tui/main.go` | TUI listens `compaction/applied` (never emitted); `/undo` omits snapshotId; `/fork`,`/compact` payload mismatches | fix event/commands + unit tests | 高
 - `[EV-119] [L2]` `host-go/eventstore/store.go` | `CancelInput` mutates row without `input/cancelled` event/emit | append event + emit atomically; tests | 中
 - `[EV-120] [L3]` `host-go/jobs`, `ehabi/tools.go`, `cmd/ruyi-host` | background jobs never write `job` table rows or `job/started|exited|killed` events | wire store callbacks + tests | 高
@@ -39,6 +38,7 @@
 - `[EV-130] [L6]` `host-go/ehabi`, `kernel` | `/model <provider/model>` route policy not honored end-to-end | decide route contract (host fold + kernel model selection) or return clear unsupported error; tests | 高
 
 ## Done
+- `[EV-117]` `clients/tui/cli.go`, `cli_test.go` | tui tests PASS | round-17
 - `[EV-116]` `host-go/workspace/workspace.go`, `workspace_test.go` | workspace race tests PASS | round-16
 - `[EV-115]` `host-go/ehabi/tools.go`, `server_test.go` | ehabi race tests PASS | round-15
 - `[EV-114]` `host-go/httpapi/server.go`, `server_test.go` | httpapi race tests PASS | round-14

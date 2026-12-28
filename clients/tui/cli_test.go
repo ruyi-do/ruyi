@@ -146,7 +146,7 @@ func TestDispatchCLIEndToEndGo(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/sessions/ses_1/prompt":
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"inputId":"inp_1"}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/sessions/ses_1/export/jsonl":
+		case r.Method == http.MethodGet && r.URL.Path == "/sessions/ses_1/export":
 			_, _ = w.Write([]byte(`{"type":"session"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -185,5 +185,36 @@ func TestDispatchCLIEndToEndGo(t *testing.T) {
 	errBuf.Reset()
 	if code := dispatchCLI(ctx, []string{"run", "hi", "--url", srv.URL, "--session-id", "ses_1"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "hello from go cli") {
 		t.Fatalf("run failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+}
+
+func TestMetricsAndExportUseHostRoutes(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RequestURI())
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	cases := []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"metrics", "--session-id", "ses_1", "--url", srv.URL}, "/sessions/ses_1/metrics"},
+		{[]string{"metrics", "--session-id", "ses_1", "--format", "jsonl", "--url", srv.URL}, "/sessions/ses_1/export?format=jsonl"},
+		{[]string{"metrics", "--session-id", "ses_1", "--format", "otel", "--url", srv.URL}, "/sessions/ses_1/export?format=otel"},
+		{[]string{"export", "--session-id", "ses_1", "--url", srv.URL}, "/sessions/ses_1/export?format=jsonl"},
+		{[]string{"export", "--session-id", "ses_1", "--format", "json", "--url", srv.URL}, "/sessions/ses_1/export?format=json"},
+	}
+	for _, tc := range cases {
+		paths = nil
+		var out, errBuf bytes.Buffer
+		code := dispatchCLI(context.Background(), tc.argv, strings.NewReader(""), &out, &errBuf)
+		if code != 0 {
+			t.Fatalf("argv=%v failed code=%d stderr=%s", tc.argv, code, errBuf.String())
+		}
+		if len(paths) != 1 || paths[0] != tc.want {
+			t.Fatalf("argv=%v requested %v, want %s", tc.argv, paths, tc.want)
+		}
 	}
 }
