@@ -13,6 +13,8 @@ export function buildOpenApiSpec(hostVersion: string): Record<string, unknown> {
     paths: {
       '/health': { get: { summary: 'Health check' } },
       '/openapi.json': { get: { summary: 'OpenAPI 3.1 document' } },
+      '/providers': { get: { summary: 'List configured model providers and auth status (secrets omitted)' } },
+      '/models': { get: { summary: 'List available provider/model entries (?provider=ID supported)' } },
       '/blobs': { get: { summary: 'List blobs and total size' } },
       '/blobs/{hash}': { get: { summary: 'Fetch blob bytes by sha256 hash' } },
       '/blobs/gc': { post: { summary: 'Garbage-collect unreferenced blobs past grace period' } },

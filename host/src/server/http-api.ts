@@ -21,6 +21,7 @@ import type { ExtensionRegistry } from '../extensions/registry.ts';
 import type { McpClientManager } from '../mcp/client.ts';
 import { buildOpenApiSpec } from './openapi.ts';
 import { BlobStore } from '../blob/blob-store.ts';
+import { ProviderRegistry } from '../provider/registry.ts';
 import { applyControlInput, drainControlInputs } from '../session/controls.ts';
 import { FixtureStore } from '../ehabi/fixtures.ts';
 import {
@@ -52,6 +53,8 @@ export interface HostHttpServerOptions {
   extensions?: ExtensionRegistry;
   /** Optional MCP client manager (§5.10). */
   mcp?: McpClientManager;
+  /** Optional OpenCode-style provider/model registry. */
+  providerRegistry?: ProviderRegistry;
   /** Optional content-addressed blob store for downloads and GC (§8.3). */
   blobStore?: BlobStore;
   /** Optional shared fixture store for export/import endpoints (§3.7). */
@@ -78,6 +81,7 @@ export class HostHttpServer {
   private readonly snapshots: ShadowGitSnapshots;
   private readonly extensions?: ExtensionRegistry;
   private readonly mcp?: McpClientManager;
+  private readonly providerRegistry: ProviderRegistry;
   private readonly blobStore: BlobStore;
   private readonly fixtures: FixtureStore;
   private readonly clientToken?: string;
@@ -94,6 +98,7 @@ export class HostHttpServer {
     this.sessionManager = options.sessionManager;
     this.extensions = options.extensions;
     this.mcp = options.mcp;
+    this.providerRegistry = options.providerRegistry ?? new ProviderRegistry();
     this.blobStore = options.blobStore ?? new BlobStore();
     this.fixtures = options.fixtures ?? options.sessionManager?.fixtures ?? new FixtureStore();
     this.sseMaxBufferedFrames = Math.max(1, Math.floor(options.sseMaxBufferedFrames ?? 256));
@@ -211,6 +216,23 @@ export class HostHttpServer {
 
     if (method === 'GET' && segments.length === 1 && segments[0] === 'openapi.json') {
       sendJson(res, 200, buildOpenApiSpec(this.hostVersion));
+      return;
+    }
+
+    if (method === 'GET' && segments.length === 1 && segments[0] === 'providers') {
+      sendJson(res, 200, {
+        defaultModel: this.providerRegistry.getDefaultModel(),
+        providers: this.providerRegistry.listProviders(),
+      });
+      return;
+    }
+
+    if (method === 'GET' && segments.length === 1 && segments[0] === 'models') {
+      const providerId = url.searchParams.get('provider') ?? undefined;
+      sendJson(res, 200, {
+        defaultModel: this.providerRegistry.getDefaultModel(),
+        models: this.providerRegistry.listModels(providerId),
+      });
       return;
     }
 

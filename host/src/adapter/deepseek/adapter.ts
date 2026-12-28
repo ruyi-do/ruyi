@@ -26,9 +26,21 @@ export class LlmRequestError extends Error {
   }
 }
 
+export type ThinkingFormat = 'deepseek-object' | 'none';
+
 export interface DeepSeekAdapterOptions {
   baseUrl?: string;
   apiKey: string | (() => string);
+  /** Display name used in auth/error messages (default: 'DeepSeek'). */
+  providerName?: string;
+  /** When true (e.g. local Ollama/vLLM), missing API key does not fail auth. */
+  authOptional?: boolean;
+  /** Optional extra headers merged into every request (e.g. OpenRouter HTTP-Referer). */
+  headers?: Record<string, string>;
+  /** Controls provider thinking payload serialization (default: 'deepseek-object'). */
+  thinkingFormat?: ThinkingFormat;
+  /** Optional model ID override (used by ProviderRegistry when stripping provider/ prefix). */
+  modelOverride?: string;
   fetchImpl?: typeof fetch;
   /** Per-read idle timeout while consuming the SSE body. Default 5 minutes (§4.1). */
   streamIdleTimeoutMs?: number;
@@ -131,14 +143,18 @@ export function toProviderMessages(
   return out;
 }
 
-export function buildProviderRequestBody(call: DeepSeekCallRequest): ProviderRequestBody {
+export function buildProviderRequestBody(
+  call: DeepSeekCallRequest,
+  options: { thinkingFormat?: ThinkingFormat; modelOverride?: string } = {},
+): ProviderRequestBody {
   const { config } = call;
+  const thinkingFormat = options.thinkingFormat ?? 'deepseek-object';
   const body: ProviderRequestBody = {
-    model: config.model,
+    model: options.modelOverride ?? config.model,
     messages: toProviderMessages(call.messages, call.replayPolicy ?? 'normal'),
     stream: true,
   };
-  if (config.thinkingMode !== 'auto') {
+  if (thinkingFormat === 'deepseek-object' && config.thinkingMode !== 'auto') {
     body.thinking = { type: config.thinkingMode === 'on' ? 'enabled' : 'disabled' };
   }
   if (config.effort !== undefined) body.reasoning_effort = config.effort;
@@ -216,49 +232,65 @@ async function readWithIdleTimeout(
 export class DeepSeekAdapter {
   private readonly baseUrl: string;
   private readonly apiKey: string | (() => string);
+  private readonly providerName: string;
+  private readonly authOptional: boolean;
+  private readonly extraHeaders: Record<string, string>;
+  private readonly thinkingFormat: ThinkingFormat;
+  private readonly modelOverride?: string;
   private readonly fetchImpl: typeof fetch;
   private readonly streamIdleTimeoutMs: number;
 
   constructor(options: DeepSeekAdapterOptions) {
     this.baseUrl = (options.baseUrl ?? 'https://api.deepseek.com').replace(/\/+$/, '');
     this.apiKey = options.apiKey;
+    this.providerName = options.providerName ?? 'DeepSeek';
+    this.authOptional = options.authOptional === true;
+    this.extraHeaders = { ...(options.headers ?? {}) };
+    this.thinkingFormat = options.thinkingFormat ?? 'deepseek-object';
+    this.modelOverride = options.modelOverride;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.streamIdleTimeoutMs = options.streamIdleTimeoutMs ?? 5 * 60 * 1000;
   }
 
   capabilities(): AdapterCapabilities {
     return {
-      reasoningReplay: true,
+      reasoningReplay: this.thinkingFormat === 'deepseek-object',
       cacheAccounting: true,
       parallelToolCalls: true,
-      thinkingModes: ['off', 'on', 'auto'],
+      thinkingModes: this.thinkingFormat === 'deepseek-object' ? ['off', 'on', 'auto'] : ['off', 'auto'],
       systemPromptUpdate: 'in-history',
       toolUpdate: 'none',
       replayState: true,
     };
   }
 
-  private resolveApiKey(): string {
+  private resolveApiKey(): string | undefined {
     const key = typeof this.apiKey === 'function' ? this.apiKey() : this.apiKey;
     if (key.trim().length === 0) {
-      throw new LlmRequestError({ code: 'AUTH', message: 'DeepSeek API key is not configured' });
+      if (this.authOptional) return undefined;
+      throw new LlmRequestError({ code: 'AUTH', message: `${this.providerName} API key is not configured` });
     }
     return key;
   }
 
   async *stream(call: DeepSeekCallRequest): AsyncGenerator<StreamChunk> {
     const apiKey = this.resolveApiKey();
-    const body = buildProviderRequestBody(call);
+    const body = buildProviderRequestBody(call, {
+      thinkingFormat: this.thinkingFormat,
+      ...(this.modelOverride !== undefined ? { modelOverride: this.modelOverride } : {}),
+    });
+    const headers: Record<string, string> = {
+      ...this.extraHeaders,
+      ...(apiKey !== undefined ? { authorization: `Bearer ${apiKey}` } : {}),
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+      'user-agent': HOST_USER_AGENT,
+    };
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
-        headers: {
-          authorization: `Bearer ${apiKey}`,
-          'content-type': 'application/json',
-          accept: 'text/event-stream',
-          'user-agent': HOST_USER_AGENT,
-        },
+        headers,
         body: JSON.stringify(body),
         ...(call.signal !== undefined ? { signal: call.signal } : {}),
       });

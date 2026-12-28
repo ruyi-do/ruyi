@@ -93,3 +93,22 @@ export type {
   LspQueryRequest,
   LspQueryResult,
 } from './lsp/client.ts';
+export {
+  ProviderRegistry,
+  BUILTIN_PROVIDERS,
+  DEFAULT_MODEL_REF,
+  parseModelRef,
+  resolveEnvPlaceholder,
+  loadProviderConfigFile,
+} from './provider/registry.ts';
+export type {
+  ProviderAuthSource,
+  ModelPricing,
+  ModelDefinition,
+  ProviderDefinition,
+  ProviderConfigFile,
+  ProviderSummary,
+  ModelSummary,
+  ParsedModelRef,
+  ProviderRegistryOptions,
+} from './provider/registry.ts';

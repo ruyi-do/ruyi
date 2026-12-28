@@ -30,6 +30,7 @@ export interface CliArgs {
   timeoutMs: number;
   check: boolean;
   tag: string;
+  provider?: string;
 }
 
 const KNOWN_COMMANDS = new Set([
@@ -41,6 +42,8 @@ const KNOWN_COMMANDS = new Set([
   'headless',
   'run',
   'sessions',
+  'providers',
+  'models',
   'health',
   'status',
   'metrics',
@@ -331,6 +334,8 @@ export function formatHelp(topic?: string, version = getPackageVersion()): strin
     '  tui                     Launch the interactive terminal UI (Go client)',
     '  run, headless "task"    Run a task non-interactively over HTTP + SSE',
     '  sessions                List sessions on the host',
+    '  providers               List configured model providers and auth status',
+    '  models                  List available provider/model entries (--provider ID)',
     '  health, status          Check host connectivity and health',
     '  metrics                 Fetch session metrics (json | jsonl | otel)',
     '  export                  Export session metrics/traces (default: jsonl)',
@@ -433,6 +438,10 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       const value = takeValue();
       if (!value) throw new Error('--tag requires a value');
       result.tag = value;
+    } else if (flag === '--provider') {
+      const value = takeValue();
+      if (!value) throw new Error('--provider requires a value');
+      result.provider = value;
     } else if (flag === '--url') {
       const value = takeValue();
       if (!value) throw new Error('--url requires a value');
@@ -790,6 +799,41 @@ async function main(): Promise<void> {
   if (args.command === 'sessions') {
     const data = await httpJson(`${base}/sessions`, { headers: authHeaders });
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+  if (args.command === 'providers') {
+    const data = (await httpJson(`${base}/providers`, { headers: authHeaders })) as {
+      defaultModel?: string;
+      providers?: Array<{ id: string; name: string; configured: boolean; authSource: string; baseUrl: string; modelCount: number }>;
+    };
+    if (args.json) {
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    process.stdout.write(`default: ${data.defaultModel ?? ''}\n`);
+    for (const p of data.providers ?? []) {
+      const status = p.configured ? `ready (${p.authSource})` : 'missing key';
+      process.stdout.write(`  ${p.id.padEnd(14)} ${status.padEnd(18)} models=${String(p.modelCount).padEnd(3)} ${p.baseUrl}\n`);
+    }
+    return;
+  }
+  if (args.command === 'models') {
+    const qs = args.provider ? `?provider=${encodeURIComponent(args.provider)}` : '';
+    const data = (await httpJson(`${base}/models${qs}`, { headers: authHeaders })) as {
+      defaultModel?: string;
+      models?: Array<{ id: string; configured: boolean; contextLimit: number; reasoning: boolean; toolCall: boolean }>;
+    };
+    if (args.json) {
+      process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return;
+    }
+    process.stdout.write(`default: ${data.defaultModel ?? ''}\n`);
+    for (const m of data.models ?? []) {
+      const flags = [m.configured ? 'ready' : 'no-key', m.reasoning ? 'reasoning' : '', m.toolCall ? 'tools' : '']
+        .filter(Boolean)
+        .join(',');
+      process.stdout.write(`  ${m.id.padEnd(36)} ctx=${String(m.contextLimit).padEnd(9)} [${flags}]\n`);
+    }
     return;
   }
   if (args.command === 'metrics' || args.command === 'export') {
