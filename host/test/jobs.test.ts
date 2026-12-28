@@ -525,3 +525,34 @@ test('interactive PTY job accepts stdin via writeInput, while non-PTY and oversi
     rmSync(blobRoot, { recursive: true, force: true });
   }
 });
+
+test('PTY bridge handles write after early child exit and preserves exit code and stdout', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-jobs-pty-race-'));
+  const blobRoot = mkdtempSync(join(tmpdir(), 'ruyi-jobs-pty-race-blob-'));
+  const root = realpathSync(dir);
+  const { store, server, call, sessionId } = await startJobServer(root, blobRoot);
+  try {
+    const cmd = 'printf "FINAL_OUTPUT\\n"; exit 7';
+    const started = await call('shell.exec', {
+      command: cmd,
+      callId: 'call_pty_race',
+      pty: true,
+      token: shellToken(sessionId, cmd),
+    });
+    assert.equal(started.ok, true);
+    const mgr = server.getJobManager()!;
+    // Immediately write a large burst while child exits without reading stdin.
+    mgr.writeInput(started.jobId, 'A'.repeat(32 * 1024));
+    await mgr.waitForExit(started.jobId, 4000);
+    const exited = store.readAll(sessionId as SessionId).find((event) => event.type === 'job/exited') as any;
+    assert.equal(exited.data.exitCode, 7);
+    const output = mgr.blobs.get(exited.data.outputBlob).toString('utf8');
+    assert.match(output, /FINAL_OUTPUT/);
+    assert.doesNotMatch(output, /Traceback/);
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(blobRoot, { recursive: true, force: true });
+  }
+});

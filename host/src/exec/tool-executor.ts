@@ -104,22 +104,33 @@ function countOccurrences(haystack: string, needle: string): number {
  */
 const PTY_BRIDGE_SCRIPT =
   'import os,pty,select,subprocess,sys;' +
+  '\ndef wa(fd,b):\n' +
+  ' v=memoryview(b)\n' +
+  ' while v:\n' +
+  '  n=os.write(fd,v)\n' +
+  '  if n<=0: raise OSError(5,"short write")\n' +
+  '  v=v[n:]\n' +
   'm,s=pty.openpty();' +
   'p=subprocess.Popen(["/bin/sh","-c",sys.argv[1]],stdin=s,stdout=s,stderr=s,close_fds=True);' +
   'os.close(s);' +
-  'si=sys.stdin.fileno();so=True;' +
+  'si=sys.stdin.fileno();so=True;wo=True;' +
   '\nwhile True:\n' +
   ' rf=[m]+([si] if so else [])\n' +
   ' r,_,_=select.select(rf,[],[],0.05)\n' +
   ' if si in r:\n' +
-  '  d=os.read(si,4096)\n' +
+  '  try: d=os.read(si,4096)\n' +
+  '  except OSError: d=b""\n' +
   '  if not d: so=False\n' +
-  '  else: os.write(m,d)\n' +
+  '  else:\n' +
+  '   try: wa(m,d)\n' +
+  '   except OSError: so=False\n' +
   ' if m in r:\n' +
   '  try: o=os.read(m,4096)\n' +
   '  except OSError: break\n' +
   '  if not o: break\n' +
-  '  os.write(1,o)\n' +
+  '  if wo:\n' +
+  '   try: wa(1,o)\n' +
+  '   except OSError: wo=False\n' +
   ' if p.poll() is not None:\n' +
   '  while True:\n' +
   '   r2,_,_=select.select([m],[],[],0.01)\n' +
@@ -127,7 +138,9 @@ const PTY_BRIDGE_SCRIPT =
   '   try: o=os.read(m,4096)\n' +
   '   except OSError: break\n' +
   '   if not o: break\n' +
-  '   os.write(1,o)\n' +
+  '   if wo:\n' +
+  '    try: wa(1,o)\n' +
+  '    except OSError: wo=False\n' +
   '  break\n' +
   'os.close(m);raise SystemExit(p.wait())';
 
