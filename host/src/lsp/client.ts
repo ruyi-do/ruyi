@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { extname, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { JsonValue } from '../../../protocol/src/canonical.ts';
 import { resolveWorkspacePath, sha256Text } from '../exec/workspace.ts';
@@ -53,6 +54,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function selectMatchingRoot(workspaceRoots: string[], absPath: string): string {
+  let best: string | undefined;
+  for (const rawRoot of workspaceRoots) {
+    let root = rawRoot;
+    try {
+      root = realpathSync(rawRoot);
+    } catch {
+      // keep raw root
+    }
+    const prefix = root.endsWith(sep) ? root : root + sep;
+    if ((absPath === root || absPath.startsWith(prefix)) && (best === undefined || root.length > best.length)) {
+      best = root;
+    }
+  }
+  return best ?? workspaceRoots[0] ?? absPath;
+}
+
 function scrubEnv(
   sourceEnv: NodeJS.ProcessEnv,
   allowlist: readonly string[] = DEFAULT_LSP_ENV_ALLOWLIST,
@@ -92,7 +110,7 @@ export class LspFrameDecoder {
         break;
       }
       const headerText = this.buffer.subarray(0, headerEnd).toString('ascii');
-      const match = /content-length:\s*(\d+)/i.exec(headerText);
+      const match = /^content-length:\s*(\d+)\s*$/im.exec(headerText);
       if (match === null) {
         throw new Error('LSP frame missing Content-Length header');
       }
@@ -152,7 +170,9 @@ class StdioLspSession {
       try {
         messages = this.decoder.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       } catch (error) {
+        this.closed = true;
         this.failAll(new Error(`LSP_UNAVAILABLE: framing error: ${String(error)}`));
+        void this.close();
         return;
       }
       for (const message of messages) {
@@ -268,7 +288,7 @@ class StdioLspSession {
     this.closed = true;
     this.failAll(new Error('LSP_UNAVAILABLE: session closed'));
     const pid = this.child?.pid;
-    if (pid === undefined) return;
+    if (pid === undefined || !Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid) return;
     try {
       process.kill(-pid, 'SIGTERM');
     } catch {
@@ -339,7 +359,7 @@ export class LspClientManager {
         error: { code: 'LSP_UNAVAILABLE', message: `no LSP server registered for extension ${ext || '(none)'}` },
       };
     }
-    const rootPath = workspaceRoots[0] ?? resolved.path;
+    const rootPath = selectMatchingRoot(workspaceRoots, resolved.path);
     const key = `${config.name}\0${rootPath}`;
     let session = this.sessions.get(key);
     if (session === undefined) {

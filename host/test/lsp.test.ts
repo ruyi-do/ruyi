@@ -62,6 +62,7 @@ test('LspFrameDecoder handles byte-split multi-byte UTF-8 frames and rejects bad
   assert.equal(seen.length, 2);
   assert.deepEqual((seen[0] as { result: { text: string } }).result.text, '你好世界');
   assert.throws(() => new LspFrameDecoder().push(Buffer.from('X-Bad: 1\r\n\r\n')), /Content-Length/);
+  assert.throws(() => new LspFrameDecoder().push(Buffer.from('X-Content-Length: 2\r\n\r\n{}')), /Content-Length/);
 });
 
 test('LspClientManager queries definition/hover/references/documentSymbol, syncs changes, and confines paths', async () => {
@@ -205,5 +206,77 @@ test('EHABI lsp.query enforces LspQuery token, allows plan mode, and supports dr
   } finally {
     await lsp.closeAll();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('LspClientManager picks matching rootUri in multi-root workspaces and closes broken framing sessions', async () => {
+  const dirA = mkdtempSync(join(tmpdir(), 'ruyi-lsp-root-a-'));
+  const dirB = mkdtempSync(join(tmpdir(), 'ruyi-lsp-root-b-'));
+  const rootA = realpathSync(dirA);
+  const rootB = realpathSync(dirB);
+  const fileB = join(rootB, 'mod.ts');
+  writeFileSync(fileB, 'export const b = 1;\n', 'utf8');
+
+  const rootEchoScript = `
+let buf = Buffer.alloc(0);
+let rootUri = '';
+function send(msg) {
+  const body = Buffer.from(JSON.stringify(msg), 'utf8');
+  process.stdout.write('Content-Length: ' + body.length + '\\r\\n\\r\\n');
+  process.stdout.write(body);
+}
+process.stdin.on('data', (chunk) => {
+  buf = Buffer.concat([buf, chunk]);
+  for (;;) {
+    const end = buf.indexOf('\\r\\n\\r\\n');
+    if (end < 0) break;
+    const m = /^content-length:\\s*(\\d+)\\s*$/im.exec(buf.subarray(0, end).toString('ascii'));
+    if (!m) break;
+    const len = Number(m[1]);
+    if (buf.length < end + 4 + len) break;
+    const msg = JSON.parse(buf.subarray(end + 4, end + 4 + len).toString('utf8'));
+    buf = buf.subarray(end + 4 + len);
+    if (msg.method === 'initialize') {
+      rootUri = msg.params.rootUri;
+      send({ jsonrpc: '2.0', id: msg.id, result: { capabilities: {} } });
+    } else if (msg.method === 'textDocument/hover') {
+      send({ jsonrpc: '2.0', id: msg.id, result: { rootUri } });
+    }
+  }
+});
+`;
+
+  const lsp = new LspClientManager();
+  lsp.registerServer({
+    name: 'mock-root',
+    extensions: ['.ts'],
+    command: process.execPath,
+    args: ['-e', rootEchoScript],
+    timeoutMs: 5000,
+  });
+  try {
+    const res = await lsp.query([rootA, rootB], { op: 'hover', path: fileB, line: 0, character: 0 });
+    assert.equal(res.ok, true);
+    assert.equal((res.result as { rootUri?: string }).rootUri, `file://${rootB}`);
+
+    // Framing error must close the corrupted session instead of leaving it stuck alive.
+    const badLsp = new LspClientManager();
+    badLsp.registerServer({
+      name: 'bad-framing',
+      extensions: ['.ts'],
+      command: process.execPath,
+      args: ['-e', 'process.stdout.write("X-Content-Length: 2\\r\\n\\r\\n{}")'],
+      timeoutMs: 2000,
+    });
+    writeFileSync(join(rootA, 'bad.ts'), 'export const a = 1;\n', 'utf8');
+    const badRes = await badLsp.query([rootA], { op: 'documentSymbol', path: join(rootA, 'bad.ts') });
+    assert.equal(badRes.ok, false);
+    assert.equal(badRes.error?.code, 'LSP_UNAVAILABLE');
+    assert.match(badRes.error?.message ?? '', /framing error/);
+    await badLsp.closeAll();
+  } finally {
+    await lsp.closeAll();
+    rmSync(dirA, { recursive: true, force: true });
+    rmSync(dirB, { recursive: true, force: true });
   }
 });
