@@ -182,7 +182,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("User-Agent", "ruyi-host-go/0.2.0")
+	req.Header.Set("User-Agent", "ruyi-host-go/0.2.1")
 
 	hc := c.HTTPClient
 	if hc == nil {

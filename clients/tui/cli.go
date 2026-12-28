@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const ruyiVersion = "0.2.0"
+const ruyiVersion = "0.2.1"
 
 type cliOptions struct {
 	Command        string
