@@ -38,7 +38,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap
-          bwrap --ro-bind / / --dev-bind /dev /dev --unshare-net /bin/true 2>&1 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --ro-bind / / --dev-bind /dev /dev --unshare-net /bin/true
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -111,6 +112,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
