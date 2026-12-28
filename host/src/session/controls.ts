@@ -116,10 +116,18 @@ export function applyControlInput(
     const lastUserIdx = compactable.reduce((acc, ev, idx) => (ev.type === 'user/message' ? idx : acc), -1);
     const candidates = lastUserIdx > 0 ? compactable.slice(0, lastUserIdx) : compactable.slice(0, -1);
 
-    let startSeq =
-      typeof params['startSeq'] === 'number' && Number.isInteger(params['startSeq']) ? params['startSeq'] : undefined;
-    let endSeq =
-      typeof params['endSeq'] === 'number' && Number.isInteger(params['endSeq']) ? params['endSeq'] : undefined;
+    if (params['startSeq'] !== undefined && (typeof params['startSeq'] !== 'number' || !Number.isInteger(params['startSeq']))) {
+      const msg = 'compact startSeq must be an integer';
+      store.cancelInput(sessionId, input.inputId, msg);
+      return { ok: false, action, inputId: input.inputId, error: { code: 'INVALID_RANGE', message: msg, status: 400 } };
+    }
+    if (params['endSeq'] !== undefined && (typeof params['endSeq'] !== 'number' || !Number.isInteger(params['endSeq']))) {
+      const msg = 'compact endSeq must be an integer';
+      store.cancelInput(sessionId, input.inputId, msg);
+      return { ok: false, action, inputId: input.inputId, error: { code: 'INVALID_RANGE', message: msg, status: 400 } };
+    }
+    let startSeq = params['startSeq'] as number | undefined;
+    let endSeq = params['endSeq'] as number | undefined;
 
     if (candidates.length === 0 && (startSeq === undefined || endSeq === undefined)) {
       const msg = 'no compactable surface events available';

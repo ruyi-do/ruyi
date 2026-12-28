@@ -288,6 +288,12 @@ test('compact control rejects empty surface ranges and ranges containing system/
     });
     assert.equal(emptyRange.status, 409);
 
+    const badBound = await fetch(`${url}/sessions/${sid}/control`, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'compact', params: { startSeq: 1.5, endSeq: 2 } }),
+    });
+    assert.equal(badBound.status, 400);
+
     assert.equal(store.readAll(sid).filter((e) => e.type === 'compaction/summary').length, 0);
   } finally {
     await http.close();
