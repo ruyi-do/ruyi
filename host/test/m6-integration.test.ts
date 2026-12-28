@@ -6,7 +6,16 @@ import { HostHttpServer } from '../src/server/http-api.ts';
 import { ExtensionRegistry } from '../src/extensions/registry.ts';
 import { McpClientManager } from '../src/mcp/client.ts';
 import { RuyiWebIdeClient } from '../../clients/web-ide/client.ts';
-import { parseCliArgs, runHeadless } from '../../clients/cli/ruyi.ts';
+import {
+  buildUpdateCommand,
+  compareSemver,
+  formatHelp,
+  getPackageVersion,
+  parseCliArgs,
+  resolveTuiCommand,
+  runHeadless,
+  runUpdate,
+} from '../../clients/cli/ruyi.ts';
 
 test('HTTP M6 endpoints, OpenAPI, fork, mode, metrics, OTel, and dual-client SSE consistency', async () => {
   const store = new EventStore(':memory:');
@@ -166,4 +175,135 @@ test('RuyiWebIdeClient.subscribe parses CRLF SSE frames and flushes trailing fra
   const res = await client.subscribe('ses_crlf', (ev) => { seqs.push(ev.seq); });
   assert.deepEqual(seqs, [0, 1]);
   assert.equal(res.lastSeq, 1);
+});
+
+test('CLI supports --help, --version, aliases, --flag=value, per-command help, and TUI binary resolution', () => {
+  assert.equal(parseCliArgs([]).help, true);
+  assert.equal(parseCliArgs(['-h']).help, true);
+  assert.equal(parseCliArgs(['--help']).help, true);
+  assert.equal(parseCliArgs(['tui', '--help']).help, true);
+  assert.equal(parseCliArgs(['tui', '--help']).command, 'tui');
+  assert.equal(parseCliArgs(['help', 'tui']).subcommand, 'tui');
+  assert.equal(parseCliArgs(['-v']).version, true);
+  assert.equal(parseCliArgs(['--version']).version, true);
+  assert.equal(parseCliArgs(['version']).version, true);
+  assert.match(getPackageVersion(), /^\d+\.\d+\.\d+/);
+
+  const runArgs = parseCliArgs(['run', 'fix', 'bug', '--url=http://127.0.0.1:9999', '--mode=plan', '--session=ses_x']);
+  assert.equal(runArgs.command, 'run');
+  assert.equal(runArgs.task, 'fix bug');
+  assert.equal(runArgs.url, 'http://127.0.0.1:9999');
+  assert.equal(runArgs.permissionMode, 'plan');
+  assert.equal(runArgs.sessionId, 'ses_x');
+
+  assert.equal(parseCliArgs(['export', '--session-id=ses_1']).format, 'jsonl');
+  assert.equal(parseCliArgs(['metrics', '--session-id=ses_1']).format, 'json');
+
+  const fullHelp = formatHelp(undefined, '0.1.0');
+  assert.match(fullHelp, /\btui\b/);
+  assert.match(fullHelp, /\brun, headless\b/);
+  assert.match(fullHelp, /\bhealth, status\b/);
+  assert.match(fullHelp, /\bexport\b/);
+  assert.match(fullHelp, /--version/);
+  assert.match(fullHelp, /RUYI_TUI_BIN/);
+  assert.match(formatHelp('tui', '0.1.0'), /\/answer/);
+  assert.match(formatHelp('run', '0.1.0'), /ruyi run/);
+
+  const tuiArgs = parseCliArgs(['tui', '--url', 'http://127.0.0.1:9000', '--token', 'tok', '--session-id', 'ses_9', '--mode', 'plan']);
+  const spec = resolveTuiCommand(tuiArgs, { RUYI_TUI_BIN: process.execPath });
+  assert.ok(spec);
+  assert.equal(spec.source, 'env');
+  assert.equal(spec.command, process.execPath);
+  assert.deepEqual(spec.args, ['-url', 'http://127.0.0.1:9000', '-token', 'tok', '-session', 'ses_9', '-mode', 'plan']);
+});
+
+test('CLI update/upgrade compares semver, detects managers, checks only, and runs installer', async () => {
+  assert.equal(compareSemver('0.1.0', '0.1.0'), 0);
+  assert.equal(compareSemver('0.1.0', '0.1.1'), -1);
+  assert.equal(compareSemver('0.10.0', '0.2.0'), 1);
+  assert.equal(compareSemver('0.1.0-alpha.1', '0.1.0'), -1);
+  assert.equal(compareSemver('0.1.0-alpha.2', '0.1.0-alpha.10'), -1);
+
+  assert.deepEqual(buildUpdateCommand('npm', '@ruyido/ruyi', '0.2.0'), {
+    command: 'npm',
+    args: ['install', '-g', '@ruyido/ruyi@0.2.0'],
+  });
+  assert.deepEqual(buildUpdateCommand('pnpm', '@ruyido/ruyi', '0.2.0'), {
+    command: 'pnpm',
+    args: ['add', '-g', '@ruyido/ruyi@0.2.0'],
+  });
+  assert.deepEqual(buildUpdateCommand('bun', '@ruyido/ruyi', '0.2.0'), {
+    command: 'bun',
+    args: ['add', '-g', '@ruyido/ruyi@0.2.0'],
+  });
+
+  const updArgs = parseCliArgs(['upgrade', '--check', '--tag=next', '--json']);
+  assert.equal(updArgs.command, 'upgrade');
+  assert.equal(updArgs.check, true);
+  assert.equal(updArgs.tag, 'next');
+  assert.equal(updArgs.json, true);
+  assert.match(formatHelp('update', '0.1.0'), /ruyi update/);
+  assert.match(formatHelp(undefined, '0.1.0'), /update, upgrade/);
+
+  // Up to date -> exits 0 without calling installer.
+  const out1: string[] = [];
+  let installed = false;
+  const code1 = await runUpdate(parseCliArgs(['update', '--json']), {
+    packageInfo: { name: '@ruyido/ruyi', version: '0.1.0' },
+    installMethod: 'npm',
+    fetchImpl: (async () => new Response(JSON.stringify({ version: '0.1.0' }), { status: 200 })) as typeof fetch,
+    stdout: (s) => out1.push(s),
+    stderr: () => undefined,
+    runInstall: async () => { installed = true; return 0; },
+  });
+  assert.equal(code1, 0);
+  assert.equal(installed, false);
+  assert.equal(JSON.parse(out1.join('')).updateAvailable, false);
+
+  // --check with newer version -> reports update, does not install.
+  const out2: string[] = [];
+  const code2 = await runUpdate(parseCliArgs(['update', '--check', '--json']), {
+    packageInfo: { name: '@ruyido/ruyi', version: '0.1.0' },
+    installMethod: 'pnpm',
+    fetchImpl: (async () => new Response(JSON.stringify({ version: '0.2.0' }), { status: 200 })) as typeof fetch,
+    stdout: (s) => out2.push(s),
+    stderr: () => undefined,
+    runInstall: async () => { installed = true; return 0; },
+  });
+  assert.equal(code2, 0);
+  assert.equal(installed, false);
+  const checkPayload = JSON.parse(out2.join('')) as { updateAvailable: boolean; command: string };
+  assert.equal(checkPayload.updateAvailable, true);
+  assert.equal(checkPayload.command, 'pnpm add -g @ruyido/ruyi@0.2.0');
+
+  // Install flow invokes detected manager with exact package@version.
+  let gotCmd = '';
+  let gotArgs: string[] = [];
+  const out3: string[] = [];
+  const code3 = await runUpdate(parseCliArgs(['update']), {
+    packageInfo: { name: '@ruyido/ruyi', version: '0.1.0' },
+    installMethod: 'npm',
+    fetchImpl: (async () => new Response(JSON.stringify({ version: '0.2.0' }), { status: 200 })) as typeof fetch,
+    stdout: (s) => out3.push(s),
+    stderr: () => undefined,
+    runInstall: async (cmd, args) => { gotCmd = cmd; gotArgs = args; return 0; },
+  });
+  assert.equal(code3, 0);
+  assert.equal(gotCmd, 'npm');
+  assert.deepEqual(gotArgs, ['install', '-g', '@ruyido/ruyi@0.2.0']);
+  assert.match(out3.join(''), /updated @ruyido\/ruyi to 0\.2\.0/);
+
+  // Source checkout refuses global install.
+  const err4: string[] = [];
+  const code4 = await runUpdate(parseCliArgs(['update']), {
+    packageInfo: { name: '@ruyido/ruyi', version: '0.1.0' },
+    installMethod: 'source',
+    fetchImpl: (async () => new Response(JSON.stringify({ version: '0.2.0' }), { status: 200 })) as typeof fetch,
+    stdout: () => undefined,
+    stderr: (s) => err4.push(s),
+    runInstall: async () => { installed = true; return 0; },
+  });
+  assert.equal(code4, 1);
+  assert.equal(installed, false);
+  assert.match(err4.join(''), /git pull/);
 });

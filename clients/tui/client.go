@@ -53,8 +53,30 @@ type SessionEvent struct {
 	Data json.RawMessage `json:"data"`
 }
 
+// SessionSummary mirrors GET /sessions items.
+type SessionSummary struct {
+	SessionID      string   `json:"sessionId"`
+	WorkspaceRoots []string `json:"workspaceRoots,omitempty"`
+	Archived       bool     `json:"archived,omitempty"`
+}
+
+// JobOutput mirrors GET /sessions/:id/jobs/:jobId/output.
+type JobOutput struct {
+	JobID      string `json:"jobId"`
+	Status     string `json:"status"`
+	Live       bool   `json:"live"`
+	Available  bool   `json:"available"`
+	Content    string `json:"content"`
+	Offset     int    `json:"offset"`
+	NextOffset int    `json:"nextOffset"`
+	TotalBytes int    `json:"totalBytes"`
+	Truncated  bool   `json:"truncated"`
+	EOF        bool   `json:"eof"`
+}
+
 // SavedRule represents a project-level saved permission rule.
 type SavedRule struct {
+	RuleID   string `json:"ruleId,omitempty"`
 	Action   string `json:"action"`
 	Resource string `json:"resource"`
 }
@@ -75,6 +97,7 @@ type PolicyView struct {
 	Preset       string      `json:"preset"`
 	Approval     string      `json:"approval"`
 	SavedRules   []SavedRule `json:"savedRules"`
+	Rules        []SavedRule `json:"rules,omitempty"`
 }
 
 // MetricsSummary mirrors the status-bar fields from GET /sessions/:id/metrics.
@@ -84,6 +107,9 @@ type MetricsSummary struct {
 		CacheReadTokens int     `json:"cacheReadTokens"`
 		HitRate         float64 `json:"hitRate"`
 	} `json:"cache"`
+	Cost struct {
+		TotalUSD float64 `json:"totalUsd"`
+	} `json:"cost"`
 	Quality struct {
 		Turns int `json:"turns"`
 		Steps int `json:"steps"`
@@ -103,7 +129,9 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, out 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -123,6 +151,67 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, out 
 		return json.Unmarshal(data, out)
 	}
 	return nil
+}
+
+func (c *Client) ListSessions(ctx context.Context) ([]SessionSummary, error) {
+	var resp struct {
+		Sessions []SessionSummary `json:"sessions"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/sessions", nil, &resp)
+	return resp.Sessions, err
+}
+
+func (c *Client) ForkSession(ctx context.Context, sessionID, childSessionID string) (string, error) {
+	body := map[string]any{}
+	if childSessionID != "" {
+		body["childSessionId"] = childSessionID
+	}
+	var resp struct {
+		ChildID string `json:"childId"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/fork", body, &resp); err != nil {
+		return "", err
+	}
+	return resp.ChildID, nil
+}
+
+func (c *Client) Compact(ctx context.Context, sessionID string) error {
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/control", map[string]any{
+		"action": "compact",
+	}, nil)
+}
+
+func (c *Client) Interrupt(ctx context.Context, sessionID string) (int, error) {
+	var resp struct {
+		CancelledInputIDs []string `json:"cancelledInputIds"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/interrupt", map[string]any{}, &resp); err != nil {
+		return 0, err
+	}
+	return len(resp.CancelledInputIDs), nil
+}
+
+func (c *Client) RemoveRule(ctx context.Context, sessionID, ruleID string) error {
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/rules/"+url.PathEscape(ruleID)+"/remove", map[string]any{}, nil)
+}
+
+func (c *Client) GetJobOutput(ctx context.Context, sessionID, jobID string, offset, limit int) (JobOutput, error) {
+	var out JobOutput
+	path := fmt.Sprintf("/sessions/%s/jobs/%s/output?offset=%d&limit=%d", url.PathEscape(sessionID), url.PathEscape(jobID), offset, limit)
+	err := c.doJSON(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
+func (c *Client) SendJobInput(ctx context.Context, sessionID, jobID, data string) error {
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/jobs/"+url.PathEscape(jobID)+"/input", map[string]any{
+		"data": data,
+	}, nil)
+}
+
+func (c *Client) CommitRevert(ctx context.Context, sessionID string, targetSeq int) error {
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/revert/commit", map[string]any{
+		"targetSeq": targetSeq,
+	}, nil)
 }
 
 func (c *Client) CreateSession(ctx context.Context, sessionID string) (string, error) {
@@ -221,19 +310,27 @@ func (c *Client) CancelRevert(ctx context.Context, sessionID string, targetSeq i
 }
 
 // ParseSSEEvent extracts a single SessionEvent from an SSE frame's lines.
+// Per the SSE spec, multiple data: lines in one frame are joined with "\n".
 func ParseSSEEvent(lines []string) (*SessionEvent, bool, error) {
-	var dataLine string
+	var dataLines []string
 	for _, line := range lines {
 		if strings.HasPrefix(line, "data:") {
-			dataLine = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			break
+			val := strings.TrimPrefix(line, "data:")
+			if strings.HasPrefix(val, " ") {
+				val = val[1:]
+			}
+			dataLines = append(dataLines, val)
 		}
 	}
-	if dataLine == "" {
+	if len(dataLines) == 0 {
+		return nil, false, nil
+	}
+	data := strings.Join(dataLines, "\n")
+	if strings.TrimSpace(data) == "" {
 		return nil, false, nil
 	}
 	var ev SessionEvent
-	if err := json.Unmarshal([]byte(dataLine), &ev); err != nil {
+	if err := json.Unmarshal([]byte(data), &ev); err != nil {
 		return nil, false, err
 	}
 	return &ev, true, nil
@@ -260,18 +357,23 @@ func (c *Client) Subscribe(ctx context.Context, sessionID string, afterSeq int, 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	var frame []string
+	flush := func() {
+		if len(frame) == 0 {
+			return
+		}
+		if ev, ok, err := ParseSSEEvent(frame); err == nil && ok && ev != nil {
+			onEvent(*ev)
+		}
+		frame = frame[:0]
+	}
 	for scanner.Scan() {
-		line := scanner.Text()
+		line := strings.TrimRight(scanner.Text(), "\r")
 		if line == "" {
-			if len(frame) > 0 {
-				if ev, ok, err := ParseSSEEvent(frame); err == nil && ok && ev != nil {
-					onEvent(*ev)
-				}
-				frame = frame[:0]
-			}
+			flush()
 			continue
 		}
 		frame = append(frame, line)
 	}
+	flush()
 	return scanner.Err()
 }
