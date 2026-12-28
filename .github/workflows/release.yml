@@ -71,6 +71,7 @@ jobs:
         with:
           name: ruyi-bundle-${{ matrix.label }}
           path: .dist/*
+          include-hidden-files: true
           retention-days: 30
 
   publish:
@@ -89,8 +90,12 @@ jobs:
           merge-multiple: true
 
       - name: Generate combined SHA256SUMS
-        working-directory: .dist-all
         run: |
+          if [ ! -d .dist-all ]; then
+            echo "::error::.dist-all missing after download-artifact"
+            exit 1
+          fi
+          cd .dist-all
           rm -f SHA256SUMS
           sha256sum *.tar.gz > SHA256SUMS
           cat SHA256SUMS
