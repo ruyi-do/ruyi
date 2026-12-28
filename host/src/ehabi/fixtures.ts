@@ -107,7 +107,8 @@ export class FixtureStore {
 
   static fromFile(data: unknown): FixtureStore {
     const store = new FixtureStore();
-    if (!isRecord(data)) return store;
+    if (!isRecord(data) || (data['version'] !== undefined && data['version'] !== 1)) return store;
+    const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
     if (Array.isArray(data['llm'])) {
       for (const item of data['llm']) {
         if (isRecord(item) && typeof item['requestHash'] === 'string' && Array.isArray(item['chunks']) && isRecord(item['result'])) {
@@ -123,6 +124,7 @@ export class FixtureStore {
     }
     if (isRecord(data['effects'])) {
       for (const [key, value] of Object.entries(data['effects'])) {
+        if (forbiddenKeys.has(key)) continue;
         store.recordEffect(key, value);
       }
     }

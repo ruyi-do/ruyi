@@ -20,9 +20,9 @@
 - (L1–L4 queue empty after 7 rounds; remaining architectural items recorded under Proposals)
 
 ## Done
-- `[EV-015]` `host/src/jobs/job-manager.ts`, `host/test/jobs.test.ts` | typecheck + jobs PASS(5/5) | (pending commit)
+- `[EV-016]` `host/src/ehabi/fixtures.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS(2/2) | (pending commit)
+- `[EV-015]` `host/src/jobs/job-manager.ts`, `host/test/jobs.test.ts` | typecheck + jobs PASS(5/5) | `2879611`
 - `[EV-014]` `host/src/session/controls.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + lifecycle-blob-controls PASS(6/6) | `83a3bc8`
-- `[EV-013]` `host/src/server/http-api.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS(2/2) | `f590b7a`
 - `[EV-006]` `host/src/obs/metrics.ts`, `host/test/obs.test.ts` | typecheck + obs PASS(4/4) | `6b1cd49`
 - `[EV-005]` `host/src/extensions/patch.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `dc4068d`
 - `[EV-004]` `host/src/extensions/attachments.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `d6cba59`

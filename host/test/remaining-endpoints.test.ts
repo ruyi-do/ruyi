@@ -94,6 +94,17 @@ test('HTTP snapshot GC, job list/kill, and fixture export/import endpoints work 
     assert.equal(impRes.imported.effects, 1);
     assert.equal(impRes.imported.clock, 1);
 
+    // Unsupported fixture version and prototype-polluting keys are ignored safely
+    const badVer = FixtureStore.fromFile({ version: 99, clock: [123], effects: { 'x:{}': 1 } });
+    assert.equal(badVer.clockLength(), 0);
+    const protoSafe = FixtureStore.fromFile(
+      JSON.parse('{"version":1,"effects":{"__proto__":{"polluted":true},"ok:{}":2}}'),
+    );
+    const exportedProto = protoSafe.exportFile();
+    assert.equal(({} as Record<string, unknown>)['polluted'], undefined);
+    assert.equal(Object.prototype.hasOwnProperty.call(exportedProto.effects, '__proto__'), false);
+    assert.equal(exportedProto.effects['ok:{}'], 2);
+
     // NaN / non-finite retainSteps must fall back safely instead of wiping all snapshots
     const nanGc = snapshots.collectGarbage(sid, { retainSteps: Number.NaN });
     assert.deepEqual(nanGc.deleted, []);
