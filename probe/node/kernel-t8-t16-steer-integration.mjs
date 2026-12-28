@@ -1,0 +1,198 @@
+// Integration check for ClockNow journaling, T8/T16 bounded retry/repair/continuation,
+// and mid-turn steer boundary delivery over the real Blood kernel binary.
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import {
+  EhabiServer,
+  EventStore,
+  HOST_VERSION,
+  HostHttpServer,
+  LlmRequestError,
+  NdjsonDecoder,
+  SessionManager,
+  encodeFrame,
+} from '../../host/src/index.ts';
+
+const kernelPath = process.argv[2] ?? '.probe-out/ruyi_kernel';
+
+async function runSingleTurn(sessionId, workspaceRoot, chatAdapter) {
+  const store = new EventStore(':memory:');
+  const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-t8-snap-'));
+  let child;
+  const server = new EhabiServer({
+    hostVersion: HOST_VERSION,
+    workspaceRoots: [workspaceRoot],
+    eventStore: store,
+    chatAdapter,
+    snapshotRoot: snapRoot,
+    newGrantId: () => `grant_${sessionId}`,
+    sendNotification: (note) => {
+      if (child && !child.stdin.destroyed && child.stdin.writable) child.stdin.write(encodeFrame(note));
+    },
+  });
+  child = spawn(kernelPath, ['runtime', sessionId, 'Test prompt', 'deepseek-chat'], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const decoder = new NdjsonDecoder();
+  let chain = Promise.resolve();
+  let stderr = '';
+  child.stdout.on('data', (chunk) => {
+    for (const msg of decoder.push(chunk)) {
+      chain = chain.then(async () => {
+        const res = await server.handle(msg);
+        if (res !== null && !child.stdin.destroyed && child.stdin.writable) {
+          child.stdin.write(encodeFrame(res));
+        }
+      });
+    }
+  });
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (c) => { stderr += c; });
+  const exitCode = await new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+  await chain;
+  const events = store.readAll(sessionId);
+  server.close();
+  store.close();
+  rmSync(snapRoot, { recursive: true, force: true });
+  return { exitCode, events, stderr };
+}
+
+const root = mkdtempSync(join(tmpdir(), 'ruyi-t8-ws-'));
+const steerSnapRoot = mkdtempSync(join(tmpdir(), 'ruyi-steer-snap-'));
+try {
+  // 1. Bounded Retry (RATE_LIMITED -> ok on attempt 2) + ClockNow journaling
+  let retryCalls = 0;
+  const retryRun = await runSingleTurn('ses_retry', root, {
+    async *stream() {
+      retryCalls += 1;
+      if (retryCalls === 1) {
+        throw new LlmRequestError({ code: 'RATE_LIMITED', message: 'slow down' });
+      }
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Recovered after retry.' } };
+      yield { type: 'finish', reason: 'stop' };
+    },
+  });
+  assert.equal(retryRun.exitCode, 0, retryRun.stderr);
+  assert.equal(retryCalls, 2);
+  assert.ok(retryRun.events.some((e) => e.type === 'effect/intent' && e.data.kind === 'ClockNow'));
+  assert.equal(retryRun.events.filter((e) => e.type === 'assistant/attempt').length, 1);
+  assert.equal(retryRun.events.at(-1)?.data.reason, 'completed');
+
+  // 2. Reasoning repair (REASONING_REPLAY_REJECTED -> new series s2 -> ok)
+  let repairCalls = 0;
+  const repairRun = await runSingleTurn('ses_repair', root, {
+    async *stream() {
+      repairCalls += 1;
+      if (repairCalls === 1) {
+        throw new LlmRequestError({ code: 'REASONING_REPLAY_REJECTED', message: 'bad replay' });
+      }
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Repaired series.' } };
+      yield { type: 'finish', reason: 'stop' };
+    },
+  });
+  assert.equal(repairRun.exitCode, 0, repairRun.stderr);
+  assert.equal(repairCalls, 2);
+  const repairHeaders = repairRun.events.filter((e) => e.type === 'request/header');
+  assert.deepEqual(repairHeaders.map((e) => e.data.reason), ['initial', 'series']);
+  const repairDispatches = repairRun.events.filter((e) => e.type === 'request/dispatch');
+  assert.deepEqual(repairDispatches.map((e) => e.data.seriesId), ['s1', 's2']);
+  assert.equal(repairRun.events.at(-1)?.data.reason, 'completed');
+
+  // 3. Truncation continuation (finishReason: length -> continuation notice -> step 2 stop)
+  let truncCalls = 0;
+  const truncRun = await runSingleTurn('ses_trunc', root, {
+    async *stream() {
+      truncCalls += 1;
+      if (truncCalls === 1) {
+        yield { type: 'block-start', index: 0, blockType: 'text' };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Part 1...' } };
+        yield { type: 'finish', reason: 'length' };
+      } else {
+        yield { type: 'block-start', index: 0, blockType: 'text' };
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Part 2 done.' } };
+        yield { type: 'finish', reason: 'stop' };
+      }
+    },
+  });
+  assert.equal(truncRun.exitCode, 0, truncRun.stderr);
+  assert.equal(truncCalls, 2);
+  assert.equal(truncRun.events.filter((e) => e.type === 'step/start').length, 2);
+  assert.equal(truncRun.events.at(-1)?.data.reason, 'completed');
+
+  // 4. Mid-turn steer boundary delivery (serve mode)
+  writeFileSync(join(root, 'a.txt'), 'hello steer\n', 'utf8');
+  const store = new EventStore(':memory:');
+  const steerAdapterCalls = [];
+  const manager = new SessionManager({
+    store,
+    kernelBinaryPath: kernelPath,
+    snapshotRoot: steerSnapRoot,
+    chatAdapter: {
+      async *stream(req) {
+        steerAdapterCalls.push(req);
+        if (steerAdapterCalls.length === 1) {
+          // Admit a mid-turn steer prompt while step 1 is running its read tool!
+          store.admitInput('ses_steer', {
+            delivery: 'steer',
+            kind: 'prompt',
+            content: { text: 'MID_TURN_STEER_NOTE' },
+            source: { kind: 'user' },
+          });
+          const args = JSON.stringify({ path: 'a.txt' });
+          yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+          yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_r1', name: 'read', argumentsRaw: args } };
+          yield { type: 'finish', reason: 'tool_calls' };
+        } else {
+          yield { type: 'block-start', index: 0, blockType: 'text' };
+          yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Saw mid-turn steer.' } };
+          yield { type: 'finish', reason: 'stop' };
+        }
+      },
+    },
+  });
+  const http = new HostHttpServer({ store, defaultWorkspaceRoots: [root], sessionManager: manager });
+  const { url } = await http.start(0);
+  try {
+    await fetch(`${url}/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'ses_steer', workspaceRoots: [root] }),
+    });
+    await fetch(`${url}/sessions/ses_steer/prompt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Initial prompt', delivery: 'steer' }),
+    });
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      if (store.readAll('ses_steer').some((e) => e.type === 'turn/end')) break;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    const steerEvents = store.readAll('ses_steer');
+    assert.equal(steerEvents.filter((e) => e.type === 'turn/start').length, 1, 'should remain inside one turn');
+    assert.equal(steerEvents.filter((e) => e.type === 'turn/end').at(-1)?.data.reason, 'completed');
+    assert.ok(
+      steerAdapterCalls[1].messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('MID_TURN_STEER_NOTE')),
+      'step 2 should include the mid-turn steered prompt',
+    );
+  } finally {
+    await http.close();
+    store.close();
+  }
+
+  console.log(JSON.stringify({
+    ok: true,
+    retryCalls,
+    repairSeries: repairDispatches.map((e) => e.data.seriesId),
+    truncSteps: truncRun.events.filter((e) => e.type === 'step/start').length,
+    midTurnSteerDeliveredInSingleTurn: true,
+  }, null, 2));
+} finally {
+  rmSync(root, { recursive: true, force: true });
+  rmSync(steerSnapRoot, { recursive: true, force: true });
+}

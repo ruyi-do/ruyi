@@ -131,6 +131,8 @@ assert.match(run.getStderr(), /runtime ok session=ses_rt model=deepseek-chat/);
 assert.deepEqual(events.map((event) => event.seq), events.map((_event, index) => index));
 assert.deepEqual(types, [
   'turn/start',
+  'effect/intent',
+  'effect/outcome',
   'user/message',
   'step/start',
   'request/header',
@@ -166,9 +168,9 @@ assert.deepEqual(types, [
 ]);
 
 const effects = effectSequence(events);
-assert.deepEqual(effects.intentKinds, ['Snapshot', 'LLMCall', 'FsRead', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot']);
+assert.deepEqual(effects.intentKinds, ['ClockNow', 'Snapshot', 'LLMCall', 'FsRead', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot']);
 assert.deepEqual(effects.outcomeIds, effects.intentIds);
-assert.deepEqual(effects.outcomeStatuses, ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
+assert.deepEqual(effects.outcomeStatuses, ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
 const snapshotEvents = events.filter((event) => event.type === 'snapshot/created');
 assert.equal(snapshotEvents.length, 4);
 assert.deepEqual(snapshotEvents.map((event) => [event.data.turn, event.data.step, event.data.phase]), [
@@ -221,8 +223,8 @@ assert.equal(events.filter((event) => event.type === 'step/start').length, 2);
 
 assert.equal(notifications.length, 16);
 assert.ok(notifications.every((note) => note.method === '$/stream'));
-const firstCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_2');
-const secondCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_6');
+const firstCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_3');
+const secondCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_7');
 assert.equal(firstCallNotifications.length, 11);
 assert.equal(secondCallNotifications.length, 5);
 assert.equal(firstCallNotifications.at(-1).params.chunk.type, 'finish');
@@ -267,7 +269,7 @@ await firstChunk;
 await cancelRun.server.handle({
   jsonrpc: '2.0',
   method: '$/cancelRequest',
-  params: { effectId: 'eff_llm_2', reason: 'user interrupt' },
+  params: { effectId: 'eff_llm_3', reason: 'user interrupt' },
 });
 const cancelExit = await cancelRun.exited;
 await cancelRun.chain;
@@ -278,6 +280,8 @@ assert.deepEqual(
   cancelEvents.map((event) => event.type),
   [
     'turn/start',
+    'effect/intent',
+    'effect/outcome',
     'user/message',
     'step/start',
     'request/header',
@@ -293,17 +297,17 @@ assert.deepEqual(
   ],
 );
 const cancelEffects = effectSequence(cancelEvents);
-assert.deepEqual(cancelEffects.intentKinds, ['Snapshot', 'LLMCall']);
-assert.deepEqual(cancelEffects.outcomeStatuses, ['ok', 'error']);
+assert.deepEqual(cancelEffects.intentKinds, ['ClockNow', 'Snapshot', 'LLMCall']);
+assert.deepEqual(cancelEffects.outcomeStatuses, ['ok', 'ok', 'error']);
 const cancelOutcome = cancelEvents.find(
-  (event) => event.type === 'effect/outcome' && event.data.effectId === 'eff_llm_2',
+  (event) => event.type === 'effect/outcome' && event.data.effectId === 'eff_llm_3',
 );
 assert.equal(cancelOutcome.data.error.code, 'ABORTED');
 const cancelAttempt = cancelEvents.find((event) => event.type === 'assistant/attempt');
 assert.equal(cancelAttempt.data.failure.code, 'ABORTED');
 const cancelTurnEnd = cancelEvents.find((event) => event.type === 'turn/end');
 assert.equal(cancelTurnEnd.data.reason, 'error');
-assert.ok(cancelRun.server.cancelRequests.some((item) => item.effectId === 'eff_llm_2'));
+assert.ok(cancelRun.server.cancelRequests.some((item) => item.effectId === 'eff_llm_3'));
 assert.match(cancelRun.getStderr(), /runtime ok session=ses_cancel/);
 cancelRun.store.close();
 rmSync(dir, { recursive: true, force: true });

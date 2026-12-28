@@ -125,6 +125,8 @@ try {
     [
       'input/admitted',
       'turn/start',
+      'effect/intent',
+      'effect/outcome',
       'user/message',
       'step/start',
       'request/header',
@@ -148,7 +150,7 @@ try {
   assert.equal(admitted1.data.delivery, 'steer');
   const turnStart1 = firstTurnEvents[1];
   assert.equal(turnStart1.data.turn, 1);
-  const user1 = firstTurnEvents[2];
+  const user1 = firstTurnEvents[4];
   assert.equal(user1.data.content[0].text, 'First live prompt');
   assert.equal(user1.data.source.kind, 'steer');
   assert.equal(user1.data.source.inputId, input1Id);
@@ -182,6 +184,8 @@ try {
     [
       'input/admitted',
       'turn/start',
+      'effect/intent',
+      'effect/outcome',
       'user/message',
       'step/start',
       'request/header',
@@ -200,7 +204,7 @@ try {
     ],
   );
   assert.equal(secondTurn[1].data.turn, 2);
-  const user2 = secondTurn[2];
+  const user2 = secondTurn[4];
   assert.equal(user2.data.content[0].text, 'Second live prompt');
   assert.equal(user2.data.source.kind, 'queue');
   assert.equal(user2.data.source.inputId, input2Id);

@@ -136,18 +136,18 @@ assert.deepEqual(events.map((event) => event.seq), events.map((_event, index) =>
 
 assert.deepEqual(
   intents.map((event) => event.data.kind),
-  ['Snapshot', 'LLMCall', 'FsWrite', 'FsWrite', 'FsRead', 'FsWrite', 'ShellExec', 'ShellExec', 'FsRead', 'FsWrite', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot'],
+  ['ClockNow', 'Snapshot', 'LLMCall', 'FsWrite', 'FsWrite', 'FsRead', 'FsWrite', 'ShellExec', 'ShellExec', 'FsRead', 'FsWrite', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot'],
 );
 assert.deepEqual(
   outcomes.map((event) => event.data.status),
-  ['ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok'],
+  ['ok', 'ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok'],
 );
 assert.deepEqual(
   outcomes.map((event) => event.data.effectId),
   intents.map((event) => event.data.effectId),
 );
-assert.equal(outcomes[3].data.error.code, 'STALE_READ');
-assert.equal(outcomes[9].data.error.code, 'PATH_DENIED');
+assert.equal(outcomes[4].data.error.code, 'STALE_READ');
+assert.equal(outcomes[10].data.error.code, 'PATH_DENIED');
 const snapshotEvents = events.filter((event) => event.type === 'snapshot/created');
 assert.equal(snapshotEvents.length, 4);
 assert.deepEqual(snapshotEvents.map((event) => event.data.phase), ['pre', 'post', 'pre', 'post']);
@@ -161,12 +161,12 @@ const tokenIntents = intents.filter((event) => event.data.capability?.capId);
 const capIds = tokenIntents.map((event) => event.data.capability.capId);
 assert.equal(new Set(capIds).size, capIds.length);
 assert.ok(capIds.every((capId) => typeof capId === 'string' && capId.startsWith('cap_')));
-const writeToken = intents[2].data.capability;
+const writeToken = intents[3].data.capability;
 assert.equal(writeToken.effectKind, 'FsWrite');
 assert.deepEqual(writeToken.ops, ['write']);
 assert.deepEqual(writeToken.resources, [notesPath]);
 assert.equal(writeToken.write, true);
-const staleEditToken = intents[3].data.capability;
+const staleEditToken = intents[4].data.capability;
 assert.equal(staleEditToken.effectKind, 'FsWrite');
 assert.deepEqual(staleEditToken.ops, ['edit']);
 const readTokens = intents.filter((event) => event.data.kind === 'FsRead');
@@ -175,7 +175,7 @@ assert.ok(readTokens.every((event) => event.data.capability.effectKind === 'FsRe
 assert.ok(readTokens.every((event) => event.data.capability.ops[0] === 'read'));
 assert.ok(readTokens.every((event) => event.data.capability.write === false));
 assert.ok(readTokens.every((event) => event.data.capability.resources[0] === notesPath));
-const shellToken = intents[6].data.capability;
+const shellToken = intents[7].data.capability;
 assert.equal(shellToken.effectKind, 'ShellExec');
 assert.deepEqual(shellToken.resources, ['printf shell-appended >> notes.txt']);
 assert.equal(shellToken.write, true);
@@ -187,18 +187,18 @@ assert.ok(snapshotTokens.every((event) => event.data.capability.write === false)
 assert.ok(snapshotTokens.every((event) => event.data.capability.resources[0] === root));
 
 // FsWrite intents carry recovery.files hashes so crash reconciliation can decide ok/not_applied/unknown.
-const writeRecovery = intents[2].data.recovery?.files?.[0];
+const writeRecovery = intents[3].data.recovery?.files?.[0];
 assert.equal(writeRecovery?.path, notesPath);
 assert.equal(writeRecovery?.beforeHash, '', 'new file has empty beforeHash');
 assert.equal(writeRecovery?.afterHash, sha('hello tools\n'));
-const staleEditRecovery = intents[3].data.recovery?.files?.[0];
+const staleEditRecovery = intents[4].data.recovery?.files?.[0];
 assert.equal(staleEditRecovery?.beforeHash, sha('hello tools\n'));
 assert.equal(staleEditRecovery?.afterHash, sha('HELLO tools\n'));
-const editRecovery = intents[5].data.recovery?.files?.[0];
+const editRecovery = intents[6].data.recovery?.files?.[0];
 assert.equal(editRecovery?.path, notesPath);
 assert.equal(editRecovery?.beforeHash, sha('hello tools\n'));
 assert.equal(editRecovery?.afterHash, sha('HELLO tools\n'));
-const shellRecovery = intents[6].data.recovery;
+const shellRecovery = intents[7].data.recovery;
 assert.equal(shellRecovery, undefined, 'shell intents have no file recovery metadata');
 
 const observedEvents = events.filter((event) => event.type === 'fs/observed');
