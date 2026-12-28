@@ -193,6 +193,27 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.Command == "" {
 		return okResp(id, map[string]any{"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "", "truncated": false})
 	}
+	shellErr := func(code, msg string) *rpcResponse {
+		return okResp(id, map[string]any{
+			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": msg, "truncated": false,
+			"error": map[string]string{"code": code, "message": msg},
+		})
+	}
+	if len(s.roots) == 0 {
+		return shellErr("PATH_DENIED", "no workspace roots configured")
+	}
+	workdir := s.roots[0]
+	if p.Workdir != "" {
+		resolved, err := workspace.ResolvePath(s.roots, p.Workdir, false)
+		if err != nil {
+			return shellErr("PATH_DENIED", err.Error())
+		}
+		info, stErr := os.Stat(resolved)
+		if stErr != nil || !info.IsDir() {
+			return shellErr("INVALID_WORKDIR", "workdir must be an existing directory inside the workspace")
+		}
+		workdir = resolved
+	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{
 			"ok":        true,
@@ -210,16 +231,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "ShellExec", Op: "exec", Resource: p.Command, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return okResp(id, map[string]any{
-			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
-			"error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()},
-		})
-	}
-	workdir := s.roots[0]
-	if p.Workdir != "" {
-		if resolved, err := workspace.ResolvePath(s.roots, p.Workdir, false); err == nil {
-			workdir = resolved
-		}
+		return shellErr("CAPABILITY_DENIED", err.Error())
 	}
 	if p.Background {
 		if s.jobs == nil || sessionID == "" {
@@ -255,16 +267,34 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 				"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
 			})
 		}
-		stdinPipe, _ := cmd.StdinPipe()
-		stdoutPipe, _ := cmd.StdoutPipe()
-		stderrPipe, _ := cmd.StderrPipe()
-		if err := cmd.Start(); err != nil {
+		stdinPipe, err := cmd.StdinPipe()
+		if err != nil {
 			cancelJob()
 			_ = os.RemoveAll(shellHome)
-			return okResp(id, map[string]any{
-				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
-				"error": map[string]string{"code": "SPAWN_FAILED", "message": err.Error()},
-			})
+			return shellErr("SPAWN_FAILED", "stdin pipe: "+err.Error())
+		}
+		stdoutPipe, err := cmd.StdoutPipe()
+		if err != nil {
+			_ = stdinPipe.Close()
+			cancelJob()
+			_ = os.RemoveAll(shellHome)
+			return shellErr("SPAWN_FAILED", "stdout pipe: "+err.Error())
+		}
+		stderrPipe, err := cmd.StderrPipe()
+		if err != nil {
+			_ = stdinPipe.Close()
+			_ = stdoutPipe.Close()
+			cancelJob()
+			_ = os.RemoveAll(shellHome)
+			return shellErr("SPAWN_FAILED", "stderr pipe: "+err.Error())
+		}
+		if err := cmd.Start(); err != nil {
+			_ = stdinPipe.Close()
+			_ = stdoutPipe.Close()
+			_ = stderrPipe.Close()
+			cancelJob()
+			_ = os.RemoveAll(shellHome)
+			return shellErr("SPAWN_FAILED", err.Error())
 		}
 		jobID := randomBrokerID("job")
 		job, err := s.jobs.Register(jobID, sessionID, "shell", cmd.Process.Pid, stdinPipe)

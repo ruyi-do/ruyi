@@ -957,3 +957,61 @@ func TestInitializeProtocolVersionAndErrorPropagation(t *testing.T) {
 		t.Fatalf("initialize should remain retryable after failure: %+v", ok2)
 	}
 }
+
+func TestShellExecGuardsRootsAndWorkdir(t *testing.T) {
+	ctx := context.Background()
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+
+	// No workspace roots: must return PATH_DENIED rather than panic.
+	noRoots := NewServer(Options{Store: store})
+	noRoots.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_noroots"}}`))
+	resp := noRoots.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":2,"method":"shell.exec","params":{"command":"echo hi"}}`))
+	m := resp.Result.(map[string]any)
+	if m["ok"] != false || m["error"].(map[string]string)["code"] != "PATH_DENIED" {
+		t.Fatalf("expected PATH_DENIED without roots, got %+v", m)
+	}
+
+	root := t.TempDir()
+	realRoot, _ := filepath.EvalSymlinks(root)
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{realRoot}})
+	digest := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_wd"}}`)).Result.(map[string]any)["policyDigest"].(string)
+	outside := t.TempDir()
+	filePath := filepath.Join(realRoot, "plain.txt")
+	_ = os.WriteFile(filePath, []byte("x"), 0o644)
+	now := time.Now().UnixMilli()
+	run := func(capID, workdir string) map[string]any {
+		tok, _ := json.Marshal(&capability.Token{
+			CapID: capID, SessionID: "ses_wd", Turn: 1, Step: 1,
+			EffectKind: "ShellExec", Ops: []string{"exec"}, Resources: []string{"echo hi"},
+			Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+		})
+		req, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 2, "method": "shell.exec",
+			"params": map[string]any{"command": "echo hi", "workdir": workdir, "token": json.RawMessage(tok)},
+		})
+		r := srv.Handle(ctx, req)
+		return r.Result.(map[string]any)
+	}
+	if got := run("cap_wd1", outside); got["ok"] != false || got["error"].(map[string]string)["code"] != "PATH_DENIED" {
+		t.Fatalf("outside workdir must be denied, got %+v", got)
+	}
+	if got := run("cap_wd2", filePath); got["ok"] != false || got["error"].(map[string]string)["code"] != "INVALID_WORKDIR" {
+		t.Fatalf("file workdir must be INVALID_WORKDIR, got %+v", got)
+	}
+	// Dry-run also rejects invalid workdir.
+	dry := NewServer(Options{Store: store, WorkspaceRoots: []string{realRoot}, Mode: ModeDryRun})
+	dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_wd_dry"}}`))
+	dReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "shell.exec",
+		"params": map[string]any{"command": "echo hi", "workdir": outside},
+	})
+	dResp := dry.Handle(ctx, dReq)
+	dm := dResp.Result.(map[string]any)
+	if dm["ok"] != false || dm["error"].(map[string]string)["code"] != "PATH_DENIED" {
+		t.Fatalf("dry-run must reject outside workdir, got %+v", dm)
+	}
+}
