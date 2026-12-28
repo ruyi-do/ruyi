@@ -3,13 +3,17 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 )
@@ -115,5 +119,121 @@ func TestServerSessionsPromptAndSSEWithSQLite(t *testing.T) {
 	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions", nil))
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "ses_sse") {
 		t.Fatalf("archived session should be hidden: body=%s", w.Body.String())
+	}
+}
+
+func TestServerBrokerPolicyAndSnapshotEndpoints(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+
+	ws := t.TempDir()
+	// Minimal fake kernel script speaking NDJSON: initialize, permission.ask, question.ask.
+	fakeKernel := filepath.Join(t.TempDir(), "fake-kernel.sh")
+	script := `#!/bin/sh
+echo '{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"'"$2"'"}}'
+read -r _
+echo '{"jsonrpc":"2.0","id":2,"method":"permission.ask","params":{"toolName":"shell","action":"shell","resource":"echo hi","suggestedRule":{"action":"shell","resource":"echo *"}}}'
+echo '{"jsonrpc":"2.0","id":3,"method":"question.ask","params":{"questions":[{"id":"q1","prompt":"continue?"}]}}'
+read -r _
+read -r _
+`
+	if err := os.WriteFile(fakeKernel, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake kernel failed: %v", err)
+	}
+
+	sm := ehabi.NewSessionManager(store, nil, nil, fakeKernel, "")
+	defer sm.StopAll()
+	srv := New(Options{Store: store, Sessions: sm, DefaultRoots: []string{ws}})
+
+	// Create session without kernel first via store to test non-live paths.
+	if _, err := store.OpenSession("ses_offline", []string{ws}, "real"); err != nil {
+		t.Fatalf("OpenSession failed: %v", err)
+	}
+	if err := store.InsertSnapshot(eventstore.SnapshotRecord{
+		SnapshotID: "snap_1", SessionID: "ses_offline", Turn: 1, Step: 1, Phase: "pre", RepoOID: "abc123",
+	}); err != nil {
+		t.Fatalf("InsertSnapshot failed: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_offline/snapshots", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"snap_1"`) {
+		t.Fatalf("snapshots endpoint failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_offline/policy", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"policyDigest"`) {
+		t.Fatalf("policy endpoint failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_offline/approvals/apr_x/respond", bytes.NewBufferString(`{"decision":"allow"}`)))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409 SESSION_NOT_LIVE, got %d body=%s", w.Code, w.Body.String())
+	}
+
+	// Live session round-trip for /approvals and /questions via concurrent RunKernel.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewBufferString(`{"sessionId":"ses_live"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create live session failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	var approvalID, questionID string
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && (approvalID == "" || questionID == "") {
+		if approvalID == "" {
+			wa := httptest.NewRecorder()
+			srv.ServeHTTP(wa, httptest.NewRequest(http.MethodGet, "/sessions/ses_live/approvals", nil))
+			var pa struct {
+				Approvals []ehabi.PendingApprovalInfo `json:"approvals"`
+			}
+			_ = json.Unmarshal(wa.Body.Bytes(), &pa)
+			if len(pa.Approvals) > 0 {
+				approvalID = pa.Approvals[0].ApprovalID
+			}
+		}
+		if questionID == "" {
+			wq := httptest.NewRecorder()
+			srv.ServeHTTP(wq, httptest.NewRequest(http.MethodGet, "/sessions/ses_live/questions", nil))
+			var pq struct {
+				Questions []ehabi.PendingQuestionInfo `json:"questions"`
+			}
+			_ = json.Unmarshal(wq.Body.Bytes(), &pq)
+			if len(pq.Questions) > 0 {
+				questionID = pq.Questions[0].QuestionID
+			}
+		}
+		if approvalID == "" || questionID == "" {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if approvalID == "" || questionID == "" {
+		t.Fatalf("timed out waiting for live approval/question: approval=%q question=%q", approvalID, questionID)
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_live/approvals/"+approvalID+"/respond",
+		bytes.NewBufferString(`{"decision":"allow","savedRule":{"action":"shell","resource":"echo *"}}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"allowed-once"`) {
+		t.Fatalf("respond approval failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_live/questions/"+questionID+"/answer",
+		bytes.NewBufferString(`{"answer":"yes"}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"answered":true`) {
+		t.Fatalf("answer question failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Policy reflects saved rule added via approval response.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_live/policy", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"echo *"`) {
+		t.Fatalf("policy missing saved rule: code=%d body=%s", w.Code, w.Body.String())
 	}
 }

@@ -60,3 +60,38 @@ func TestOpenAICompatibleAdapterThinkingAndStream(t *testing.T) {
 		t.Fatalf("authOptional provider must omit empty Authorization header, got %q", gotAuth)
 	}
 }
+
+func TestOpenAICompatibleAdapterAssemblesStreamingToolCalls(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"call_2\",\"function\":{\"name\":\"shell\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\"}\"}}]}}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	c := &Client{ProviderName: "DeepSeek", BaseURL: srv.URL, APIKey: "sk-tc", ThinkingFormat: provider.ThinkingDeepSeekObject}
+	var assembled []AssembledToolCall
+	var finish string
+	err := c.Stream(context.Background(), "deepseek-flash", []Message{{Role: "user", Content: "go"}}, "off", func(ch StreamChunk) {
+		if ch.FinishReason != "" {
+			finish = ch.FinishReason
+		}
+		if ch.Done {
+			assembled = ch.ToolCalls
+		}
+	})
+	if err != nil {
+		t.Fatalf("Stream failed: %v", err)
+	}
+	if finish != "tool_calls" || len(assembled) != 2 {
+		t.Fatalf("expected 2 tool_calls, got finish=%q calls=%+v", finish, assembled)
+	}
+	if assembled[0].ID != "call_1" || assembled[0].Name != "read" || assembled[0].ArgumentsRaw != `{"path":"a.txt"}` {
+		t.Fatalf("unexpected call 0: %+v", assembled[0])
+	}
+	if assembled[1].ID != "call_2" || assembled[1].Name != "shell" || assembled[1].ArgumentsRaw != `{"command":"ls"}` {
+		t.Fatalf("unexpected call 1: %+v", assembled[1])
+	}
+}

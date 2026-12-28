@@ -4,20 +4,20 @@ Go 1.26 host runtime (`CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `l
 
 | Package | Responsibility |
 | --- | --- |
-| `eventstore` | Pure-Go SQLite (`modernc.org/sqlite`) append-only `event` table with `BEFORE UPDATE`/`DELETE` abort triggers, durable idempotent `input` inbox, `session` archive/list, schema-compatible with the Node reference host |
+| `eventstore` | Pure-Go SQLite (`modernc.org/sqlite`) append-only `event` table with `BEFORE UPDATE`/`DELETE` abort triggers, durable idempotent `input` inbox, `snapshot` records, `session` archive/list, schema-compatible with the Node reference host |
 | `blob` | Content-addressed SHA-256 `BlobStore` with atomic writes, dedup, quota errors, list/delete |
 | `workspace` | `realpath` confinement, symlink/traversal/sensitive-dir rejection, atomic write |
 | `capability` | Single-use capability token verifier (`session`, `effect`, `op`, `resource`, `write`, `plan`, `policyDigest`, expiry, replay) |
 | `framing` | EHABI stdio NDJSON frame encoder/decoder with byte cap |
 | `provider` | OpenCode-style `provider/model` registry, 8 built-in OpenAI-compatible presets, `ruyi.json`/`auth.json`/`{env:VAR}`, secret-free discovery |
-| `adapter` | Streaming `/chat/completions` SSE client (`deepseek-object` vs `none` thinking format, `authOptional` support) |
+| `adapter` | Streaming `/chat/completions` SSE client (`deepseek-object` vs `none` thinking format, `authOptional`, `tools` forwarding & indexed streaming `toolCalls` assembly) |
 | `executil` | Seatbelt (macOS) / `bwrap` (Linux) sandboxed shell, env allowlist scrubbing, output cap, safe `pgid` kill guard |
 | `jobs` | Background job manager (4-job cap, 16 MiB output cap, live `PeekOutput`, 64 KiB `WriteInput`, TERM kill) |
 | `lsp` | `Content-Length` framed stdio decoder/encoder with line-anchored header validation |
 | `snapshot` | Bare shadow-git repo with persistent index, dangling-symlink deletion, pre-`MkdirAll` ancestor confinement, dir replacement |
-| `ehabi` | EHABI v1 NDJSON server (`ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim` long-poll, `fs.read`/`fs.write`/`fs.edit`, sandboxed `shell.exec`, streaming `llm.call`, `$/cancelRequest`) + Blood `ruyi_kernel` `RunKernel` & `SessionManager` |
-| `httpapi` | `net/http` + SSE server with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`/events`, `/prompt`, `/inputs`, `/archive`, `/stream`), optional `ehabi.SessionManager` spawning |
-| `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`, `--kernel`) with graceful `SIGINT`/`SIGTERM` shutdown |
+| `ehabi` | EHABI v1 NDJSON server (`ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim` long-poll, `permission.ask`, `question.ask`, `snapshot.create`, `snapshot.restore`, `fs.read`/`fs.write`/`fs.edit`, sandboxed `shell.exec`, streaming `llm.call` with `toolCalls`, `$/cancelRequest`) + concurrent-dispatch `RunKernel` & `SessionManager` |
+| `httpapi` | `net/http` + SSE server with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`/events`, `/prompt`, `/inputs`, `/policy`, `/approvals`, `/questions`, `/snapshots`, `/archive`, `/stream`), optional `ehabi.SessionManager` spawning |
+| `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`, `--snapshots`, `--kernel`) with graceful `SIGINT`/`SIGTERM` shutdown |
 
 ## Verify
 

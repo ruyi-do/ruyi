@@ -3,6 +3,7 @@ package ehabi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
@@ -55,6 +56,23 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 		})
 	})
 
+	runCtx, cancelRun := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	isBlockingMethod := func(raw []byte) bool {
+		var m struct {
+			Method string `json:"method"`
+		}
+		if json.Unmarshal(raw, &m) != nil {
+			return false
+		}
+		switch m.Method {
+		case "permission.ask", "question.ask", "llm.call", "inbox.claim", "shell.exec":
+			return true
+		default:
+			return false
+		}
+	}
+
 	dec := framing.NewNdjsonDecoder(framing.DefaultMaxFrameBytes)
 	buf := make([]byte, 32*1024)
 	for {
@@ -62,12 +80,25 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 		if n > 0 {
 			msgs, dErr := dec.Push(buf[:n])
 			if dErr != nil {
+				cancelRun()
+				wg.Wait()
 				_ = stdin.Close()
 				_ = cmd.Wait()
 				return KernelRunResult{ExitCode: -1, Stderr: stderrBuf.String()}, fmt.Errorf("frame decode error: %w", dErr)
 			}
 			for _, raw := range msgs {
-				if resp := srv.Handle(ctx, raw); resp != nil {
+				if isBlockingMethod(raw) {
+					msg := append([]byte(nil), raw...)
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						if resp := srv.Handle(runCtx, msg); resp != nil {
+							_ = writeFrame(resp)
+						}
+					}()
+					continue
+				}
+				if resp := srv.Handle(runCtx, raw); resp != nil {
 					if wErr := writeFrame(resp); wErr != nil {
 						break
 					}
@@ -81,6 +112,8 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 			break
 		}
 	}
+	cancelRun()
+	wg.Wait()
 	_ = stdin.Close()
 	waitErr := cmd.Wait()
 	code := 0

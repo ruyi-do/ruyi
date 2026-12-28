@@ -16,6 +16,7 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/httpapi"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/snapshot"
 )
 
 func main() {
@@ -24,6 +25,7 @@ func main() {
 	token := flag.String("token", os.Getenv("RUYI_CLIENT_TOKEN"), "Optional Bearer client token")
 	defaultModel := flag.String("model", os.Getenv("RUYI_MODEL"), "Default provider/model")
 	blobRoot := flag.String("blobs", "", "Blob store directory (default: ~/.local/state/ruyi/blobs)")
+	snapRoot := flag.String("snapshots", "", "Shadow-git snapshot directory (default: ~/.local/state/ruyi/snapshots)")
 	dbPath := flag.String("db", "", "SQLite session database path (default: ~/.local/share/ruyi/sessions.db, or :memory:)")
 	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
 	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
@@ -35,6 +37,14 @@ func main() {
 			bRoot = filepath.Join(home, ".local", "state", "ruyi", "blobs")
 		} else {
 			bRoot = ".ruyi-blobs"
+		}
+	}
+	sRoot := *snapRoot
+	if sRoot == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			sRoot = filepath.Join(home, ".local", "state", "ruyi", "snapshots")
+		} else {
+			sRoot = ".ruyi-snapshots"
 		}
 	}
 	dbFile := *dbPath
@@ -61,9 +71,10 @@ func main() {
 	defer store.Close()
 
 	reg := provider.NewRegistry(provider.RegistryOptions{DefaultModel: *defaultModel})
+	snaps := snapshot.New(sRoot)
 	var sessions *ehabi.SessionManager
 	if *kernelBin != "" {
-		sessions = ehabi.NewSessionManager(store, reg, *kernelBin, reg.DefaultModel())
+		sessions = ehabi.NewSessionManager(store, reg, snaps, *kernelBin, reg.DefaultModel())
 	}
 	handler := httpapi.New(httpapi.Options{
 		ClientToken:  *token,
@@ -97,7 +108,7 @@ func main() {
 	if *kernelBin != "" {
 		kernelLabel = *kernelBin
 	}
-	fmt.Printf("[ruyi-host-go] listening at http://%s\n  db:     %s\n  model:  %s\n  blobs:  %s\n  kernel: %s\n", addr, dbFile, reg.DefaultModel(), bRoot, kernelLabel)
+	fmt.Printf("[ruyi-host-go] listening at http://%s\n  db:        %s\n  model:     %s\n  blobs:     %s\n  snapshots: %s\n  kernel:    %s\n", addr, dbFile, reg.DefaultModel(), bRoot, sRoot, kernelLabel)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "[ruyi-host-go] server error: %v\n", err)
 		os.Exit(1)

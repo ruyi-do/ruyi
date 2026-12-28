@@ -6,27 +6,35 @@ import (
 
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/snapshot"
 )
+
+type liveEntry struct {
+	cancel context.CancelFunc
+	server *Server
+}
 
 // SessionManager spawns one Blood kernel subprocess (`serve <sessionId> [model]`) per session.
 type SessionManager struct {
 	Store        *eventstore.Store
 	Providers    *provider.Registry
+	Snapshots    *snapshot.ShadowGit
 	KernelBinary string
 	DefaultModel string
 
 	mu       sync.Mutex
-	sessions map[string]context.CancelFunc
+	sessions map[string]*liveEntry
 	wg       sync.WaitGroup
 }
 
-func NewSessionManager(store *eventstore.Store, providers *provider.Registry, kernelBinary, defaultModel string) *SessionManager {
+func NewSessionManager(store *eventstore.Store, providers *provider.Registry, snapshots *snapshot.ShadowGit, kernelBinary, defaultModel string) *SessionManager {
 	return &SessionManager{
 		Store:        store,
 		Providers:    providers,
+		Snapshots:    snapshots,
 		KernelBinary: kernelBinary,
 		DefaultModel: defaultModel,
-		sessions:     map[string]context.CancelFunc{},
+		sessions:     map[string]*liveEntry{},
 	}
 }
 
@@ -40,17 +48,18 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		return nil
 	}
 	ctx, cancel := context.WithCancel(parentCtx)
-	m.sessions[sessionID] = cancel
-	m.mu.Unlock()
-
 	if model == "" {
 		model = m.DefaultModel
 	}
 	srv := NewServer(Options{
 		Store:          m.Store,
 		Providers:      m.Providers,
+		Snapshots:      m.Snapshots,
 		WorkspaceRoots: roots,
 	})
+	m.sessions[sessionID] = &liveEntry{cancel: cancel, server: srv}
+	m.mu.Unlock()
+
 	args := []string{"serve", sessionID}
 	if model != "" {
 		args = append(args, model)
@@ -59,12 +68,22 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 	go func() {
 		defer m.wg.Done()
 		defer func() {
+			srv.Close()
 			m.mu.Lock()
 			delete(m.sessions, sessionID)
 			m.mu.Unlock()
 		}()
 		_, _ = RunKernel(ctx, m.KernelBinary, args, srv)
 	}()
+	return nil
+}
+
+func (m *SessionManager) GetServer(sessionID string) *Server {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if entry, ok := m.sessions[sessionID]; ok {
+		return entry.server
+	}
 	return nil
 }
 
@@ -77,26 +96,28 @@ func (m *SessionManager) IsLive(sessionID string) bool {
 
 func (m *SessionManager) StopSession(sessionID string) {
 	m.mu.Lock()
-	cancel, ok := m.sessions[sessionID]
+	entry, ok := m.sessions[sessionID]
 	if ok {
 		delete(m.sessions, sessionID)
 	}
 	m.mu.Unlock()
 	if ok {
-		cancel()
+		entry.server.Close()
+		entry.cancel()
 	}
 }
 
 func (m *SessionManager) StopAll() {
 	m.mu.Lock()
-	cancels := make([]context.CancelFunc, 0, len(m.sessions))
-	for id, c := range m.sessions {
-		cancels = append(cancels, c)
+	entries := make([]*liveEntry, 0, len(m.sessions))
+	for id, e := range m.sessions {
+		entries = append(entries, e)
 		delete(m.sessions, id)
 	}
 	m.mu.Unlock()
-	for _, c := range cancels {
-		c()
+	for _, e := range entries {
+		e.server.Close()
+		e.cancel()
 	}
 	m.wg.Wait()
 }

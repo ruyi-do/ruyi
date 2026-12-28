@@ -66,6 +66,12 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/{id}/events", s.handleGetEvents)
 	s.mux.HandleFunc("POST /sessions/{id}/prompt", s.handleAdmitPrompt)
 	s.mux.HandleFunc("GET /sessions/{id}/inputs", s.handleListInputs)
+	s.mux.HandleFunc("GET /sessions/{id}/policy", s.handleGetPolicy)
+	s.mux.HandleFunc("GET /sessions/{id}/approvals", s.handleListApprovals)
+	s.mux.HandleFunc("POST /sessions/{id}/approvals/{approvalId}/respond", s.handleRespondApproval)
+	s.mux.HandleFunc("GET /sessions/{id}/questions", s.handleListQuestions)
+	s.mux.HandleFunc("POST /sessions/{id}/questions/{questionId}/answer", s.handleAnswerQuestion)
+	s.mux.HandleFunc("GET /sessions/{id}/snapshots", s.handleListSnapshots)
 	s.mux.HandleFunc("GET /sessions/{id}/stream", s.handleStream)
 	return s
 }
@@ -129,12 +135,19 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/models":               map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
 			"/blobs":                map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
 			"/blobs/{hash}":         map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
-			"/sessions":             map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
-			"/sessions/{id}":        map[string]any{"get": map[string]string{"summary": "Get session summary"}},
-			"/sessions/{id}/events": map[string]any{"get": map[string]string{"summary": "Read events after cursor"}},
-			"/sessions/{id}/prompt": map[string]any{"post": map[string]string{"summary": "Admit prompt into durable inbox"}},
-			"/sessions/{id}/inputs": map[string]any{"get": map[string]string{"summary": "List inbox inputs"}},
-			"/sessions/{id}/stream": map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
+			"/sessions":                                       map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
+			"/sessions/{id}":                                  map[string]any{"get": map[string]string{"summary": "Get session summary"}},
+			"/sessions/{id}/archive":                          map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
+			"/sessions/{id}/events":                           map[string]any{"get": map[string]string{"summary": "Read events after cursor"}},
+			"/sessions/{id}/prompt":                           map[string]any{"post": map[string]string{"summary": "Admit prompt into durable inbox"}},
+			"/sessions/{id}/inputs":                           map[string]any{"get": map[string]string{"summary": "List inbox inputs"}},
+			"/sessions/{id}/policy":                           map[string]any{"get": map[string]string{"summary": "Get folded policy snapshot and digest"}},
+			"/sessions/{id}/approvals":                        map[string]any{"get": map[string]string{"summary": "List pending approvals"}},
+			"/sessions/{id}/approvals/{approvalId}/respond":   map[string]any{"post": map[string]string{"summary": "Respond to a pending approval"}},
+			"/sessions/{id}/questions":                        map[string]any{"get": map[string]string{"summary": "List pending questions"}},
+			"/sessions/{id}/questions/{questionId}/answer":    map[string]any{"post": map[string]string{"summary": "Answer a pending question"}},
+			"/sessions/{id}/snapshots":                        map[string]any{"get": map[string]string{"summary": "List session snapshots"}},
+			"/sessions/{id}/stream":                           map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
 		},
 	})
 }
@@ -347,6 +360,163 @@ func (s *Server) handleListInputs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"inputs": inputs})
+}
+
+func (s *Server) requireSession(w http.ResponseWriter, sid string) (eventstore.SessionSummary, bool) {
+	if !s.requireStore(w) {
+		return eventstore.SessionSummary{}, false
+	}
+	ses, ok, err := s.store.GetSession(sid)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return eventstore.SessionSummary{}, false
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return eventstore.SessionSummary{}, false
+	}
+	return ses, true
+}
+
+func (s *Server) liveServer(sid string) *ehabi.Server {
+	if s.sessions == nil {
+		return nil
+	}
+	return s.sessions.GetServer(sid)
+}
+
+func (s *Server) handleGetPolicy(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	roots := ses.WorkspaceRoots
+	if len(roots) == 0 {
+		roots = s.defaultRoots
+	}
+	digest, preset, approval, rules := ehabi.FoldPolicy(s.store, ses.SessionID, roots)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"policyDigest": digest,
+		"preset":       preset,
+		"approval":     approval,
+		"savedRules":   rules,
+	})
+}
+
+func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	live := s.liveServer(ses.SessionID)
+	approvals := []ehabi.PendingApprovalInfo{}
+	if live != nil {
+		approvals = live.ListPendingApprovals()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"approvals": approvals})
+}
+
+func (s *Server) handleRespondApproval(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	live := s.liveServer(ses.SessionID)
+	if live == nil {
+		writeError(w, http.StatusConflict, "SESSION_NOT_LIVE", "session has no live kernel process")
+		return
+	}
+	var body struct {
+		Decision  string           `json:"decision"`
+		SavedRule *ehabi.SavedRule `json:"savedRule"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be valid JSON object")
+		return
+	}
+	res, err := live.RespondApproval(r.PathValue("approvalId"), body.Decision, body.SavedRule)
+	if err != nil {
+		switch {
+		case errors.Is(err, ehabi.ErrApprovalNotFound):
+			writeError(w, http.StatusNotFound, "APPROVAL_NOT_FOUND", err.Error())
+		case errors.Is(err, ehabi.ErrApprovalResolved):
+			writeError(w, http.StatusConflict, "APPROVAL_ALREADY_RESOLVED", err.Error())
+		case errors.Is(err, ehabi.ErrInvalidDecision):
+			writeError(w, http.StatusBadRequest, "INVALID_DECISION", err.Error())
+		case errors.Is(err, ehabi.ErrInvalidRule):
+			writeError(w, http.StatusBadRequest, "INVALID_SAVED_RULE", err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, "APPROVAL_ERROR", err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleListQuestions(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	live := s.liveServer(ses.SessionID)
+	questions := []ehabi.PendingQuestionInfo{}
+	if live != nil {
+		questions = live.ListPendingQuestions()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"questions": questions})
+}
+
+func (s *Server) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	live := s.liveServer(ses.SessionID)
+	if live == nil {
+		writeError(w, http.StatusConflict, "SESSION_NOT_LIVE", "session has no live kernel process")
+		return
+	}
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be valid JSON object")
+		return
+	}
+	rawAnswer, hasAnswer := body["answer"]
+	if !hasAnswer {
+		writeError(w, http.StatusBadRequest, "INVALID_ANSWER", "body requires an answer field")
+		return
+	}
+	var answer any
+	if err := json.Unmarshal(rawAnswer, &answer); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ANSWER", "answer must be valid JSON")
+		return
+	}
+	res, err := live.AnswerQuestion(r.PathValue("questionId"), answer)
+	if err != nil {
+		switch {
+		case errors.Is(err, ehabi.ErrQuestionNotFound):
+			writeError(w, http.StatusNotFound, "QUESTION_NOT_FOUND", err.Error())
+		case errors.Is(err, ehabi.ErrQuestionAnswered):
+			writeError(w, http.StatusConflict, "QUESTION_ALREADY_ANSWERED", err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, "QUESTION_ERROR", err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	snaps, err := s.store.ListSnapshots(ses.SessionID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snaps})
 }
 
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {

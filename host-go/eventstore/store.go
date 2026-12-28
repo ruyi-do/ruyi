@@ -585,3 +585,55 @@ func (s *Store) CancelInput(sessionID, inputID, reason string) (bool, error) {
 	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
+
+type SnapshotRecord struct {
+	SnapshotID string `json:"snapshotId"`
+	SessionID  string `json:"sessionId"`
+	Turn       int    `json:"turn"`
+	Step       int    `json:"step"`
+	Phase      string `json:"phase"`
+	RepoOID    string `json:"repoOid"`
+}
+
+func (s *Store) InsertSnapshot(rec SnapshotRecord) error {
+	_, err := s.db.Exec(
+		`INSERT INTO snapshot (id, session_id, turn, step, phase, repo_oid) VALUES (?, ?, ?, ?, ?, ?)`,
+		rec.SnapshotID, rec.SessionID, rec.Turn, rec.Step, rec.Phase, rec.RepoOID,
+	)
+	return err
+}
+
+func (s *Store) GetSnapshot(sessionID, snapshotID string) (SnapshotRecord, bool, error) {
+	var rec SnapshotRecord
+	err := s.db.QueryRow(
+		`SELECT id, session_id, turn, step, phase, repo_oid FROM snapshot WHERE session_id = ? AND id = ?`,
+		sessionID, snapshotID,
+	).Scan(&rec.SnapshotID, &rec.SessionID, &rec.Turn, &rec.Step, &rec.Phase, &rec.RepoOID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SnapshotRecord{}, false, nil
+	}
+	if err != nil {
+		return SnapshotRecord{}, false, err
+	}
+	return rec, true, nil
+}
+
+func (s *Store) ListSnapshots(sessionID string) ([]SnapshotRecord, error) {
+	rows, err := s.db.Query(
+		`SELECT id, session_id, turn, step, phase, repo_oid FROM snapshot WHERE session_id = ? ORDER BY rowid ASC`,
+		sessionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SnapshotRecord{}
+	for rows.Next() {
+		var rec SnapshotRecord
+		if err := rows.Scan(&rec.SnapshotID, &rec.SessionID, &rec.Turn, &rec.Step, &rec.Phase, &rec.RepoOID); err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}

@@ -19,6 +19,7 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/executil"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/snapshot"
 	"ruyi.local/host/workspace"
 )
 
@@ -34,6 +35,7 @@ type NotifyFn func(method string, params any)
 type Options struct {
 	Store          *eventstore.Store
 	Providers      *provider.Registry
+	Snapshots      *snapshot.ShadowGit
 	WorkspaceRoots []string
 	ContextWindow  int
 	Notify         NotifyFn
@@ -42,16 +44,21 @@ type Options struct {
 type Server struct {
 	store         *eventstore.Store
 	providers     *provider.Registry
+	snapshots     *snapshot.ShadowGit
 	verifier      *capability.Verifier
 	roots         []string
 	contextWindow int
 	notify        NotifyFn
 
-	mu          sync.Mutex
-	initialized bool
-	sessionID   string
-	grantID     string
-	activeCtx   map[string]context.CancelFunc
+	mu                sync.Mutex
+	initialized       bool
+	sessionID         string
+	grantID           string
+	activeCtx         map[string]context.CancelFunc
+	pendingApprovals  map[string]*pendingApproval
+	resolvedApprovals map[string]bool
+	pendingQuestions  map[string]*pendingQuestion
+	resolvedQuestions map[string]bool
 }
 
 func NewServer(opts Options) *Server {
@@ -70,13 +77,18 @@ func NewServer(opts Options) *Server {
 		cw = DefaultContextWindow
 	}
 	return &Server{
-		store:         opts.Store,
-		providers:     opts.Providers,
-		verifier:      capability.NewVerifier(),
-		roots:         roots,
-		contextWindow: cw,
-		notify:        opts.Notify,
-		activeCtx:     map[string]context.CancelFunc{},
+		store:             opts.Store,
+		providers:         opts.Providers,
+		snapshots:         opts.Snapshots,
+		verifier:          capability.NewVerifier(),
+		roots:             roots,
+		contextWindow:     cw,
+		notify:            opts.Notify,
+		activeCtx:         map[string]context.CancelFunc{},
+		pendingApprovals:  map[string]*pendingApproval{},
+		resolvedApprovals: map[string]bool{},
+		pendingQuestions:  map[string]*pendingQuestion{},
+		resolvedQuestions: map[string]bool{},
 	}
 }
 
@@ -120,21 +132,21 @@ func randomGrantID() string {
 	return "grant_" + hex.EncodeToString(b[:])
 }
 
-type policyRule struct {
+type PolicyRule struct {
 	RuleID   string `json:"ruleId,omitempty"`
 	Action   string `json:"action"`
 	Resource string `json:"resource"`
 }
 
-func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string, rules []policyRule) {
+func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []string) (digest, preset, approval string, rules []PolicyRule) {
 	approval = "ask"
 	preset = "build"
-	rulesMap := map[string]policyRule{}
-	roots := append([]string(nil), s.roots...)
+	rulesMap := map[string]PolicyRule{}
+	roots := append([]string(nil), workspaceRoots...)
 	sort.Strings(roots)
 
-	if s.store != nil && sessionID != "" {
-		events, err := s.store.ReadAfter(sessionID, -1)
+	if store != nil && sessionID != "" {
+		events, err := store.ReadAfter(sessionID, -1)
 		if err == nil {
 			for _, ev := range events {
 				var data map[string]any
@@ -158,7 +170,7 @@ func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string
 					act, _ := data["action"].(string)
 					res, _ := data["resource"].(string)
 					if rid != "" && act != "" && res != "" {
-						rulesMap[rid] = policyRule{RuleID: rid, Action: act, Resource: res}
+						rulesMap[rid] = PolicyRule{RuleID: rid, Action: act, Resource: res}
 					}
 				case "permission/rule-removed":
 					if rid, ok := data["ruleId"].(string); ok {
@@ -174,7 +186,7 @@ func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	rules = make([]policyRule, 0, len(keys))
+	rules = make([]PolicyRule, 0, len(keys))
 	for _, k := range keys {
 		rules = append(rules, rulesMap[k])
 	}
@@ -190,6 +202,10 @@ func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string
 	sum := sha256.Sum256(raw)
 	digest = hex.EncodeToString(sum[:])
 	return
+}
+
+func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string, rules []PolicyRule) {
+	return FoldPolicy(s.store, sessionID, s.roots)
 }
 
 // Handle processes a single raw JSON-RPC 2.0 frame and returns a response (nil for notifications).
@@ -255,6 +271,14 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 		})
 	case "inbox.claim":
 		resp = s.handleInboxClaim(ctx, req.ID, req.Params, sid)
+	case "permission.ask":
+		resp = s.handlePermissionAsk(ctx, req.ID, req.Params, sid)
+	case "question.ask":
+		resp = s.handleQuestionAsk(ctx, req.ID, req.Params, sid)
+	case "snapshot.create":
+		resp = s.handleSnapshotCreate(req.ID, req.Params, sid)
+	case "snapshot.restore":
+		resp = s.handleSnapshotRestore(req.ID, req.Params, sid)
 	case "fs.read":
 		resp = s.handleFsRead(req.ID, req.Params, sid)
 	case "fs.write":
@@ -585,6 +609,11 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 				ThinkingMode string `json:"thinkingMode"`
 			} `json:"config"`
 			Messages []adapter.Message `json:"messages"`
+			Tools    []struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+				Parameters  any    `json:"parameters"`
+			} `json:"tools"`
 		} `json:"request"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -624,6 +653,16 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		defer cancel()
 	}
 
+	tools := make([]adapter.ToolSchema, 0, len(p.Request.Tools))
+	for _, t := range p.Request.Tools {
+		var schema adapter.ToolSchema
+		schema.Type = "function"
+		schema.Function.Name = t.Name
+		schema.Function.Description = t.Description
+		schema.Function.Parameters = t.Parameters
+		tools = append(tools, schema)
+	}
+
 	client := &adapter.Client{
 		ProviderName:   def.Name,
 		BaseURL:        def.BaseURL,
@@ -633,6 +672,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		ThinkingFormat: def.ThinkingFormat,
 	}
 	var textBuf, reasonBuf strings.Builder
+	var assembledCalls []adapter.AssembledToolCall
 	var promptTok, outTok, cacheRead int
 	finish := "stop"
 	err := client.Stream(callCtx, parsed.ModelID, p.Request.Messages, p.Request.Config.ThinkingMode, func(ch adapter.StreamChunk) {
@@ -663,7 +703,10 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		if ch.CacheRead > 0 {
 			cacheRead = ch.CacheRead
 		}
-	})
+		if ch.Done && len(ch.ToolCalls) > 0 {
+			assembledCalls = ch.ToolCalls
+		}
+	}, tools...)
 	if err != nil {
 		return okResp(id, map[string]any{
 			"finishReason": "error",
@@ -672,6 +715,9 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 			"toolCalls":    []any{},
 		})
 	}
+	if len(assembledCalls) > 0 && finish == "stop" {
+		finish = "tool_calls"
+	}
 	blocks := []map[string]any{}
 	if reasonBuf.Len() > 0 {
 		blocks = append(blocks, map[string]any{"type": "reasoning", "thinking": reasonBuf.String()})
@@ -679,11 +725,21 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	if textBuf.Len() > 0 {
 		blocks = append(blocks, map[string]any{"type": "text", "text": textBuf.String()})
 	}
+	toolCalls := make([]adapter.AssembledToolCall, 0, len(assembledCalls))
+	for _, tc := range assembledCalls {
+		toolCalls = append(toolCalls, tc)
+		blocks = append(blocks, map[string]any{
+			"type":         "tool-call",
+			"id":           tc.ID,
+			"name":         tc.Name,
+			"argumentsRaw": tc.ArgumentsRaw,
+		})
+	}
 	blocksBytes, _ := json.Marshal(blocks)
 	return okResp(id, map[string]any{
 		"finishReason": finish,
 		"blocksJson":   string(blocksBytes),
-		"toolCalls":    []any{},
+		"toolCalls":    toolCalls,
 		"usage": map[string]any{
 			"inputTokens":      promptTok,
 			"cacheReadTokens":  cacheRead,
