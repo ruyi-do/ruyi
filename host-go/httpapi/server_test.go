@@ -631,3 +631,79 @@ func TestServerControlValidation(t *testing.T) {
 		t.Fatalf("expected folded plan/never policy, got preset=%s approval=%s digest=%s", preset, approval, digest)
 	}
 }
+
+func TestServerSessionMetricsNestedContract(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		Env:          map[string]string{"DEEPSEEK_API_KEY": "k"},
+		AuthFilePath: "/nonexistent/auth.json",
+		DefaultModel: "deepseek/deepseek-flash",
+	})
+	srv := New(Options{Store: store, Providers: reg, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_met"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	_, err = store.Append("ses_met", []eventstore.EventInput{
+		{Type: "turn/start", Data: map[string]any{"turn": 1}},
+		{Type: "step/start", Data: map[string]any{"turn": 1, "step": 1}},
+		{Type: "step/start", Data: map[string]any{"turn": 1, "step": 2}},
+		{Type: "tool/result", Data: map[string]any{"callId": "c1"}},
+		{Type: "effect/outcome", Data: map[string]any{"effectId": "e1", "status": "ok", "usage": map[string]any{
+			"inputTokens": 1000, "outputTokens": 200, "cacheReadTokens": 400,
+		}}},
+		{Type: "approval/asked", Data: map[string]any{"approvalId": "a1"}},
+		{Type: "approval/decided", Data: map[string]any{"approvalId": "a1", "outcome": "allowed-once"}},
+	})
+	if err != nil {
+		t.Fatalf("append metrics events: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_met/metrics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("metrics failed: %d %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Turns  int `json:"turns"`
+		Steps  int `json:"steps"`
+		Tokens struct {
+			Input     int64 `json:"input"`
+			Output    int64 `json:"output"`
+			CacheRead int64 `json:"cacheRead"`
+		} `json:"tokens"`
+		Cache struct {
+			InputTokens     int64   `json:"inputTokens"`
+			CacheReadTokens int64   `json:"cacheReadTokens"`
+			HitRate         float64 `json:"hitRate"`
+		} `json:"cache"`
+		Cost struct {
+			TotalUSD float64 `json:"totalUsd"`
+		} `json:"cost"`
+		Quality struct {
+			Turns int `json:"turns"`
+			Steps int `json:"steps"`
+		} `json:"quality"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode metrics: %v", err)
+	}
+	if body.Turns != 1 || body.Steps != 2 || body.Quality.Turns != 1 || body.Quality.Steps != 2 {
+		t.Fatalf("unexpected quality metrics: %+v", body)
+	}
+	if body.Tokens.Input != 1000 || body.Tokens.Output != 200 || body.Tokens.CacheRead != 400 {
+		t.Fatalf("unexpected token metrics: %+v", body.Tokens)
+	}
+	if body.Cache.InputTokens != 1000 || body.Cache.CacheReadTokens != 400 || body.Cache.HitRate < 0.399 || body.Cache.HitRate > 0.401 {
+		t.Fatalf("unexpected cache metrics: %+v", body.Cache)
+	}
+	// deepseek-flash: input 0.27, cacheRead 0.07, output 1.1 per million.
+	wantCost := (600*0.27 + 400*0.07 + 200*1.1) / 1_000_000
+	if body.Cost.TotalUSD < wantCost-1e-9 || body.Cost.TotalUSD > wantCost+1e-9 {
+		t.Fatalf("expected cost %.8f, got %.8f", wantCost, body.Cost.TotalUSD)
+	}
+}

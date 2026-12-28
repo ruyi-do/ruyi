@@ -622,7 +622,7 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	var turns, toolResults, approvalsAsked, approvalsDecided, errorsCount int
+	var turns, steps, toolResults, approvalsAsked, approvalsDecided, errorsCount int
 	var inputTokens, outputTokens, cacheReadTokens int64
 	for _, ev := range events {
 		var data map[string]any
@@ -630,6 +630,8 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		switch ev.Type {
 		case "turn/start":
 			turns++
+		case "step/start":
+			steps++
 		case "tool/result":
 			toolResults++
 		case "approval/asked":
@@ -653,10 +655,19 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	hitRate := 0.0
+	if inputTokens > 0 {
+		hitRate = float64(cacheReadTokens) / float64(inputTokens)
+		if hitRate > 1 {
+			hitRate = 1
+		}
+	}
+	totalCost := s.estimateCostUSD(inputTokens, outputTokens, cacheReadTokens)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sessionId":        ses.SessionID,
 		"eventCount":       len(events),
 		"turns":            turns,
+		"steps":            steps,
 		"toolResults":      toolResults,
 		"approvalsAsked":   approvalsAsked,
 		"approvalsDecided": approvalsDecided,
@@ -666,7 +677,47 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			"output":    outputTokens,
 			"cacheRead": cacheReadTokens,
 		},
+		"cache": map[string]any{
+			"inputTokens":     inputTokens,
+			"cacheReadTokens": cacheReadTokens,
+			"hitRate":         hitRate,
+		},
+		"cost": map[string]any{
+			"totalUsd": totalCost,
+		},
+		"quality": map[string]any{
+			"turns": turns,
+			"steps": steps,
+		},
 	})
+}
+
+// estimateCostUSD prices token usage with the default model's pinned price table when available.
+func (s *Server) estimateCostUSD(inputTokens, outputTokens, cacheReadTokens int64) float64 {
+	if s.providers == nil {
+		return 0
+	}
+	parsed := provider.ParseModelRef(s.providers.DefaultModel(), "deepseek")
+	def, ok := s.providers.GetProvider(parsed.ProviderID)
+	if !ok {
+		return 0
+	}
+	model, ok := def.Models[parsed.ModelID]
+	if !ok || model.Pricing == nil {
+		return 0
+	}
+	uncached := inputTokens - cacheReadTokens
+	if uncached < 0 {
+		uncached = 0
+	}
+	cacheRate := model.Pricing.CacheReadPerMillion
+	if cacheRate <= 0 {
+		cacheRate = model.Pricing.InputPerMillion
+	}
+	cost := (float64(uncached)*model.Pricing.InputPerMillion +
+		float64(cacheReadTokens)*cacheRate +
+		float64(outputTokens)*model.Pricing.OutputPerMillion) / 1_000_000
+	return cost
 }
 
 func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
