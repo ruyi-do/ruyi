@@ -134,3 +134,31 @@ test('EventStore.forkSession copies events up to cursor and appends session/end-
   assert.deepEqual(childEvents[2]?.data, { inherited: true });
   store.close();
 });
+
+test('computeSessionMetrics avoids incremental rounding loss on small steps', () => {
+  const store = new EventStore(':memory:');
+  const sid = 'ses_round' as SessionId;
+  store.openSession(sid, ['/tmp']);
+  const events = Array.from({ length: 10 }, (_, i) => ({
+    type: 'assistant/message' as const,
+    time: 100 + i,
+    surfaceOp: 'append' as const,
+    data: {
+      message: {
+        id: `m${i}`,
+        role: 'assistant' as const,
+        provider: 'deepseek',
+        model: 'deepseek-chat',
+        content: [{ type: 'text' as const, text: 'x' }],
+      },
+      stream: [],
+      // 5 * $0.07 / 1M = $0.00000035 per step; 10 steps = $0.0000035 -> rounds to $0.000004
+      usage: { inputTokens: 0, cacheReadTokens: 5, cacheWriteTokens: 0, outputTokens: 0 },
+    },
+  }));
+  store.append(sid, events);
+  const metrics = computeSessionMetrics(sid, store.readAll(sid));
+  assert.equal(metrics.cost.cacheReadUsd, 0.000004);
+  assert.equal(metrics.cost.totalUsd, 0.000004);
+  store.close();
+});

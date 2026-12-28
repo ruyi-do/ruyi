@@ -192,12 +192,20 @@ function addUsage(
   const uncachedUsd = (input * rate.inputPerMillion + cacheWrite * rate.cacheWritePerMillion) / 1_000_000;
   const cacheReadUsd = (cacheRead * rate.cacheReadPerMillion) / 1_000_000;
   const outputUsd = (output * rate.outputPerMillion + reasoning * rate.reasoningPerMillion) / 1_000_000;
-  target.uncachedCostUsd = roundUsd(target.uncachedCostUsd + uncachedUsd);
-  target.cacheReadCostUsd = roundUsd(target.cacheReadCostUsd + cacheReadUsd);
-  target.outputCostUsd = roundUsd(target.outputCostUsd + outputUsd);
-  target.totalCostUsd = roundUsd(target.uncachedCostUsd + target.cacheReadCostUsd + target.outputCostUsd);
+  // Accumulate full precision; round once at output boundary to prevent underflow drift.
+  target.uncachedCostUsd += uncachedUsd;
+  target.cacheReadCostUsd += cacheReadUsd;
+  target.outputCostUsd += outputUsd;
+  target.totalCostUsd = target.uncachedCostUsd + target.cacheReadCostUsd + target.outputCostUsd;
   const denom = target.inputTokens + target.cacheReadTokens + target.cacheWriteTokens;
   target.cacheHitRate = denom > 0 ? roundRate(target.cacheReadTokens / denom) : 0;
+}
+
+function finalizeTokenBreakdown(target: TokenCostBreakdown): void {
+  target.uncachedCostUsd = roundUsd(target.uncachedCostUsd);
+  target.cacheReadCostUsd = roundUsd(target.cacheReadCostUsd);
+  target.outputCostUsd = roundUsd(target.outputCostUsd);
+  target.totalCostUsd = roundUsd(target.totalCostUsd);
 }
 
 /**
@@ -459,6 +467,9 @@ export function computeSessionMetrics(
 
   const turns = [...turnMap.values()].sort((a, b) => a.turn - b.turn);
   const steps = [...stepMap.values()].sort((a, b) => (a.turn !== b.turn ? a.turn - b.turn : a.step - b.step));
+  finalizeTokenBreakdown(totals);
+  for (const turn of turns) finalizeTokenBreakdown(turn.tokens);
+  for (const step of steps) finalizeTokenBreakdown(step.tokens);
   const turnDurations = turns.filter((t) => t.endTimeMs >= t.startTimeMs && t.endReason !== undefined).map((t) => t.durationMs);
   const stepDurations = steps.filter((s) => s.endTimeMs >= s.startTimeMs && s.durationMs >= 0).map((s) => s.durationMs);
 

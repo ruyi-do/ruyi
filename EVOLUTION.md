@@ -17,11 +17,11 @@
 - Compact control ranges must never mask `system/message` headers or emit empty `replace` ranges (§6.3).
 
 ## Open
-- `[EV-006] [L2]` `host/src/obs/metrics.ts` (`addUsage`) | Incremental 6-decimal USD rounding drops sub-microdollar step costs to 0 | Accumulate full precision and round at output boundary | 中
 - `[EV-007] [L2]` `host/src/blob/blob-store.ts` (`put`) & `host/src/context/spill.ts` (`readBlobRange`) | Temp file leak if `renameSync` fails; `readBlobRange` delegates invalid hash check implicitly | Unlink temp file on failure and validate 64-hex hash explicitly | 中
 
 ## Done
-- `[EV-005]` `host/src/extensions/patch.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | (pending commit)
+- `[EV-006]` `host/src/obs/metrics.ts`, `host/test/obs.test.ts` | typecheck + obs PASS(4/4) | (pending commit)
+- `[EV-005]` `host/src/extensions/patch.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `dc4068d`
 - `[EV-004]` `host/src/extensions/attachments.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `d6cba59`
 - `[EV-003]` `host/src/session/controls.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + lifecycle-blob-controls PASS(5/5) | `650ba66`
 - `[EV-002]` `host/src/mcp/client.ts`, `host/test/mcp.test.ts` | typecheck + 118 host + 21 protocol + 7 invariants PASS | `4119e62`
