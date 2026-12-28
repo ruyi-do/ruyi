@@ -55,6 +55,7 @@ type ActiveJob struct {
 	PGID      int
 	StartedAt int64
 	mu        sync.Mutex
+	writeMu   sync.Mutex
 	buf       bytes.Buffer
 	stdin     io.WriteCloser
 	truncated bool
@@ -217,11 +218,21 @@ func (m *Manager) WriteInput(jobID, data string) (int, error) {
 		return 0, ErrJobNotRunning
 	}
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	if j.closed || j.stdin == nil {
+		j.mu.Unlock()
 		return 0, ErrJobNotRunning
 	}
-	return j.stdin.Write([]byte(data))
+	stdin := j.stdin
+	j.mu.Unlock()
+
+	// Serialize writes per job without holding j.mu so Kill/PeekOutput/markFinished never block on a stalled PTY.
+	j.writeMu.Lock()
+	defer j.writeMu.Unlock()
+	n, err := stdin.Write([]byte(data))
+	if err != nil {
+		return n, ErrJobNotRunning
+	}
+	return n, nil
 }
 
 func (m *Manager) Kill(jobID string) bool {

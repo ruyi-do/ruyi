@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"sync"
 	"testing"
+	"time"
 )
 
 type memWriteCloser struct{ bytes.Buffer }
@@ -71,5 +74,65 @@ func TestJobManagerEvictsOldExitedJobs(t *testing.T) {
 	mgr.KillSession("s_evict")
 	if got := len(mgr.List("s_evict")); got != 0 {
 		t.Fatalf("expected KillSession to clear exited jobs, got %d", got)
+	}
+}
+
+type blockingStdin struct {
+	entered chan struct{}
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingStdin) Write(p []byte) (int, error) {
+	select {
+	case b.entered <- struct{}{}:
+	default:
+	}
+	<-b.closed
+	return 0, io.ErrClosedPipe
+}
+
+func (b *blockingStdin) Close() error {
+	b.once.Do(func() { close(b.closed) })
+	return nil
+}
+
+func TestWriteInputDoesNotBlockJobState(t *testing.T) {
+	mgr := NewManager()
+	stdin := &blockingStdin{entered: make(chan struct{}, 1), closed: make(chan struct{})}
+	if _, err := mgr.Register("blocked", "s_block", "pty", 990010, stdin); err != nil {
+		t.Fatalf("Register failed: %v", err)
+	}
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := mgr.WriteInput("blocked", "hello")
+		writeDone <- err
+	}()
+	select {
+	case <-stdin.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("WriteInput never reached the pipe write")
+	}
+
+	stateDone := make(chan struct{})
+	go func() {
+		mgr.PeekOutput("blocked", 0, 16)
+		mgr.List("s_block")
+		mgr.Get("s_block", "blocked")
+		mgr.Kill("blocked")
+		close(stateDone)
+	}()
+	select {
+	case <-stateDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("job state operations blocked while stdin write was stalled")
+	}
+	select {
+	case err := <-writeDone:
+		if !errors.Is(err, ErrJobNotRunning) {
+			t.Fatalf("expected ErrJobNotRunning after kill, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("WriteInput did not unblock after kill")
 	}
 }
