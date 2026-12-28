@@ -46,6 +46,7 @@ import { FixtureStore, effectFixtureKey } from './fixtures.ts';
 import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 import { JobManager } from '../jobs/job-manager.ts';
 import { BlobStore } from '../blob/blob-store.ts';
+import { maybeSpillOutput } from '../context/spill.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
 
 export const HOST_VERSION = '0.1.0';
@@ -87,6 +88,9 @@ export interface EhabiServerOptions {
   jobs?: JobManager;
   blobRoot?: string;
   blobStore?: BlobStore;
+  /** Optional overrides for spill-at-insertion thresholds on model reads and shell output (§6.2). */
+  spillMaxLines?: number;
+  spillMaxBytes?: number;
   maxJobsPerSession?: number;
   jobMaxOutputBytes?: number;
 }
@@ -226,6 +230,9 @@ export class EhabiServer {
   readonly cancelRequests: { effectId: string; reason?: string }[] = [];
   readonly mode: EffectMode;
   private readonly snapshots?: ShadowGitSnapshots;
+  private readonly blobStore: BlobStore;
+  private readonly spillMaxLines?: number;
+  private readonly spillMaxBytes?: number;
   private readonly jobs?: JobManager;
   private readonly contextWindowTokens: number;
   private readonly compactionThresholdRatio: number;
@@ -277,13 +284,18 @@ export class EhabiServer {
     this.approvalPolicy = options.approvalPolicy ?? 'ask';
     this.contextWindowTokens = options.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW;
     this.compactionThresholdRatio = options.compactionThresholdRatio ?? DEFAULT_COMPACTION_THRESHOLD_RATIO;
+    this.spillMaxLines = options.spillMaxLines;
+    this.spillMaxBytes = options.spillMaxBytes;
+    this.blobStore =
+      options.jobs?.blobs ??
+      options.blobStore ??
+      new BlobStore(options.blobRoot !== undefined ? { rootDir: options.blobRoot } : {});
     this.jobs =
       options.jobs ??
       (options.eventStore !== undefined
         ? new JobManager({
             store: options.eventStore,
-            ...(options.blobStore !== undefined ? { blobStore: options.blobStore } : {}),
-            ...(options.blobRoot !== undefined ? { blobRoot: options.blobRoot } : {}),
+            blobStore: this.blobStore,
             ...(options.maxJobsPerSession !== undefined ? { maxJobsPerSession: options.maxJobsPerSession } : {}),
             ...(options.jobMaxOutputBytes !== undefined ? { maxOutputBytes: options.jobMaxOutputBytes } : {}),
           })
@@ -1411,6 +1423,15 @@ export class EhabiServer {
           },
         },
       ]);
+      // Spill oversized model reads at insertion (§6.2); internal pre-reads omit callId and stay intact.
+      const spilled = maybeSpillOutput(this.blobStore, this.eventStore, result.content, {
+        kind: 'read-output',
+        ...(this.spillMaxLines !== undefined ? { maxLines: this.spillMaxLines } : {}),
+        ...(this.spillMaxBytes !== undefined ? { maxBytes: this.spillMaxBytes } : {}),
+      });
+      if (spilled.spilled) {
+        result = { ...result, content: spilled.text };
+      }
     }
     this.fixtures.recordEffect(key, result);
     return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
@@ -1562,7 +1583,28 @@ export class EhabiServer {
       this.fixtures.recordEffect(key, result);
       return result;
     }
-    const result = await this.tools.shell(params, sessionId, this.currentPolicyDigest());
+    const rawResult = await this.tools.shell(params, sessionId, this.currentPolicyDigest());
+    let result = rawResult;
+    if (this.eventStore !== undefined) {
+      const spilledOut = maybeSpillOutput(this.blobStore, this.eventStore, rawResult.stdout, {
+        kind: 'shell-stdout',
+        ...(this.spillMaxLines !== undefined ? { maxLines: this.spillMaxLines } : {}),
+        ...(this.spillMaxBytes !== undefined ? { maxBytes: this.spillMaxBytes } : {}),
+      });
+      const spilledErr = maybeSpillOutput(this.blobStore, this.eventStore, rawResult.stderr, {
+        kind: 'shell-stderr',
+        ...(this.spillMaxLines !== undefined ? { maxLines: this.spillMaxLines } : {}),
+        ...(this.spillMaxBytes !== undefined ? { maxBytes: this.spillMaxBytes } : {}),
+      });
+      if (spilledOut.spilled || spilledErr.spilled) {
+        result = {
+          ...rawResult,
+          stdout: spilledOut.text,
+          stderr: spilledErr.text,
+          truncated: rawResult.truncated || spilledOut.spilled || spilledErr.spilled,
+        };
+      }
+    }
     this.fixtures.recordEffect(key, result);
     return result;
   }

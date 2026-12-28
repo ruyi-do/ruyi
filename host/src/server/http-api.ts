@@ -731,24 +731,22 @@ export class HostHttpServer {
         requireSession();
         const body = await readJsonBody(req);
         if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
-        const changes: Array<{ type: 'policy/set'; data: { key: 'preset' | 'approval'; value: string } }> = [];
-        if (body['preset'] !== undefined) {
-          if (body['preset'] !== 'build' && body['preset'] !== 'plan') {
-            throw new HttpError(400, 'INVALID_PRESET', 'preset must be "build" or "plan"');
-          }
-          changes.push({ type: 'policy/set', data: { key: 'preset', value: body['preset'] } });
+        const admitted = this.store.admitInput(sessionId, {
+          delivery: 'steer',
+          kind: 'control',
+          content: { action: 'mode.set', params: body },
+          source: { kind: 'control' },
+        });
+        const outcome = applyControlInput(this.store, this.snapshots, sessionId, admitted.input);
+        if (!outcome.ok && outcome.error !== undefined) {
+          throw new HttpError(outcome.error.status, outcome.error.code, outcome.error.message);
         }
-        if (body['approval'] !== undefined) {
-          if (body['approval'] !== 'ask' && body['approval'] !== 'never') {
-            throw new HttpError(400, 'INVALID_APPROVAL', 'approval must be "ask" or "never"');
-          }
-          changes.push({ type: 'policy/set', data: { key: 'approval', value: body['approval'] } });
-        }
-        if (changes.length === 0) {
-          throw new HttpError(400, 'INVALID_BODY', 'provide preset and/or approval');
-        }
-        const seqs = this.store.append(sessionId, changes);
-        sendJson(res, 200, { ok: true, seqs, policy: this.policyPayload(sessionId) });
+        sendJson(res, 200, {
+          ok: true,
+          inputId: outcome.inputId,
+          seqs: outcome.eventSeqs ?? [],
+          policy: this.policyPayload(sessionId),
+        });
         return;
       }
       if (segments.length === 3 && segments[2] === 'interrupt' && method === 'POST') {

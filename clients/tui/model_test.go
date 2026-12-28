@@ -61,7 +61,7 @@ func TestMVUApprovalDisplaysExactPattern(t *testing.T) {
 		t.Fatalf("expected savedRule pattern in view, got:\n%s", view)
 	}
 	m, actions := Update(m, KeyMsg{Key: "a"})
-	if len(actions) != 1 || actions[0].Kind != "approve" || !actions[0].SaveRule || actions[0].Outcome != "allowed-once" {
+	if len(actions) != 1 || actions[0].Kind != "approve" || actions[0].Decision != "allow" || actions[0].SavedRule == nil || actions[0].SavedRule.Resource != "printf *" {
 		t.Fatalf("expected allow-always action, got %+v", actions)
 	}
 }

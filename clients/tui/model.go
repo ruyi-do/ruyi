@@ -31,8 +31,8 @@ type Action struct {
 	Delivery   string
 	Preset     string
 	ApprovalID string
-	Outcome    string
-	SaveRule   bool
+	Decision   string // allow | deny | cancel
+	SavedRule  *SavedRule
 	TargetSeq  int
 }
 
@@ -177,13 +177,13 @@ func handleKey(m Model, key string) (Model, []Action) {
 		switch key {
 		case "o":
 			m.PendingApprovals = m.PendingApprovals[1:]
-			return m, []Action{{Kind: "approve", ApprovalID: current.ApprovalID, Outcome: "allowed-once"}}
+			return m, []Action{{Kind: "approve", ApprovalID: current.ApprovalID, Decision: "allow"}}
 		case "a":
 			m.PendingApprovals = m.PendingApprovals[1:]
-			return m, []Action{{Kind: "approve", ApprovalID: current.ApprovalID, Outcome: "allowed-once", SaveRule: current.SuggestedRule != nil}}
+			return m, []Action{{Kind: "approve", ApprovalID: current.ApprovalID, Decision: "allow", SavedRule: current.SuggestedRule}}
 		case "r":
 			m.PendingApprovals = m.PendingApprovals[1:]
-			return m, []Action{{Kind: "approve", ApprovalID: current.ApprovalID, Outcome: "rejected"}}
+			return m, []Action{{Kind: "approve", ApprovalID: current.ApprovalID, Decision: "deny"}}
 		}
 	}
 

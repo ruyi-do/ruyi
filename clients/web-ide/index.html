@@ -27,6 +27,7 @@
   <header>
     <strong>ruyi</strong>
     <input id="hostUrl" value="http://127.0.0.1:8787" size="26" placeholder="Host URL" />
+    <input id="clientToken" type="password" placeholder="Bearer token (optional)" size="18" />
     <input id="sessionId" placeholder="session id (optional)" size="22" />
     <button id="connectBtn" class="primary">Connect</button>
     <select id="modeSelect"><option value="build">build</option><option value="plan">plan</option></select>
@@ -63,12 +64,51 @@
     }
 
     async function api(path, init = {}) {
+      const token = $('clientToken').value.trim();
+      const auth = token ? { authorization: `Bearer ${token}` } : {};
       const res = await fetch(`${base()}${path}`, {
         ...init,
-        headers: { 'content-type': 'application/json', ...(init.headers || {}) },
+        headers: { 'content-type': 'application/json', ...auth, ...(init.headers || {}) },
       });
       if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
       return res.json();
+    }
+
+    async function pollApprovals() {
+      if (!activeSession) return;
+      const { approvals } = await api(`/sessions/${encodeURIComponent(activeSession)}/approvals`);
+      for (const a of approvals) {
+        const key = `apr-${a.approvalId}`;
+        if (document.getElementById(key)) continue;
+        const el = document.createElement('div');
+        el.id = key;
+        el.className = 'card approval';
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `Approval required · ${a.toolName} (${a.action})`;
+        const body = document.createElement('div');
+        body.textContent = `${a.resource}${a.suggestedRule ? `\nsave pattern: ${a.suggestedRule.action} ${a.suggestedRule.resource}` : ''}`;
+        const row = document.createElement('div');
+        row.style.marginTop = '8px';
+        for (const [label, payload] of [
+          ['Allow once', { decision: 'allow' }],
+          ...(a.suggestedRule ? [['Allow always', { decision: 'allow', savedRule: a.suggestedRule }]] : []),
+          ['Reject', { decision: 'deny' }],
+        ]) {
+          const btn = document.createElement('button');
+          btn.textContent = label;
+          btn.onclick = async () => {
+            await api(`/sessions/${encodeURIComponent(activeSession)}/approvals/${encodeURIComponent(a.approvalId)}/respond`, {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            el.remove();
+          };
+          row.append(btn, ' ');
+        }
+        el.append(meta, body, row);
+        $('timeline').append(el);
+      }
     }
 
     async function refreshStatus() {
@@ -89,6 +129,7 @@
         if (event.seq <= lastSeq) return;
         lastSeq = event.seq;
         addCard(`#${event.seq} ${event.type}`, JSON.stringify(event.data, null, 2), event.type === 'assistant/attempt' ? 'error' : '');
+        if (event.type === 'approval/asked') pollApprovals().catch(() => {});
         if (event.type === 'turn/end' || event.type === 'policy/set') refreshStatus().catch(() => {});
       });
       es.onerror = () => { $('status').textContent = `${activeSession} · reconnecting (after=${lastSeq})`; };

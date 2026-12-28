@@ -131,13 +131,12 @@ func (c *Client) SetMode(ctx context.Context, sessionID, preset string) error {
 	}, nil)
 }
 
-func (c *Client) RespondApproval(ctx context.Context, sessionID, approvalID, outcome string, saveRule bool, feedback string) error {
+func (c *Client) RespondApproval(ctx context.Context, sessionID, approvalID, decision string, savedRule *SavedRule) error {
 	body := map[string]any{
-		"outcome":  outcome,
-		"saveRule": saveRule,
+		"decision": decision,
 	}
-	if feedback != "" {
-		body["feedback"] = feedback
+	if savedRule != nil {
+		body["savedRule"] = savedRule
 	}
 	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/approvals/"+url.PathEscape(approvalID)+"/respond", body, nil)
 }

@@ -60,6 +60,15 @@ CREATE TABLE IF NOT EXISTS blob (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS blob_ref (
+  hash TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  PRIMARY KEY (hash, session_id, seq)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blob_ref_session ON blob_ref (session_id);
+
 CREATE TABLE IF NOT EXISTS snapshot (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,
@@ -455,6 +464,7 @@ export class EventStore {
       this.db.prepare('DELETE FROM snapshot WHERE session_id = ?').run(sessionId);
       this.db.prepare('DELETE FROM revert WHERE session_id = ?').run(sessionId);
       this.db.prepare('DELETE FROM job WHERE session_id = ?').run(sessionId);
+      this.db.prepare('DELETE FROM blob_ref WHERE session_id = ?').run(sessionId);
       this.db.prepare('DELETE FROM session WHERE id = ?').run(sessionId);
       this.db.exec(`
         CREATE TRIGGER IF NOT EXISTS event_no_delete
@@ -537,6 +547,27 @@ export class EventStore {
       input.surfaceOp === undefined ? null : JSON.stringify(input.surfaceOp),
       input.sourceEventSeqs === undefined ? null : JSON.stringify(input.sourceEventSeqs),
     );
+    const data = input.data as unknown as Record<string, unknown>;
+    const explicitRefs = new Set<string>();
+    const hex64 = /^[a-f0-9]{64}$/;
+    if (typeof data['resultRef'] === 'string' && hex64.test(data['resultRef'])) {
+      explicitRefs.add(data['resultRef']);
+    }
+    if (typeof data['outputBlob'] === 'string' && hex64.test(data['outputBlob'])) {
+      explicitRefs.add(data['outputBlob']);
+    }
+    const serialized = JSON.stringify(input.data);
+    for (const match of serialized.matchAll(/blob:([a-f0-9]{64})/g)) {
+      if (match[1]) explicitRefs.add(match[1]);
+    }
+    if (explicitRefs.size > 0) {
+      const insertRef = this.db.prepare(
+        'INSERT OR IGNORE INTO blob_ref (hash, session_id, seq) VALUES (?, ?, ?)',
+      );
+      for (const hash of explicitRefs) {
+        insertRef.run(hash, sessionId, seq);
+      }
+    }
     const base: Record<string, unknown> = { seq, time, type: input.type, data: input.data };
     if (input.ignorable === true) base.ignorable = true;
     if (input.surfaceOp !== undefined) {
@@ -1096,51 +1127,31 @@ export class EventStore {
     return Number(row.total);
   }
 
-  /** Collect all sha256 blob hashes referenced by events, unfinished effects, or jobs for one session. */
+  /** Collect explicit sha256 blob hashes indexed in `blob_ref` or `job.output_blob` for one session. */
   listReferencedBlobHashesForSession(sessionId: SessionId): Set<string> {
     const refs = new Set<string>();
-    const hexPattern = /[a-f0-9]{64}/g;
-    const eventRows = this.db
-      .prepare('SELECT payload_json FROM event WHERE session_id = ?')
-      .all(sessionId) as unknown as { payload_json: string }[];
-    for (const row of eventRows) {
-      const matches = row.payload_json.match(hexPattern);
-      if (matches) {
-        for (const h of matches) refs.add(h);
-      }
-    }
+    const refRows = this.db
+      .prepare('SELECT DISTINCT hash FROM blob_ref WHERE session_id = ?')
+      .all(sessionId) as unknown as { hash: string }[];
+    for (const row of refRows) refs.add(row.hash);
     const jobRows = this.db
-      .prepare('SELECT output_blob FROM job WHERE session_id = ? AND output_blob IS NOT NULL')
+      .prepare('SELECT DISTINCT output_blob FROM job WHERE session_id = ? AND output_blob IS NOT NULL')
       .all(sessionId) as unknown as { output_blob: string }[];
-    for (const row of jobRows) {
-      const matches = row.output_blob.match(hexPattern);
-      if (matches) {
-        for (const h of matches) refs.add(h);
-      }
-    }
+    for (const row of jobRows) refs.add(row.output_blob);
     return refs;
   }
 
-  /** Collect all sha256 blob hashes referenced across all sessions (used by GC, §8.3). */
+  /** Collect all explicit sha256 blob hashes referenced across all sessions (O(indexed refs), §8.3). */
   listReferencedBlobHashes(): Set<string> {
     const refs = new Set<string>();
-    const hexPattern = /[a-f0-9]{64}/g;
-    const eventRows = this.db.prepare('SELECT payload_json FROM event').all() as unknown as { payload_json: string }[];
-    for (const row of eventRows) {
-      const matches = row.payload_json.match(hexPattern);
-      if (matches) {
-        for (const h of matches) refs.add(h);
-      }
-    }
+    const refRows = this.db
+      .prepare('SELECT DISTINCT hash FROM blob_ref')
+      .all() as unknown as { hash: string }[];
+    for (const row of refRows) refs.add(row.hash);
     const jobRows = this.db
-      .prepare('SELECT output_blob FROM job WHERE output_blob IS NOT NULL')
+      .prepare('SELECT DISTINCT output_blob FROM job WHERE output_blob IS NOT NULL')
       .all() as unknown as { output_blob: string }[];
-    for (const row of jobRows) {
-      const matches = row.output_blob.match(hexPattern);
-      if (matches) {
-        for (const h of matches) refs.add(h);
-      }
-    }
+    for (const row of jobRows) refs.add(row.output_blob);
     return refs;
   }
 

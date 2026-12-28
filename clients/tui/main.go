@@ -75,6 +75,10 @@ func main() {
 				msgs <- KeyMsg{Key: "enter"}
 				continue
 			}
+			if line == "o" || line == "a" || line == "r" {
+				msgs <- KeyMsg{Key: line}
+				continue
+			}
 			for _, r := range line {
 				msgs <- KeyMsg{Key: string(r)}
 			}
@@ -91,19 +95,23 @@ func main() {
 			var actions []Action
 			model, actions = Update(model, msg)
 			for _, act := range actions {
+				var err error
 				switch act.Kind {
 				case "send-prompt":
-					_ = client.SendPrompt(ctx, sid, act.Text, act.Delivery)
+					err = client.SendPrompt(ctx, sid, act.Text, act.Delivery)
 				case "set-mode":
-					_ = client.SetMode(ctx, sid, act.Preset)
+					err = client.SetMode(ctx, sid, act.Preset)
 				case "approve":
-					_ = client.RespondApproval(ctx, sid, act.ApprovalID, act.Outcome, act.SaveRule, "")
+					err = client.RespondApproval(ctx, sid, act.ApprovalID, act.Decision, act.SavedRule)
 				case "undo":
-					_ = client.StageRevert(ctx, sid, act.TargetSeq)
+					err = client.StageRevert(ctx, sid, act.TargetSeq)
 				case "redo":
-					_ = client.CancelRevert(ctx, sid, act.TargetSeq)
+					err = client.CancelRevert(ctx, sid, act.TargetSeq)
 				case "quit":
 					return
+				}
+				if err != nil {
+					model.Notice = err.Error()
 				}
 			}
 			if pol, err := client.GetPolicy(ctx, sid); err == nil {

@@ -24,16 +24,26 @@ export interface RuyiPendingApproval {
 export class RuyiWebIdeClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly clientToken?: string;
 
-  constructor(baseUrl: string, fetchImpl: typeof fetch = fetch) {
+  constructor(baseUrl: string, options: typeof fetch | { fetchImpl?: typeof fetch; clientToken?: string } = fetch) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
-    this.fetchImpl = fetchImpl;
+    if (typeof options === 'function') {
+      this.fetchImpl = options;
+    } else {
+      this.fetchImpl = options.fetchImpl ?? fetch;
+      this.clientToken = options.clientToken;
+    }
+  }
+
+  private authHeaders(): Record<string, string> {
+    return this.clientToken ? { authorization: `Bearer ${this.clientToken}` } : {};
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
       ...init,
-      headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+      headers: { 'content-type': 'application/json', ...this.authHeaders(), ...(init?.headers ?? {}) },
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`Ruyi HTTP ${res.status} (${path}): ${text}`);
@@ -88,7 +98,7 @@ export class RuyiWebIdeClient {
   respondApproval(
     sessionId: string,
     approvalId: string,
-    body: { outcome: 'allowed-once' | 'rejected'; saveRule?: boolean; feedback?: string },
+    body: { decision: 'allow' | 'deny' | 'cancel'; savedRule?: { action: string; resource: string } },
   ): Promise<Record<string, unknown>> {
     return this.request(`/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(approvalId)}/respond`, {
       method: 'POST',
@@ -140,7 +150,7 @@ export class RuyiWebIdeClient {
     let lastSeq = options.afterSeq ?? -1;
     const res = await this.fetchImpl(
       `${this.baseUrl}/sessions/${encodeURIComponent(sessionId)}/stream?after=${lastSeq}`,
-      { signal: options.signal },
+      { signal: options.signal, headers: this.authHeaders() },
     );
     if (!res.ok || !res.body) throw new Error(`SSE subscribe failed: HTTP ${res.status}`);
     const reader = res.body.getReader();
