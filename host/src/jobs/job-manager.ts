@@ -221,9 +221,18 @@ export class JobManager {
     this.active.delete(job.jobId);
     if (job.killed) return;
     const output = Buffer.concat(job.chunks);
-    const blob = this.blobs.put(output, 'job-output');
-    this.store.insertBlob(blob.hash, blob.size, 'job-output', this.now());
+    let blob: { hash: string; size: number } | null = null;
+    let blobError: string | undefined;
+    try {
+      const saved = this.blobs.put(output, 'job-output');
+      this.store.insertBlob(saved.hash, saved.size, 'job-output', this.now());
+      blob = saved;
+    } catch (error) {
+      blobError = error instanceof Error ? error.message : String(error);
+    }
     const finalReason = reason ?? (job.timedOut ? 'timeout' : undefined);
+    const finalMessage =
+      errorMessage ?? (blobError !== undefined ? `output blob persist failed: ${blobError}` : undefined);
     try {
       this.store.append(job.sessionId, [
         {
@@ -232,20 +241,24 @@ export class JobManager {
             jobId: job.jobId as never,
             ...(exitCode !== null ? { exitCode } : {}),
             ...(signal !== null ? { signal: signal ?? undefined } : {}),
-            outputBlob: blob.hash,
+            ...(blob !== null ? { outputBlob: blob.hash } : {}),
             ...(finalReason !== undefined ? { reason: finalReason } : {}),
             ...(job.truncated ? { truncated: true } : {}),
-            ...(errorMessage !== undefined ? { message: errorMessage } : {}),
+            ...(finalMessage !== undefined ? { message: finalMessage } : {}),
           } as never,
         },
       ]);
-      this.store.finishJob(job.jobId, job.timedOut ? 'failed' : 'exited', this.now(), exitCode, blob.hash);
+      this.store.finishJob(job.jobId, job.timedOut ? 'failed' : 'exited', this.now(), exitCode, blob?.hash ?? null);
+      const outputSummary =
+        blob !== null
+          ? ` output blob sha256:${blob.hash} size=${blob.size}${job.truncated ? ' truncated' : ''}`
+          : ` output blob unavailable${blobError !== undefined ? ` (${blobError})` : ''}`;
       const summary =
         `[job ${job.jobId}] ${job.kind} ${job.timedOut ? 'timed out' : 'exited'}` +
         (exitCode !== null ? ` code=${exitCode}` : '') +
         (signal !== null ? ` signal=${signal}` : '') +
         (finalReason !== undefined ? ` reason=${finalReason}` : '') +
-        ` output blob sha256:${blob.hash} size=${blob.size}${job.truncated ? ' truncated' : ''}`;
+        outputSummary;
       this.store.admitInput(job.sessionId, {
         delivery: 'queue',
         kind: 'system',

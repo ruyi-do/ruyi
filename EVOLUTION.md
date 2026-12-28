@@ -8,21 +8,30 @@
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 121 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
+- Health: 0 typecheck errors, 21 protocol + 127 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.
 - Never attach Claude `Co-Authored-By` trailers (repo license is `MITNC-1.0`).
 - Child stdio processes (`McpClient`, `SessionManager`) must always attach `stdin.on('error')` and drain `stderr` to prevent `EPIPE` crashes or pipe-buffer deadlocks.
 - Compact control ranges must never mask `system/message` headers or emit empty `replace` ranges (§6.3).
+- Process-group kill targets must reject `pgid <= 1`, `process.pid`, and `process.ppid`; `JobManager.finalize` must never leave a job stuck `'running'` or emit a dangling `outputBlob` on blob/metadata errors.
 
 ## Open
-- (L1–L4 queue empty after 7 rounds; remaining architectural items recorded under Proposals)
+- (L1–L4 queue empty after 17 rounds; remaining architectural items recorded under Proposals)
 
 ## Done
-- `[EV-016]` `host/src/ehabi/fixtures.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS(2/2) | (pending commit)
+- `[EV-017]` `host/src/jobs/job-manager.ts`, `host/test/jobs.test.ts` | typecheck + full suite (21 protocol + 127 host + 7 invariants) PASS | (current commit)
+- `[EV-016]` `host/src/ehabi/fixtures.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS | `b528bab`
 - `[EV-015]` `host/src/jobs/job-manager.ts`, `host/test/jobs.test.ts` | typecheck + jobs PASS(5/5) | `2879611`
 - `[EV-014]` `host/src/session/controls.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + lifecycle-blob-controls PASS(6/6) | `83a3bc8`
+- `[EV-013]` `host/src/server/http-api.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS | `f590b7a`
+- `[EV-012]` `host/src/snapshot/shadow-git.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS | `e7d5e81`
+- `[EV-011]` `host/src/exec/capability.ts`, `host/test/review-fixes.test.ts` | typecheck + review-fixes PASS | `9dce05e`
+- `[EV-010]` `clients/web-ide/client.ts`, `host/test/m6-integration.test.ts` | typecheck + m6-integration PASS | `788bfdb`
+- `[EV-009]` `clients/cli/ruyi.ts`, `host/test/m6-integration.test.ts` | typecheck + m6-integration PASS | `aa055ed`
+- `[EV-008]` `host/src/extensions/registry.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS | `02deb07`
+- `[EV-007]` `host/src/blob/blob-store.ts`, `host/src/context/spill.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + 121 host + 21 protocol + 7 invariants PASS | `2ed7a55`
 - `[EV-006]` `host/src/obs/metrics.ts`, `host/test/obs.test.ts` | typecheck + obs PASS(4/4) | `6b1cd49`
 - `[EV-005]` `host/src/extensions/patch.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `dc4068d`
 - `[EV-004]` `host/src/extensions/attachments.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `d6cba59`

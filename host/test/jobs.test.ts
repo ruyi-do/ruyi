@@ -263,3 +263,105 @@ test('JobManager rejects unsafe pgid (<=1 or host pid/ppid) and non-finite timeo
   if (!badPgid.ok) assert.equal(badPgid.error.code, 'INVALID_PGID');
   store.close();
 });
+
+test('JobManager.finalize handles blob put failures without crashing or leaving jobs running', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { JobManager } = await import('../src/jobs/job-manager.ts');
+  const store = new EventStore(':memory:');
+  const sid = 'ses_job_blob_fail' as SessionId;
+  store.openSession(sid, ['/tmp']);
+  const failingBlobStore = {
+    put() {
+      throw new Error('ENOSPC: no space left on device');
+    },
+  } as any;
+  const manager = new JobManager({ store, blobStore: failingBlobStore });
+  const fakeChild = Object.assign(new EventEmitter(), {
+    pid: 999_991,
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+    kill: () => true,
+  }) as any;
+  const started = manager.startShellJob({
+    sessionId: sid,
+    kind: 'shell',
+    command: 'printf hello',
+    workdir: '/tmp',
+    child: fakeChild,
+    pgid: 999_991,
+    timeoutMs: 10_000,
+  });
+  assert.equal(started.ok, true);
+  if (!started.ok) return;
+
+  assert.doesNotThrow(() => {
+    fakeChild.emit('close', 0, null);
+  });
+
+  const row = store.getJob(started.jobId);
+  assert.equal(row?.status, 'exited');
+  assert.equal(row?.exitCode, 0);
+  assert.equal(row?.outputBlob, null);
+  assert.equal(manager.activeCount(sid), 0);
+
+  const events = store.readAll(sid);
+  const exited = events.find((event) => event.type === 'job/exited') as any;
+  assert.equal(exited?.data.jobId, started.jobId);
+  assert.equal(exited?.data.exitCode, 0);
+  assert.equal(exited?.data.outputBlob, undefined);
+  assert.match(exited?.data.message ?? '', /ENOSPC/);
+
+  const notice = events.find((event) => event.type === 'input/admitted') as any;
+  assert.equal(notice?.data.source?.kind, 'job-notice');
+  assert.match(notice?.data.content?.text ?? '', /output blob unavailable/);
+  store.close();
+});
+
+test('JobManager.finalize does not emit a dangling outputBlob when insertBlob fails', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { JobManager } = await import('../src/jobs/job-manager.ts');
+  const store = new EventStore(':memory:');
+  const sid = 'ses_job_meta_fail' as SessionId;
+  store.openSession(sid, ['/tmp']);
+  const origInsertBlob = store.insertBlob.bind(store);
+  store.insertBlob = (() => {
+    throw new Error('SQLITE_FULL');
+  }) as typeof origInsertBlob;
+  const fakeBlobStore = {
+    put() {
+      return { hash: 'a'.repeat(64), size: 5 };
+    },
+  } as any;
+  const manager = new JobManager({ store, blobStore: fakeBlobStore });
+  const fakeChild = Object.assign(new EventEmitter(), {
+    pid: 999_992,
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+    kill: () => true,
+  }) as any;
+  const started = manager.startShellJob({
+    sessionId: sid,
+    kind: 'shell',
+    command: 'printf hello',
+    workdir: '/tmp',
+    child: fakeChild,
+    pgid: 999_992,
+    timeoutMs: 10_000,
+  });
+  assert.equal(started.ok, true);
+  if (!started.ok) return;
+
+  assert.doesNotThrow(() => {
+    fakeChild.emit('close', 0, null);
+  });
+
+  const row = store.getJob(started.jobId);
+  assert.equal(row?.status, 'exited');
+  assert.equal(row?.exitCode, 0);
+  assert.equal(row?.outputBlob, null);
+
+  const exited = store.readAll(sid).find((event) => event.type === 'job/exited') as any;
+  assert.equal(exited?.data.outputBlob, undefined);
+  assert.match(exited?.data.message ?? '', /SQLITE_FULL/);
+  store.close();
+});
