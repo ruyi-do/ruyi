@@ -1,4 +1,4 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { resolveWorkspacePath, sha256Text } from '../exec/workspace.ts';
@@ -36,7 +36,8 @@ export function parseUnifiedPatch(patchText: string): ParsedFilePatch[] {
       continue;
     }
     if (line.startsWith('+++ ')) {
-      const rawPath = line.slice(4).trim().replace(/^b\//, '');
+      const withoutTimestamp = line.slice(4).split('\t')[0] ?? '';
+      const rawPath = withoutTimestamp.trim().replace(/^b\//, '');
       if (rawPath.length === 0 || rawPath === '/dev/null') {
         throw new Error('patch file deletions or empty paths are not supported');
       }
@@ -75,7 +76,13 @@ function applyHunks(original: string, hunks: PatchHunk[]): string {
   const lines = original.replace(/\r\n/g, '\n').split('\n');
   let offset = 0;
   for (const hunk of hunks) {
-    const startIdx = Math.max(0, hunk.oldStart - 1 + offset);
+    if (!Number.isInteger(hunk.oldStart) || hunk.oldStart < 1) {
+      throw new Error(`invalid hunk start line: ${hunk.oldStart}`);
+    }
+    const startIdx = hunk.oldStart - 1 + offset;
+    if (startIdx < 0 || startIdx + hunk.oldLines.length > lines.length) {
+      throw new Error(`hunk range out of bounds at line ${startIdx + 1}`);
+    }
     for (let i = 0; i < hunk.oldLines.length; i += 1) {
       if (lines[startIdx + i] !== hunk.oldLines[i]) {
         throw new Error(
@@ -114,13 +121,21 @@ export async function applyWorkspacePatch(
   }
 
   // Validate and prepare all targets before writing any file (all-or-nothing check).
-  const prepared: Array<{ absPath: string; beforeHash: string; afterHash: string; nextText: string; hunks: number }> = [];
+  const seenTargets = new Set<string>();
+  const prepared: Array<{ absPath: string; mode: number; beforeHash: string; afterHash: string; nextText: string; hunks: number }> = [];
   for (const file of parsed) {
     const resolved = await resolveWorkspacePath(workspaceRoots, file.path, { allowMissing: false });
     if (!resolved.ok) {
       return { ok: false, error: resolved.error };
     }
-    const original = await readFile(resolved.path, 'utf8');
+    if (seenTargets.has(resolved.path)) {
+      return {
+        ok: false,
+        error: { code: 'INVALID_PATCH', message: `duplicate patch target: ${file.path}` },
+      };
+    }
+    seenTargets.add(resolved.path);
+    const [original, fileStat] = await Promise.all([readFile(resolved.path, 'utf8'), stat(resolved.path)]);
     let nextText: string;
     try {
       nextText = applyHunks(original, file.hunks);
@@ -129,6 +144,7 @@ export async function applyWorkspacePatch(
     }
     prepared.push({
       absPath: resolved.path,
+      mode: fileStat.mode & 0o777,
       beforeHash: sha256Text(original),
       afterHash: sha256Text(nextText),
       nextText,
@@ -139,8 +155,13 @@ export async function applyWorkspacePatch(
   const results: Array<{ path: string; beforeHash: string; afterHash: string; hunks: number }> = [];
   for (const item of prepared) {
     const tmp = join(dirname(item.absPath), `.ruyi-patch-${randomUUID()}.tmp`);
-    await writeFile(tmp, item.nextText, 'utf8');
-    await rename(tmp, item.absPath);
+    try {
+      await writeFile(tmp, item.nextText, { encoding: 'utf8', mode: item.mode });
+      await rename(tmp, item.absPath);
+    } catch (error) {
+      await unlink(tmp).catch(() => undefined);
+      throw error;
+    }
     results.push({
       path: item.absPath,
       beforeHash: item.beforeHash,

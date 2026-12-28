@@ -77,6 +77,29 @@ test('applyWorkspacePatch gates capability, applies atomically, and rejects esca
     );
     assert.equal(escape.ok, false);
     assert.equal(escape.error?.code, 'PATH_DENIED');
+
+    // Reject duplicate file entries (which would silently overwrite the first hunk)
+    const dupPatch = [
+      '--- a/hello.txt',
+      '+++ b/hello.txt',
+      '@@ -1,1 +1,1 @@',
+      '-line1',
+      '+L1',
+      '--- a/hello.txt',
+      '+++ b/hello.txt',
+      '@@ -3,1 +3,1 @@',
+      '-line3',
+      '+L3',
+    ].join('\n');
+    const dupRes = await applyWorkspacePatch([dir], dupPatch, { patchEnabled: true });
+    assert.equal(dupRes.ok, false);
+    assert.equal(dupRes.error?.code, 'INVALID_PATCH');
+
+    // Strip standard unified diff timestamp suffix after tab
+    const tsPatch = ['--- a/hello.txt\t2026-01-01', '+++ b/hello.txt\t2026-01-01', '@@ -1,1 +1,1 @@', '-line1', '+L1'].join('\n');
+    const tsRes = await applyWorkspacePatch([dir], tsPatch, { patchEnabled: true });
+    assert.equal(tsRes.ok, true);
+    assert.equal(readFileSync(join(dir, 'hello.txt'), 'utf8'), 'L1\nLINE2\nline3\n');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
