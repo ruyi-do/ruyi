@@ -8,7 +8,7 @@
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 119 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
+- Health: 0 typecheck errors, 21 protocol + 121 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.
@@ -17,10 +17,11 @@
 - Compact control ranges must never mask `system/message` headers or emit empty `replace` ranges (§6.3).
 
 ## Open
-- `[EV-007] [L2]` `host/src/blob/blob-store.ts` (`put`) & `host/src/context/spill.ts` (`readBlobRange`) | Temp file leak if `renameSync` fails; `readBlobRange` delegates invalid hash check implicitly | Unlink temp file on failure and validate 64-hex hash explicitly | 中
+- (L1–L4 queue empty after 7 rounds; remaining architectural items recorded under Proposals)
 
 ## Done
-- `[EV-006]` `host/src/obs/metrics.ts`, `host/test/obs.test.ts` | typecheck + obs PASS(4/4) | (pending commit)
+- `[EV-007]` `host/src/blob/blob-store.ts`, `host/src/context/spill.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + 121 host + 21 protocol + 7 invariants PASS | (pending commit)
+- `[EV-006]` `host/src/obs/metrics.ts`, `host/test/obs.test.ts` | typecheck + obs PASS(4/4) | `6b1cd49`
 - `[EV-005]` `host/src/extensions/patch.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `dc4068d`
 - `[EV-004]` `host/src/extensions/attachments.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `d6cba59`
 - `[EV-003]` `host/src/session/controls.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + lifecycle-blob-controls PASS(5/5) | `650ba66`

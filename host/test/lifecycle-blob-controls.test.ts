@@ -9,6 +9,7 @@ import { EventStore } from '../src/session/event-store.ts';
 import { recoverSession } from '../src/session/recovery.ts';
 import { HostHttpServer } from '../src/server/http-api.ts';
 import { ShadowGitSnapshots } from '../src/snapshot/shadow-git.ts';
+import { readBlobRange } from '../src/context/spill.ts';
 
 test('session archive, export (JSON/JSONL with blob manifest), delete, and trigger restoration', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ruyi-life-'));
@@ -291,5 +292,17 @@ test('compact control rejects empty surface ranges and ranges containing system/
   } finally {
     await http.close();
     store.close();
+  }
+});
+
+test('readBlobRange rejects malformed hashes explicitly', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-blob-val-'));
+  try {
+    const blobs = new BlobStore({ rootDir: dir });
+    const res = readBlobRange(blobs, '../etc/passwd');
+    assert.equal(res.ok, false);
+    if (!res.ok) assert.match(res.error, /invalid blob hash/i);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

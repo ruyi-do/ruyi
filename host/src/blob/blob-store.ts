@@ -87,8 +87,17 @@ export class BlobStore {
     const target = this.pathFor(hash);
     if (!existsSync(target)) {
       const temp = `${target}.tmp-${randomUUID()}`;
-      writeFileSync(temp, buffer);
-      renameSync(temp, target);
+      try {
+        writeFileSync(temp, buffer);
+        renameSync(temp, target);
+      } catch (error) {
+        try {
+          if (existsSync(temp)) unlinkSync(temp);
+        } catch {
+          // ignore cleanup error after primary failure
+        }
+        throw error;
+      }
     }
     return { hash, size: buffer.length, kind, path: target };
   }

@@ -64,6 +64,8 @@ export function maybeSpillOutput(
   };
 }
 
+const SHA256_HEX = /^[a-f0-9]{64}$/;
+
 /**
  * Read a bounded line range from a spilled blob by exact sha256 hash (§6.2).
  */
@@ -74,6 +76,9 @@ export function readBlobRange(
   limit = 200,
 ): { ok: true; content: string; totalLines: number; startLine: number; endLine: number } | { ok: false; error: string } {
   const cleanHash = hash.startsWith('blob:') ? hash.slice(5) : hash;
+  if (!SHA256_HEX.test(cleanHash)) {
+    return { ok: false, error: `invalid blob hash: ${cleanHash}` };
+  }
   if (!blobStore.has(cleanHash)) {
     return { ok: false, error: `blob not found: ${cleanHash}` };
   }
