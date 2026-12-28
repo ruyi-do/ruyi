@@ -456,7 +456,9 @@ export class ShadowGitSnapshots {
     sessionId: SessionId,
     options: { retainSteps?: number } = {},
   ): { scanned: number; keptRecent: number; keptRevertRef: number; deleted: string[] } {
-    const retainSteps = Math.max(1, Math.floor(options.retainSteps ?? 20));
+    const rawRetain = options.retainSteps;
+    const retainSteps =
+      rawRetain !== undefined && Number.isFinite(rawRetain) ? Math.max(1, Math.floor(rawRetain)) : 20;
     const snapshots = this.store.listSnapshots(sessionId);
     const revertRefs = new Set(this.store.listReverts(sessionId).map((r) => r.snapshotId));
 

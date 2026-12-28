@@ -74,6 +74,10 @@ test('HTTP snapshot GC, job list/kill, and fixture export/import endpoints work 
     assert.equal(impRes.ok, true);
     assert.equal(impRes.imported.effects, 1);
     assert.equal(impRes.imported.clock, 1);
+
+    // NaN / non-finite retainSteps must fall back safely instead of wiping all snapshots
+    const nanGc = snapshots.collectGarbage(sid, { retainSteps: Number.NaN });
+    assert.deepEqual(nanGc.deleted, []);
   } finally {
     await http.close();
     store.close();

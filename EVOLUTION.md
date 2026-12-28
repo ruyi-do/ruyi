@@ -20,9 +20,9 @@
 - (L1–L4 queue empty after 7 rounds; remaining architectural items recorded under Proposals)
 
 ## Done
-- `[EV-011]` `host/src/exec/capability.ts`, `host/test/review-fixes.test.ts` | typecheck + review-fixes PASS(4/4) | (pending commit)
+- `[EV-012]` `host/src/snapshot/shadow-git.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS(2/2) | (pending commit)
+- `[EV-011]` `host/src/exec/capability.ts`, `host/test/review-fixes.test.ts` | typecheck + review-fixes PASS(4/4) | `9dce05e`
 - `[EV-010]` `clients/web-ide/client.ts`, `host/test/m6-integration.test.ts` | typecheck + m6-integration PASS(3/3) | `788bfdb`
-- `[EV-009]` `clients/cli/ruyi.ts`, `host/test/m6-integration.test.ts` | typecheck + m6-integration PASS(2/2) | `aa055ed`
 - `[EV-006]` `host/src/obs/metrics.ts`, `host/test/obs.test.ts` | typecheck + obs PASS(4/4) | `6b1cd49`
 - `[EV-005]` `host/src/extensions/patch.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `dc4068d`
 - `[EV-004]` `host/src/extensions/attachments.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `d6cba59`
