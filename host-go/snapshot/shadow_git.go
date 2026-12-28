@@ -1,0 +1,273 @@
+package snapshot
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+const DefaultMaxFileBytes int64 = 5 * 1024 * 1024
+
+var ErrPathDenied = errors.New("PATH_DENIED")
+
+type ShadowGit struct {
+	RootDir      string
+	MaxFileBytes int64
+	GitBinary    string
+}
+
+func New(rootDir string) *ShadowGit {
+	return &ShadowGit{
+		RootDir:      rootDir,
+		MaxFileBytes: DefaultMaxFileBytes,
+		GitBinary:    "git",
+	}
+}
+
+func safeRelPath(raw string) (string, bool) {
+	if raw == "" || strings.ContainsRune(raw, 0) || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, `\`) {
+		return "", false
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(parts) == 0 {
+		return "", false
+	}
+	for _, p := range parts {
+		if p == ".." || p == "" || p == ".git" {
+			return "", false
+		}
+	}
+	return strings.Join(parts, "/"), true
+}
+
+func (s *ShadowGit) repoDir(sessionID, worktree string) string {
+	sum := sha256.Sum256([]byte(sessionID + "\x00" + worktree))
+	return filepath.Join(s.RootDir, hex.EncodeToString(sum[:])[:32])
+}
+
+func (s *ShadowGit) gitCmd(repoDir, worktree string, args []string, stdin []byte, withIndex bool) ([]byte, error) {
+	cmd := exec.Command(s.GitBinary, append([]string{"--git-dir", repoDir}, args...)...)
+	cmd.Dir = worktree
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_DIR=" + repoDir,
+		"GIT_AUTHOR_NAME=ruyi",
+		"GIT_AUTHOR_EMAIL=ruyi@localhost",
+		"GIT_COMMITTER_NAME=ruyi",
+		"GIT_COMMITTER_EMAIL=ruyi@localhost",
+	}
+	if withIndex {
+		env = append(env, "GIT_WORK_TREE="+worktree, "GIT_INDEX_FILE="+filepath.Join(repoDir, "index"))
+	}
+	cmd.Env = env
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return stdout.Bytes(), fmt.Errorf("git %s failed: %s", args[0], strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+// CreateSnapshot updates the persistent shadow index and commits refs/ruyi/shadow.
+func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return "", err
+	}
+	repoDir := s.repoDir(sessionID, realRoot)
+	if _, err := os.Stat(filepath.Join(repoDir, "HEAD")); os.IsNotExist(err) {
+		if err := os.MkdirAll(repoDir, 0o700); err != nil {
+			return "", err
+		}
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"init", "--bare", repoDir}, nil, false); err != nil {
+			return "", err
+		}
+	}
+	indexFile := filepath.Join(repoDir, "index")
+	_, idxErr := os.Stat(indexFile)
+	isNew := os.IsNotExist(idxErr)
+	if isNew {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"read-tree", "--empty"}, nil, true); err != nil {
+			return "", err
+		}
+	}
+	listed, err := s.gitCmd(repoDir, realRoot, []string{"ls-files", "--modified", "--deleted", "--others", "--exclude-standard", "-z"}, nil, true)
+	if err != nil {
+		return "", err
+	}
+	var toAdd, toRemove []string
+	seen := map[string]bool{}
+	for _, raw := range strings.Split(string(listed), "\x00") {
+		if raw == "" || seen[raw] {
+			continue
+		}
+		seen[raw] = true
+		safe, ok := safeRelPath(raw)
+		if !ok {
+			continue
+		}
+		full := filepath.Join(realRoot, safe)
+		info, lErr := os.Lstat(full)
+		if lErr != nil || info.IsDir() || (info.Mode()&os.ModeSymlink == 0 && info.Size() > s.MaxFileBytes) {
+			if !isNew {
+				toRemove = append(toRemove, safe)
+			}
+			continue
+		}
+		toAdd = append(toAdd, safe)
+	}
+	if len(toRemove) > 0 {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"update-index", "--force-remove", "-z", "--stdin"}, []byte(strings.Join(toRemove, "\x00")+"\x00"), true); err != nil {
+			return "", err
+		}
+	}
+	if len(toAdd) > 0 {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"}, []byte(strings.Join(toAdd, "\x00")+"\x00"), true); err != nil {
+			return "", err
+		}
+	}
+	parentBytes, parentErr := s.gitCmd(repoDir, realRoot, []string{"rev-parse", "--verify", "-q", "refs/ruyi/shadow"}, nil, false)
+	parent := ""
+	if parentErr == nil {
+		parent = strings.TrimSpace(string(parentBytes))
+	}
+	if !isNew && len(toAdd) == 0 && len(toRemove) == 0 && parent != "" {
+		return parent, nil
+	}
+	treeBytes, err := s.gitCmd(repoDir, realRoot, []string{"write-tree"}, nil, true)
+	if err != nil {
+		return "", err
+	}
+	tree := strings.TrimSpace(string(treeBytes))
+	args := []string{"commit-tree", tree}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	args = append(args, "-m", label)
+	oidBytes, err := s.gitCmd(repoDir, realRoot, args, nil, false)
+	if err != nil {
+		return "", err
+	}
+	oid := strings.TrimSpace(string(oidBytes))
+	updArgs := []string{"update-ref", "refs/ruyi/shadow", oid}
+	if parent != "" {
+		updArgs = append(updArgs, parent)
+	}
+	if _, err := s.gitCmd(repoDir, realRoot, updArgs, nil, false); err != nil {
+		return "", err
+	}
+	return oid, nil
+}
+
+// RestorePaths restores only requested paths safely (dangling symlink delete,
+// ancestor realpath check before MkdirAll, dir replacement).
+func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []string) (restored, deleted []string, err error) {
+	realRoot, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return nil, nil, err
+	}
+	repoDir := s.repoDir(sessionID, realRoot)
+	prefix := realRoot + string(filepath.Separator)
+	for _, raw := range paths {
+		rel, ok := safeRelPath(raw)
+		if !ok {
+			return restored, deleted, fmt.Errorf("%w: %s", ErrPathDenied, raw)
+		}
+		target := filepath.Join(realRoot, rel)
+		lsOut, err := s.gitCmd(repoDir, realRoot, []string{"ls-tree", "-z", repoOid, "--", rel}, nil, false)
+		if err != nil {
+			return restored, deleted, err
+		}
+		var blobOid, mode string
+		for _, entry := range strings.Split(string(lsOut), "\x00") {
+			if entry == "" {
+				continue
+			}
+			tab := strings.IndexByte(entry, '\t')
+			if tab < 0 || entry[tab+1:] != rel {
+				continue
+			}
+			fields := strings.Split(entry[:tab], " ")
+			if len(fields) == 3 && fields[1] == "blob" {
+				mode = fields[0]
+				blobOid = fields[2]
+				break
+			}
+		}
+		if blobOid == "" {
+			if info, lErr := os.Lstat(target); lErr == nil {
+				if info.IsDir() {
+					_ = os.RemoveAll(target)
+				} else {
+					_ = os.Remove(target)
+				}
+				deleted = append(deleted, rel)
+			}
+			continue
+		}
+		// Check nearest existing ancestor BEFORE MkdirAll so symlink escape cannot mkdir outside root.
+		ancestor := filepath.Dir(target)
+		for ancestor != realRoot {
+			if _, statErr := os.Stat(ancestor); statErr == nil {
+				break
+			}
+			parent := filepath.Dir(ancestor)
+			if parent == ancestor {
+				break
+			}
+			ancestor = parent
+		}
+		ancReal, aErr := filepath.EvalSymlinks(ancestor)
+		if aErr != nil || (ancReal != realRoot && !strings.HasPrefix(ancReal, prefix)) {
+			return restored, deleted, fmt.Errorf("%w: restore escapes workspace: %s", ErrPathDenied, rel)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return restored, deleted, err
+		}
+		blobData, err := s.gitCmd(repoDir, realRoot, []string{"cat-file", "blob", blobOid}, nil, false)
+		if err != nil {
+			return restored, deleted, err
+		}
+		if info, lErr := os.Lstat(target); lErr == nil {
+			if info.IsDir() {
+				_ = os.RemoveAll(target)
+			} else {
+				_ = os.Remove(target)
+			}
+		}
+		if mode == "120000" {
+			if err := os.Symlink(string(blobData), target); err != nil {
+				return restored, deleted, err
+			}
+		} else {
+			perm := os.FileMode(0o644)
+			if mode == "100755" {
+				perm = 0o755
+			}
+			tmp := target + ".ruyi-restore-tmp"
+			if err := os.WriteFile(tmp, blobData, perm); err != nil {
+				return restored, deleted, err
+			}
+			if err := os.Rename(tmp, target); err != nil {
+				_ = os.Remove(tmp)
+				return restored, deleted, err
+			}
+		}
+		restored = append(restored, rel)
+	}
+	return restored, deleted, nil
+}

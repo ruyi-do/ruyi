@@ -1,0 +1,160 @@
+package blob
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+)
+
+const (
+	DefaultGracePeriodMs     int64 = 7 * 24 * 60 * 60 * 1000
+	DefaultSessionQuotaBytes int64 = 1024 * 1024 * 1024
+	DefaultTotalQuotaBytes   int64 = 10 * 1024 * 1024 * 1024
+)
+
+var sha256HexRe = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+// ErrQuotaExceeded is returned when a blob exceeds the configured session quota.
+var ErrQuotaExceeded = errors.New("BLOB_QUOTA_EXCEEDED")
+
+// Record describes a stored content-addressed blob.
+type Record struct {
+	Hash         string `json:"hash"`
+	Size         int64  `json:"size"`
+	Kind         string `json:"kind"`
+	Path         string `json:"path"`
+	Deduplicated bool   `json:"deduplicated"`
+}
+
+// Store is a local content-addressed blob store (<rootDir>/<sha256>).
+type Store struct {
+	RootDir           string
+	SessionQuotaBytes int64
+	TotalQuotaBytes   int64
+}
+
+// New creates a Store rooted at rootDir.
+func New(rootDir string) *Store {
+	return &Store{
+		RootDir:           rootDir,
+		SessionQuotaBytes: DefaultSessionQuotaBytes,
+		TotalQuotaBytes:   DefaultTotalQuotaBytes,
+	}
+}
+
+func IsValidHash(hash string) bool {
+	return sha256HexRe.MatchString(hash)
+}
+
+func SHA256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Store) PathFor(hash string) string {
+	return filepath.Join(s.RootDir, hash)
+}
+
+func (s *Store) Has(hash string) bool {
+	if !IsValidHash(hash) {
+		return false
+	}
+	_, err := os.Stat(s.PathFor(hash))
+	return err == nil
+}
+
+// Put writes data atomically by SHA-256 hash, enforcing SessionQuotaBytes for new blobs.
+func (s *Store) Put(data []byte, kind string) (Record, error) {
+	if kind == "" {
+		kind = "blob"
+	}
+	hash := SHA256Hex(data)
+	target := s.PathFor(hash)
+	_, statErr := os.Stat(target)
+	alreadyExists := statErr == nil
+	if !alreadyExists && s.SessionQuotaBytes > 0 && int64(len(data)) > s.SessionQuotaBytes {
+		return Record{}, fmt.Errorf("%w: blob size %d exceeds session quota %d", ErrQuotaExceeded, len(data), s.SessionQuotaBytes)
+	}
+	if err := os.MkdirAll(s.RootDir, 0o700); err != nil {
+		return Record{}, err
+	}
+	if !alreadyExists {
+		var rnd [8]byte
+		_, _ = rand.Read(rnd[:])
+		tmp := fmt.Sprintf("%s.tmp-%s", target, hex.EncodeToString(rnd[:]))
+		if err := os.WriteFile(tmp, data, 0o600); err != nil {
+			return Record{}, err
+		}
+		if err := os.Rename(tmp, target); err != nil {
+			_ = os.Remove(tmp)
+			return Record{}, err
+		}
+	}
+	return Record{
+		Hash:         hash,
+		Size:         int64(len(data)),
+		Kind:         kind,
+		Path:         target,
+		Deduplicated: alreadyExists,
+	}, nil
+}
+
+func (s *Store) Get(hash string) ([]byte, error) {
+	if !IsValidHash(hash) {
+		return nil, fmt.Errorf("invalid blob hash: %s", hash)
+	}
+	return os.ReadFile(s.PathFor(hash))
+}
+
+func (s *Store) Delete(hash string) (bool, error) {
+	if !IsValidHash(hash) {
+		return false, nil
+	}
+	err := os.Remove(s.PathFor(hash))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) ListFiles() ([]string, error) {
+	entries, err := os.ReadDir(s.RootDir)
+	if os.IsNotExist(err) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, entry := range entries {
+		if !entry.IsDir() && IsValidHash(entry.Name()) {
+			out = append(out, entry.Name())
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (s *Store) TotalBytes() (int64, error) {
+	files, err := s.ListFiles()
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, hash := range files {
+		info, err := os.Stat(s.PathFor(hash))
+		if err == nil {
+			total += info.Size()
+		}
+	}
+	return total, nil
+}

@@ -1,14 +1,14 @@
 # EVOLUTION.md
 
 ## Baseline
-- Tech stack: TypeScript (Node 24 type-stripping, pnpm 12), Blood 0.0.25 (`kernel/`), Go 1.27.5 (`clients/tui/`)
+- Tech stack: Go 1.24 stdlib (`clients/tui/` unified CLI+TUI, `host-go/` non-SQLite host packages), Blood 0.0.25 (`kernel/`), TypeScript / Node 24 (`host/` SQLite + EHABI reference host, `protocol/`, `clients/web-ide/`)
 - Protected uncommitted files at cold start: none (working tree clean at `404711b`)
 - Check chain (fast -> slow):
   1. `pnpm typecheck`
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 152 host + 7 invariant + 15 Go CLI/TUI + 40 Blood tests passing, 10/10 kernel integration suites (incl. 8/8 T8/T16/steer/question/patch/MCP/LSP scenarios) passing, 24/24 eval oracles passing.
+- Health: 0 typecheck errors, 21 protocol + 152 host + 7 invariant + 15 Go CLI/TUI + 11 Go host packages (`-race`) + 40 Blood tests passing, 10/10 kernel integration suites (incl. 8/8 T8/T16/steer/question/patch/MCP/LSP scenarios) passing, 24/24 eval oracles passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.

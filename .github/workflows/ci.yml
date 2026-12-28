@@ -74,7 +74,43 @@ jobs:
         working-directory: clients/tui
         run: |
           go test -v ./...
-          go build -o ../../.probe-out/ruyi_tui .
+          go vet ./...
+          go build -o ../../.probe-out/ruyi .
+
+  go-host:
+    name: Go Host (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.24'
+          cache-dependency-path: host-go/go.mod
+
+      - name: Install Linux sandbox dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Test, vet, and cross-compile Go Host
+        working-directory: host-go
+        run: |
+          go test -v -race ./...
+          go vet ./...
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o /tmp/ruyi-host-darwin-arm64 ./cmd/ruyi-host
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/ruyi-host-linux-amd64 ./cmd/ruyi-host
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /tmp/ruyi-host-linux-arm64 ./cmd/ruyi-host
 
   kernel:
     name: Blood kernel & integration (${{ matrix.label }})
