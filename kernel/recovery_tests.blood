@@ -1,0 +1,58 @@
+namespace ruyi_kernel
+
+test "recovery_status_name matches TS RecoveryOutcome wire strings" {
+    assert recovery_status_name(RecoveryStatus.Ok) == "ok"
+    assert recovery_status_name(RecoveryStatus.NotApplied) == "not_applied"
+    assert recovery_status_name(RecoveryStatus.Unknown) == "unknown"
+    assert recovery_status_name(RecoveryStatus.Cancelled) == "cancelled"
+}
+
+test "reconcile_fs_write covers all hash comparison states" {
+    let ok = reconcile_fs_write(FsWriteMatch.AllAfter)
+    assert ok.status == RecoveryStatus.Ok
+
+    let before = reconcile_fs_write(FsWriteMatch.AllBefore)
+    assert before.status == RecoveryStatus.NotApplied
+
+    let missing = reconcile_fs_write(FsWriteMatch.NoHashes)
+    assert missing.status == RecoveryStatus.Unknown
+    assert missing.reason == "FsWrite intent has no recovery.files hashes"
+
+    let conflict = reconcile_fs_write(FsWriteMatch.Conflict)
+    assert conflict.status == RecoveryStatus.Unknown
+    assert conflict.reason == "FsWrite content matches neither hash on some files"
+}
+
+test "reconcile_effect handles every closed EffectKind variant exhaustively" {
+    assert !should_re_dispatch_effect(EffectKind.FsWrite)
+    assert !should_re_dispatch_effect(EffectKind.ShellExec)
+    assert !should_re_dispatch_effect(EffectKind.LLMCall)
+
+    let snap_ok = reconcile_effect(EffectKind.Snapshot, FsWriteMatch.NoHashes, true)
+    assert snap_ok.status == RecoveryStatus.Ok
+    let snap_miss = reconcile_effect(EffectKind.Snapshot, FsWriteMatch.NoHashes, false)
+    assert snap_miss.status == RecoveryStatus.Unknown
+
+    let perm = reconcile_effect(EffectKind.AskPermission, FsWriteMatch.NoHashes, false)
+    assert perm.status == RecoveryStatus.Cancelled
+    let ask = reconcile_effect(EffectKind.AskUser, FsWriteMatch.NoHashes, false)
+    assert ask.status == RecoveryStatus.Cancelled
+
+    let shell = reconcile_effect(EffectKind.ShellExec, FsWriteMatch.NoHashes, false)
+    assert shell.status == RecoveryStatus.Unknown
+    let llm = reconcile_effect(EffectKind.LLMCall, FsWriteMatch.NoHashes, false)
+    assert llm.status == RecoveryStatus.Unknown
+    assert llm.reason == "LLMCall may have been billed"
+    let read = reconcile_effect(EffectKind.FsRead, FsWriteMatch.NoHashes, false)
+    assert read.status == RecoveryStatus.Unknown
+    let net = reconcile_effect(EffectKind.NetFetch, FsWriteMatch.NoHashes, false)
+    assert net.status == RecoveryStatus.Unknown
+    let lsp = reconcile_effect(EffectKind.LspQuery, FsWriteMatch.NoHashes, false)
+    assert lsp.status == RecoveryStatus.Unknown
+    let clk = reconcile_effect(EffectKind.ClockNow, FsWriteMatch.NoHashes, false)
+    assert clk.status == RecoveryStatus.Unknown
+    let rnd = reconcile_effect(EffectKind.Random, FsWriteMatch.NoHashes, false)
+    assert rnd.status == RecoveryStatus.Unknown
+    let blob = reconcile_effect(EffectKind.Blob, FsWriteMatch.NoHashes, false)
+    assert blob.status == RecoveryStatus.Unknown
+}

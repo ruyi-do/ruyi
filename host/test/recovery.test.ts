@@ -280,3 +280,55 @@ test('EhabiServer.initialize runs recovery once on a reopened SQLite log', async
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('TS recoverSession matches kernel/recovery.blood exhaustive EffectKind matrix', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const bloodSrc = readFileSync(join(import.meta.dirname, '../../kernel/recovery.blood'), 'utf8');
+
+  const expected: Array<{ kind: string; status: string; reasonPrefix: string }> = [
+    { kind: 'LLMCall', status: 'unknown', reasonPrefix: 'LLMCall may have been billed' },
+    { kind: 'FsRead', status: 'unknown', reasonPrefix: 'FsRead outcome is unknown' },
+    { kind: 'FsWrite', status: 'unknown', reasonPrefix: 'FsWrite intent has no recovery.files hashes' },
+    { kind: 'ShellExec', status: 'unknown', reasonPrefix: 'ShellExec may have executed' },
+    { kind: 'NetFetch', status: 'unknown', reasonPrefix: 'NetFetch may have reached the external service' },
+    { kind: 'LspQuery', status: 'unknown', reasonPrefix: 'LspQuery outcome is unknown' },
+    { kind: 'Snapshot', status: 'unknown', reasonPrefix: 'Snapshot intent has no matching snapshot/created event' },
+    { kind: 'AskPermission', status: 'cancelled', reasonPrefix: '' },
+    { kind: 'AskUser', status: 'cancelled', reasonPrefix: '' },
+    { kind: 'Blob', status: 'unknown', reasonPrefix: 'Blob outcome is unknown' },
+    { kind: 'ClockNow', status: 'unknown', reasonPrefix: 'ClockNow outcome is unknown' },
+    { kind: 'Random', status: 'unknown', reasonPrefix: 'Random outcome is unknown' },
+  ];
+
+  const store = new EventStore(':memory:');
+  const sessionId = 'ses_parity' as SessionId;
+  store.openSession(sessionId, ['/tmp']);
+  store.append(sessionId, [
+    { type: 'turn/start', data: { turn: 1 } },
+    ...expected.map((item, idx) => ({
+      type: 'effect/intent' as const,
+      data: {
+        effectId: `eff_p_${idx}`,
+        callId: `call_p_${idx}`,
+        kind: item.kind,
+        op: 'op',
+        idempotencyKey: `idem_p_${idx}`,
+      } as never,
+    })),
+  ]);
+
+  const report = recoverSession(store, sessionId, { skipJobKill: true });
+  const byKind = new Map(report.outcomes.map((o) => [o.kind, o]));
+  for (const item of expected) {
+    assert.ok(bloodSrc.includes(`EffectKind.${item.kind} =>`), `kernel/recovery.blood missing ${item.kind}`);
+    const outcome = byKind.get(item.kind);
+    assert.ok(outcome, `missing TS outcome for ${item.kind}`);
+    assert.equal(outcome.status, item.status, `status mismatch for ${item.kind}`);
+    if (item.reasonPrefix.length > 0) {
+      assert.ok((outcome.reason ?? '').startsWith(item.reasonPrefix), `reason mismatch for ${item.kind}: ${outcome.reason}`);
+      assert.ok(bloodSrc.includes(item.reasonPrefix), `kernel/recovery.blood reason drift for ${item.kind}`);
+    }
+  }
+  store.close();
+});

@@ -1,0 +1,105 @@
+namespace ruyi_kernel
+
+// Exhaustive crash-recovery reconciliation matrix (§2.4).
+// Mirrors host/src/session/recovery.ts over the closed EffectKind vocabulary so
+// adding any new EffectKind requires an explicit recovery rule at compile time.
+
+@derive(Copy, Eq, Show)
+pub enum RecoveryStatus { Ok, NotApplied, Unknown, Cancelled }
+
+pub fn recovery_status_name(status: RecoveryStatus) -> str {
+    match status {
+        RecoveryStatus.Ok => "ok"
+        RecoveryStatus.NotApplied => "not_applied"
+        RecoveryStatus.Unknown => "unknown"
+        RecoveryStatus.Cancelled => "cancelled"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum FsWriteMatch { NoHashes, AllAfter, AllBefore, Conflict }
+
+@derive(Eq, Show)
+pub struct RecoveryDecision {
+    pub status: RecoveryStatus,
+    pub reason: str,
+}
+
+/// Core §2.4 recovery invariant: crash reconciliation never re-dispatches effects.
+pub fn should_re_dispatch_effect(_kind: EffectKind) -> bool {
+    false
+}
+
+/// Reconcile an unresolved FsWrite intent from observed file hashes.
+pub fn reconcile_fs_write(match_kind: FsWriteMatch) -> RecoveryDecision {
+    match match_kind {
+        FsWriteMatch.AllAfter => RecoveryDecision { status: RecoveryStatus.Ok, reason: "".clone() }
+        FsWriteMatch.AllBefore => RecoveryDecision { status: RecoveryStatus.NotApplied, reason: "".clone() }
+        FsWriteMatch.NoHashes => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "FsWrite intent has no recovery.files hashes".clone(),
+        }
+        FsWriteMatch.Conflict => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "FsWrite content matches neither hash on some files".clone(),
+        }
+    }
+}
+
+/// Reconcile an unresolved Snapshot intent against persisted snapshot/created events.
+pub fn reconcile_snapshot(has_matching_event: bool) -> RecoveryDecision {
+    if has_matching_event {
+        RecoveryDecision { status: RecoveryStatus.Ok, reason: "".clone() }
+    } else {
+        RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "Snapshot intent has no matching snapshot/created event".clone(),
+        }
+    }
+}
+
+/// Exhaustive recovery decision for every closed EffectKind variant.
+pub fn reconcile_effect(
+    kind: EffectKind,
+    fs_write: FsWriteMatch,
+    has_snapshot: bool,
+) -> RecoveryDecision {
+    match kind {
+        EffectKind.FsWrite => reconcile_fs_write(fs_write)
+        EffectKind.Snapshot => reconcile_snapshot(has_snapshot)
+        EffectKind.AskPermission => RecoveryDecision { status: RecoveryStatus.Cancelled, reason: "".clone() }
+        EffectKind.AskUser => RecoveryDecision { status: RecoveryStatus.Cancelled, reason: "".clone() }
+        EffectKind.ShellExec => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "ShellExec may have executed".clone(),
+        }
+        EffectKind.LLMCall => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "LLMCall may have been billed".clone(),
+        }
+        EffectKind.FsRead => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "FsRead outcome is unknown; re-request in the next step if needed".clone(),
+        }
+        EffectKind.NetFetch => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "NetFetch may have reached the external service".clone(),
+        }
+        EffectKind.LspQuery => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "LspQuery outcome is unknown".clone(),
+        }
+        EffectKind.ClockNow => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "ClockNow outcome is unknown; next step will re-sample".clone(),
+        }
+        EffectKind.Random => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "Random outcome is unknown; next step will re-sample".clone(),
+        }
+        EffectKind.Blob => RecoveryDecision {
+            status: RecoveryStatus.Unknown,
+            reason: "Blob outcome is unknown".clone(),
+        }
+    }
+}
