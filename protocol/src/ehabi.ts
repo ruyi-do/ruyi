@@ -1,0 +1,74 @@
+import type { JsonValue } from './canonical.ts';
+import type { SessionId } from './core.ts';
+
+export const EHABI_PROTOCOL_VERSION = '1';
+export const MAX_EHABI_FRAME_BYTES = 16 * 1024 * 1024;
+
+export interface JsonRpcRequest {
+  jsonrpc: '2.0';
+  id?: string | number;
+  method: string;
+  params?: JsonValue;
+}
+
+export interface JsonRpcSuccess {
+  jsonrpc: '2.0';
+  id: string | number | null;
+  result: JsonValue;
+}
+
+export interface JsonRpcFailure {
+  jsonrpc: '2.0';
+  id: string | number | null;
+  error: { code: number; message: string; data?: JsonValue };
+}
+
+export type JsonRpcResponse = JsonRpcSuccess | JsonRpcFailure;
+
+export const JSON_RPC_ERRORS = {
+  parseError: -32700,
+  invalidRequest: -32600,
+  methodNotFound: -32601,
+  invalidParams: -32602,
+  internalError: -32603,
+} as const;
+
+/** Domain error codes carried in JSON-RPC error.data.code or Effect results (§1.8). */
+export const EHABI_DOMAIN_ERRORS = [
+  'CAPABILITY_DENIED',
+  'CAPABILITY_UNKNOWN',
+  'PROTOCOL_VIOLATION',
+  'REPLAY_MISMATCH',
+  'TIMEOUT',
+  'STALE_READ',
+  'JOB_LIMIT',
+  'MCP_UNAVAILABLE',
+] as const;
+
+export type EhabiDomainError = (typeof EHABI_DOMAIN_ERRORS)[number];
+
+/** First request from a kernel process after spawn (§1.3). */
+export interface EhabiInitializeParams {
+  protocolVersion: string;
+  kernelVersion: string;
+  sessionId: SessionId;
+  capabilities: string[];
+}
+
+export interface EhabiInitializeResult {
+  ok: true;
+  protocolVersion: typeof EHABI_PROTOCOL_VERSION;
+  hostVersion: string;
+  sessionGrantId: string;
+  workspaceRoots: string[];
+  policyDigest: string;
+}
+
+/** Host-to-kernel notifications and stream frames (methods start with "$/"). */
+export const EHABI_NOTIFICATIONS = {
+  stream: '$/stream',
+  cancelRequest: '$/cancelRequest',
+  shutdown: '$/shutdown',
+} as const;
+
+export type CancelRequestParams = { effectId: string; reason?: string };

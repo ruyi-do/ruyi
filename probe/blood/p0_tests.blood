@@ -1,0 +1,30 @@
+namespace ruyi_probe
+
+test "model_explore reaches all seven lifecycle states with zero violations" {
+    let report = model_explore()
+    let explored = report.get(0) ?? 0
+    let violations = report.get(1) ?? 0
+    assert explored == 7
+    assert violations == 0
+}
+
+test "successor closures stay inside the invariant set" {
+    let start = enc(0, false, false)
+    let frontier = Vec.new<u64>()
+    frontier.push(start)
+    let visited = Vec.new<u64>()
+    visited.push(start)
+    let head: u64 = 0
+    while head < frontier.len() {
+        let key = frontier.get(head) ?? 0
+        assert check_state(key) == 0
+        for next in successors(key) {
+            if !visited.contains(next) {
+                visited.push(next)
+                frontier.push(next)
+            }
+        }
+        head = head + 1
+    }
+    assert visited.len() == 7
+}

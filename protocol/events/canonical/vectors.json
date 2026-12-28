@@ -1,0 +1,101 @@
+{
+  "version": "0",
+  "description": "canonicalJson golden vectors (§1.8); expected values are byte-exact",
+  "cases": [
+    {
+      "name": "empty_object",
+      "input": {},
+      "canonical": "{}"
+    },
+    {
+      "name": "key_sort",
+      "input": {
+        "b": 1,
+        "a": 2,
+        "c": {
+          "z": true,
+          "y": null
+        }
+      },
+      "canonical": "{\"a\":2,\"b\":1,\"c\":{\"y\":null,\"z\":true}}"
+    },
+    {
+      "name": "nested_arrays",
+      "input": {
+        "arr": [
+          3,
+          2,
+          1,
+          {
+            "k": "v"
+          }
+        ],
+        "empty": []
+      },
+      "canonical": "{\"arr\":[3,2,1,{\"k\":\"v\"}],\"empty\":[]}"
+    },
+    {
+      "name": "numbers",
+      "input": {
+        "neg": 0,
+        "float": 0.1,
+        "big": 1e+21,
+        "small": 1e-7,
+        "int": 42
+      },
+      "canonical": "{\"big\":1e+21,\"float\":0.1,\"int\":42,\"neg\":0,\"small\":1e-7}"
+    },
+    {
+      "name": "utf16_key_order",
+      "input": {
+        "": "bmp-private",
+        "😀": "astral",
+        "a": "ascii",
+        "é": "accent"
+      },
+      "canonical": "{\"a\":\"ascii\",\"é\":\"accent\",\"😀\":\"astral\",\"\":\"bmp-private\"}"
+    },
+    {
+      "name": "string_escapes",
+      "input": {
+        "ctrl": "\u0001",
+        "quote": "\"",
+        "backslash": "\\",
+        "newline": "\n",
+        "tab": "\t",
+        "lone": "\ud800"
+      },
+      "canonical": "{\"backslash\":\"\\\\\",\"ctrl\":\"\\u0001\",\"lone\":\"\\ud800\",\"newline\":\"\\n\",\"quote\":\"\\\"\",\"tab\":\"\\t\"}"
+    },
+    {
+      "name": "booleans_null",
+      "input": {
+        "t": true,
+        "f": false,
+        "n": null
+      },
+      "canonical": "{\"f\":false,\"n\":null,\"t\":true}"
+    },
+    {
+      "name": "typescript_digest",
+      "input": {
+        "header": {
+          "model": "deepseek-chat",
+          "effort": "high"
+        },
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "hi"
+              }
+            ]
+          }
+        ]
+      },
+      "canonical": "{\"header\":{\"effort\":\"high\",\"model\":\"deepseek-chat\"},\"messages\":[{\"content\":[{\"text\":\"hi\",\"type\":\"text\"}],\"role\":\"user\"}]}"
+    }
+  ]
+}

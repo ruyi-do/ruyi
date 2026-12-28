@@ -1,0 +1,310 @@
+namespace ruyi_probe
+
+// P0 feasibility probes for gate G1 (see docs/gates/G1.md).
+// Modes: ndjson | hostile | echo | cancel | modelcheck
+
+const MAX_FRAME: u64 = 16777216
+const MAX_HOSTILE: u64 = 33554432
+const JSON_DEPTH: u64 = 64
+
+@derive(std.Json)
+struct TextFrame {
+    text: str
+}
+
+@derive(std.Json)
+struct RpcId {
+    id: u64
+}
+
+struct TooLarge {
+    cap: u64
+}
+
+struct BadFrame {
+    message: str
+}
+
+fn emit(line: str) -> bool needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(line)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+fn read_all_capped(cap: u64) -> std.bytes.Bytes needs { std.sys.Stdio } fails { std.sys.IoError, TooLarge } {
+    let out = std.bytes.Bytes.new()
+    let reading = true
+    while reading {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut chunk)?
+        if n == 0 {
+            reading = false
+        } else {
+            if out.len() + n > cap {
+                fail ruyi_probe.TooLarge { cap: cap }
+            }
+            out.push_bytes(chunk.view_of())
+        }
+    }
+    out
+}
+
+fn trim_cr(data: std.bytes.Bytes, len: u64) -> u64 {
+    if len > 0 && data.byte(len - 1) == 13 {
+        len - 1
+    } else {
+        len
+    }
+}
+
+fn run_ndjson() -> u8 needs { std.sys.Stdio } {
+    let outcome = try {
+        let cap = MAX_FRAME + 2
+        let data = read_all_capped(cap)?
+        let nl = std.bytes.find_byte(data.view_of(), 0, data.len(), 10)
+        let frame_len = trim_cr(data, nl)
+        if frame_len > MAX_FRAME {
+            fail ruyi_probe.BadFrame { message: "frame exceeds 16 MiB" }
+        }
+        let _frame = std.json.decode_bytes<TextFrame>(data.view_range(0, frame_len))?
+        "{\"ok\":true,\"bytes\":${frame_len}}\n"
+    } catch {
+        std.sys.IoError { .. } => "{\"ok\":false,\"error\":\"io\"}\n"
+        TooLarge { .. } => "{\"ok\":false,\"error\":\"too large\"}\n"
+        BadFrame { message } => "{\"ok\":false,\"error\":\"${message}\"}\n"
+        std.json.Bad { .. } => "{\"ok\":false,\"error\":\"bad json\"}\n"
+    }
+    let written = emit(outcome)
+    if written && outcome.starts_with("{\"ok\":true") {
+        0
+    } else {
+        1
+    }
+}
+
+fn run_hostile() -> u8 needs { std.sys.Stdio } {
+    let body = try {
+        let data = read_all_capped(MAX_HOSTILE)?
+        let status = try {
+            let _value = std.json.decode_value_bytes(data.view_of(), JSON_DEPTH)?
+            "accepted"
+        } catch {
+            std.json.Bad { .. } => "rejected"
+        }
+        "{\"status\":\"${status}\",\"bytes\":${data.len()}}\n"
+    } catch {
+        std.sys.IoError { .. } => "{\"status\":\"io-error\",\"bytes\":0}\n"
+        TooLarge { .. } => "{\"status\":\"rejected\",\"bytes\":0}\n"
+    }
+    let _ = emit(body)
+    0
+}
+
+fn run_cancel() -> u8 needs { std.sys.Stdio, std.tasks.Tasks } {
+    let sleep_timed_out = try {
+        with_timeout(std.time.millis(20)) { std.tasks.sleep(std.time.millis(500))? }
+        false
+    } catch {
+        std.tasks.Timeout { .. } => true
+        std.tasks.Cancelled { .. } => false
+    }
+    let ch = std.sync.Channel.new<u64>(1)
+    let recv_timed_out = try {
+        with_timeout(std.time.millis(20)) {
+            let _value = ch.recv()?
+        }
+        false
+    } catch {
+        std.tasks.Timeout { .. } => true
+        std.sync.ChannelClosed { .. } => false
+    }
+    std.sync.Channel.release(move ch)
+    let ok = sleep_timed_out && recv_timed_out
+    let body = "{\"sleep_timed_out\":${sleep_timed_out},\"recv_timed_out\":${recv_timed_out}}\n"
+    let _ = emit(body)
+    if ok {
+        0
+    } else {
+        1
+    }
+}
+
+// ---- model check probe ----------------------------------------------------
+// Abstract step-lifecycle model: phase in 0..6, turn_open, step_open.
+// 0 Idle, 1 Claim, 2 Assemble, 3 Think, 4 Act, 5 Settle, 6 Finish
+
+fn enc(phase: u64, turn_open: bool, step_open: bool) -> u64 {
+    let t = if turn_open { 2 } else { 0 }
+    let s = if step_open { 1 } else { 0 }
+    phase * 4 + t + s
+}
+
+fn phase_of(key: u64) -> u64 {
+    key / 4
+}
+
+fn turn_of(key: u64) -> bool {
+    (key % 4) >= 2
+}
+
+fn step_of(key: u64) -> bool {
+    (key % 2) == 1
+}
+
+fn successors(key: u64) -> Vec<u64> {
+    let p = phase_of(key)
+    let t = turn_of(key)
+    let s = step_of(key)
+    let out = Vec.new<u64>()
+    if p == 0 && !t && !s {
+        out.push(enc(1, true, false))                       // admit -> Claim
+    } else if p == 1 && t && !s {
+        out.push(enc(2, true, true))                        // promote -> Assemble
+        out.push(enc(6, true, false))                       // empty -> Finish
+        out.push(enc(6, true, false))                       // cancel -> Finish
+    } else if p == 2 && t && s {
+        out.push(enc(3, true, true))                        // assemble -> Think
+        out.push(enc(6, true, false))                       // cancel -> Finish
+    } else if p == 3 && t && s {
+        out.push(enc(4, true, true))                        // tool call -> Act
+        out.push(enc(5, true, false))                       // text done -> Settle
+        out.push(enc(6, true, false))                       // cancel -> Finish
+    } else if p == 4 && t && s {
+        out.push(enc(5, true, false))                       // tools settled -> Settle
+        out.push(enc(6, true, false))                       // cancel -> Finish
+    } else if p == 5 && t && !s {
+        out.push(enc(2, true, true))                        // results owe request -> Assemble
+        out.push(enc(6, true, false))                       // finish -> Finish
+    } else if p == 6 && t && !s {
+        out.push(enc(0, false, false))                      // turn/end -> Idle
+    }
+    out
+}
+
+fn check_state(key: u64) -> u64 {
+    let p = phase_of(key)
+    let t = turn_of(key)
+    let s = step_of(key)
+    let bad_think = p == 3 && !(t && s)
+    let bad_act = p == 4 && !(t && s)
+    let bad_assemble = p == 2 && !(t && s)
+    let bad_claim = p == 1 && !t
+    let bad_idle = p == 0 && (t || s)
+    let bad_finish = p == 6 && !(t && !s)
+    let bad_settle = p == 5 && !(t && !s)
+    if bad_think || bad_act || bad_assemble || bad_claim || bad_idle || bad_finish || bad_settle {
+        1
+    } else {
+        0
+    }
+}
+
+fn model_explore() -> Vec<u64> {
+    let start = enc(0, false, false)
+    let seen = Vec.new<u64>()
+    seen.push(start)
+    let head: u64 = 0
+    let violations: u64 = 0
+    while head < seen.len() {
+        let key = seen.get(head) ?? 0
+        violations = violations + check_state(key)
+        let next = successors(key)
+        for candidate in next {
+            if !seen.contains(candidate) {
+                seen.push(candidate)
+            }
+        }
+        head = head + 1
+    }
+    let report = Vec.new<u64>()
+    report.push(seen.len())
+    report.push(violations)
+    report
+}
+
+fn run_modelcheck() -> u8 needs { std.sys.Stdio } {
+    let report = model_explore()
+    let explored = report.get(0) ?? 0
+    let violations = report.get(1) ?? 0
+    let body = "{\"explored\":${explored},\"violations\":${violations}}\n"
+    let _ = emit(body)
+    if violations == 0 && explored >= 7 {
+        0
+    } else {
+        1
+    }
+}
+
+// ---- JSON-RPC ping echo for the EHABI round-trip microbench ---------------
+
+fn echo_reply(line: std.bytes.Bytes) -> str {
+    let req = try {
+        std.json.decode_bytes<RpcId>(line.view_of())?
+    } catch {
+        std.json.Bad { .. } => return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"parse error\"}}\n"
+    }
+    "{\"jsonrpc\":\"2.0\",\"id\":${req.id},\"result\":{}}\n"
+}
+
+fn run_echo() -> u8 needs { std.sys.Stdio } {
+    let result = try {
+        let pending = std.bytes.Bytes.new()
+        let reading = true
+        while reading {
+            let chunk = std.bytes.Bytes.new()
+            let n = std.sys.Stdio.read_in(mut chunk)?
+            if n == 0 {
+                reading = false
+            } else {
+                pending.push_bytes(chunk.view_of())
+                let scanning = true
+                while scanning {
+                    let nl = std.bytes.find_byte(pending.view_of(), 0, pending.len(), 10)
+                    if nl == pending.len() {
+                        scanning = false
+                    } else {
+                        let line = std.bytes.Bytes.new()
+                        line.push_bytes(pending.view_range(0, nl))
+                        pending.consume(nl + 1)
+                        if line.len() > 0 {
+                            let reply = echo_reply(line)
+                            let _ = emit(reply)
+                        }
+                    }
+                }
+            }
+        }
+        0
+    } catch {
+        std.sys.IoError { .. } => 1
+    }
+    result
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("usage: ruyi_probe <ndjson|hostile|echo|cancel|modelcheck>")
+        return 2
+    }
+    let mode = args[0]
+    if mode == "ndjson" {
+        run_ndjson()
+    } else if mode == "hostile" {
+        run_hostile()
+    } else if mode == "echo" {
+        run_echo()
+    } else if mode == "cancel" {
+        provide { std.tasks.PoolTasks } {
+            run_cancel()
+        }
+    } else if mode == "modelcheck" {
+        run_modelcheck()
+    } else {
+        std.sys.Stdio.eprintln("unknown mode: $mode")
+        2
+    }
+}

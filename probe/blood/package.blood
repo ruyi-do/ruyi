@@ -1,0 +1,5 @@
+Package {
+    name: "ruyi_probe"
+    version: "0.1.0"
+    entry: "ruyi_probe.main"
+}

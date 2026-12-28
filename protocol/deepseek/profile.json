@@ -1,0 +1,33 @@
+{
+  "profileVersion": "0-unverified",
+  "status": "placeholder; must be confirmed against the live DeepSeek API in M3 (gate G2)",
+  "baseUrl": "https://api.deepseek.com",
+  "models": {
+    "primary": { "id": "deepseek-chat", "thinkingModes": ["off", "on", "auto"] },
+    "auxiliary": { "id": "deepseek-chat", "thinkingModes": ["off"] }
+  },
+  "request": {
+    "thinkingParam": "thinking",
+    "streamParam": "stream",
+    "toolsParam": "tools"
+  },
+  "stream": {
+    "deltaContentField": "delta.content",
+    "deltaReasoningField": "delta.reasoning_content",
+    "deltaToolCallsField": "delta.tool_calls",
+    "finishReasonField": "choices[0].finish_reason",
+    "usageField": "usage"
+  },
+  "usage": {
+    "promptTokens": "prompt_tokens",
+    "completionTokens": "completion_tokens",
+    "cacheHitTokens": "prompt_cache_hit_tokens",
+    "cacheMissTokens": "prompt_cache_miss_tokens"
+  },
+  "errors": {
+    "rateLimitedStatuses": [429],
+    "authStatuses": [401, 403],
+    "contextExceededPatterns": ["context length", "maximum context"]
+  },
+  "notes": "TODO(M3/G2): verify model IDs, thinking/reasoning replay constraints, stream field names and usage fields against the current DeepSeek API; bump profileVersion when verified."
+}

@@ -329,7 +329,7 @@ humanTranscript(log) = 仅按 append 来源折叠（保留被压缩遮罩的原�
 session(id TEXT PK, format_version INT, header_json TEXT, workspace_roots_json TEXT,
         parent_id TEXT, created_at INT, updated_at INT);
 event(session_id TEXT, seq INT, type TEXT, time INT, payload_json TEXT, ignorable INT DEFAULT 0,
-      PRIMARY KEY(session_id, seq));
+      surface_op_json TEXT, source_event_seqs_json TEXT, PRIMARY KEY(session_id, seq));
 input(session_id TEXT, input_id TEXT PK, delivery TEXT, kind TEXT, idempotency_key TEXT,
       content_json TEXT, status TEXT, admitted_at INT, promoted_seq INT, reason TEXT,
       UNIQUE(session_id, idempotency_key));

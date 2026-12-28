@@ -1,0 +1,101 @@
+{
+  "version": "0",
+  "description": "Golden vectors for the canonical permission precedence table (§3.2). Shared by the Blood kernel tests and host fold tests.",
+  "cases": [
+    {
+      "name": "base_allow",
+      "requests": [{ "action": "edit", "resource": "/work/src/a.ts", "guardViolations": [] }],
+      "rules": [{ "action": "edit", "resource": "/work/**", "effect": "allow" }],
+      "savedRules": [],
+      "hardPolicies": [],
+      "expected": "allow"
+    },
+    {
+      "name": "hard_guard_beats_rule_and_saved",
+      "requests": [{ "action": "edit", "resource": "/etc/hosts", "guardViolations": ["outside-workspace"] }],
+      "rules": [{ "action": "*", "resource": "*", "effect": "allow" }],
+      "savedRules": [{ "action": "edit", "resource": "*" }],
+      "hardPolicies": [],
+      "expected": "deny"
+    },
+    {
+      "name": "explicit_deny_beats_saved_allow",
+      "requests": [{ "action": "edit", "resource": "/work/secrets/a.txt", "guardViolations": [] }],
+      "rules": [
+        { "action": "edit", "resource": "/work/**", "effect": "allow" },
+        { "action": "edit", "resource": "/work/secrets/*", "effect": "deny" }
+      ],
+      "savedRules": [{ "action": "edit", "resource": "/work/secrets/*" }],
+      "hardPolicies": [],
+      "expected": "deny"
+    },
+    {
+      "name": "saved_allow_upgrades_ask",
+      "requests": [{ "action": "shell", "resource": "git status --short", "guardViolations": [] }],
+      "rules": [{ "action": "shell", "resource": "git *", "effect": "ask" }],
+      "savedRules": [{ "action": "shell", "resource": "git status *" }],
+      "hardPolicies": [],
+      "expected": "allow"
+    },
+    {
+      "name": "unmatched_defaults_to_ask",
+      "requests": [{ "action": "shell", "resource": "make test", "guardViolations": [] }],
+      "rules": [],
+      "savedRules": [],
+      "hardPolicies": [],
+      "expected": "ask"
+    },
+    {
+      "name": "hard_policy_denies_allow",
+      "requests": [{ "action": "shell", "resource": "rm -rf build", "guardViolations": [] }],
+      "rules": [{ "action": "shell", "resource": "*", "effect": "allow" }],
+      "savedRules": [],
+      "hardPolicies": [{ "action": "shell", "resource": "rm *" }],
+      "expected": "deny"
+    },
+    {
+      "name": "multi_resource_any_deny",
+      "requests": [
+        { "action": "read", "resource": "/work/a.txt", "guardViolations": [] },
+        { "action": "read", "resource": "/work/b.env", "guardViolations": [] }
+      ],
+      "rules": [
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*.env", "effect": "deny" }
+      ],
+      "savedRules": [],
+      "hardPolicies": [],
+      "expected": "deny"
+    },
+    {
+      "name": "multi_resource_any_ask_beats_allow",
+      "requests": [
+        { "action": "read", "resource": "/work/a.txt", "guardViolations": [] },
+        { "action": "read", "resource": "/work/.env", "guardViolations": [] }
+      ],
+      "rules": [
+        { "action": "read", "resource": "*", "effect": "allow" },
+        { "action": "read", "resource": "*.env", "effect": "ask" }
+      ],
+      "savedRules": [],
+      "hardPolicies": [],
+      "expected": "ask"
+    },
+    {
+      "name": "saved_allow_never_overrides_hard_policy",
+      "requests": [{ "action": "shell", "resource": "git push origin main", "guardViolations": [] }],
+      "rules": [{ "action": "shell", "resource": "git *", "effect": "ask" }],
+      "savedRules": [{ "action": "shell", "resource": "git push *" }],
+      "hardPolicies": [{ "action": "shell", "resource": "git push *" }],
+      "expected": "deny"
+    },
+    {
+      "name": "plan_preset_guard_denies_write",
+      "requests": [{ "action": "edit", "resource": "/work/src/a.ts", "guardViolations": ["plan-preset"] }],
+      "rules": [{ "action": "edit", "resource": "*", "effect": "allow" }],
+      "savedRules": [{ "action": "edit", "resource": "/work/**" }],
+      "hardPolicies": [],
+      "expected": "deny"
+    }
+  ]
+}
