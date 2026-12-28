@@ -918,3 +918,42 @@ func TestEhabiConcurrentApprovalAndQuestionResolution(t *testing.T) {
 		t.Fatal("question.ask waiter hung")
 	}
 }
+
+func TestInitializeProtocolVersionAndErrorPropagation(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{t.TempDir()}, Mode: ModeDryRun})
+	ctx := context.Background()
+
+	mismatch := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"2","sessionId":"ses_init"}}`))
+	if mismatch == nil || mismatch.Error == nil || mismatch.Error.Code != -32602 {
+		t.Fatalf("expected protocol version mismatch error, got %+v", mismatch)
+	}
+	ok := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":2,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_init"}}`))
+	if ok == nil || ok.Error != nil {
+		t.Fatalf("valid initialize after mismatch failed: %+v", ok)
+	}
+	if got := store.SessionMode("ses_init"); got != ModeDryRun {
+		t.Fatalf("expected session mode %s, got %s", ModeDryRun, got)
+	}
+
+	broken, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open broken store: %v", err)
+	}
+	_ = broken.Close()
+	srvBroken := NewServer(Options{Store: broken, WorkspaceRoots: []string{t.TempDir()}})
+	resp := srvBroken.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":3,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_broken"}}`))
+	if resp == nil || resp.Error == nil {
+		t.Fatalf("expected store error from initialize, got %+v", resp)
+	}
+	// Failed initialize must not latch initialized state.
+	srvBroken.store = nil
+	ok2 := srvBroken.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":4,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_broken"}}`))
+	if ok2 == nil || ok2.Error != nil {
+		t.Fatalf("initialize should remain retryable after failure: %+v", ok2)
+	}
+}

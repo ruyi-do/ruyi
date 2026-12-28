@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -288,25 +289,36 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 }
 
 func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
-	s.mu.Lock()
-	if s.initialized {
-		s.mu.Unlock()
-		return errResp(id, -32600, "ehabi.initialize was already called", nil)
-	}
 	var p struct {
 		ProtocolVersion string   `json:"protocolVersion"`
 		SessionID       string   `json:"sessionId"`
 		Capabilities    []string `json:"capabilities"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.SessionID == "" {
-		s.mu.Unlock()
 		return errResp(id, -32602, "ehabi.initialize requires sessionId", nil)
 	}
+	if p.ProtocolVersion != "" && p.ProtocolVersion != ProtocolVersion {
+		return errResp(id, -32602, fmt.Sprintf("unsupported protocolVersion %q (host supports %s)", p.ProtocolVersion, ProtocolVersion), map[string]string{"code": "PROTOCOL_VERSION_MISMATCH"})
+	}
+	s.mu.Lock()
+	if s.initialized {
+		s.mu.Unlock()
+		return errResp(id, -32600, "ehabi.initialize was already called", nil)
+	}
 	if s.store != nil {
-		if _, exists, _ := s.store.GetSession(p.SessionID); !exists {
-			_, _ = s.store.OpenSession(p.SessionID, s.roots, "real")
-		} else {
-			_, _ = RecoverSession(s.store, p.SessionID)
+		_, exists, err := s.store.GetSession(p.SessionID)
+		if err != nil {
+			s.mu.Unlock()
+			return errResp(id, -32603, "failed to load session: "+err.Error(), map[string]string{"code": "STORE_ERROR"})
+		}
+		if !exists {
+			if _, err := s.store.OpenSession(p.SessionID, s.roots, s.mode); err != nil {
+				s.mu.Unlock()
+				return errResp(id, -32603, "failed to open session: "+err.Error(), map[string]string{"code": "STORE_ERROR"})
+			}
+		} else if _, err := RecoverSession(s.store, p.SessionID); err != nil {
+			s.mu.Unlock()
+			return errResp(id, -32603, "session recovery failed: "+err.Error(), map[string]string{"code": "RECOVERY_ERROR"})
 		}
 	}
 	s.initialized = true
