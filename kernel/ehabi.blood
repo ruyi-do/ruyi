@@ -428,6 +428,61 @@ pub fn policy_get(id: u64, mut pending: std.bytes.Bytes) -> Option<PolicyStateJs
     }
 }
 
+@derive(std.Json)
+pub struct SnapshotCreateResultJson {
+    pub ok: bool
+    pub snapshotId: Option<str>
+    pub repoOid: Option<str>
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct SnapshotCreateResponse {
+    jsonrpc: str
+    id: u64
+    result: SnapshotCreateResultJson
+}
+
+@derive(std.Json)
+pub struct SnapshotRestoreResultJson {
+    pub ok: bool
+    pub snapshotId: Option<str>
+    pub restored: Option<Vec<str>>
+    pub deleted: Option<Vec<str>>
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct SnapshotRestoreResponse {
+    jsonrpc: str
+    id: u64
+    result: SnapshotRestoreResultJson
+}
+
+pub fn snapshot_create(turn: u64, step: u64, phase: str, id: u64, mut pending: std.bytes.Bytes) -> Option<SnapshotCreateResultJson> needs { std.sys.Stdio } {
+    let phase_esc = json_escape(phase)
+    let params = "{\"turn\":${turn},\"step\":${step},\"phase\":\"${phase_esc}\"}"
+    let line = rpc_request("snapshot.create", params, id, mut pending)?
+    let response: SnapshotCreateResponse = decode_line<SnapshotCreateResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn snapshot_restore(snapshot_id: str, paths_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<SnapshotRestoreResultJson> needs { std.sys.Stdio } {
+    let snapshot_esc = json_escape(snapshot_id)
+    let params = "{\"snapshotId\":\"${snapshot_esc}\",\"paths\":${paths_json}}"
+    let line = rpc_request("snapshot.restore", params, id, mut pending)?
+    let response: SnapshotRestoreResponse = decode_line<SnapshotRestoreResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
 pub fn clock_now(id: u64, mut pending: std.bytes.Bytes) -> Option<u64> needs { std.sys.Stdio } {
     let line = rpc_request("clock.now", "{}", id, mut pending)?
     let response: ClockResponse = decode_line<ClockResponse>(line)?

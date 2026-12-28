@@ -181,6 +181,25 @@ export interface EhabiClockResult {
   nowMs: number;
 }
 
+export interface EhabiSnapshotCreateResult {
+  ok: boolean;
+  snapshotId?: string;
+  repoOid?: string;
+  error?: EhabiOpError;
+  simulated?: true;
+  preview?: EhabiSimulationPreview;
+}
+
+export interface EhabiSnapshotRestoreResult {
+  ok: boolean;
+  snapshotId?: string;
+  restored?: string[];
+  deleted?: string[];
+  error?: EhabiOpError;
+  simulated?: true;
+  preview?: EhabiSimulationPreview;
+}
+
 export interface EhabiSavedRule {
   action: string;
   resource: string;

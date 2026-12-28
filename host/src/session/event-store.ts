@@ -712,6 +712,106 @@ export class EventStore {
       .run(status, endedAt, jobId);
   }
 
+  insertSnapshot(params: {
+    snapshotId: string;
+    sessionId: SessionId;
+    turn: number;
+    step: number;
+    phase: 'pre' | 'post';
+    repoOid: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO snapshot (id, session_id, turn, step, phase, repo_oid)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(params.snapshotId, params.sessionId, params.turn, params.step, params.phase, params.repoOid);
+  }
+
+  getSnapshot(sessionId: SessionId, snapshotId: string): {
+    snapshotId: string;
+    sessionId: SessionId;
+    turn: number;
+    step: number;
+    phase: 'pre' | 'post';
+    repoOid: string;
+  } | undefined {
+    const row = this.db
+      .prepare('SELECT id, session_id, turn, step, phase, repo_oid FROM snapshot WHERE session_id = ? AND id = ?')
+      .get(sessionId, snapshotId) as
+      | { id: string; session_id: string; turn: number; step: number; phase: string; repo_oid: string }
+      | undefined;
+    if (row === undefined) return undefined;
+    return {
+      snapshotId: row.id,
+      sessionId: row.session_id as SessionId,
+      turn: Number(row.turn),
+      step: Number(row.step),
+      phase: row.phase as 'pre' | 'post',
+      repoOid: row.repo_oid,
+    };
+  }
+
+  listSnapshots(sessionId: SessionId): {
+    snapshotId: string;
+    turn: number;
+    step: number;
+    phase: 'pre' | 'post';
+    repoOid: string;
+  }[] {
+    const rows = this.db
+      .prepare('SELECT id, turn, step, phase, repo_oid FROM snapshot WHERE session_id = ? ORDER BY rowid ASC')
+      .all(sessionId) as unknown as { id: string; turn: number; step: number; phase: string; repo_oid: string }[];
+    return rows.map((row) => ({
+      snapshotId: row.id,
+      turn: Number(row.turn),
+      step: Number(row.step),
+      phase: row.phase as 'pre' | 'post',
+      repoOid: row.repo_oid,
+    }));
+  }
+
+  upsertRevert(sessionId: SessionId, targetSeq: number, snapshotId: string, status: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO revert (session_id, target_seq, snapshot_id, status)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(session_id, target_seq) DO UPDATE SET snapshot_id = excluded.snapshot_id, status = excluded.status`,
+      )
+      .run(sessionId, targetSeq, snapshotId, status);
+  }
+
+  getRevert(sessionId: SessionId, targetSeq: number): {
+    sessionId: SessionId;
+    targetSeq: number;
+    snapshotId: string;
+    status: string;
+  } | undefined {
+    const row = this.db
+      .prepare('SELECT session_id, target_seq, snapshot_id, status FROM revert WHERE session_id = ? AND target_seq = ?')
+      .get(sessionId, targetSeq) as
+      | { session_id: string; target_seq: number; snapshot_id: string; status: string }
+      | undefined;
+    if (row === undefined) return undefined;
+    return {
+      sessionId: row.session_id as SessionId,
+      targetSeq: Number(row.target_seq),
+      snapshotId: row.snapshot_id,
+      status: row.status,
+    };
+  }
+
+  listReverts(sessionId: SessionId): { targetSeq: number; snapshotId: string; status: string }[] {
+    const rows = this.db
+      .prepare('SELECT target_seq, snapshot_id, status FROM revert WHERE session_id = ? ORDER BY rowid ASC')
+      .all(sessionId) as unknown as { target_seq: number; snapshot_id: string; status: string }[];
+    return rows.map((row) => ({
+      targetSeq: Number(row.target_seq),
+      snapshotId: row.snapshot_id,
+      status: row.status,
+    }));
+  }
+
   close(): void {
     this.db.close();
   }

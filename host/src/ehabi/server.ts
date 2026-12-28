@@ -40,6 +40,7 @@ import { LlmRequestError } from '../adapter/deepseek/adapter.ts';
 import { BlockAssembler, StreamProtocolError } from '../adapter/deepseek/block-assembler.ts';
 import { ToolExecutor } from '../exec/tool-executor.ts';
 import { FixtureStore, effectFixtureKey } from './fixtures.ts';
+import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
 
 export const HOST_VERSION = '0.1.0';
@@ -69,6 +70,10 @@ export interface EhabiServerOptions {
   mode?: EffectMode;
   /** Shared recording/replay fixtures (LLM streams by requestHash, effect outcomes, clock). */
   fixtures?: FixtureStore;
+  /** Shadow-git snapshot service; defaults to a service backed by `eventStore` when present. */
+  snapshots?: ShadowGitSnapshots;
+  /** Optional override for the default shadow snapshot root directory. */
+  snapshotRoot?: string;
 }
 
 export type ApprovalRespondResult =
@@ -205,6 +210,7 @@ export class EhabiServer {
   readonly state: EhabiHandshakeState = { initialized: false };
   readonly cancelRequests: { effectId: string; reason?: string }[] = [];
   readonly mode: EffectMode;
+  private readonly snapshots?: ShadowGitSnapshots;
   lastRecovery: RecoveryReport | null = null;
   private readonly fixtures: FixtureStore;
   private readonly hostVersion: string;
@@ -240,6 +246,11 @@ export class EhabiServer {
     this.sendNotification = options.sendNotification;
     this.mode = options.mode ?? 'real';
     this.fixtures = options.fixtures ?? new FixtureStore();
+    this.snapshots =
+      options.snapshots ??
+      (options.eventStore !== undefined
+        ? new ShadowGitSnapshots(options.eventStore, options.snapshotRoot !== undefined ? { rootDir: options.snapshotRoot } : {})
+        : undefined);
     this.tools =
       options.toolExecutor ??
       new ToolExecutor(this.workspaceRoots, {
@@ -440,6 +451,14 @@ export class EhabiServer {
 
     if (request.method === 'policy.get') {
       return reply({ jsonrpc: '2.0', id, result: this.getPolicyState() as unknown as JsonValue });
+    }
+
+    if (request.method === 'snapshot.create') {
+      return reply(await this.handleSnapshotCreate(request.params, id));
+    }
+
+    if (request.method === 'snapshot.restore') {
+      return reply(await this.handleSnapshotRestore(request.params, id));
     }
 
     if (request.method === 'fs.read') {
@@ -904,6 +923,126 @@ export class EhabiServer {
    * input with optional long-poll (waitMs up to 30s). The kernel logs
    * user/message with inputId; EventStore.append promotes the row atomically.
    */
+  private async handleSnapshotCreate(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (this.eventStore === undefined || this.snapshots === undefined) {
+      return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {
+        code: 'EVENT_STORE_UNAVAILABLE',
+      });
+    }
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined) {
+      return failure(id, JSON_RPC_ERRORS.invalidRequest, 'session is not initialized');
+    }
+    if (
+      !isRecord(params) ||
+      typeof params['turn'] !== 'number' ||
+      !Number.isInteger(params['turn']) ||
+      params['turn'] < 0 ||
+      typeof params['step'] !== 'number' ||
+      !Number.isInteger(params['step']) ||
+      params['step'] < 1 ||
+      (params['phase'] !== 'pre' && params['phase'] !== 'post')
+    ) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'snapshot.create requires integer turn, step and phase "pre"|"post"');
+    }
+    const turn = params['turn'];
+    const step = params['step'];
+    const phase = params['phase'];
+    const fixtureKey = effectFixtureKey('snapshot.create', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(fixtureKey);
+      const result =
+        recorded ??
+        {
+          ok: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded snapshot.create outcome for this request' },
+        };
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+    if (this.mode === 'dry-run') {
+      const result = {
+        ok: true,
+        simulated: true,
+        snapshotId: `snap_sim_${randomUUID()}`,
+        preview: {
+          summary: `would create ${phase} snapshot for turn ${turn} step ${step}`,
+          policyDecision: 'would_allow',
+        },
+      };
+      this.fixtures.recordEffect(fixtureKey, result);
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+    const result = this.snapshots.createSnapshot(sessionId, { turn, step, phase });
+    this.fixtures.recordEffect(fixtureKey, result);
+    return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+  }
+
+  private async handleSnapshotRestore(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (this.eventStore === undefined || this.snapshots === undefined) {
+      return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {
+        code: 'EVENT_STORE_UNAVAILABLE',
+      });
+    }
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined) {
+      return failure(id, JSON_RPC_ERRORS.invalidRequest, 'session is not initialized');
+    }
+    if (
+      !isRecord(params) ||
+      typeof params['snapshotId'] !== 'string' ||
+      params['snapshotId'].length === 0 ||
+      !Array.isArray(params['paths']) ||
+      !params['paths'].every((item) => typeof item === 'string')
+    ) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'snapshot.restore requires snapshotId and paths[] of strings');
+    }
+    const snapshotId = params['snapshotId'];
+    const paths = params['paths'] as string[];
+    const fixtureKey = effectFixtureKey('snapshot.restore', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(fixtureKey);
+      const result =
+        recorded ??
+        {
+          ok: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded snapshot.restore outcome for this request' },
+        };
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+    if (this.mode === 'dry-run') {
+      const record = this.snapshots.getSnapshot(sessionId, snapshotId);
+      const result = {
+        ok: record !== undefined,
+        simulated: true,
+        snapshotId,
+        restored: record !== undefined ? paths : [],
+        deleted: [],
+        ...(record !== undefined
+          ? { preview: { summary: `would restore ${paths.length} path(s) from snapshot ${snapshotId}`, target: snapshotId } }
+          : { error: { code: 'SNAPSHOT_NOT_FOUND', message: `unknown snapshot: ${snapshotId}` } }),
+      };
+      this.fixtures.recordEffect(fixtureKey, result);
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+    const snapshot = this.snapshots.getSnapshot(sessionId, snapshotId);
+    const result = snapshot === undefined
+      ? { ok: false, error: { code: 'SNAPSHOT_NOT_FOUND', message: `unknown snapshot: ${snapshotId}` } }
+      : (() => {
+          const outcome = this.snapshots!.restorePaths(sessionId, snapshot.repoOid, paths);
+          return outcome.ok
+            ? { ok: true, snapshotId, restored: outcome.restored, deleted: outcome.deleted }
+            : {
+                ok: false,
+                snapshotId,
+                restored: outcome.restored,
+                deleted: outcome.deleted,
+                error: outcome.error,
+              };
+        })();
+    this.fixtures.recordEffect(fixtureKey, result);
+    return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+  }
+
   private async handleInboxClaim(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
     if (this.eventStore === undefined) {
       return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {

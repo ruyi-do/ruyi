@@ -10,6 +10,7 @@ import type { EffectMode } from '../ehabi/fixtures.ts';
 import type { EventStore } from './event-store.ts';
 import { recoverSession } from './recovery.ts';
 import type { RecoveryReport } from './recovery.ts';
+import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 
 export interface SessionManagerOptions {
   store: EventStore;
@@ -23,6 +24,10 @@ export interface SessionManagerOptions {
   mode?: EffectMode;
   /** Shared fixture store used for recording and Replay mode. */
   fixtures?: FixtureStore;
+  /** Shared shadow-git snapshot service. */
+  snapshots?: ShadowGitSnapshots;
+  /** Root directory for the default shadow snapshot service. */
+  snapshotRoot?: string;
 }
 
 export interface LiveSession {
@@ -63,6 +68,7 @@ export class SessionManager {
   private readonly newGrantId?: (sessionId: SessionId) => string;
   private readonly defaultMode: EffectMode;
   readonly fixtures: FixtureStore;
+  readonly snapshots: ShadowGitSnapshots;
   private readonly sessions = new Map<SessionId, LiveSession>();
 
   constructor(options: SessionManagerOptions) {
@@ -75,6 +81,9 @@ export class SessionManager {
     this.newGrantId = options.newGrantId;
     this.defaultMode = options.mode ?? 'real';
     this.fixtures = options.fixtures ?? new FixtureStore();
+    this.snapshots =
+      options.snapshots ??
+      new ShadowGitSnapshots(this.store, options.snapshotRoot !== undefined ? { rootDir: options.snapshotRoot } : {});
   }
 
   get(sessionId: SessionId): LiveSession | undefined {
@@ -122,6 +131,7 @@ export class SessionManager {
       ...(toolExecutor !== undefined ? { toolExecutor } : {}),
       mode,
       fixtures: this.fixtures,
+      snapshots: this.snapshots,
       newGrantId: () => this.newGrantId?.(sessionId) ?? `grant_${sessionId}`,
       sendNotification: (note) => {
         if (!child.stdin.destroyed && child.stdin.writable) {

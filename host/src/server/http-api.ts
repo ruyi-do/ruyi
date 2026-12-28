@@ -9,6 +9,8 @@ import { foldPolicySnapshot, policyDigestOf, savedRulesOf } from '../../../proto
 import { HOST_VERSION } from '../ehabi/server.ts';
 import type { EventStore, InboxKind, InboxStatus } from '../session/event-store.ts';
 import type { SessionManager } from '../session/session-manager.ts';
+import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
+import { cancelRevert, commitRevert, foldRevertState, RevertError, stageRevert } from '../session/revert.ts';
 import { parseEffectMode } from '../ehabi/fixtures.ts';
 import type { EffectMode } from '../ehabi/fixtures.ts';
 
@@ -31,6 +33,9 @@ export interface HostHttpServerOptions {
   heartbeatMs?: number;
   /** When present, POST /sessions spawns a real Blood kernel child for the session. */
   sessionManager?: SessionManager;
+  /** Shared shadow-git snapshot service (defaults to sessionManager.snapshots or a new service). */
+  snapshotService?: ShadowGitSnapshots;
+  snapshotRoot?: string;
 }
 
 interface JsonObject {
@@ -126,6 +131,7 @@ export class HostHttpServer {
   private readonly hostVersion: string;
   private readonly heartbeatMs: number;
   private readonly sessionManager?: SessionManager;
+  private readonly snapshots: ShadowGitSnapshots;
   private readonly server: Server;
   private readonly activeStreams = new Set<ServerResponse>();
   private listening = false;
@@ -136,6 +142,10 @@ export class HostHttpServer {
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
     this.heartbeatMs = options.heartbeatMs ?? 15000;
     this.sessionManager = options.sessionManager;
+    this.snapshots =
+      options.snapshotService ??
+      options.sessionManager?.snapshots ??
+      new ShadowGitSnapshots(this.store, options.snapshotRoot !== undefined ? { rootDir: options.snapshotRoot } : {});
     this.server = createServer((req, res) => {
       void this.handleRequest(req, res).catch((error: unknown) => {
         if (res.headersSent) {
@@ -331,6 +341,79 @@ export class HostHttpServer {
         sendJson(res, 200, outcome.result);
         return;
       }
+      if (segments.length === 3 && segments[2] === 'snapshots' && method === 'GET') {
+        requireSession();
+        sendJson(res, 200, { snapshots: this.snapshots.listSnapshotEvents(sessionId) });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'reverts' && method === 'GET') {
+        requireSession();
+        const events = this.store.readAll(sessionId);
+        const state = foldRevertState(events);
+        sendJson(res, 200, {
+          reverts: this.store.listReverts(sessionId),
+          staged: state.staged,
+          ranges: state.ranges,
+          events: events.filter((event) => event.type.startsWith('revert/')),
+        });
+        return;
+      }
+      if (segments.length === 4 && segments[2] === 'revert' && segments[3] === 'stage' && method === 'POST') {
+        requireSession();
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        try {
+          const result = stageRevert({
+            store: this.store,
+            snapshots: this.snapshots,
+            sessionId,
+            targetSeq: body['targetSeq'],
+            snapshotId: body['snapshotId'],
+            paths: body['paths'],
+          });
+          sendJson(res, 200, result);
+        } catch (error) {
+          if (error instanceof RevertError) throw new HttpError(error.status, error.code, error.message);
+          throw error;
+        }
+        return;
+      }
+      if (segments.length === 4 && segments[2] === 'revert' && segments[3] === 'commit' && method === 'POST') {
+        requireSession();
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        try {
+          const result = commitRevert({ store: this.store, sessionId, targetSeq: body['targetSeq'] });
+          sendJson(res, 200, result);
+        } catch (error) {
+          if (error instanceof RevertError) throw new HttpError(error.status, error.code, error.message);
+          throw error;
+        }
+        return;
+      }
+      if (
+        segments.length === 4 &&
+        segments[2] === 'revert' &&
+        (segments[3] === 'cancel' || segments[3] === 'redo') &&
+        method === 'POST'
+      ) {
+        requireSession();
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        try {
+          const result = cancelRevert({
+            store: this.store,
+            snapshots: this.snapshots,
+            sessionId,
+            targetSeq: body['targetSeq'],
+          });
+          sendJson(res, 200, result);
+        } catch (error) {
+          if (error instanceof RevertError) throw new HttpError(error.status, error.code, error.message);
+          throw error;
+        }
+        return;
+      }
       if (segments.length === 3 && segments[2] === 'events' && method === 'GET') {
         requireSession();
         const after = parseAfter(url);
@@ -427,6 +510,16 @@ export class HostHttpServer {
       }
       idempotencyKey = body['idempotencyKey'];
     }
+    const revertState = foldRevertState(this.store.readAll(sessionId));
+    let committedRevert: { targetSeq: number; snapshotId: string; committedSeq: number } | undefined;
+    if (revertState.staged !== null) {
+      try {
+        committedRevert = commitRevert({ store: this.store, sessionId, targetSeq: revertState.staged.targetSeq }).committed;
+      } catch (error) {
+        if (error instanceof RevertError) throw new HttpError(error.status, error.code, error.message);
+        throw error;
+      }
+    }
     const result = this.store.admitInput(sessionId, {
       delivery,
       kind,
@@ -435,6 +528,7 @@ export class HostHttpServer {
       source: { kind: 'user' },
     });
     sendJson(res, 202, {
+      ...(committedRevert !== undefined ? { committedRevert } : {}),
       inputId: result.input.inputId,
       delivery: result.input.delivery,
       status: result.input.status,

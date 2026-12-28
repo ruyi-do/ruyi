@@ -1,6 +1,6 @@
 # Remaining deliverables audit (M0–M6)
 
-Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, the write/edit/shell tool chain, the approval/question broker, host-folded policy snapshots with restart recovery, the Real/DryRun/Replay three-mode handler bindings, and crash recovery/reconciliation.
+Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, the write/edit/shell tool chain, the approval/question broker, host-folded policy snapshots with restart recovery, the Real/DryRun/Replay three-mode handler bindings, crash recovery/reconciliation, and shadow-git snapshots with undo/redo revert projection.
 Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[ ]` not started.
 
 ## M0 — Contracts
@@ -25,7 +25,7 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 
 - [x] Append-only SQLite `EventStore` + triggers; durable Inbox (`admitInput`, `peekInput`, `claimInput`, `cancelInput`, idempotency, promotion in the same transaction as `user/message`).
 - [x] EHABI framing, `ehabi.initialize`, `log.append`, streamed `$/stream`, `$/cancelRequest`, `inbox.claim` long-poll (≤30s).
-- [x] HTTP + SSE API: health, sessions (+ `POST /sessions/:id/resume` restarting a kernel on the persisted log), prompts (steer/queue/idempotency), inputs list/cancel, events cursor, SSE baseline + live push, pending approvals list/respond, pending questions list/answer, `GET /policy`, `POST /rules/:ruleId/remove`.
+- [x] HTTP + SSE API: health, sessions (+ `POST /sessions/:id/resume` restarting a kernel on the persisted log), prompts (steer/queue/idempotency; admitting a prompt auto-commits a staged revert), inputs list/cancel, events cursor, SSE baseline + live push, pending approvals list/respond, pending questions list/answer, `GET /policy`, `POST /rules/:ruleId/remove`, `GET /snapshots`, `GET /reverts`, `POST /revert/stage|commit|cancel` (`/redo` alias).
 - [x] `SessionManager` spawns one Blood kernel child per live HTTP session and wires NDJSON stdio ↔ per-session `EhabiServer` ↔ shared `EventStore`; session metadata records `mode` (`real`/`dry-run`/`replay`) and `POST /sessions` accepts it.
 - [x] Approval broker: EHABI `permission.ask` (audited `approval/asked` + `approval/decided`, `savedRule` validated against the tool-suggested pattern and width limits, `permission/rule-added` appended in the same batch; `approvalPolicy: 'never'` rejects deterministically; `close()` cancels pending approvals fail-closed) and `question.ask` (audited `question/asked` + `question/answered`), exposed over HTTP (`GET approvals`, `POST approvals/:id/respond`, `GET questions`, `POST questions/:id/answer`).
 - [x] Host folds `policy/set` + `permission/rule-added|removed` into the policy snapshot and `policyDigest`; `CapabilityVerifier` rejects tokens whose digest differs from the current host-folded digest, and `permission.ask` results carry the updated digest to the kernel.
@@ -44,7 +44,9 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 - [x] Workspace confinement (`realpath`, symlink/traversal/sensitive-dir rejection), atomic write, `fs.read` / `fs.write` / `fs.edit`, sandboxed `shell.exec` (Seatbelt; bwrap path untested on Linux), env scrubbing, timeout/truncation, capability-token verification for write/edit/shell.
 - [ ] `fs.read` capability-token gating; read-before-edit (`fs/observed` + `STALE_READ`).
 - [x] Policy digest verification against the host-folded policy snapshot for write/edit/shell capability tokens (token `policyDigest` must equal current folded digest).
-- [ ] shadow-git snapshots, `/undo` `/redo`, revert projection events.
+- [x] Shadow-git snapshots (`host/src/snapshot/shadow-git.ts`): per-session bare shadow repo, commits non-ignored workspace files excluding `.git` and oversized files, writes `snapshot/created {snapshotId, turn, step, phase, repoOid}` + snapshot table row; path diff (`git diff --name-only`) and targeted restore (restores blobs/symlinks, deletes files absent from target, rejects traversal). EHABI `snapshot.create` / `snapshot.restore` wired with DryRun simulation and Replay fixture outcomes; Blood `ehabi.blood` has `snapshot_create`/`snapshot_restore` client functions.
+- [x] Undo/redo revert semantics (`host/src/session/revert.ts`, `protocol/src/revert.ts`): `stageRevert` selects the target pre-snapshot, captures a redo snapshot, computes touched paths by snapshot diff, restores only those paths, appends `revert/staged`; `commitRevert` appends `revert/committed` and projection hides conversation events in `(targetSeq, committedSeq)` while new events after commit stay visible; `cancelRevert` restores the redo snapshot and appends `revert/cancelled`; cancel/redo restores only file paths and returns a warning about non-rollbackable ShellExec/NetFetch/jobs.
+- [~] Kernel runtime does not yet automatically create pre/post snapshots around each step; snapshots are currently created through EHABI `snapshot.create` (or host API tests).
 - [~] Recovery reconciliation for `job/*` events and the `job` table exists (unknown + pgid termination + host_restart notice), but background job/PTY execution (§5.9), LSP integration, `patch` tool and interactive TUI approval prompts are still missing.
 
 ## M5 — Context and evaluation
