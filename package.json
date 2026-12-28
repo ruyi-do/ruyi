@@ -1,7 +1,7 @@
 {
   "name": "@ruyido/ruyi",
   "version": "0.2.0",
-  "description": "Event-sourced coding agent host, EHABI protocol, and headless CLI (Node >= 24)",
+  "description": "Effect-driven coding agent runtime: Blood kernel, pure-Go host, EHABI protocol, and thin npm CLI launcher",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -16,14 +16,6 @@
     "ruyi": "dist/clients/cli/ruyi.js"
   },
   "exports": {
-    ".": {
-      "types": "./dist/host/src/index.d.ts",
-      "import": "./dist/host/src/index.js"
-    },
-    "./host": {
-      "types": "./dist/host/src/index.d.ts",
-      "import": "./dist/host/src/index.js"
-    },
     "./protocol": {
       "types": "./dist/protocol/src/index.d.ts",
       "import": "./dist/protocol/src/index.js"
@@ -56,23 +48,15 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/clients/cli/ruyi.js",
     "prepack": "pnpm build",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc -p tsconfig.build.json --noEmit",
     "test": "pnpm -r test",
     "p0": "bash probe/run-p0.sh",
     "eval": "node scripts/run-eval.mjs",
     "kernel:test": "cd kernel && ${BLOOD_BIN:-blood} check . && ${BLOOD_BIN:-blood} test .",
     "kernel:build": "cd kernel && ${BLOOD_BIN:-blood} build . -o ../.probe-out/ruyi_kernel",
-    "kernel:ehabi-test": "node probe/node/kernel-ehabi-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:runtime-test": "node probe/node/kernel-runtime-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:tools-test": "node probe/node/kernel-tools-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:http-test": "node probe/node/http-live-session-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:approval-test": "node probe/node/http-approval-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:modes-test": "node probe/node/kernel-three-modes-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:recovery-test": "node probe/node/kernel-recovery-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:compaction-test": "node probe/node/kernel-compaction-antiloop-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:jobs-test": "node probe/node/kernel-background-job-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:t8-test": "node probe/node/kernel-t8-t16-steer-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:integration": "pnpm kernel:build && pnpm kernel:ehabi-test && pnpm kernel:runtime-test && pnpm kernel:tools-test && pnpm kernel:http-test && pnpm kernel:approval-test && pnpm kernel:modes-test && pnpm kernel:recovery-test && pnpm kernel:compaction-test && pnpm kernel:jobs-test && pnpm kernel:t8-test"
+    "kernel:ehabi-test": "cd host-go && go test -v -race -count=1 ./ehabi -run TestRunRealBloodKernelEhabiSelftest",
+    "kernel:runtime-test": "cd host-go && go test -v -race -count=1 ./ehabi -run TestRealBloodKernelServeTurnWithGoHost",
+    "kernel:integration": "pnpm kernel:build && pnpm kernel:ehabi-test && pnpm kernel:runtime-test"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

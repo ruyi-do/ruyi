@@ -1,6 +1,8 @@
 # host-go
 
-**Primary Go 1.26 host runtime** (`7,295` non-test LOC across `14` packages, `38` `-race` tests, `CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `linux/amd64`, and `linux/arm64`). Uses only the Go standard library plus pure-Go **`modernc.org/sqlite v1.64.0`**, schema-compatible with `host/src/session/schema.ts`.
+**Sole production Go 1.26 host runtime** (`7,295` non-test LOC across `14` packages, `38` `-race` tests, `CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `linux/amd64`, and `linux/arm64`). Uses only the Go standard library plus pure-Go **`modernc.org/sqlite v1.64.0`** for durable, trigger-enforced append-only SQLite storage.
+
+> Legacy TS `host/` has been retired to Git tag `archive/ts-host` ([ADR 0003](../docs/adr/0003-dual-host-and-unified-go-cli.md)).
 
 ## Packages
 
@@ -29,12 +31,3 @@ go test -race -count=1 ./...
 go vet ./...
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o /tmp/ruyi-host ./cmd/ruyi-host
 ```
-
-Highlights:
-- `TestPolicyDigestMatchesTSCanonicalDigest`: byte-for-byte parity with Node `protocol/src/policy.ts` (including `<`, `>`, `&` unescaped canonical JSON).
-- `TestRealBloodKernelServeTurnWithGoHost`: real Blood `ruyi_kernel` (`serve` mode) ↔ Go EHABI ↔ Go SQLite ↔ Shadow-Git ↔ SSE mock (`0.21s`, `-race`, zero TypeScript).
-
-## Remaining TS boundary
-
-- `clients/web-ide/` stays in TypeScript for browser/VS Code ecosystems.
-- `host/` (Node 24) is frozen as a **Reference Oracle** pending final test/npm cutover ([`host/README.md`](../host/README.md)).

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -77,8 +77,12 @@ function extractSqlNames(source: string, kind: 'TABLE' | 'TRIGGER'): string[] {
   return [...names].sort();
 }
 
-describe('architecture adherence', () => {
-  it('A1: enforces TypeScript layer dependency DAG', () => {
+describe('architecture adherence (single host-go runtime)', () => {
+  it('A0: ensures legacy TS host/ directory stays retired', () => {
+    assert.equal(existsSync(join(ROOT, 'host')), false, 'legacy host/ directory must remain removed (archived at tag archive/ts-host)');
+  });
+
+  it('A1: enforces TypeScript layer isolation (zero host/ dependencies)', () => {
     const protocolFiles = walkFiles(join(ROOT, 'protocol', 'src'), (f) => f.endsWith('.ts'));
     for (const file of protocolFiles) {
       for (const spec of extractTsImports(readFileSync(file, 'utf8'))) {
@@ -89,34 +93,13 @@ describe('architecture adherence', () => {
       }
     }
 
-    const hostFiles = walkFiles(join(ROOT, 'host', 'src'), (f) => f.endsWith('.ts'));
-    for (const file of hostFiles) {
-      for (const spec of extractTsImports(readFileSync(file, 'utf8'))) {
-        assert.ok(
-          !spec.includes('clients/') && !spec.includes('host-go'),
-          `host violation: ${file} imports ${spec}`,
-        );
-      }
-    }
-
-    const webIdeFiles = walkFiles(join(ROOT, 'clients', 'web-ide'), (f) => f.endsWith('.ts'));
-    for (const file of webIdeFiles) {
-      for (const spec of extractTsImports(readFileSync(file, 'utf8'))) {
-        assert.ok(!spec.includes('host/src'), `web-ide must remain pure HTTP+SSE client: ${file} imports ${spec}`);
-      }
-    }
-
-    const cliHostAllowlist = new Set([
-      join(ROOT, 'clients', 'cli', 'serve.ts'),
-      join(ROOT, 'clients', 'cli', 'auth.ts'),
-    ]);
-    const cliFiles = walkFiles(join(ROOT, 'clients', 'cli'), (f) => f.endsWith('.ts'));
-    for (const file of cliFiles) {
-      for (const spec of extractTsImports(readFileSync(file, 'utf8'))) {
-        if (spec.includes('host/src')) {
+    for (const sub of ['web-ide', 'cli']) {
+      const files = walkFiles(join(ROOT, 'clients', sub), (f) => f.endsWith('.ts'));
+      for (const file of files) {
+        for (const spec of extractTsImports(readFileSync(file, 'utf8'))) {
           assert.ok(
-            cliHostAllowlist.has(file),
-            `CLI file outside bootstrap allowlist imports host/src: ${file} -> ${spec}`,
+            !spec.includes('host/src'),
+            `clients/${sub} must not import legacy host/src: ${file} -> ${spec}`,
           );
         }
       }
@@ -149,7 +132,6 @@ describe('architecture adherence', () => {
       assert.ok(!httpForbidden.has(dep), `httpapi violates transport boundary by importing ${dep}`);
     }
 
-    // Cycle check via DFS.
     const visiting = new Set<string>();
     const visited = new Set<string>();
     const dfs = (pkg: string, stack: string[]): void => {
@@ -165,54 +147,38 @@ describe('architecture adherence', () => {
     for (const pkg of deps.keys()) dfs(pkg, []);
   });
 
-  it('A3: tracks EHABI method parity across Blood kernel, TS host, and Go host', () => {
+  it('A3: enforces Blood kernel EHABI methods are 100% implemented in host-go', () => {
     const bloodSrc = readFileSync(join(ROOT, 'kernel', 'ehabi.blood'), 'utf8');
     const bloodMethods = new Set(
       [...bloodSrc.matchAll(/rpc_request\("([^"]+)"/g)].map((m) => m[1]!).filter(Boolean),
-    );
-
-    const tsSrc = readFileSync(join(ROOT, 'host', 'src', 'ehabi', 'server.ts'), 'utf8');
-    const tsMethods = new Set(
-      [...tsSrc.matchAll(/request\.method === '([^']+)'/g)].map((m) => m[1]!).filter(Boolean),
     );
 
     const goSrc = readFileSync(join(ROOT, 'host-go', 'ehabi', 'server.go'), 'utf8');
     const goMethods = new Set<string>();
     for (const m of goSrc.matchAll(/case "([^"]+)":/g)) {
       const name = m[1]!;
-      // Event type switch cases inside FoldPolicy contain '/'; EHABI methods contain '.' or '$/'.
       if (name.includes('.') || name.startsWith('$/')) goMethods.add(name);
     }
     for (const m of goSrc.matchAll(/req\.Method == "([^"]+)"/g)) {
       if (m[1]) goMethods.add(m[1]);
     }
 
-    // Every Blood RPC call must exist in TS reference host.
-    const missingInTs = [...bloodMethods].filter((m) => !tsMethods.has(m)).sort();
-    assert.deepEqual(missingInTs, [], `Blood methods missing from TS host: ${missingInTs.join(', ')}`);
-
-    // Explicit tracked parity gap allowlist between TS reference host and Go host (now 0 gaps: 20/20).
-    const trackedGoGaps = new Set<string>();
-    const unexpectedMissingInGo = [...tsMethods].filter((m) => !goMethods.has(m) && !trackedGoGaps.has(m)).sort();
-    assert.deepEqual(
-      unexpectedMissingInGo,
-      [],
-      `Untracked EHABI methods missing from host-go: ${unexpectedMissingInGo.join(', ')}`,
-    );
-    const closedGaps = [...trackedGoGaps].filter((m) => goMethods.has(m)).sort();
-    assert.deepEqual(
-      closedGaps,
-      [],
-      `Remove closed gaps from trackedGoGaps allowlist: ${closedGaps.join(', ')}`,
-    );
+    const missingInGo = [...bloodMethods].filter((m) => !goMethods.has(m)).sort();
+    assert.deepEqual(missingInGo, [], `Blood methods missing from host-go: ${missingInGo.join(', ')}`);
+    assert.ok(goMethods.has('$/cancelRequest'), 'host-go must handle $/cancelRequest');
+    assert.equal(goMethods.size, 20, `expected 20 EHABI methods in host-go, got ${goMethods.size}`);
   });
 
-  it('A4: enforces SQLite schema table and append-only trigger parity', () => {
-    const tsSchema = readFileSync(join(ROOT, 'host', 'src', 'session', 'schema.ts'), 'utf8');
+  it('A4: enforces SQLite schema tables and append-only triggers in host-go', () => {
     const goSchema = readFileSync(join(ROOT, 'host-go', 'eventstore', 'store.go'), 'utf8');
-
-    assert.deepEqual(extractSqlNames(goSchema, 'TABLE'), extractSqlNames(tsSchema, 'TABLE'));
-    assert.deepEqual(extractSqlNames(goSchema, 'TRIGGER'), extractSqlNames(tsSchema, 'TRIGGER'));
+    assert.deepEqual(
+      extractSqlNames(goSchema, 'TABLE'),
+      ['blob', 'blob_ref', 'event', 'input', 'job', 'revert', 'session', 'snapshot'],
+    );
+    assert.deepEqual(
+      extractSqlNames(goSchema, 'TRIGGER'),
+      ['event_no_delete', 'event_no_update'],
+    );
   });
 
   it('A5: ensures zero orphaned non-cmd packages in host-go', () => {

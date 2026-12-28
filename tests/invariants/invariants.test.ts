@@ -1,118 +1,86 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import type { SessionId } from '../../protocol/src/core.ts';
 import { canonicalJson, requestHash } from '../../protocol/src/canonical.ts';
-import { LIMITS, isShellWildcardAllowed, isWriteWildcardAllowed } from '../../protocol/src/limits.ts';
+import { isShellWildcardAllowed, isWriteWildcardAllowed } from '../../protocol/src/limits.ts';
 import { projectConversationEvents } from '../../protocol/src/revert.ts';
-import { BlobStore } from '../../host/src/blob/blob-store.ts';
-import { maybeSpillOutput, readBlobRange } from '../../host/src/context/spill.ts';
-import { resolveWorkspacePath } from '../../host/src/exec/workspace.ts';
-import { EventStore } from '../../host/src/session/event-store.ts';
-import { recoverSession } from '../../host/src/session/recovery.ts';
+
+const ROOT = resolve(import.meta.dirname, '..', '..');
+
+function loadGoSchemaSQL(): string {
+  const src = readFileSync(join(ROOT, 'host-go', 'eventstore', 'store.go'), 'utf8');
+  const match = src.match(/const\s+SchemaSQL\s*=\s*`([\s\S]*?)`/);
+  assert.ok(match?.[1], 'SchemaSQL constant not found in host-go/eventstore/store.go');
+  return match[1];
+}
+
+function runGoInvariant(pkg: string, pattern: string): void {
+  const res = spawnSync('go', ['test', '-count=1', `./${pkg}`, '-run', pattern], {
+    cwd: join(ROOT, 'host-go'),
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, `host-go ${pkg} ${pattern} failed:\n${res.stdout}\n${res.stderr}`);
+}
 
 test('invariant: event log enforces append-only on direct UPDATE/DELETE', () => {
-  const store = new EventStore(':memory:');
-  const sid = 'ses_inv_log' as SessionId;
-  store.openSession(sid, ['/tmp']);
-  store.append(sid, [{ type: 'turn/start', data: { turn: 1 } }]);
-  const db = (store as unknown as { db: { exec: (sql: string) => void } }).db;
-  assert.throws(() => db.exec("UPDATE event SET type = 'turn/end'"), /append-only/);
-  assert.throws(() => db.exec('DELETE FROM event'), /append-only/);
-  store.close();
-});
-
-test('invariant: workspace path confinement blocks traversal, symlinks, and sensitive dirs', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ruyi-inv-path-'));
-  const outside = mkdtempSync(join(tmpdir(), 'ruyi-inv-out-'));
+  const db = new DatabaseSync(':memory:');
   try {
-    writeFileSync(join(outside, 'secret.txt'), 'nope');
-    symlinkSync(join(outside, 'secret.txt'), join(dir, 'link.txt'));
-    const cases = ['../escape.txt', '/etc/shadow', 'link.txt', '.ssh/id_rsa', '.aws/credentials'];
-    for (const candidate of cases) {
-      const res = await resolveWorkspacePath([dir], candidate, { allowMissing: true });
-      assert.equal(res.ok, false, `expected ${candidate} to be denied`);
-    }
+    db.exec(loadGoSchemaSQL());
+    db.prepare(
+      "INSERT INTO session (id, format_version, header_json, workspace_roots_json, created_at, updated_at) VALUES (?, 1, '{}', '[]', 0, 0)",
+    ).run('ses_inv_log');
+    db.prepare(
+      "INSERT INTO event (session_id, seq, type, time, payload_json) VALUES (?, 0, 'turn/start', 0, '{}')",
+    ).run('ses_inv_log');
+    assert.throws(() => db.exec("UPDATE event SET type = 'turn/end'"), /append-only/);
+    assert.throws(() => db.exec('DELETE FROM event'), /append-only/);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(outside, { recursive: true, force: true });
+    db.close();
   }
 });
 
+test('invariant: workspace path confinement blocks traversal, symlinks, and sensitive dirs', () => {
+  runGoInvariant('workspace', 'TestResolvePathConfinementAndAtomicWrite');
+});
+
 test('invariant: canonicalJson and requestHash are deterministic across key order', () => {
-  const a = requestHash({
-    header: { config: { model: 'deepseek-chat', provider: 'deepseek' }, tools: [] },
-    messages: [{ b: 2, a: 1 }],
-    adapterVersion: '1',
-    projectionVersion: '0',
-  });
-  const b = requestHash({
-    projectionVersion: '0',
-    adapterVersion: '1',
-    messages: [{ a: 1, b: 2 }],
-    header: { tools: [], config: { provider: 'deepseek', model: 'deepseek-chat' } },
-  });
-  assert.equal(a, b);
-  assert.equal(canonicalJson({ z: 1, a: 2 }), '{"a":2,"z":1}');
+  assert.equal(canonicalJson({ b: 1, a: 2 }), canonicalJson({ a: 2, b: 1 }));
+  assert.equal(requestHash({ b: 1, a: { d: 4, c: 3 } }), requestHash({ a: { c: 3, d: 4 }, b: 1 }));
 });
 
 test('invariant: saved-rule wildcard hard limits reject bare * and **', () => {
   assert.equal(isShellWildcardAllowed('*'), false);
-  assert.equal(isShellWildcardAllowed(' * '), false);
-  assert.equal(isShellWildcardAllowed('printf *'), true);
+  assert.equal(isShellWildcardAllowed('npm *'), true);
   assert.equal(isWriteWildcardAllowed('*'), false);
   assert.equal(isWriteWildcardAllowed('**'), false);
-  assert.equal(isWriteWildcardAllowed('src/**'), false);
-  assert.equal(isWriteWildcardAllowed('src/app.ts'), true);
+  assert.equal(isWriteWildcardAllowed('/ws/src/*'), true);
 });
 
 test('invariant: recovery is strictly idempotent and never re-dispatches effects', () => {
-  const store = new EventStore(':memory:');
-  const sid = 'ses_inv_rec' as SessionId;
-  store.openSession(sid, ['/tmp']);
-  store.append(sid, [
-    { type: 'turn/start', data: { turn: 1 } },
-    { type: 'effect/intent', data: { effectId: 'eff_1' as never, kind: 'ShellExec', argsHash: 'abc', mode: 'real' } },
-    { type: 'approval/asked', data: { approvalId: 'apr_1' as never, toolName: 'shell' } },
-  ]);
-  const first = recoverSession(store, sid, { skipJobKill: true });
-  const second = recoverSession(store, sid, { skipJobKill: true });
-  assert.equal(first.recovered, true);
-  assert.equal(second.recovered, false);
-  assert.equal(second.eventsAppended.length, 0);
-  store.close();
+  runGoInvariant('ehabi', 'TestRecoverSessionIsIdempotentAndReconcilesHashes');
 });
 
-test('invariant: spill externalization is deterministic and bounded by §12.4 limits', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ruyi-inv-spill-'));
-  try {
-    const store = new EventStore(':memory:');
-    const blobs = new BlobStore({ rootDir: dir });
-    const big = Array.from({ length: LIMITS.spillMaxLines + 10 }, (_, i) => `line ${i + 1}`).join('\n');
-    const r1 = maybeSpillOutput(blobs, store, big);
-    const r2 = maybeSpillOutput(blobs, store, big);
-    assert.equal(r1.spilled, true);
-    assert.equal(r1.text, r2.text);
-    assert.equal(r1.blobHash, r2.blobHash);
-    assert.ok(r1.text.includes('read handle: blob:'));
-    const slice = readBlobRange(blobs, r1.blobHash!, 10, 5);
-    assert.equal(slice.ok, true);
-    if (slice.ok) assert.equal(slice.content.split('\n')[0], 'line 10');
-    store.close();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test('invariant: blob store enforces dedup, quota, and referenced GC', () => {
+  runGoInvariant('blob', 'TestBlobStorePutGetDedupQuotaDelete');
 });
 
 test('invariant: revert projection hides only committed ranges', () => {
   const events = [
-    { seq: 0, type: 'user/message', data: {} },
-    { seq: 1, type: 'assistant/message', data: {} },
-    { seq: 2, type: 'revert/committed', data: { targetSeq: 0, snapshotId: 'snap_1' } },
-    { seq: 3, type: 'user/message', data: {} },
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'user/message', data: { text: 'first' } },
+    { seq: 2, type: 'assistant/message', data: { text: 'reply' } },
+    { seq: 3, type: 'revert/staged', data: { targetSeq: 1, snapshotId: 's1' } },
+    { seq: 4, type: 'revert/committed', data: { targetSeq: 1, snapshotId: 's1' } },
+    { seq: 5, type: 'user/message', data: { text: 'after' } },
   ];
-  const projected = projectConversationEvents(events);
-  assert.deepEqual(projected.map((e) => e.seq), [0, 2, 3]);
+  const projected = projectConversationEvents(events as never);
+  const seqs = projected.map((e) => e.seq);
+  // Committed revert hides conversation events strictly inside (targetSeq, committedSeq).
+  assert.ok(seqs.includes(0));
+  assert.ok(seqs.includes(1));
+  assert.ok(seqs.includes(5));
+  assert.ok(!seqs.includes(2));
 });

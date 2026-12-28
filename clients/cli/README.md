@@ -1,18 +1,9 @@
-# CLI client
+# CLI Launcher (`clients/cli/`)
 
-Modular zero-dependency Node 24 CLI (`ruyi.ts`, `help.ts`, `update.ts`, `auth.ts`, `serve.ts`) over the host HTTP + SSE API, plus a launcher for the Go TUI client (`clients/tui`).
+`@ruyido/ruyi` npm 包的轻量启动薄壳（`ruyi.ts`），无重复命令实现、无 `host/` 依赖。启动时按以下优先级查找并透传参数给原生 Go `ruyi` 二进制：
 
-- `ruyi` / `ruyi --help` / `ruyi help <command>` / `ruyi --version`
-- `ruyi auth [list|login|logout]` — manage API keys in `~/.local/share/ruyi/auth.json` (`0600`)
-- `ruyi serve [--host ADDR] [--port N] [--workspace DIR] [--db PATH] [--model PROVIDER/MODEL] [--token TOKEN] [--kernel BIN]`
-- `ruyi providers` / `ruyi models [--provider ID]`
-- `ruyi update [--check] [--tag TAG|VERSION] [--json]` (alias: `ruyi upgrade`)
-- `ruyi tui [--url URL] [--token TOKEN] [--session-id ID] [--mode build|plan]`
-- `ruyi run "task" [...]` (alias for `ruyi headless "task" [...]`)
-- `ruyi health` / `ruyi status [--url URL] [--token TOKEN]`
-- `ruyi sessions [--url URL] [--token TOKEN]`
-- `ruyi metrics --session-id ID [--format json|jsonl|otel] [--url URL] [--token TOKEN]`
-- `ruyi export --session-id ID [--format json|jsonl|otel] [--url URL] [--token TOKEN]` (default: `jsonl`)
-- `ruyi jobs` / `job-output` / `job-input` / `job-kill`
+1. `RUYI_BIN` / `RUYI_TUI_BIN` 环境变量
+2. 包内 `bin/ruyi` 或仓库 `.probe-out/ruyi`
+3. `PATH` 中的 `ruyi`
 
-Environment defaults: `RUYI_HOST_URL`, `RUYI_CLIENT_TOKEN`, `RUYI_AUTH_FILE`, `RUYI_TUI_BIN`.
+完整 CLI / TUI 命令见 [`clients/tui/README.md`](../tui/README.md)。

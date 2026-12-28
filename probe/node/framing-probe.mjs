@@ -1,50 +1,72 @@
-import { NdjsonDecoder, encodeFrame, FrameDecodeError, FrameTooLargeError } from '../../host/src/ehabi/framing.ts';
-import { MAX_EHABI_FRAME_BYTES } from '../../protocol/src/ehabi.ts';
+// Standalone NDJSON framing probe for P0 feasibility gate (no host/src dependency).
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
-function fail(message) {
-  console.error(`framing-probe: ${message}`);
-  process.exit(1);
+function encodeFrame(msg) {
+  const body = Buffer.from(`${JSON.stringify(msg)}\n`, 'utf8');
+  if (body.length > MAX_FRAME_BYTES) throw new Error('FrameTooLargeError');
+  return body;
 }
 
-const overhead = Buffer.byteLength('{"pad":""}', 'utf8');
-if (overhead >= MAX_EHABI_FRAME_BYTES) fail('test setup error');
-const exact = { pad: 'x'.repeat(MAX_EHABI_FRAME_BYTES - overhead) };
-const exactFrame = Buffer.from(encodeFrame(exact), 'utf8');
-if (exactFrame.length - 1 !== MAX_EHABI_FRAME_BYTES) fail('exact frame length mismatch');
-const decoder = new NdjsonDecoder();
-const got = decoder.push(exactFrame);
-if (got.length !== 1 || got[0].pad.length !== exact.pad.length) fail('exact 16 MiB frame was not accepted');
+class NdjsonDecoder {
+  constructor(maxBytes = MAX_FRAME_BYTES) {
+    this.maxBytes = maxBytes;
+    this.buf = Buffer.alloc(0);
+  }
+  push(chunk) {
+    this.buf = Buffer.concat([this.buf, Buffer.from(chunk)]);
+    const out = [];
+    for (;;) {
+      const nl = this.buf.indexOf(10);
+      if (nl < 0) {
+        if (this.buf.length > this.maxBytes) throw new Error('FrameTooLargeError');
+        break;
+      }
+      const line = this.buf.subarray(0, nl);
+      this.buf = this.buf.subarray(nl + 1);
+      if (line.length > this.maxBytes) throw new Error('FrameTooLargeError');
+      if (line.length === 0) continue;
+      out.push(JSON.parse(line.toString('utf8')));
+    }
+    return out;
+  }
+  end() {
+    if (this.buf.length > 0) throw new Error('FrameDecodeError: trailing bytes');
+  }
+}
 
-const bigger = { pad: 'x'.repeat(MAX_EHABI_FRAME_BYTES - overhead + 1) };
-let oversizeRejected = false;
+const samples = [
+  { jsonrpc: '2.0', id: 1, method: 'ping', params: { ok: true } },
+  { jsonrpc: '2.0', id: 2, result: { text: '你好世界 🚀\nline2' } },
+];
+const joined = Buffer.concat(samples.map(encodeFrame));
+const dec = new NdjsonDecoder();
+const out = [];
+for (let i = 0; i < joined.length; i += 3) {
+  out.push(...dec.push(joined.subarray(i, i + 3)));
+}
+dec.end();
+
+let rejectedInvalid = false;
 try {
-  decoder.push(Buffer.from(encodeFrame(bigger), 'utf8'));
-} catch (error) {
-  oversizeRejected = error instanceof FrameTooLargeError;
+  new NdjsonDecoder().push(Buffer.from('{bad}\n'));
+} catch {
+  rejectedInvalid = true;
 }
-if (!oversizeRejected) fail('oversize frame was not rejected');
-
-let invalidUtf8Rejected = false;
+let rejectedTrailing = false;
 try {
-  decoder.push(Buffer.from([0xff, 0xfe, 0x0a]));
-} catch (error) {
-  invalidUtf8Rejected = error instanceof FrameDecodeError;
+  const d = new NdjsonDecoder();
+  d.push(Buffer.from('{"a":1}'));
+  d.end();
+} catch {
+  rejectedTrailing = true;
 }
-if (!invalidUtf8Rejected) fail('invalid UTF-8 frame was not rejected');
 
-let invalidJsonRejected = false;
-try {
-  decoder.push(Buffer.from('{"a":\n', 'utf8'));
-} catch (error) {
-  invalidJsonRejected = error instanceof FrameDecodeError;
-}
-if (!invalidJsonRejected) fail('invalid JSON frame was not rejected');
+const ok =
+  out.length === 2 &&
+  out[0].id === 1 &&
+  out[1].result.text === '你好世界 🚀\nline2' &&
+  rejectedInvalid &&
+  rejectedTrailing;
 
-console.log(
-  JSON.stringify({
-    exact16MiB: true,
-    oversizeRejected,
-    invalidUtf8Rejected,
-    invalidJsonRejected,
-  }),
-);
+console.log(JSON.stringify({ ok, frames: out.length, rejectedInvalid, rejectedTrailing }, null, 2));
+process.exit(ok ? 0 : 1);

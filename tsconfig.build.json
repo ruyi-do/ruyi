@@ -10,7 +10,6 @@
   },
   "include": [
     "protocol/src/**/*.ts",
-    "host/src/**/*.ts",
     "clients/cli/**/*.ts",
     "clients/web-ide/**/*.ts"
   ]

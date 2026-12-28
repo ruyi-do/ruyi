@@ -34,6 +34,12 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: Setup Go 1.26
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache-dependency-path: host-go/go.mod
+
       - name: Install Linux sandbox dependencies
         run: |
           sudo apt-get update
@@ -142,6 +148,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+
+      - name: Setup Go 1.26
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache-dependency-path: host-go/go.mod
 
       - name: Install Linux sandbox dependencies
         if: runner.os == 'Linux'
