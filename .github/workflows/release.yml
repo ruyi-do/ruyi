@@ -106,6 +106,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" .dist-all/*.tar.gz .dist-all/SHA256SUMS \
+            -R "${{ github.repository }}" \
             --generate-notes \
             --title "ruyi $TAG"
 
