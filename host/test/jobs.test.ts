@@ -466,6 +466,9 @@ test('JobManager.peekOutput returns ranged slices from live job buffer', async (
 
   manager.killJob(started.jobId, 'test_done');
   assert.equal(manager.peekOutput(started.jobId), undefined);
+  // A fresh JobManager without in-memory jobSessions still resolves waitForExit from store state.
+  const freshManager = new JobManager({ store });
+  await freshManager.waitForExit(started.jobId, 1000);
   store.close();
 });
 

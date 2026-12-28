@@ -84,7 +84,6 @@ export class JobManager {
   readonly maxOutputBytes: number;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveJob>();
-  private readonly jobSessions = new Map<string, SessionId>();
 
   constructor(options: JobManagerOptions) {
     this.store = options.store;
@@ -126,7 +125,14 @@ export class JobManager {
     if (job === undefined) return undefined;
     const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
     const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), 1_048_576)) : 65_536;
-    const combined = Buffer.concat(job.chunks);
+    const combined = job.chunks.length === 0
+      ? Buffer.alloc(0)
+      : job.chunks.length === 1
+        ? job.chunks[0]!
+        : Buffer.concat(job.chunks);
+    if (job.chunks.length > 1) {
+      job.chunks = [combined];
+    }
     const totalBytes = combined.length;
     const start = Math.min(safeOffset, totalBytes);
     const end = Math.min(start + safeLimit, totalBytes);
@@ -235,7 +241,6 @@ export class JobManager {
       return { ok: false, error: { code: 'JOB_PERSIST_FAILED', message: (error as Error).message } };
     }
     this.active.set(jobId, job);
-    this.jobSessions.set(jobId, params.sessionId);
     params.child.once('error', (error) => {
       this.finalize(job, -1, null, 'spawn_error', error.message);
     });
@@ -257,7 +262,8 @@ export class JobManager {
     clearTimeout(job.timer);
     this.active.delete(job.jobId);
     if (job.killed) return;
-    const output = Buffer.concat(job.chunks);
+    const output = job.chunks.length === 1 ? job.chunks[0]! : Buffer.concat(job.chunks);
+    job.chunks = [];
     let blob: { hash: string; size: number; quotaWarning?: string } | null = null;
     let blobError: string | undefined;
     try {
@@ -382,6 +388,7 @@ export class JobManager {
     job.closed = true;
     clearTimeout(job.timer);
     this.active.delete(job.jobId);
+    job.chunks = [];
     try {
       this.store.append(job.sessionId, [
         { type: 'job/killed', data: { jobId: job.jobId as never, reason } },
@@ -396,7 +403,7 @@ export class JobManager {
   }
 
   waitForExit(jobId: string, timeoutMs = 5000): Promise<void> {
-    const sessionId = this.jobSessions.get(jobId);
+    const sessionId = this.active.get(jobId)?.sessionId ?? (this.store.getJob(jobId)?.sessionId as SessionId | undefined);
     if (sessionId !== undefined) {
       const already = this.store
         .readAll(sessionId)
