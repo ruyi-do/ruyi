@@ -6,6 +6,7 @@ import type { EventStore } from '../session/event-store.ts';
 
 export const MAX_JOBS_PER_SESSION = 4;
 export const MAX_BACKGROUND_OUTPUT_BYTES = 16 * 1024 * 1024;
+export const MAX_JOB_INPUT_BYTES = 64 * 1024;
 
 export interface JobManagerOptions {
   store: EventStore;
@@ -199,6 +200,9 @@ export class JobManager {
       job.bytes += part.length;
       if (part.length < chunk.length) job.truncated = true;
     };
+    params.child.stdin?.on('error', () => {
+      // Child may exit while stdin write is in flight; avoid EPIPE host crashes.
+    });
     params.child.stdout?.on('data', (chunk: Buffer) => appendChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     params.child.stderr?.on('data', (chunk: Buffer) => appendChunk(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
 
@@ -310,6 +314,40 @@ export class JobManager {
       process.kill(-pgid, signal);
     } catch {
       // process group already gone
+    }
+  }
+
+  writeInput(
+    jobId: string,
+    data: string,
+  ): { ok: true; bytes: number } | { ok: false; status: number; code: string; message: string } {
+    const job = this.active.get(jobId);
+    if (job === undefined || job.closed) {
+      return { ok: false, status: 409, code: 'JOB_NOT_RUNNING', message: `job is not running: ${jobId}` };
+    }
+    const bytes = Buffer.byteLength(data, 'utf8');
+    if (bytes > MAX_JOB_INPUT_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        code: 'INPUT_TOO_LARGE',
+        message: `job input exceeds ${MAX_JOB_INPUT_BYTES} bytes`,
+      };
+    }
+    const stdin = job.child.stdin;
+    if (stdin === null || stdin === undefined || stdin.destroyed || !stdin.writable) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'STDIN_NOT_WRITABLE',
+        message: `job ${jobId} stdin is not writable (start with pty:true)`,
+      };
+    }
+    try {
+      stdin.write(data, 'utf8');
+      return { ok: true, bytes };
+    } catch (error) {
+      return { ok: false, status: 409, code: 'STDIN_WRITE_FAILED', message: (error as Error).message };
     }
   }
 

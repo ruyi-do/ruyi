@@ -184,6 +184,22 @@
         };
         row.append(outBtn, ' ');
         if (job.status === 'running') {
+          if (job.kind === 'pty') {
+            const stdinInput = document.createElement('input');
+            stdinInput.placeholder = 'stdin...';
+            stdinInput.size = 16;
+            const sendBtn = document.createElement('button');
+            sendBtn.textContent = 'Send';
+            sendBtn.onclick = async () => {
+              const val = stdinInput.value;
+              stdinInput.value = '';
+              await api(`/sessions/${encodeURIComponent(activeSession)}/jobs/${encodeURIComponent(job.jobId)}/input`, {
+                method: 'POST',
+                body: JSON.stringify({ data: val + '\n' }),
+              });
+            };
+            row.append(stdinInput, ' ', sendBtn, ' ');
+          }
           const killBtn = document.createElement('button');
           killBtn.textContent = 'Kill';
           killBtn.onclick = async () => {

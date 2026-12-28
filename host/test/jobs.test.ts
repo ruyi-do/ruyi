@@ -422,3 +422,57 @@ test('JobManager.peekOutput returns ranged slices from live job buffer', async (
   assert.equal(manager.peekOutput(started.jobId), undefined);
   store.close();
 });
+
+test('interactive PTY job accepts stdin via writeInput, while non-PTY and oversized writes fail cleanly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-jobs-pty-in-'));
+  const blobRoot = mkdtempSync(join(tmpdir(), 'ruyi-jobs-pty-in-blob-'));
+  const root = realpathSync(dir);
+  const { store, server, call, sessionId } = await startJobServer(root, blobRoot);
+  try {
+    const ptyCmd = 'IFS= read -r line; printf "ECHO:%s" "$line"';
+    const started = await call('shell.exec', {
+      command: ptyCmd,
+      callId: 'call_pty_in',
+      pty: true,
+      token: shellToken(sessionId, ptyCmd),
+    });
+    assert.equal(started.ok, true);
+    const mgr = server.getJobManager()!;
+
+    const tooBig = mgr.writeInput(started.jobId, 'x'.repeat(65 * 1024));
+    assert.equal(tooBig.ok, false);
+    if (!tooBig.ok) assert.equal(tooBig.code, 'INPUT_TOO_LARGE');
+
+    const sent = mgr.writeInput(started.jobId, 'hello-pty\n');
+    assert.equal(sent.ok, true);
+    if (sent.ok) assert.equal(sent.bytes, 10);
+
+    await mgr.waitForExit(started.jobId, 4000);
+    const exited = store.readAll(sessionId as SessionId).find((event) => event.type === 'job/exited') as any;
+    const output = mgr.blobs.get(exited.data.outputBlob).toString('utf8');
+    assert.match(output, /ECHO:hello-pty/);
+
+    const afterExit = mgr.writeInput(started.jobId, 'late\n');
+    assert.equal(afterExit.ok, false);
+    if (!afterExit.ok) assert.equal(afterExit.code, 'JOB_NOT_RUNNING');
+
+    // Non-PTY background job keeps stdin ignored and rejects writeInput.
+    const bgCmd = 'sleep 2';
+    const bg = await call('shell.exec', {
+      command: bgCmd,
+      callId: 'call_bg_no_in',
+      background: true,
+      token: shellToken(sessionId, bgCmd),
+    });
+    assert.equal(bg.ok, true);
+    const rejected = mgr.writeInput(bg.jobId, 'nope\n');
+    assert.equal(rejected.ok, false);
+    if (!rejected.ok) assert.equal(rejected.code, 'STDIN_NOT_WRITABLE');
+    mgr.killJob(bg.jobId, 'cleanup');
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(blobRoot, { recursive: true, force: true });
+  }
+});

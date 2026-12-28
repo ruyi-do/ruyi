@@ -48,6 +48,7 @@ export function buildOpenApiSpec(hostVersion: string): Record<string, unknown> {
       '/sessions/{id}/jobs': { get: { summary: 'List background shell/PTY jobs for session' } },
       '/sessions/{id}/jobs/{jobId}': { get: { summary: 'Get single background job status and metadata' } },
       '/sessions/{id}/jobs/{jobId}/output': { get: { summary: 'Read ranged output from a live job buffer or persisted output blob' } },
+      '/sessions/{id}/jobs/{jobId}/input': { post: { summary: 'Send stdin data to a running interactive PTY job' } },
       '/sessions/{id}/jobs/{jobId}/kill': { post: { summary: 'Terminate a running background job' } },
       '/sessions/{id}/reverts': { get: { summary: 'List revert state and ranges' } },
       '/sessions/{id}/revert/stage': { post: { summary: 'Stage undo revert' } },

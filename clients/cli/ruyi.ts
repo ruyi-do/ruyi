@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
  *   node clients/cli/ruyi.ts metrics --session-id ID [--format json|jsonl|otel] [--url ...] [--token TOKEN]
  *   node clients/cli/ruyi.ts jobs --session-id ID [--url ...] [--token TOKEN]
  *   node clients/cli/ruyi.ts job-output --session-id ID --job-id JID [--offset N] [--limit N] [--url ...] [--token TOKEN]
+ *   node clients/cli/ruyi.ts job-input --session-id ID --job-id JID --data TEXT [--url ...] [--token TOKEN]
  *   node clients/cli/ruyi.ts job-kill --session-id ID --job-id JID [--url ...] [--token TOKEN]
  */
 
@@ -19,6 +20,7 @@ export interface CliArgs {
   token?: string;
   sessionId?: string;
   jobId?: string;
+  data?: string;
   offset?: number;
   limit?: number;
   json: boolean;
@@ -53,6 +55,8 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       result.sessionId = argv[++i] as string;
     } else if (arg === '--job-id' && argv[i + 1]) {
       result.jobId = argv[++i] as string;
+    } else if (arg === '--data' && i + 1 < argv.length) {
+      result.data = argv[++i] as string;
     } else if (arg === '--offset' && argv[i + 1]) {
       const raw = argv[++i] as string;
       const offset = Number(raw);
@@ -280,6 +284,17 @@ async function main(): Promise<void> {
     process.stdout.write(args.json ? `${JSON.stringify(data, null, 2)}\n` : `${data.content ?? ''}`);
     return;
   }
+  if (args.command === 'job-input') {
+    if (!args.sessionId) throw new Error('--session-id is required');
+    if (!args.jobId) throw new Error('--job-id is required');
+    if (args.data === undefined) throw new Error('--data is required');
+    const data = await httpJson(
+      `${base}/sessions/${encodeURIComponent(args.sessionId)}/jobs/${encodeURIComponent(args.jobId)}/input`,
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ data: args.data }) },
+    );
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
   if (args.command === 'job-kill') {
     if (!args.sessionId) throw new Error('--session-id is required');
     if (!args.jobId) throw new Error('--job-id is required');
@@ -297,6 +312,7 @@ async function main(): Promise<void> {
       '  ruyi metrics --session-id ID [--format json|jsonl|otel] [--url URL] [--token TOKEN]\n' +
       '  ruyi jobs --session-id ID [--url URL] [--token TOKEN]\n' +
       '  ruyi job-output --session-id ID --job-id JID [--offset N] [--limit N] [--json] [--url URL] [--token TOKEN]\n' +
+      '  ruyi job-input --session-id ID --job-id JID --data TEXT [--url URL] [--token TOKEN]\n' +
       '  ruyi job-kill --session-id ID --job-id JID [--url URL] [--token TOKEN]\n',
   );
   process.exitCode = args.command === 'help' ? 0 : 2;

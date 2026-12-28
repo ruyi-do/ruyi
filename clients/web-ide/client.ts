@@ -151,6 +151,13 @@ export class RuyiWebIdeClient {
     );
   }
 
+  sendJobInput(sessionId: string, jobId: string, data: string): Promise<{ ok: boolean; jobId: string; bytes: number }> {
+    return this.request(`/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}/input`, {
+      method: 'POST',
+      body: JSON.stringify({ data }),
+    });
+  }
+
   killJob(sessionId: string, jobId: string): Promise<{ ok: boolean; jobId: string; killed?: boolean; alreadyEnded?: boolean; status?: string }> {
     return this.request(`/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}/kill`, {
       method: 'POST',

@@ -102,6 +102,35 @@ function countOccurrences(haystack: string, needle: string): number {
  * one-time capability token verified against the concrete effect; shell runs
  * inside a platform sandbox with a whitelisted environment and timeout.
  */
+const PTY_BRIDGE_SCRIPT =
+  'import os,pty,select,subprocess,sys;' +
+  'm,s=pty.openpty();' +
+  'p=subprocess.Popen(["/bin/sh","-c",sys.argv[1]],stdin=s,stdout=s,stderr=s,close_fds=True);' +
+  'os.close(s);' +
+  'si=sys.stdin.fileno();so=True;' +
+  '\nwhile True:\n' +
+  ' rf=[m]+([si] if so else [])\n' +
+  ' r,_,_=select.select(rf,[],[],0.05)\n' +
+  ' if si in r:\n' +
+  '  d=os.read(si,4096)\n' +
+  '  if not d: so=False\n' +
+  '  else: os.write(m,d)\n' +
+  ' if m in r:\n' +
+  '  try: o=os.read(m,4096)\n' +
+  '  except OSError: break\n' +
+  '  if not o: break\n' +
+  '  os.write(1,o)\n' +
+  ' if p.poll() is not None:\n' +
+  '  while True:\n' +
+  '   r2,_,_=select.select([m],[],[],0.01)\n' +
+  '   if not r2: break\n' +
+  '   try: o=os.read(m,4096)\n' +
+  '   except OSError: break\n' +
+  '   if not o: break\n' +
+  '   os.write(1,o)\n' +
+  '  break\n' +
+  'os.close(m);raise SystemExit(p.wait())';
+
 export class ToolExecutor {
   private readonly roots: string[];
   private readonly verifier: CapabilityVerifier;
@@ -520,7 +549,7 @@ export class ToolExecutor {
       child = spawn(sandbox.command, sandbox.args, {
         cwd: workdir.path,
         env,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [pty ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         detached: this.platform !== 'win32',
       });
     } catch (error) {
@@ -793,6 +822,13 @@ export class ToolExecutor {
         : '';
       const profile = `(version 1)(allow default)(deny network-outbound)(deny file-read* ${denyReads})(deny file-write*)${allowWrites}${deviceWrites}`;
       if (pty) {
+        if (existsSync('/usr/bin/python3')) {
+          return {
+            ok: true,
+            command: this.sandboxExecPath,
+            args: ['-p', profile, '/usr/bin/python3', '-c', PTY_BRIDGE_SCRIPT, command],
+          };
+        }
         return {
           ok: true,
           command: this.sandboxExecPath,
@@ -812,7 +848,11 @@ export class ToolExecutor {
       for (const root of this.roots) args.push('--bind', root, root);
       args.push('--bind', home, home, '--dev-bind', '/dev', '/dev', '--unshare-net', '--chdir', workdir);
       if (pty) {
-        args.push('/usr/bin/script', '-q', '-c', command, '/dev/null');
+        if (existsSync('/usr/bin/python3')) {
+          args.push('/usr/bin/python3', '-c', PTY_BRIDGE_SCRIPT, command);
+        } else {
+          args.push('/usr/bin/script', '-q', '-c', command, '/dev/null');
+        }
       } else {
         args.push('/bin/sh', '-c', command);
       }

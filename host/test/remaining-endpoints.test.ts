@@ -145,6 +145,23 @@ test('HTTP snapshot GC, job list/kill, and fixture export/import endpoints work 
     assert.equal(emptyOut.content, '');
     assert.equal(emptyOut.eof, true);
 
+    // POST /sessions/:id/jobs/:jobId/input validation
+    const inputMissing = await fetch(`${url}/sessions/${sid}/jobs/no_such/input`, {
+      method: 'POST',
+      body: JSON.stringify({ data: 'hi\n' }),
+    });
+    assert.equal(inputMissing.status, 404);
+    const inputBadBody = await fetch(`${url}/sessions/${sid}/jobs/job_out/input`, {
+      method: 'POST',
+      body: JSON.stringify({ data: 123 }),
+    });
+    assert.equal(inputBadBody.status, 400);
+    const inputEnded = await fetch(`${url}/sessions/${sid}/jobs/job_out/input`, {
+      method: 'POST',
+      body: JSON.stringify({ data: 'hi\n' }),
+    });
+    assert.equal(inputEnded.status, 409);
+
     // Fixtures export / import
     const exported = (await (await fetch(`${url}/fixtures`)).json()) as { version: number; clock: number[] };
     assert.equal(exported.version, 1);

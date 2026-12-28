@@ -27,6 +27,7 @@ test('HTTP M6 endpoints, OpenAPI, fork, mode, metrics, OTel, and dual-client SSE
     assert.ok('/sessions/{id}/metrics' in spec.paths);
     assert.ok('/sessions/{id}/jobs/{jobId}' in spec.paths);
     assert.ok('/sessions/{id}/jobs/{jobId}/output' in spec.paths);
+    assert.ok('/sessions/{id}/jobs/{jobId}/input' in spec.paths);
 
     const client = new RuyiWebIdeClient(url);
     const created = await client.createSession({ sessionId: 'ses_m6' });
@@ -148,6 +149,10 @@ test('parseCliArgs rejects invalid --timeout-ms and accepts --token', () => {
   assert.equal(jobArgs.offset, 8);
   assert.equal(jobArgs.limit, 32);
   assert.equal(jobArgs.token, 't');
+
+  const inputArgs = parseCliArgs(['job-input', '--session-id', 'ses_1', '--job-id', 'job_1', '--data', 'yes\n']);
+  assert.equal(inputArgs.command, 'job-input');
+  assert.equal(inputArgs.data, 'yes\n');
 });
 
 test('RuyiWebIdeClient.subscribe parses CRLF SSE frames and flushes trailing frame on EOF', async () => {

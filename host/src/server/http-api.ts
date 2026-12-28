@@ -685,6 +685,31 @@ export class HostHttpServer {
         });
         return;
       }
+      if (segments.length === 5 && segments[2] === 'jobs' && segments[4] === 'input' && method === 'POST') {
+        requireSession();
+        const jobId = segments[3] ?? '';
+        const job = this.store.getJob(jobId);
+        if (job === undefined || job.sessionId !== sessionId) {
+          throw new HttpError(404, 'JOB_NOT_FOUND', `unknown job: ${jobId}`);
+        }
+        const body = await readJsonBody(req);
+        if (!isRecord(body) || typeof body['data'] !== 'string') {
+          throw new HttpError(400, 'INVALID_BODY', 'body requires a string data field');
+        }
+        if (job.status !== 'running') {
+          throw new HttpError(409, 'JOB_NOT_RUNNING', `job is not running: ${jobId}`);
+        }
+        const liveMgr = this.sessionManager?.get(sessionId)?.server.getJobManager();
+        if (liveMgr === undefined) {
+          throw new HttpError(409, 'JOB_NOT_LIVE', `job has no live process manager: ${jobId}`);
+        }
+        const written = liveMgr.writeInput(jobId, body['data']);
+        if (!written.ok) {
+          throw new HttpError(written.status, written.code, written.message);
+        }
+        sendJson(res, 200, { ok: true, jobId, bytes: written.bytes });
+        return;
+      }
       if (segments.length === 5 && segments[2] === 'jobs' && segments[4] === 'kill' && method === 'POST') {
         requireSession();
         const jobId = segments[3] ?? '';
