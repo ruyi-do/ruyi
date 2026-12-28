@@ -61,3 +61,36 @@ func TestVerifierRulesAndReplay(t *testing.T) {
 		t.Fatalf("expected digest mismatch denied, got %v", err)
 	}
 }
+
+func TestVerifierPrunesExpiredConsumedTokens(t *testing.T) {
+	now := int64(1_700_000_000_000)
+	v := NewVerifier()
+	v.Now = func() int64 { return now }
+	exp := Expectation{SessionID: "ses_1", EffectKind: "FsWrite", Op: "write", Resource: "/ws/a.txt", Write: true, PolicyDigest: "dig_1"}
+	for i := 0; i < consumedPruneThreshold+1; i++ {
+		tok := validToken(now)
+		tok.CapID = "cap_" + string(rune('a'+i%26)) + "_" + string(rune('A'+i/26%26)) + "_" + string(rune('0'+i%10)) + "_" + string(rune('a'+i/260))
+		if err := v.VerifyAndConsume(exp, tok); err != nil {
+			t.Fatalf("token %d: %v", i, err)
+		}
+	}
+	if len(v.used) != consumedPruneThreshold+1 {
+		t.Fatalf("expected %d consumed entries, got %d", consumedPruneThreshold+1, len(v.used))
+	}
+	now += 120_000
+	if v.IsConsumed("cap_a_A_0_a") {
+		t.Fatal("expired token should not report consumed")
+	}
+	fresh := validToken(now)
+	fresh.CapID = "cap_fresh"
+	if err := v.VerifyAndConsume(exp, fresh); err != nil {
+		t.Fatalf("fresh token failed: %v", err)
+	}
+	if len(v.used) != 1 || v.used["cap_fresh"] != fresh.ExpiresAt {
+		t.Fatalf("expected expired tombstones pruned leaving 1 entry, got %d", len(v.used))
+	}
+	// Expired token replay is rejected by expiry check rather than accepted after pruning.
+	if err := v.VerifyAndConsume(exp, validToken(now-120_000)); err == nil {
+		t.Fatal("expired token must be rejected")
+	}
+}

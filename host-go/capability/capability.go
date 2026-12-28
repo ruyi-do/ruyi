@@ -48,17 +48,20 @@ type Expectation struct {
 	PolicyDigest string
 }
 
+// consumedPruneThreshold bounds replay tombstones by pruning expired entries once reached.
+const consumedPruneThreshold = 1024
+
 // Verifier enforces single-use, session/effect/op/resource/digest-bound capability tokens.
 type Verifier struct {
 	mu          sync.Mutex
-	used        map[string]bool
+	used        map[string]int64 // capID -> token expiry (ms); retained only for replay detection
 	Now         func() int64
 	ClockSkewMs int64
 }
 
 func NewVerifier() *Verifier {
 	return &Verifier{
-		used:        map[string]bool{},
+		used:        map[string]int64{},
 		Now:         func() int64 { return time.Now().UnixMilli() },
 		ClockSkewMs: 5000,
 	}
@@ -116,15 +119,23 @@ func (v *Verifier) VerifyAndConsume(exp Expectation, tok *Token) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.used[tok.CapID] {
+	if len(v.used) >= consumedPruneThreshold {
+		for id, exp := range v.used {
+			if now >= exp {
+				delete(v.used, id)
+			}
+		}
+	}
+	if _, ok := v.used[tok.CapID]; ok {
 		return &CheckError{Code: ErrReplayed, Message: "capability token was already consumed"}
 	}
-	v.used[tok.CapID] = true
+	v.used[tok.CapID] = tok.ExpiresAt
 	return nil
 }
 
 func (v *Verifier) IsConsumed(capID string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.used[capID]
+	exp, ok := v.used[capID]
+	return ok && v.Now() < exp
 }
