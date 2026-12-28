@@ -1,24 +1,30 @@
 namespace ruyi_kernel
 
-// Minimal Blood EHABI client over stdio NDJSON (§1.3). The handshake and
-// log.append path are enough for the kernel process vertical slice; streaming
-// llm.call and cancel routing build on the same framing next.
+// Blood EHABI client over stdio NDJSON (§1.3): initialize, log.append,
+// llm.call (ignores $/stream notifications while waiting for the response),
+// fs.read, and typed response decoding. The kernel process owns stdout as the
+// protocol channel; diagnostics go to stderr only.
 
 @derive(std.Json)
-struct InitializeResult {
-    ok: bool
-    protocolVersion: str
-    hostVersion: str
-    sessionGrantId: str
-    workspaceRoots: Vec<str>
-    policyDigest: str
+struct IdOnly {
+    id: u64
 }
 
 @derive(std.Json)
-struct InitializeResponse {
-    jsonrpc: str
-    id: u64
-    result: InitializeResult
+pub struct InitializeResult {
+    pub ok: bool
+    pub protocolVersion: str
+    pub hostVersion: str
+    pub sessionGrantId: str
+    pub workspaceRoots: Vec<str>
+    pub policyDigest: str
+}
+
+@derive(std.Json)
+pub struct InitializeResponse {
+    pub jsonrpc: str
+    pub id: u64
+    pub result: InitializeResult
 }
 
 @derive(std.Json)
@@ -31,6 +37,75 @@ struct AppendResponse {
     jsonrpc: str
     id: u64
     result: AppendResult
+}
+
+@derive(std.Json)
+pub struct FailureJson {
+    pub code: str
+    pub message: str
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct UsageJson {
+    pub inputTokens: u64
+    pub cacheReadTokens: u64
+    pub cacheWriteTokens: u64
+    pub outputTokens: u64
+    pub reasoningTokens: Option<u64>
+    pub totalTokens: Option<u64>
+}
+
+@derive(std.Json)
+pub struct ToolCallJson {
+    pub id: str
+    pub name: str
+    pub argumentsRaw: str
+}
+
+@derive(std.Json)
+struct LlmCallResultJson {
+    finishReason: str
+    failure: Option<FailureJson>
+    usage: Option<UsageJson>
+    blocksJson: str
+    toolCalls: Vec<ToolCallJson>
+}
+
+@derive(std.Json)
+struct LlmCallResponse {
+    jsonrpc: str
+    id: u64
+    result: LlmCallResultJson
+}
+
+@derive(std.Json)
+struct ReadErrorJson {
+    code: str
+    message: str
+}
+
+@derive(std.Json)
+struct ReadResultJson {
+    ok: bool
+    path: Option<str>
+    content: Option<str>
+    size: Option<u64>
+    error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct ReadResponse {
+    jsonrpc: str
+    id: u64
+    result: ReadResultJson
+}
+
+pub struct LlmCallOutcome {
+    pub finish_reason: str
+    pub failure: Option<FailureJson>
+    pub usage: Option<UsageJson>
+    pub blocks_json: str
+    pub tool_calls: Vec<ToolCallJson>
 }
 
 fn read_line(mut pending: std.bytes.Bytes) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
@@ -72,59 +147,123 @@ fn decode_line<T: std.Json>(line: std.bytes.Bytes) -> Option<T> {
     }
 }
 
-/// Runs initialize + log.append [turn/start, turn/end] against the host on
-/// stdin/stdout. Returns 0 on success; diagnostics go to stderr only.
+fn response_id(line: std.bytes.Bytes) -> Option<u64> {
+    let parsed = try {
+        std.json.decode_bytes<IdOnly>(line.view_of())?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    .Some(parsed.id)
+}
+
+/// Reads lines until the JSON-RPC response with `target` id arrives.
+/// Notifications (for example `$/stream`) are skipped.
+fn wait_response_line(target: u64, mut pending: std.bytes.Bytes) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    let waiting = true
+    while waiting {
+        match read_line(mut pending) {
+            .Some(line) => match response_id(line) {
+                .Some(id) => {
+                    if id == target {
+                        return .Some(line)
+                    }
+                }
+                .None => {}
+            },
+            .None => {
+                waiting = false
+            }
+        }
+    }
+    .None
+}
+
+fn rpc_request(method: str, params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    let line = "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"${method}\",\"params\":${params_json}}"
+    if !write_line(line) {
+        return .None
+    }
+    wait_response_line(id, mut pending)
+}
+
+pub fn initialize_handshake(session_id: str, mut pending: std.bytes.Bytes) -> Option<InitializeResponse> needs { std.sys.Stdio } {
+    let escaped_session = json_escape(session_id)
+    let params = "{\"protocolVersion\":\"1\",\"kernelVersion\":\"0.1.0\",\"sessionId\":\"${escaped_session}\",\"capabilities\":[\"ndjson\",\"llm.call\",\"fs.read\"]}"
+    let line = rpc_request("ehabi.initialize", params, 1, mut pending)?
+    let response: InitializeResponse = decode_line<InitializeResponse>(line)?
+    if response.id != 1 || !response.result.ok || response.result.protocolVersion != "1" {
+        .None
+    } else {
+        .Some(response)
+    }
+}
+
+pub fn log_events(events_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<Vec<u64>> needs { std.sys.Stdio } {
+    let params = "{\"barrier\":true,\"events\":${events_json}}"
+    let line = rpc_request("log.append", params, id, mut pending)?
+    let response: AppendResponse = decode_line<AppendResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result.seqs)
+    }
+}
+
+pub fn call_llm(effect_id: str, request_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<LlmCallOutcome> needs { std.sys.Stdio } {
+    let escaped_effect = json_escape(effect_id)
+    let params = "{\"effectId\":\"${escaped_effect}\",\"request\":${request_json}}"
+    let line = rpc_request("llm.call", params, id, mut pending)?
+    let response: LlmCallResponse = decode_line<LlmCallResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(LlmCallOutcome {
+            finish_reason: response.result.finishReason,
+            failure: response.result.failure,
+            usage: response.result.usage,
+            blocks_json: response.result.blocksJson,
+            tool_calls: response.result.toolCalls,
+        })
+    }
+}
+
+pub fn fs_read(path: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    let escaped_path = json_escape(path)
+    let params = "{\"path\":\"${escaped_path}\"}"
+    let line = rpc_request("fs.read", params, id, mut pending)?
+    let response: ReadResponse = decode_line<ReadResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+
+/// Runs initialize + log.append [turn/start, turn/end] against the host.
 pub fn ehabi_selftest(session_id: str) -> u8 needs { std.sys.Stdio } {
     let pending = std.bytes.Bytes.new()
-    let init_line = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ehabi.initialize\",\"params\":{\"protocolVersion\":\"1\",\"kernelVersion\":\"0.0.1\",\"sessionId\":\"${session_id}\",\"capabilities\":[\"ndjson\"]}}"
-    if !write_line(init_line) {
-        std.sys.Stdio.eprintln("ehabi-selftest: cannot write initialize request")
-        return 1
-    }
-    let init_bytes = match read_line(mut pending) {
-        .Some(line) => line,
+    let init = match initialize_handshake(session_id, mut pending) {
+        .Some(value) => value,
         .None => {
-            std.sys.Stdio.eprintln("ehabi-selftest: host closed stdout during initialize")
+            std.sys.Stdio.eprintln("ehabi-selftest: initialize failed")
             return 1
         }
     }
-    let init: InitializeResponse = match decode_line<InitializeResponse>(init_bytes) {
-        .Some(response) => response,
+    let events = "[{\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}}]"
+    let seqs = match log_events(events, 2, mut pending) {
+        .Some(value) => value,
         .None => {
-            std.sys.Stdio.eprintln("ehabi-selftest: initialize rejected or malformed response")
+            std.sys.Stdio.eprintln("ehabi-selftest: log.append failed")
             return 1
         }
     }
-    if init.id != 1 || !init.result.ok || init.result.protocolVersion != "1" {
-        std.sys.Stdio.eprintln("ehabi-selftest: initialize response invalid")
+    if seqs.len() != 2 {
+        std.sys.Stdio.eprintln("ehabi-selftest: unexpected seq count")
         return 1
     }
-
-    let append_line = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"log.append\",\"params\":{\"barrier\":true,\"events\":[{\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}}]}}"
-    if !write_line(append_line) {
-        std.sys.Stdio.eprintln("ehabi-selftest: cannot write log.append request")
-        return 1
-    }
-    let append_bytes = match read_line(mut pending) {
-        .Some(line) => line,
-        .None => {
-            std.sys.Stdio.eprintln("ehabi-selftest: host closed stdout during log.append")
-            return 1
-        }
-    }
-    let appended: AppendResponse = match decode_line<AppendResponse>(append_bytes) {
-        .Some(response) => response,
-        .None => {
-            std.sys.Stdio.eprintln("ehabi-selftest: log.append rejected or malformed response")
-            return 1
-        }
-    }
-    if appended.id != 2 || appended.result.seqs.len() != 2 {
-        std.sys.Stdio.eprintln("ehabi-selftest: unexpected log.append seqs")
-        return 1
-    }
-    let first = appended.result.seqs.get(0) ?? 99
-    let second = appended.result.seqs.get(1) ?? 99
+    let first = seqs.get(0) ?? 99
+    let second = seqs.get(1) ?? 99
     if second != first + 1 {
         std.sys.Stdio.eprintln("ehabi-selftest: seq numbers are not contiguous")
         return 1

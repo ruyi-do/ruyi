@@ -1,5 +1,5 @@
 import type { JsonValue } from './canonical.ts';
-import type { SessionId } from './core.ts';
+import type { ContentBlock, LlmFailure, ReplayEnvelope, SessionId, StreamChunk, TokenUsage } from './core.ts';
 
 export const EHABI_PROTOCOL_VERSION = '1';
 export const MAX_EHABI_FRAME_BYTES = 16 * 1024 * 1024;
@@ -72,3 +72,53 @@ export const EHABI_NOTIFICATIONS = {
 } as const;
 
 export type CancelRequestParams = { effectId: string; reason?: string };
+
+export interface JsonRpcNotification {
+  jsonrpc: '2.0';
+  method: string;
+  params?: JsonValue;
+}
+
+/** `llm.call` request: kernel sends the prepared call; host streams `$/stream` then responds. */
+export interface EhabiLlmCallRequest {
+  effectId: string;
+  request: {
+    config: unknown;
+    messages: unknown[];
+    tools?: unknown[];
+    replayPolicy?: 'normal' | 'strip-reasoning';
+  };
+}
+
+export interface EhabiLlmToolCall {
+  id: string;
+  name: string;
+  argumentsRaw: string;
+}
+
+/** `llm.call` result: host-assembled blocks plus terminal facts (§4.1). */
+export interface EhabiLlmCallResult {
+  finishReason: 'stop' | 'tool_calls' | 'length' | 'error' | 'aborted';
+  failure?: LlmFailure;
+  usage?: TokenUsage;
+  replayState?: ReplayEnvelope;
+  blocks: ContentBlock[];
+  blocksJson: string;
+  toolCalls: EhabiLlmToolCall[];
+}
+
+/** `$/stream` notification params emitted for every StreamChunk during llm.call. */
+export interface EhabiStreamNotification {
+  requestId: string | number | null;
+  effectId: string;
+  chunk: StreamChunk;
+}
+
+/** `fs.read` result: domain failures are returned as `{ok:false,error}` rather than RPC errors. */
+export interface EhabiReadResult {
+  ok: boolean;
+  path?: string;
+  content?: string;
+  size?: number;
+  error?: { code: string; message: string };
+}

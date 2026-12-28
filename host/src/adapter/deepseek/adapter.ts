@@ -34,6 +34,11 @@ export interface DeepSeekAdapterOptions {
   streamIdleTimeoutMs?: number;
 }
 
+/** Minimal streaming interface EhabiServer needs from a chat adapter. */
+export interface ChatAdapter {
+  stream(call: DeepSeekCallRequest): AsyncIterable<StreamChunk>;
+}
+
 export interface DeepSeekCallRequest {
   config: LlmCallConfig;
   messages: Message[];

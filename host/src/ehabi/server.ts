@@ -1,23 +1,30 @@
 import { randomUUID } from 'node:crypto';
-import { canonicalDigest } from '../../../protocol/src/canonical.ts';
-import type { SessionId } from '../../../protocol/src/core.ts';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, resolve, sep } from 'node:path';
+import { canonicalDigest, canonicalJson } from '../../../protocol/src/canonical.ts';
+import type { JsonValue } from '../../../protocol/src/canonical.ts';
+import type { LlmFailure, SessionId } from '../../../protocol/src/core.ts';
 import type { EventInput } from '../../../protocol/src/events.ts';
 import { validateEventInput } from '../../../protocol/src/events.ts';
 import type { EventStore } from '../session/event-store.ts';
-import {
-  EHABI_PROTOCOL_VERSION,
-  JSON_RPC_ERRORS,
-} from '../../../protocol/src/ehabi.ts';
+import { EHABI_PROTOCOL_VERSION, JSON_RPC_ERRORS } from '../../../protocol/src/ehabi.ts';
 import type {
   EhabiInitializeParams,
   EhabiInitializeResult,
+  EhabiLlmCallResult,
+  EhabiReadResult,
   JsonRpcFailure,
+  JsonRpcNotification,
   JsonRpcRequest,
   JsonRpcResponse,
   JsonRpcSuccess,
 } from '../../../protocol/src/ehabi.ts';
+import type { ChatAdapter, DeepSeekCallRequest } from '../adapter/deepseek/adapter.ts';
+import { LlmRequestError } from '../adapter/deepseek/adapter.ts';
+import { BlockAssembler, StreamProtocolError } from '../adapter/deepseek/block-assembler.ts';
 
 export const HOST_VERSION = '0.1.0';
+const MAX_READ_BYTES = 8 * 1024 * 1024;
 
 export interface EhabiHandshakeState {
   initialized: boolean;
@@ -33,6 +40,9 @@ export interface EhabiServerOptions {
   newGrantId?: () => string;
   policyDigestFor?: (workspaceRoots: string[]) => string;
   eventStore?: EventStore;
+  chatAdapter?: ChatAdapter;
+  /** Receives server-to-kernel notifications such as `$/stream`. */
+  sendNotification?: (message: JsonRpcNotification) => void;
 }
 
 export function genesisPolicyDigest(workspaceRoots: string[]): string {
@@ -60,10 +70,54 @@ function failure(
     : { jsonrpc: '2.0', id, error: { code, message, data: data as JsonRpcFailure['error']['data'] } };
 }
 
+async function readWorkspaceFile(roots: string[], requested: string): Promise<EhabiReadResult> {
+  if (roots.length === 0) {
+    return { ok: false, error: { code: 'PATH_DENIED', message: 'no workspace roots configured' } };
+  }
+  let sawMissing = false;
+  for (const root of roots) {
+    let realRoot: string;
+    try {
+      realRoot = await realpath(root);
+    } catch {
+      continue;
+    }
+    const candidate = isAbsolute(requested) ? resolve(requested) : resolve(realRoot, requested);
+    const prefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    let realCandidate: string;
+    try {
+      realCandidate = await realpath(candidate);
+    } catch {
+      if (candidate === realRoot || candidate.startsWith(prefix)) sawMissing = true;
+      continue;
+    }
+    if (realCandidate !== realRoot && !realCandidate.startsWith(prefix)) continue;
+    try {
+      const info = await stat(realCandidate);
+      if (!info.isFile()) {
+        return { ok: false, error: { code: 'NOT_A_FILE', message: 'target is not a regular file' } };
+      }
+      if (info.size > MAX_READ_BYTES) {
+        return { ok: false, error: { code: 'TOO_LARGE', message: `file exceeds ${MAX_READ_BYTES} bytes` } };
+      }
+      const buffer = await readFile(realCandidate);
+      const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+      return { ok: true, path: realCandidate, content, size: buffer.length };
+    } catch (error) {
+      return { ok: false, error: { code: 'IO_ERROR', message: (error as Error).message } };
+    }
+  }
+  return sawMissing
+    ? { ok: false, error: { code: 'NOT_FOUND', message: 'file not found in workspace' } }
+    : { ok: false, error: { code: 'PATH_DENIED', message: 'path is outside the workspace roots' } };
+}
+
 /**
- * Minimum EHABI JSON-RPC server for §1.3/M0: NDJSON framing lives in framing.ts,
- * this class owns request validation, the mandatory `ehabi.initialize`
- * handshake and the `$/cancelRequest` notification sink.
+ * Minimum EHABI JSON-RPC server for §1.3: NDJSON framing lives in framing.ts.
+ * Owns request validation, the mandatory `ehabi.initialize` handshake,
+ * `log.append` to the EventStore, `llm.call` over a streaming ChatAdapter
+ * (`$/stream` notifications + final assembled result), `fs.read` confined to
+ * workspace roots, and `$/cancelRequest` aborting active chat streams.
  */
 export class EhabiServer {
   readonly state: EhabiHandshakeState = { initialized: false };
@@ -73,6 +127,9 @@ export class EhabiServer {
   private readonly newGrantId: () => string;
   private readonly policyDigestFor: (workspaceRoots: string[]) => string;
   private readonly eventStore?: EventStore;
+  private readonly chatAdapter?: ChatAdapter;
+  private readonly sendNotification?: (message: JsonRpcNotification) => void;
+  private readonly activeCalls = new Map<string, AbortController>();
 
   constructor(options: EhabiServerOptions = {}) {
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
@@ -80,6 +137,8 @@ export class EhabiServer {
     this.newGrantId = options.newGrantId ?? (() => `grant_${randomUUID()}`);
     this.policyDigestFor = options.policyDigestFor ?? genesisPolicyDigest;
     this.eventStore = options.eventStore;
+    this.chatAdapter = options.chatAdapter;
+    this.sendNotification = options.sendNotification;
   }
 
   handle(message: unknown): Promise<JsonRpcResponse | null> {
@@ -103,17 +162,22 @@ export class EhabiServer {
 
   private async dispatch(request: JsonRpcRequest, isNotification: boolean): Promise<JsonRpcResponse | null> {
     const id = (request.id ?? null) as string | number | null;
-    const reply = (response: JsonRpcResponse): JsonRpcResponse | null =>
-      isNotification ? null : response;
+    const reply = (response: JsonRpcResponse): JsonRpcResponse | null => (isNotification ? null : response);
 
     if (request.method === '$/cancelRequest') {
       const params = isRecord(request.params) ? request.params : {};
-      if (typeof params.effectId === 'string') {
+      const effectId = typeof params.effectId === 'string' ? params.effectId : undefined;
+      const requestId =
+        typeof params.requestId === 'string' || typeof params.requestId === 'number'
+          ? params.requestId
+          : undefined;
+      if (effectId !== undefined) {
         this.cancelRequests.push({
-          effectId: params.effectId,
+          effectId,
           ...(typeof params.reason === 'string' ? { reason: params.reason } : {}),
         });
       }
+      this.cancelActive(effectId, requestId);
       return null;
     }
 
@@ -136,7 +200,31 @@ export class EhabiServer {
       return reply(this.appendLog(request.params, id));
     }
 
+    if (request.method === 'fs.read') {
+      return reply(await this.handleFsRead(request.params, id));
+    }
+
+    if (request.method === 'llm.call') {
+      const response = await this.handleLlmCall(request.params, id);
+      return reply(response);
+    }
+
     return reply(failure(id, JSON_RPC_ERRORS.methodNotFound, `unknown method: ${request.method}`));
+  }
+
+  private cancelActive(effectId?: string, requestId?: string | number): void {
+    const controllers = new Set<AbortController>();
+    if (effectId !== undefined) {
+      const controller = this.activeCalls.get(`effect:${effectId}`);
+      if (controller !== undefined) controllers.add(controller);
+    }
+    if (requestId !== undefined) {
+      const controller = this.activeCalls.get(`request:${String(requestId)}`);
+      if (controller !== undefined) controllers.add(controller);
+    }
+    for (const controller of controllers) {
+      controller.abort(new Error('cancelled by client'));
+    }
   }
 
   private appendLog(params: unknown, id: string | number | null): JsonRpcSuccess | JsonRpcFailure {
@@ -172,6 +260,101 @@ export class EhabiServer {
       return failure(id, JSON_RPC_ERRORS.invalidParams, (error as Error).message, {
         code: 'INVALID_EVENT',
       });
+    }
+  }
+
+  private async handleFsRead(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (!isRecord(params) || typeof params.path !== 'string' || params.path.length === 0) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'fs.read requires params.path');
+    }
+    const result = await readWorkspaceFile(this.workspaceRoots, params.path);
+    return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+  }
+
+  private async handleLlmCall(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (this.chatAdapter === undefined) {
+      return failure(id, JSON_RPC_ERRORS.internalError, 'chat adapter is not configured', {
+        code: 'ADAPTER_UNAVAILABLE',
+      });
+    }
+    if (!isRecord(params) || !isRecord(params.request)) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'llm.call requires params.request object');
+    }
+    const request = params.request;
+    const config = request.config;
+    if (
+      !isRecord(config) ||
+      typeof config.provider !== 'string' ||
+      typeof config.model !== 'string' ||
+      typeof config.thinkingMode !== 'string' ||
+      !Array.isArray(request.messages)
+    ) {
+      return failure(
+        id,
+        JSON_RPC_ERRORS.invalidParams,
+        'llm.call request requires config{provider,model,thinkingMode} and messages[]',
+      );
+    }
+    const effectId =
+      typeof params.effectId === 'string' && params.effectId.length > 0
+        ? params.effectId
+        : `llm_${String(id ?? 'notify')}`;
+    const controller = new AbortController();
+    if (id !== null) this.activeCalls.set(`request:${String(id)}`, controller);
+    this.activeCalls.set(`effect:${effectId}`, controller);
+    const assembler = new BlockAssembler();
+    try {
+      const replayPolicy = request.replayPolicy;
+      const call: DeepSeekCallRequest = {
+        config: config as unknown as DeepSeekCallRequest['config'],
+        messages: request.messages as unknown as DeepSeekCallRequest['messages'],
+        ...(Array.isArray(request.tools) ? { tools: request.tools as DeepSeekCallRequest['tools'] } : {}),
+        ...(replayPolicy === 'normal' || replayPolicy === 'strip-reasoning' ? { replayPolicy } : {}),
+        signal: controller.signal,
+      };
+      for await (const chunk of this.chatAdapter.stream(call)) {
+        assembler.push(chunk);
+        this.sendNotification?.({
+          jsonrpc: '2.0',
+          method: '$/stream',
+          params: { requestId: id, effectId, chunk } as unknown as JsonValue,
+        });
+      }
+      const assembled = assembler.result();
+      const result: EhabiLlmCallResult = {
+        finishReason: assembled.finishReason,
+        blocks: assembled.blocks,
+        blocksJson: canonicalJson(assembled.blocks as unknown as JsonValue),
+        toolCalls: assembled.blocks
+          .filter((block): block is Extract<typeof block, { type: 'tool-call' }> => block.type === 'tool-call')
+          .map((block) => ({ id: block.id, name: block.name, argumentsRaw: block.argumentsRaw })),
+        ...(assembled.failure !== undefined ? { failure: assembled.failure } : {}),
+        ...(assembled.usage !== undefined ? { usage: assembled.usage } : {}),
+        ...(assembled.replayState !== undefined ? { replayState: assembled.replayState } : {}),
+      };
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    } catch (error) {
+      let finishReason: EhabiLlmCallResult['finishReason'] = 'error';
+      let failurePayload: LlmFailure;
+      if (error instanceof LlmRequestError) {
+        failurePayload = error.failure;
+        if (controller.signal.aborted || error.failure.code === 'ABORTED') finishReason = 'aborted';
+      } else if (error instanceof StreamProtocolError) {
+        failurePayload = { code: 'PROTOCOL_VIOLATION', message: error.message };
+      } else {
+        failurePayload = { code: 'TRANSPORT', message: (error as Error).message };
+      }
+      const result: EhabiLlmCallResult = {
+        finishReason,
+        failure: failurePayload,
+        blocks: [],
+        blocksJson: '[]',
+        toolCalls: [],
+      };
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    } finally {
+      if (id !== null) this.activeCalls.delete(`request:${String(id)}`);
+      this.activeCalls.delete(`effect:${effectId}`);
     }
   }
 

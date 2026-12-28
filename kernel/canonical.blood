@@ -258,3 +258,36 @@ pub fn canonical_digest_hex(value: std.json.Value) -> Option<str> {
     let text = canonical_json_bytes(value)?
     .Some(sha256_hex_text(text))
 }
+
+
+/// Escape a text value for embedding inside a JSON string literal.
+pub fn json_escape(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        let byte = text.byte(i)
+        if byte == 34u8 {
+            out.push_str("\\\"")
+        } else if byte == 92u8 {
+            out.push_str("\\\\")
+        } else if byte == 10u8 {
+            out.push_str("\\n")
+        } else if byte == 13u8 {
+            out.push_str("\\r")
+        } else if byte == 9u8 {
+            out.push_str("\\t")
+        } else if byte == 8u8 {
+            out.push_str("\\b")
+        } else if byte == 12u8 {
+            out.push_str("\\f")
+        } else if byte < 32u8 {
+            out.push_str("\\u00")
+            out.push_byte(HEX.byte((byte / 16u8).to_u64()))
+            out.push_byte(HEX.byte((byte % 16u8).to_u64()))
+        } else {
+            out.push_byte(byte)
+        }
+        i = i + 1
+    }
+    out.to_str() ?? ""
+}

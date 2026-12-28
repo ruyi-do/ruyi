@@ -14,6 +14,19 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
             "ses_selftest"
         }
         ehabi_selftest(session_id)
+    } else if mode == "runtime" {
+        if args.len() < 3 {
+            std.sys.Stdio.eprintln("usage: ruyi_kernel runtime <session-id> <prompt> [model]")
+            return 2
+        }
+        let session_id = args[1]
+        let prompt = args[2]
+        let model = if args.len() >= 4 {
+            args[3]
+        } else {
+            "deepseek-chat"
+        }
+        runtime_run(session_id, prompt, model)
     } else {
         std.sys.Stdio.eprintln("unknown mode: $mode")
         2

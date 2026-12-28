@@ -1,0 +1,345 @@
+namespace ruyi_kernel
+
+// Kernel runtime vertical slice: drives AgentLoop over EHABI for one turn
+// (prompt -> LLM stream -> read tool dispatch -> follow-up LLM -> finish),
+// logging turn/step/request/assistant/tool/effect events through log.append
+// and journaling every effect intent/outcome pair.
+
+@derive(std.Json)
+struct ReadArgs {
+    path: str
+}
+
+fn advance(state: LoopState, signal: Signal) -> Option<StepResult> {
+    try {
+        .Some(step(state, signal)?)
+    } catch {
+        ruyi_kernel.IllegalTransition { .. } => .None
+    }
+}
+
+fn parse_read_path(arguments_raw: str) -> Option<str> {
+    try {
+        .Some(std.json.decode_bytes<ReadArgs>(std.bytes.of_str(arguments_raw))?.path)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+fn usage_field(usage: Option<UsageJson>) -> str {
+    match usage {
+        .None => ""
+        .Some(u) => "\"usage\":{\"inputTokens\":${u.inputTokens},\"cacheReadTokens\":${u.cacheReadTokens},\"cacheWriteTokens\":${u.cacheWriteTokens},\"outputTokens\":${u.outputTokens}}"
+    }
+}
+
+fn log_one(event_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<u64> needs { std.sys.Stdio } {
+    let seqs = log_events("[${event_json}]", id, mut pending)?
+    .Some(seqs.get(0) ?? 0)
+}
+
+fn log_ok(event_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<()> needs { std.sys.Stdio } {
+    let _seqs = log_events("[${event_json}]", id, mut pending)?
+    .Some(())
+}
+
+fn ev_turn_start(turn: u64) -> str {
+    "{\"type\":\"turn/start\",\"data\":{\"turn\":${turn}}}"
+}
+
+fn ev_turn_end(turn: u64, reason: str) -> str {
+    "{\"type\":\"turn/end\",\"data\":{\"turn\":${turn},\"reason\":\"${reason}\"}}"
+}
+
+fn ev_step_start(turn: u64, step: u64) -> str {
+    "{\"type\":\"step/start\",\"data\":{\"turn\":${turn},\"step\":${step}}}"
+}
+
+fn ev_step_end(turn: u64, step: u64) -> str {
+    "{\"type\":\"step/end\",\"data\":{\"turn\":${turn},\"step\":${step}}}"
+}
+
+fn ev_user_message(prompt: str) -> str {
+    let escaped = json_escape(prompt)
+    "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}"
+}
+
+fn ev_request_header(header_json: str) -> str {
+    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"initial\",\"startsSeries\":true}}"
+}
+
+fn ev_request_dispatch(turn: u64, step: u64, header_seq: u64, request_hash: str) -> str {
+    "{\"type\":\"request/dispatch\",\"data\":{\"turn\":${turn},\"step\":${step},\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":${header_seq},\"requestHash\":\"${request_hash}\"}}"
+}
+
+fn ev_effect_intent_llm(effect_id: str, request_hash: str) -> str {
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"LLMCall\",\"argsHash\":\"${request_hash}\",\"mode\":\"real\"}}"
+}
+
+fn ev_effect_intent_fsread(effect_id: str, call_id_escaped: str, args_hash: str, path_escaped: str) -> str {
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"FsRead\",\"callId\":\"${call_id_escaped}\",\"argsHash\":\"${args_hash}\",\"capability\":{\"kind\":\"FsRead\",\"resource\":\"${path_escaped}\",\"write\":false},\"mode\":\"real\"}}"
+}
+
+fn ev_effect_outcome_ok(effect_id: str) -> str {
+    "{\"type\":\"effect/outcome\",\"data\":{\"effectId\":\"${effect_id}\",\"status\":\"ok\"}}"
+}
+
+fn ev_effect_outcome_error(effect_id: str, code: str, message: str) -> str {
+    let code_esc = json_escape(code)
+    let msg_esc = json_escape(message)
+    "{\"type\":\"effect/outcome\",\"data\":{\"effectId\":\"${effect_id}\",\"status\":\"error\",\"error\":{\"code\":\"${code_esc}\",\"message\":\"${msg_esc}\"}}}"
+}
+
+fn ev_assistant_message(message_id: str, model_escaped: str, blocks_json: str, usage: str) -> str {
+    let usage_suffix = if usage.len() > 0 { ",${usage}" } else { "" }
+    "{\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"${message_id}\",\"role\":\"assistant\",\"provider\":\"deepseek\",\"model\":\"${model_escaped}\",\"content\":${blocks_json}},\"stream\":[]${usage_suffix}},\"surfaceOp\":\"append\"}"
+}
+
+fn ev_assistant_attempt(code: str, message: str) -> str {
+    let code_esc = json_escape(code)
+    let msg_esc = json_escape(message)
+    "{\"type\":\"assistant/attempt\",\"data\":{\"stream\":[],\"failure\":{\"code\":\"${code_esc}\",\"message\":\"${msg_esc}\"}}}"
+}
+
+fn ev_tool_call(turn: u64, step: u64, call_id: str, name: str, arguments_raw: str) -> str {
+    let id_esc = json_escape(call_id)
+    let name_esc = json_escape(name)
+    let args_esc = json_escape(arguments_raw)
+    "{\"type\":\"tool/call\",\"data\":{\"turn\":${turn},\"step\":${step},\"callId\":\"${id_esc}\",\"name\":\"${name_esc}\",\"argumentsRaw\":\"${args_esc}\"}}"
+}
+
+fn ev_tool_result_ok(turn: u64, step: u64, call_id: str, content: str) -> str {
+    let id_esc = json_escape(call_id)
+    let content_esc = json_escape(content)
+    "{\"type\":\"tool/result\",\"data\":{\"turn\":${turn},\"step\":${step},\"callId\":\"${id_esc}\",\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}},\"surfaceOp\":\"append\"}"
+}
+
+fn ev_tool_result_error(turn: u64, step: u64, call_id: str, content: str, code: str) -> str {
+    let id_esc = json_escape(call_id)
+    let content_esc = json_escape(content)
+    let code_esc = json_escape(code)
+    "{\"type\":\"tool/result\",\"data\":{\"turn\":${turn},\"step\":${step},\"callId\":\"${id_esc}\",\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}],\"isError\":true},\"error\":{\"name\":\"ToolError\",\"code\":\"${code_esc}\"}},\"surfaceOp\":\"append\"}"
+}
+
+fn tool_result_history(call_id: str, content: str) -> str {
+    let id_esc = json_escape(call_id)
+    let content_esc = json_escape(content)
+    "{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}"
+}
+
+fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { std.sys.Stdio } {
+    let pending = std.bytes.Bytes.new()
+    let init = initialize_handshake(session_id, mut pending)?
+    let _grant = init.result.sessionGrantId.clone()
+    let model_esc = json_escape(model)
+    let prompt_esc = json_escape(prompt)
+    let _ = prompt_esc
+
+    let next_id: u64 = 2
+    let eff_counter: u64 = 0
+    let turn: u64 = 1
+
+    // T1: Idle -> Claim, turn/start.
+    let r1 = advance(initial_state(), Signal.InboxReady)?
+    let _ = log_ok(ev_turn_start(turn), next_id, mut pending)?;
+    next_id = next_id + 1;
+
+    // T3: Claim -> Assemble, promote the prompt and open step 1.
+    let r2 = advance(r1.state, Signal.PromotePrompt { steer_batch: false, compact_control: false })?
+    let _ = log_ok(ev_user_message(prompt), next_id, mut pending)?;
+    next_id = next_id + 1;
+    let _ = log_ok(ev_step_start(turn, r2.state.step), next_id, mut pending)?;
+    next_id = next_id + 1;
+
+    let config_json = "{\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"thinkingMode\":\"auto\"}"
+    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}}]"
+    let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"0-unverified\"}"
+    let user_msg_json = "{\"id\":\"msg_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${prompt_esc}\"}],\"source\":{\"kind\":\"user\"}}"
+    let system_msg_json = "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
+    let history_json = "${system_msg_json},${user_msg_json}"
+    let header_seq: u64 = 0
+    let header_logged = false
+    let state = r2.state
+
+    // The loop terminates by reaching Idle through Finalize.
+    while state.phase != Phase.Idle {
+        // T5: Assemble -> Think (write header snapshot once, then dispatch).
+        let think = advance(state, Signal.Assembled)?
+        state = think.state
+        if !header_logged {
+            header_seq = log_one(ev_request_header(header_json), next_id, mut pending)?
+            next_id = next_id + 1
+            header_logged = true
+        }
+        let cur_step = state.step
+        let request_source = "{\"header\":${header_json},\"messages\":[${history_json}],\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\"}"
+        let request_canonical = canonical_json_text(request_source)?
+        let request_hash = sha256_hex_text(request_canonical)
+        let _ = log_ok(ev_request_dispatch(turn, cur_step, header_seq, request_hash), next_id, mut pending)?
+        next_id = next_id + 1
+
+        eff_counter = eff_counter + 1
+        let llm_eff = "eff_llm_${eff_counter}"
+        let _ = log_ok(ev_effect_intent_llm(llm_eff, request_hash), next_id, mut pending)?
+        next_id = next_id + 1
+
+        let call_request_json = "{\"config\":${config_json},\"messages\":[${history_json}],\"tools\":${tools_json},\"replayPolicy\":\"normal\"}"
+        let llm_id = next_id
+        next_id = next_id + 1
+        let outcome = call_llm(llm_eff, call_request_json, llm_id, mut pending)?
+        let finish_reason = outcome.finish_reason.clone()
+        let blocks_json = outcome.blocks_json.clone()
+        let tool_calls = outcome.tool_calls
+
+        if finish_reason == "error" || finish_reason == "aborted" {
+            let code: str = "UNKNOWN"
+            let message: str = "llm.call returned no result"
+            match outcome.failure {
+                .Some(f) => {
+                    code = f.code.clone()
+                    message = f.message.clone()
+                }
+                .None => {}
+            }
+            let _ = log_ok(ev_effect_outcome_error(llm_eff, code, message), next_id, mut pending)?
+            next_id = next_id + 1
+            let _ = log_ok(ev_assistant_attempt(code, message), next_id, mut pending)?
+            next_id = next_id + 1
+            let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
+            next_id = next_id + 1
+            let recover = advance(state, Signal.ThinkFailed)?
+            let abort = advance(recover.state, Signal.RecoverAbort)?
+            let finalized = advance(abort.state, Signal.Finalize)?
+            let _ = log_ok(ev_turn_end(turn, "error"), next_id, mut pending)?
+            next_id = next_id + 1
+            state = finalized.state
+        } else {
+            let _ = log_ok(ev_effect_outcome_ok(llm_eff), next_id, mut pending)?
+            next_id = next_id + 1
+            let assistant_id = "msg_assistant_${cur_step}"
+            let usage_suffix = usage_field(outcome.usage)
+            let _ = log_ok(ev_assistant_message(assistant_id, model_esc, blocks_json, usage_suffix), next_id, mut pending)?
+            next_id = next_id + 1
+            history_json = "${history_json},{\"id\":\"${assistant_id}\",\"role\":\"assistant\",\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"content\":${blocks_json}}"
+
+            if finish_reason == "tool_calls" && tool_calls.len() > 0 {
+                let act = advance(state, Signal.ThinkToolCalls)?
+                state = act.state
+                for call in move tool_calls {
+                    let call_id = call.id.clone()
+                    let tool_name = call.name.clone()
+                    let arguments_raw = call.argumentsRaw.clone()
+                    let id_esc = json_escape(call_id)
+                    let _ = log_ok(ev_tool_call(turn, cur_step, call_id, tool_name, arguments_raw), next_id, mut pending)?
+                    next_id = next_id + 1
+
+                    if tool_name == "read" {
+                        match parse_read_path(arguments_raw) {
+                            .Some(path) => {
+                                eff_counter = eff_counter + 1
+                                let tool_eff = "eff_fs_${eff_counter}"
+                                let path_esc = json_escape(path)
+                                let args_hash = sha256_hex_text(arguments_raw)
+                                let _ = log_ok(ev_effect_intent_fsread(tool_eff, id_esc, args_hash, path_esc), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let read_id = next_id
+                                next_id = next_id + 1
+                                let read = fs_read(path, read_id, mut pending)?
+                                if read.ok {
+                                    let content = match read.content {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, content), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, content)}"
+                                } else {
+                                    let code = match read.error {
+                                        .Some(err) => err.code.clone(),
+                                        .None => "IO_ERROR"
+                                    }
+                                    let message = match read.error {
+                                        .Some(err) => err.message.clone(),
+                                        .None => "read failed"
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "${code}: ${message}"
+                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                }
+                            }
+                            .None => {
+                                let text = "read requires a JSON object with a string path"
+                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                            }
+                        }
+                    } else {
+                        let text = "unknown tool: ${tool_name}"
+                        let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "UNKNOWN_TOOL"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        history_json = "${history_json},${tool_result_history(call_id, text)}"
+                    }
+                }
+
+                // T9: Act -> Settle, close the step, then T11 opens the next step.
+                let settle = advance(state, Signal.BatchSettled)?
+                state = settle.state
+                let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
+                next_id = next_id + 1
+                let next = advance(state, Signal.ToolResultsOweRequest)?
+                state = next.state
+                if state.phase is .Assemble {
+                    let _ = log_ok(ev_step_start(turn, state.step), next_id, mut pending)?
+                    next_id = next_id + 1
+                } else if state.phase is .Finish {
+                    let finalized = advance(state, Signal.Finalize)?
+                    let reason = if state.end_reason is .Some(EndReason.Budget) { "budget" } else { "error" }
+                    let _ = log_ok(ev_turn_end(turn, reason), next_id, mut pending)?
+                    next_id = next_id + 1
+                    state = finalized.state
+                }
+            } else if finish_reason == "stop" {
+                let settle = advance(state, Signal.ThinkTextOnly)?
+                state = settle.state
+                let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
+                next_id = next_id + 1
+                let finishing = advance(state, Signal.SettleFinish { reason: EndReason.Completed })?
+                let finalized = advance(finishing.state, Signal.Finalize)?
+                let _ = log_ok(ev_turn_end(turn, "completed"), next_id, mut pending)?
+                next_id = next_id + 1
+                state = finalized.state
+            } else {
+                // length or unexpected finish: close the step and turn with error in this slice.
+                let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
+                next_id = next_id + 1
+                let recover = advance(state, Signal.ThinkFailed)?
+                let abort = advance(recover.state, Signal.RecoverAbort)?
+                let finalized = advance(abort.state, Signal.Finalize)?
+                let _ = log_ok(ev_turn_end(turn, "error"), next_id, mut pending)?
+                next_id = next_id + 1
+                state = finalized.state
+            }
+        }
+    }
+    .Some(())
+}
+
+
+pub fn runtime_run(session_id: str, prompt: str, model: str) -> u8 needs { std.sys.Stdio } {
+    match runtime_exec(session_id, prompt, model) {
+        .Some(_) => {
+            std.sys.Stdio.eprintln("runtime ok session=${session_id} model=${model}")
+            0
+        }
+        .None => {
+            std.sys.Stdio.eprintln("runtime failed session=${session_id}")
+            1
+        }
+    }
+}

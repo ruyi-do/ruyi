@@ -17,3 +17,4 @@ export {
 export { DeepSeekStreamDecoder, mapDeepSeekUsage } from './adapter/deepseek/stream-decoder.ts';
 export { BlockAssembler, StreamProtocolError } from './adapter/deepseek/block-assembler.ts';
 export { classifyProviderHttpError } from './adapter/deepseek/errors.ts';
+export type { ChatAdapter, DeepSeekCallRequest } from './adapter/deepseek/adapter.ts';

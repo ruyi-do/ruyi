@@ -80,7 +80,7 @@ test('invalid initialize params and malformed requests produce JSON-RPC errors',
 test('unknown methods return methodNotFound after initialize', async () => {
   const server = new EhabiServer();
   await server.handle(initRequest(1, initParams()));
-  const unknown = (await server.handle({ jsonrpc: '2.0', id: 2, method: 'llm.call', params: {} })) as JsonRpcFailure;
+  const unknown = (await server.handle({ jsonrpc: '2.0', id: 2, method: 'unknown.method', params: {} })) as JsonRpcFailure;
   assert.equal(unknown.id, 2);
   assert.equal(unknown.error.code, JSON_RPC_ERRORS.methodNotFound);
 });
