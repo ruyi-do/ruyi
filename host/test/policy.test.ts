@@ -292,3 +292,25 @@ test('HTTP policy endpoints expose folded policy and remove saved rules', async 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('TS foldPolicySnapshot matches kernel/policy_fold.blood rules and defaults', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const bloodSrc = readFileSync(join(import.meta.dirname, '../../kernel/policy_fold.blood'), 'utf8');
+  assert.ok(bloodSrc.includes('approval: "ask"'));
+  assert.ok(bloodSrc.includes('preset: "build"'));
+  assert.ok(bloodSrc.includes('value == "ask" || value == "never"'));
+
+  const snap = foldPolicySnapshot(['/tmp'], [
+    { type: 'policy/set', data: { key: 'preset', value: 'plan' } },
+    { type: 'policy/set', data: { key: 'approval', value: 'never' } },
+    { type: 'policy/set', data: { key: 'approval', value: 'allow-all' } },
+    { type: 'permission/rule-added', data: { ruleId: 'r1', action: 'shell', resource: 'git status' } },
+    { type: 'permission/rule-added', data: { ruleId: 'r2', action: 'shell', resource: 'npm test' } },
+    { type: 'permission/rule-added', data: { ruleId: 'r1', action: 'shell', resource: 'git diff' } },
+    { type: 'permission/rule-removed', data: { ruleId: 'r2' } },
+  ]);
+  assert.equal(snap.preset, 'plan');
+  assert.equal(snap.approval, 'never');
+  assert.deepEqual(snap.savedRules, [{ ruleId: 'r1', action: 'shell', resource: 'git diff' }]);
+});

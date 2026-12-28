@@ -1,0 +1,41 @@
+namespace ruyi_kernel
+
+test "base_folded_policy matches protocol/src/policy.ts defaults" {
+    let snap = base_folded_policy()
+    assert snap.approval == "ask"
+    assert snap.preset == "build"
+    assert snap.saved_rules.len() == 0
+}
+
+test "fold_policy_snapshot applies preset, approval, rule upsert, and rule removal" {
+    let evs = Vec.new<PolicyFoldEvent>()
+    evs.push(PolicyFoldEvent.SetPreset("plan".clone()))
+    evs.push(PolicyFoldEvent.SetApproval("never".clone()))
+    // Invalid approval value must be ignored (matching TS foldPolicySnapshot).
+    evs.push(PolicyFoldEvent.SetApproval("allow-all".clone()))
+    evs.push(PolicyFoldEvent.RuleAdded(PolicyRuleEntry {
+        rule_id: "r1".clone(),
+        action: "shell".clone(),
+        resource: "git status".clone(),
+    }))
+    evs.push(PolicyFoldEvent.RuleAdded(PolicyRuleEntry {
+        rule_id: "r2".clone(),
+        action: "shell".clone(),
+        resource: "npm test".clone(),
+    }))
+    // Upsert r1 replaces old entry without duplicating.
+    evs.push(PolicyFoldEvent.RuleAdded(PolicyRuleEntry {
+        rule_id: "r1".clone(),
+        action: "shell".clone(),
+        resource: "git diff".clone(),
+    }))
+    evs.push(PolicyFoldEvent.RuleRemoved("r2".clone()))
+    evs.push(PolicyFoldEvent.Other)
+
+    let snap = fold_policy_snapshot(evs)
+    assert snap.preset == "plan"
+    assert snap.approval == "never"
+    assert snap.saved_rules.len() == 1
+    assert folded_policy_has_rule(snap, "r1")
+    assert !folded_policy_has_rule(snap, "r2")
+}
