@@ -21,7 +21,7 @@
 - (L1–L4 queue empty after 17 rounds; remaining architectural items recorded under Proposals)
 
 ## Done
-- `[EV-017]` `host/src/jobs/job-manager.ts`, `host/test/jobs.test.ts` | typecheck + full suite (21 protocol + 127 host + 7 invariants) PASS | (current commit)
+- `[EV-017]` `host/src/jobs/job-manager.ts`, `host/test/jobs.test.ts` | typecheck + full suite (21 protocol + 127 host + 7 invariants) PASS | `073154d`
 - `[EV-016]` `host/src/ehabi/fixtures.ts`, `host/test/remaining-endpoints.test.ts` | typecheck + remaining-endpoints PASS | `b528bab`
 - `[EV-015]` `host/src/jobs/job-manager.ts`, `host/test/jobs.test.ts` | typecheck + jobs PASS(5/5) | `2879611`
 - `[EV-014]` `host/src/session/controls.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + lifecycle-blob-controls PASS(6/6) | `83a3bc8`
