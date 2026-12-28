@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -368,6 +368,57 @@ test('snapshot failures are returned as best-effort errors and DryRun never crea
     dry.server.close();
     dry.store.close();
     rmSync(dir, { recursive: true, force: true });
+    rmSync(snapRoot, { recursive: true, force: true });
+  }
+});
+
+test('restorePaths deletes dangling symlinks, replaces dirs with files, and blocks escaping parent symlinks', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-snap-edge-'));
+  const outsideDir = mkdtempSync(join(tmpdir(), 'ruyi-snap-outside-'));
+  const root = realpathSync(dir);
+  const outside = realpathSync(outsideDir);
+  const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-snap-edge-store-'));
+  const sessionId = 'ses_snap_edge';
+  mkdirSync(join(root, 'escape', 'nested'), { recursive: true });
+  writeFileSync(join(root, 'escape', 'nested', 'f.txt'), 'inside');
+  writeFileSync(join(root, 'was-file'), 'original-content');
+  const { store, snapshots, server, call } = await startSnapshotServer({ sessionId, root, snapshotRoot: snapRoot });
+  try {
+    const pre = await call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'pre',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
+    assert.equal(pre.ok, true);
+
+    // 1. Add a dangling symlink absent from snapshot.
+    const dangling = join(root, 'dangling-link');
+    symlinkSync(join(outside, 'does-not-exist'), dangling);
+    const rmDangling = snapshots.restorePaths(sessionId as SessionId, pre.repoOid, ['dangling-link']);
+    assert.equal(rmDangling.ok, true);
+    assert.deepEqual(rmDangling.deleted, ['dangling-link']);
+    assert.throws(() => lstatSync(dangling));
+
+    // 2. Replace a snapshotted file with a directory and restore the file.
+    rmSync(join(root, 'was-file'));
+    mkdirSync(join(root, 'was-file', 'child'), { recursive: true });
+    const replaceDir = snapshots.restorePaths(sessionId as SessionId, pre.repoOid, ['was-file']);
+    assert.equal(replaceDir.ok, true);
+    assert.equal(readFileSync(join(root, 'was-file'), 'utf8'), 'original-content');
+
+    // 3. Replace parent dir with symlink escaping workspace — mkdirSync must NOT create outside/nested.
+    rmSync(join(root, 'escape'), { recursive: true, force: true });
+    symlinkSync(outside, join(root, 'escape'));
+    const blocked = snapshots.restorePaths(sessionId as SessionId, pre.repoOid, ['escape/nested/f.txt']);
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.error?.code, 'PATH_DENIED');
+    assert.equal(existsSync(join(outside, 'nested')), false, 'must not create directories outside workspace');
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outsideDir, { recursive: true, force: true });
     rmSync(snapRoot, { recursive: true, force: true });
   }
 });

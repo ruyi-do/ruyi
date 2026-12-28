@@ -399,9 +399,15 @@ export class ShadowGitSnapshots {
           })
           .filter((entry) => entry.name === rel && entry.type === 'blob');
 
+        const prefix = root.endsWith(sep) ? root : root + sep;
         if (entries.length === 0) {
-          if (existsSync(target)) {
-            const info = lstatSync(target);
+          let info: ReturnType<typeof lstatSync> | undefined;
+          try {
+            info = lstatSync(target);
+          } catch {
+            // target absent
+          }
+          if (info !== undefined) {
             if (info.isDirectory()) {
               rmSync(target, { recursive: true, force: true });
             } else {
@@ -413,40 +419,61 @@ export class ShadowGitSnapshots {
         }
         const entry = entries[0]!;
         const blob = this.runGit(repoDir, root, ['cat-file', 'blob', entry.oid!]).stdout;
-        mkdirSync(dirname(target), { recursive: true });
-        try {
-          const parentReal = realpathSync(dirname(target));
-          const prefix = root.endsWith(sep) ? root : root + sep;
-          if (parentReal !== root && !parentReal.startsWith(prefix)) {
-            return {
-              ok: false,
-              restored,
-              deleted,
-              error: { code: 'PATH_DENIED', message: `snapshot restore escapes workspace: ${rel}` },
-            };
-          }
-        } catch {
-          // Target parent should exist after mkdirSync.
+        // Verify the nearest existing ancestor stays inside workspace BEFORE mkdirSync.
+        let ancestor = dirname(target);
+        while (ancestor !== root && !existsSync(ancestor)) {
+          const parent = dirname(ancestor);
+          if (parent === ancestor) break;
+          ancestor = parent;
         }
+        const ancestorReal = realpathSync(ancestor);
+        if (ancestorReal !== root && !ancestorReal.startsWith(prefix)) {
+          return {
+            ok: false,
+            restored,
+            deleted,
+            error: { code: 'PATH_DENIED', message: `snapshot restore escapes workspace: ${rel}` },
+          };
+        }
+        mkdirSync(dirname(target), { recursive: true });
+        const parentReal = realpathSync(dirname(target));
+        if (parentReal !== root && !parentReal.startsWith(prefix)) {
+          return {
+            ok: false,
+            restored,
+            deleted,
+            error: { code: 'PATH_DENIED', message: `snapshot restore escapes workspace: ${rel}` },
+          };
+        }
+        let existing: ReturnType<typeof lstatSync> | undefined;
         try {
-          if (lstatSync(target).isSymbolicLink() || existsSync(target)) {
-            try {
-              lstatSync(target);
-              unlinkSync(target);
-            } catch {
-              // ignore
-            }
-          }
+          existing = lstatSync(target);
         } catch {
           // target absent
+        }
+        if (existing !== undefined) {
+          if (existing.isDirectory()) {
+            rmSync(target, { recursive: true, force: true });
+          } else {
+            unlinkSync(target);
+          }
         }
         if (entry.mode === '120000') {
           symlinkSync(blob.toString('utf8'), target);
         } else {
           const temp = `${target}.ruyi-restore-${randomUUID()}`;
-          writeFileSync(temp, blob);
-          renameSync(temp, target);
-          chmodSync(target, entry.mode === '100755' ? 0o755 : 0o644);
+          try {
+            writeFileSync(temp, blob);
+            renameSync(temp, target);
+            chmodSync(target, entry.mode === '100755' ? 0o755 : 0o644);
+          } catch (error) {
+            try {
+              unlinkSync(temp);
+            } catch {
+              // ignore cleanup failure after primary error
+            }
+            throw error;
+          }
         }
         restored.push(rel);
       }
