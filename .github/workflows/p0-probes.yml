@@ -44,12 +44,12 @@ jobs:
       P0_REPORT: .probe-out/G1-${{ matrix.label }}.md
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -71,7 +71,7 @@ jobs:
 
       - name: Upload P0 report and raw logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: g1-probe-${{ matrix.label }}
           path: |
