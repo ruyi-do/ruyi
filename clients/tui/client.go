@@ -53,6 +53,18 @@ type SessionEvent struct {
 	Data json.RawMessage `json:"data"`
 }
 
+// ModelSummary mirrors GET /models items.
+type ModelSummary struct {
+	ID           string `json:"id"`
+	ProviderID   string `json:"providerId"`
+	ModelID      string `json:"modelId"`
+	Name         string `json:"name"`
+	Configured   bool   `json:"configured"`
+	ContextLimit int    `json:"contextLimit"`
+	Reasoning    bool   `json:"reasoning"`
+	ToolCall     bool   `json:"toolCall"`
+}
+
 // SessionSummary mirrors GET /sessions items.
 type SessionSummary struct {
 	SessionID      string   `json:"sessionId"`
@@ -151,6 +163,21 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, out 
 		return json.Unmarshal(data, out)
 	}
 	return nil
+}
+
+func (c *Client) ListModels(ctx context.Context) (string, []ModelSummary, error) {
+	var resp struct {
+		DefaultModel string         `json:"defaultModel"`
+		Models       []ModelSummary `json:"models"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/models", nil, &resp)
+	return resp.DefaultModel, resp.Models, err
+}
+
+func (c *Client) SetModel(ctx context.Context, sessionID, modelRef string) error {
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/mode", map[string]any{
+		"route": modelRef,
+	}, nil)
 }
 
 func (c *Client) ListSessions(ctx context.Context) ([]SessionSummary, error) {

@@ -29,6 +29,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\nInteractive commands:\n")
 		fmt.Fprintf(os.Stderr, "  /help               Toggle inline command help\n")
 		fmt.Fprintf(os.Stderr, "  /mode <build|plan>  Switch or toggle build | plan preset\n")
+		fmt.Fprintf(os.Stderr, "  /models             Toggle available provider/model list\n")
+		fmt.Fprintf(os.Stderr, "  /model <id>         Switch session model route (provider/model)\n")
 		fmt.Fprintf(os.Stderr, "  /queue <text>       Queue a prompt for the next turn boundary\n")
 		fmt.Fprintf(os.Stderr, "  /sessions           Toggle session list\n")
 		fmt.Fprintf(os.Stderr, "  /switch <sessionId> Attach to another session\n")
@@ -155,6 +157,19 @@ func main() {
 					err = client.SendPrompt(ctx, sid, act.Text, act.Delivery)
 				case "set-mode":
 					err = client.SetMode(ctx, sid, act.Preset)
+				case "list-models":
+					var def string
+					var list []ModelSummary
+					def, list, err = client.ListModels(ctx)
+					if err == nil {
+						model, _ = Update(model, ModelListMsg{DefaultModel: def, Models: list})
+					}
+					needRefresh = false
+				case "set-model":
+					err = client.SetModel(ctx, sid, act.Model)
+					if err == nil {
+						model.Notice = "model route set to " + act.Model
+					}
 				case "approve":
 					err = client.RespondApproval(ctx, sid, act.ApprovalID, act.Decision, act.SavedRule)
 				case "answer":

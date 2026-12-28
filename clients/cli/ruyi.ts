@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runAuthCommand } from './auth.ts';
+import { runServeCommand } from './serve.ts';
 /**
  * Stateless CLI client over the host HTTP + SSE API (§8.1).
  * Launches the Go TUI (`ruyi tui`) or runs headless tasks, session/metrics
@@ -31,6 +33,14 @@ export interface CliArgs {
   check: boolean;
   tag: string;
   provider?: string;
+  authAction?: 'list' | 'status' | 'login' | 'logout';
+  apiKey?: string;
+  host: string;
+  port: number;
+  dbPath?: string;
+  workspaceRoot?: string;
+  model?: string;
+  kernelBin?: string;
 }
 
 const KNOWN_COMMANDS = new Set([
@@ -38,6 +48,8 @@ const KNOWN_COMMANDS = new Set([
   'version',
   'update',
   'upgrade',
+  'auth',
+  'serve',
   'tui',
   'headless',
   'run',
@@ -220,6 +232,39 @@ export function formatHelp(topic?: string, version = getPackageVersion()): strin
         : topic === 'upgrade'
           ? 'update'
           : topic;
+  if (normalized === 'auth') {
+    return [
+      'ruyi auth - Manage provider API keys in ~/.local/share/ruyi/auth.json (0600)',
+      '',
+      'Usage:',
+      '  ruyi auth list [--json]',
+      '  ruyi auth login <provider> [--key KEY] [--json]',
+      '  ruyi auth logout <provider> [--json]',
+      '',
+      'Environment:',
+      '  RUYI_AUTH_FILE              Override path to auth.json',
+      '',
+    ].join('\n');
+  }
+  if (normalized === 'serve') {
+    return [
+      'ruyi serve - Start the local Ruyi Host HTTP + SSE server',
+      '',
+      'Usage:',
+      '  ruyi serve [options]',
+      '',
+      'Options:',
+      '  --host ADDR                 Bind address (default: 127.0.0.1)',
+      '  --port N                    Port number (default: 8787)',
+      '  --workspace DIR             Default workspace root (default: cwd)',
+      '  --db PATH                   SQLite event store path (or :memory:)',
+      '  --model PROVIDER/MODEL      Default model (e.g. deepseek/deepseek-flash)',
+      '  --token TOKEN               Require Bearer client token',
+      '  --kernel BIN                Path to ruyi_kernel binary',
+      '  -h, --help                  Show this help message',
+      '',
+    ].join('\n');
+  }
   if (normalized === 'update') {
     return [
       'ruyi update (alias: upgrade) - Check for and install CLI updates from npm',
@@ -331,6 +376,8 @@ export function formatHelp(topic?: string, version = getPackageVersion()): strin
     '  ruyi <command> [options]',
     '',
     'Commands:',
+    '  serve                   Start the local Ruyi Host HTTP + SSE server',
+    '  auth [list|login|logout] Manage provider API keys (0600 auth.json)',
     '  tui                     Launch the interactive terminal UI (Go client)',
     '  run, headless "task"    Run a task non-interactively over HTTP + SSE',
     '  sessions                List sessions on the host',
@@ -415,6 +462,8 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
     timeoutMs: 120_000,
     check: false,
     tag: 'latest',
+    host: '127.0.0.1',
+    port: 8787,
   };
   const positional: string[] = [];
   for (let i = startIndex; i < argv.length; i += 1) {
@@ -442,6 +491,37 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       const value = takeValue();
       if (!value) throw new Error('--provider requires a value');
       result.provider = value;
+    } else if (flag === '--key') {
+      const value = takeValue();
+      if (value === undefined) throw new Error('--key requires a value');
+      result.apiKey = value;
+    } else if (flag === '--host') {
+      const value = takeValue();
+      if (!value) throw new Error('--host requires a value');
+      result.host = value;
+    } else if (flag === '--port') {
+      const raw = takeValue();
+      const port = Number(raw);
+      if (raw === undefined || !Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new Error(`invalid --port: ${raw ?? ''} (must be 0..65535)`);
+      }
+      result.port = port;
+    } else if (flag === '--db') {
+      const value = takeValue();
+      if (!value) throw new Error('--db requires a value');
+      result.dbPath = value;
+    } else if (flag === '--workspace') {
+      const value = takeValue();
+      if (!value) throw new Error('--workspace requires a value');
+      result.workspaceRoot = value;
+    } else if (flag === '--model') {
+      const value = takeValue();
+      if (!value) throw new Error('--model requires a value');
+      result.model = value;
+    } else if (flag === '--kernel') {
+      const value = takeValue();
+      if (!value) throw new Error('--kernel requires a value');
+      result.kernelBin = value;
     } else if (flag === '--url') {
       const value = takeValue();
       if (!value) throw new Error('--url requires a value');
@@ -507,6 +587,14 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
   }
   if ((command === 'headless' || command === 'run') && positional.length > 0) {
     result.task = positional.join(' ');
+  }
+  if (command === 'auth') {
+    const action = positional[0] ?? 'list';
+    if (action !== 'list' && action !== 'status' && action !== 'login' && action !== 'logout') {
+      throw new Error(`invalid auth subcommand: ${action} (expected list, login, or logout)`);
+    }
+    result.authAction = action;
+    if (positional[1]) result.provider = positional[1];
   }
   return result;
 }
@@ -779,6 +867,27 @@ async function main(): Promise<void> {
   }
   const base = args.url.replace(/\/+$/, '');
   const authHeaders: Record<string, string> = args.token ? { authorization: `Bearer ${args.token}` } : {};
+  if (args.command === 'auth') {
+    process.exitCode = await runAuthCommand({
+      action: args.authAction ?? 'list',
+      ...(args.provider !== undefined ? { providerId: args.provider } : {}),
+      ...(args.apiKey !== undefined ? { key: args.apiKey } : {}),
+      json: args.json,
+    });
+    return;
+  }
+  if (args.command === 'serve') {
+    process.exitCode = await runServeCommand({
+      host: args.host,
+      port: args.port,
+      ...(args.dbPath !== undefined ? { dbPath: args.dbPath } : {}),
+      ...(args.workspaceRoot !== undefined ? { workspaceRoot: args.workspaceRoot } : {}),
+      ...(args.token !== undefined ? { token: args.token } : {}),
+      ...(args.model !== undefined ? { model: args.model } : {}),
+      ...(args.kernelBin !== undefined ? { kernelBin: args.kernelBin } : {}),
+    });
+    return;
+  }
   if (args.command === 'update' || args.command === 'upgrade') {
     process.exitCode = await runUpdate(args);
     return;

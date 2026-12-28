@@ -327,3 +327,55 @@ func TestHTTPClientExtendedEndpoints(t *testing.T) {
 		t.Fatalf("expected 8 requests, got %v", seen)
 	}
 }
+
+func TestMVUModelsAndModelRouteSwitch(t *testing.T) {
+	m := NewModel("ses_m")
+	m, actions := Update(m, SubmitLineMsg{Line: "/models"})
+	if len(actions) != 1 || actions[0].Kind != "list-models" {
+		t.Fatalf("expected list-models action, got %+v", actions)
+	}
+	m, _ = Update(m, ModelListMsg{
+		DefaultModel: "deepseek/deepseek-flash",
+		Models: []ModelSummary{
+			{ID: "deepseek/deepseek-flash", Configured: true},
+			{ID: "openai/gpt-4.1", Configured: false},
+		},
+	})
+	view := View(m)
+	if !strings.Contains(view, "[Models]") || !strings.Contains(view, "deepseek/deepseek-flash [ready]") || !strings.Contains(view, "openai/gpt-4.1 [no-key]") {
+		t.Fatalf("unexpected models view:\n%s", view)
+	}
+	m, actions = Update(m, SubmitLineMsg{Line: "/model ollama/qwen3-coder"})
+	if m.ActiveModel != "ollama/qwen3-coder" || len(actions) != 1 || actions[0].Kind != "set-model" || actions[0].Model != "ollama/qwen3-coder" {
+		t.Fatalf("expected set-model action, got model=%s actions=%+v", m.ActiveModel, actions)
+	}
+	m, _ = Update(m, EventMsg{Event: SessionEvent{Seq: 1, Type: "policy/set", Data: json.RawMessage(`{"key":"route","value":"openai/gpt-4.1"}`)}})
+	if m.ActiveModel != "openai/gpt-4.1" {
+		t.Fatalf("expected route event to update ActiveModel, got %q", m.ActiveModel)
+	}
+
+	var gotRoute string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/models" {
+			_, _ = w.Write([]byte(`{"defaultModel":"deepseek/deepseek-flash","models":[{"id":"deepseek/deepseek-flash","configured":true}]}`))
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/sessions/ses_m/mode" {
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotRoute = body["route"]
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL)
+	def, list, err := c.ListModels(context.Background())
+	if err != nil || def != "deepseek/deepseek-flash" || len(list) != 1 {
+		t.Fatalf("ListModels failed: def=%s list=%+v err=%v", def, list, err)
+	}
+	if err := c.SetModel(context.Background(), "ses_m", "ollama/qwen3-coder"); err != nil || gotRoute != "ollama/qwen3-coder" {
+		t.Fatalf("SetModel failed: route=%q err=%v", gotRoute, err)
+	}
+}

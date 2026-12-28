@@ -25,6 +25,10 @@ type QuestionListMsg struct{ Questions []PendingQuestion }
 type JobListMsg struct{ Jobs []JobRecord }
 type JobOutputMsg struct{ Output JobOutput }
 type SessionListMsg struct{ Sessions []SessionSummary }
+type ModelListMsg struct {
+	DefaultModel string
+	Models       []ModelSummary
+}
 type PolicyMsg struct{ Policy PolicyView }
 type MetricsMsg struct{ Metrics MetricsSummary }
 type ConnectedMsg struct{ Connected bool }
@@ -33,10 +37,11 @@ type KeyMsg struct{ Key string }
 
 // Action is a side effect requested by Update for the runtime loop to execute.
 type Action struct {
-	Kind       string // send-prompt | set-mode | approve | answer | kill-job | job-output | job-input | list-sessions | switch-session | fork-session | compact | interrupt | remove-rule | undo | redo | commit-revert | quit
+	Kind       string // send-prompt | set-mode | set-model | list-models | approve | answer | kill-job | job-output | job-input | list-sessions | switch-session | fork-session | compact | interrupt | remove-rule | undo | redo | commit-revert | quit
 	Text       string
 	Delivery   string
 	Preset     string
+	Model      string
 	SessionID  string
 	ApprovalID string
 	QuestionID string
@@ -55,6 +60,7 @@ type Model struct {
 	LastSeq          int
 	Preset           string // build | plan
 	ApprovalPolicy   string // ask | never
+	ActiveModel      string
 	Turn             int
 	Step             int
 	InputTokens      int
@@ -67,12 +73,14 @@ type Model struct {
 	Jobs             []JobRecord
 	ActiveJobOutput  *JobOutput
 	Sessions         []SessionSummary
+	Models           []ModelSummary
 	Input            string
 	QueueArmed       bool // Ctrl+X pressed before Enter => queue delivery
 	ShowHelp         bool
 	ShowRules        bool
 	ShowJobs         bool
 	ShowSessions     bool
+	ShowModels       bool
 	StagedRevertSeq  *int
 	LastPreSnapSeq   *int
 	Notice           string
@@ -138,6 +146,14 @@ func Update(m Model, msg Msg) (Model, []Action) {
 	case SessionListMsg:
 		m.Sessions = v.Sessions
 		m.ShowSessions = true
+		return m, nil
+
+	case ModelListMsg:
+		m.Models = v.Models
+		if m.ActiveModel == "" && v.DefaultModel != "" {
+			m.ActiveModel = v.DefaultModel
+		}
+		m.ShowModels = true
 		return m, nil
 
 	case EventMsg:
@@ -215,6 +231,8 @@ func applyEvent(m Model, ev SessionEvent) Model {
 			m.Preset = val
 		} else if key == "approval" && val != "" {
 			m.ApprovalPolicy = val
+		} else if key == "route" && val != "" {
+			m.ActiveModel = val
 		}
 	case "compaction/applied":
 		m.Cards = append(m.Cards, Card{Seq: ev.Seq, Kind: "system", Title: "compaction", Body: "context compacted"})
@@ -293,6 +311,18 @@ func handleCommand(m Model, text string) (Model, []Action) {
 			return m, nil
 		}
 		return m, []Action{{Kind: "list-sessions"}}
+	case "/models":
+		if m.ShowModels && len(m.Models) > 0 {
+			m.ShowModels = false
+			return m, nil
+		}
+		return m, []Action{{Kind: "list-models"}}
+	case "/model":
+		if rest == "" {
+			return m, []Action{{Kind: "list-models"}}
+		}
+		m.ActiveModel = rest
+		return m, []Action{{Kind: "set-model", Model: rest}}
 	case "/switch":
 		if rest == "" {
 			m.Notice = "usage: /switch <sessionId>"
@@ -478,8 +508,12 @@ func View(m Model) string {
 	if m.TurnRunning {
 		runState = "running"
 	}
-	fmt.Fprintf(&b, "[ruyi] session=%s mode=%s/%s turn=%d step=%d tokens=%d cache=%.0f%% cost=$%.4f status=%s(%s)\n",
-		m.SessionID, m.Preset, m.ApprovalPolicy, m.Turn, m.Step, m.InputTokens, m.CacheHitRate*100, m.TotalCostUSD, conn, runState)
+	modelLabel := m.ActiveModel
+	if modelLabel == "" {
+		modelLabel = "default"
+	}
+	fmt.Fprintf(&b, "[ruyi] session=%s model=%s mode=%s/%s turn=%d step=%d tokens=%d cache=%.0f%% cost=$%.4f status=%s(%s)\n",
+		m.SessionID, modelLabel, m.Preset, m.ApprovalPolicy, m.Turn, m.Step, m.InputTokens, m.CacheHitRate*100, m.TotalCostUSD, conn, runState)
 	b.WriteString(strings.Repeat("-", 72) + "\n")
 
 	start := 0
@@ -494,6 +528,8 @@ func View(m Model) string {
 	if m.ShowHelp {
 		b.WriteString("\n[Commands]\n")
 		b.WriteString("  /mode build|plan        Switch preset (or toggle without arg)\n")
+		b.WriteString("  /models                 Toggle available provider/model list\n")
+		b.WriteString("  /model <provider/model> Switch session model route\n")
 		b.WriteString("  /queue <text>           Queue prompt for next turn boundary\n")
 		b.WriteString("  /sessions               Toggle session list\n")
 		b.WriteString("  /switch <sessionId>     Attach to another session\n")
@@ -508,6 +544,24 @@ func View(m Model) string {
 		b.WriteString("  /answer <text>          Answer pending question\n")
 		b.WriteString("  /undo / /redo / /commit-revert   Manage snapshots/reverts\n")
 		b.WriteString("  /clear / /help / /quit  View utilities\n")
+	}
+
+	if m.ShowModels {
+		b.WriteString("\n[Models]\n")
+		if len(m.Models) == 0 {
+			b.WriteString("  (none)\n")
+		}
+		for _, md := range m.Models {
+			marker := " "
+			if md.ID == m.ActiveModel {
+				marker = "*"
+			}
+			state := "no-key"
+			if md.Configured {
+				state = "ready"
+			}
+			fmt.Fprintf(&b, "  %s %s [%s]\n", marker, md.ID, state)
+		}
 	}
 
 	if m.ShowSessions {
