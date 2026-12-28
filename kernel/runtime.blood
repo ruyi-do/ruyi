@@ -238,6 +238,11 @@ fn ev_effect_intent_with_token_recovery(effect_id: str, kind: str, call_id: str,
     "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"${kind}\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"recovery\":${recovery_json},\"mode\":\"real\"}}"
 }
 
+fn ev_effect_intent_snapshot(effect_id: str, call_id: str, args_hash: str, token: str) -> str {
+    let call_esc = json_escape(call_id)
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"Snapshot\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"mode\":\"real\"}}"
+}
+
 fn ev_effect_outcome_ok(effect_id: str) -> str {
     "{\"type\":\"effect/outcome\",\"data\":{\"effectId\":\"${effect_id}\",\"status\":\"ok\"}}"
 }
@@ -285,6 +290,34 @@ fn tool_result_history(call_id: str, content: str) -> str {
     "{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}"
 }
 
+fn step_snapshot(session_id: str, workspace_root: str, policy_digest: str, turn: u64, step: u64, phase: str, now_ms: u64, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<()> needs { std.sys.Stdio } {
+    eff_counter = eff_counter + 1
+    let eff_id = "eff_snap_${eff_counter}"
+    let call_id = "snapshot_${phase}"
+    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id, "Snapshot", "create", workspace_root, false, policy_digest, now_ms)
+    let args_hash = sha256_hex_text("${phase}:${turn}:${step}")
+    let _ = log_ok(ev_effect_intent_snapshot(eff_id, call_id, args_hash, token.clone()), next_id, mut pending)?
+    next_id = next_id + 1
+    let rpc_id = next_id
+    next_id = next_id + 1
+    let snap = snapshot_create(turn, step, phase, token, rpc_id, mut pending)?
+    if snap.ok {
+        let _ = log_ok(ev_effect_outcome_ok(eff_id), next_id, mut pending)?
+    } else {
+        let code = match snap.error {
+            .Some(err) => err.code.clone()
+            .None => "SNAPSHOT_FAILED"
+        }
+        let message = match snap.error {
+            .Some(err) => err.message.clone()
+            .None => "snapshot create failed"
+        }
+        let _ = log_ok(ev_effect_outcome_error(eff_id, code, message), next_id, mut pending)?
+    }
+    next_id = next_id + 1
+    .Some(())
+}
+
 fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_digest: str, turn: u64, now_ms: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
@@ -328,6 +361,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
             header_logged = true
         }
         let cur_step = state.step
+        let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "pre", now_ms, mut pending, mut next_id, mut eff_counter)?
         let request_source = "{\"header\":${header_json},\"messages\":[${history_json}],\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\"}"
         let request_canonical = canonical_json_text(request_source)?
         let request_hash = sha256_hex_text(request_canonical)
@@ -673,6 +707,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                 // T9: Act -> Settle, close the step, then T11 opens the next step.
                 let settle = advance(state, Signal.BatchSettled)?
                 state = settle.state
+                let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
                 let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
                 next_id = next_id + 1
                 let next = advance(state, Signal.ToolResultsOweRequest)?
@@ -690,6 +725,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
             } else if finish_reason == "stop" {
                 let settle = advance(state, Signal.ThinkTextOnly)?
                 state = settle.state
+                let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
                 let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
                 next_id = next_id + 1
                 let finishing = advance(state, Signal.SettleFinish { reason: EndReason.Completed })?

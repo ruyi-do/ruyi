@@ -9,6 +9,7 @@ import { LlmRequestError } from '../../host/src/adapter/deepseek/adapter.ts';
 import { EventStore } from '../../host/src/session/event-store.ts';
 
 const binary = process.argv[2];
+const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-rt-snap-'));
 if (!binary) {
   console.error('usage: node kernel-runtime-integration.mjs <ruyi_kernel-binary>');
   process.exit(2);
@@ -22,6 +23,7 @@ function spawnRuntime({ sessionId, prompt, workspaceRoots, chatAdapter, notifica
     workspaceRoots,
     newGrantId: () => `grant_${sessionId}`,
     eventStore: store,
+    snapshotRoot: snapRoot,
     chatAdapter,
     sendNotification: (note) => {
       notifications?.push(note);
@@ -132,6 +134,9 @@ assert.deepEqual(types, [
   'user/message',
   'step/start',
   'request/header',
+  'effect/intent',
+  'snapshot/created',
+  'effect/outcome',
   'request/dispatch',
   'effect/intent',
   'effect/outcome',
@@ -140,20 +145,44 @@ assert.deepEqual(types, [
   'effect/intent',
   'effect/outcome',
   'tool/result',
+  'effect/intent',
+  'snapshot/created',
+  'effect/outcome',
   'step/end',
   'step/start',
+  'effect/intent',
+  'snapshot/created',
+  'effect/outcome',
   'request/dispatch',
   'effect/intent',
   'effect/outcome',
   'assistant/message',
+  'effect/intent',
+  'snapshot/created',
+  'effect/outcome',
   'step/end',
   'turn/end',
 ]);
 
 const effects = effectSequence(events);
-assert.deepEqual(effects.intentKinds, ['LLMCall', 'FsRead', 'LLMCall']);
+assert.deepEqual(effects.intentKinds, ['Snapshot', 'LLMCall', 'FsRead', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot']);
 assert.deepEqual(effects.outcomeIds, effects.intentIds);
-assert.deepEqual(effects.outcomeStatuses, ['ok', 'ok', 'ok']);
+assert.deepEqual(effects.outcomeStatuses, ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
+const snapshotEvents = events.filter((event) => event.type === 'snapshot/created');
+assert.equal(snapshotEvents.length, 4);
+assert.deepEqual(snapshotEvents.map((event) => [event.data.turn, event.data.step, event.data.phase]), [
+  [1, 1, 'pre'],
+  [1, 1, 'post'],
+  [1, 2, 'pre'],
+  [1, 2, 'post'],
+]);
+assert.ok(snapshotEvents.every((event) => /^[0-9a-f]{40,64}$/.test(event.data.repoOid)));
+assert.equal(run.store.listSnapshots(run.sessionId).length, 4);
+const snapshotTokens = events.filter((event) => event.type === 'effect/intent' && event.data.kind === 'Snapshot');
+assert.equal(snapshotTokens.length, 4);
+assert.ok(snapshotTokens.every((event) => event.data.capability.effectKind === 'Snapshot'));
+assert.ok(snapshotTokens.every((event) => event.data.capability.ops[0] === 'create'));
+assert.ok(snapshotTokens.every((event) => event.data.capability.resources[0] === root));
 
 const headers = events.filter((event) => event.type === 'request/header');
 assert.equal(headers.length, 1);
@@ -185,8 +214,8 @@ assert.equal(events.filter((event) => event.type === 'step/start').length, 2);
 
 assert.equal(notifications.length, 16);
 assert.ok(notifications.every((note) => note.method === '$/stream'));
-const firstCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_1');
-const secondCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_3');
+const firstCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_2');
+const secondCallNotifications = notifications.filter((note) => note.params.effectId === 'eff_llm_6');
 assert.equal(firstCallNotifications.length, 11);
 assert.equal(secondCallNotifications.length, 5);
 assert.equal(firstCallNotifications.at(-1).params.chunk.type, 'finish');
@@ -199,7 +228,6 @@ assert.equal(adapterCalls[1].messages[3].content[0].text, 'hello from a.txt\n');
 assert.equal(adapterCalls[1].replayPolicy, 'normal');
 assert.ok(adapterCalls[0].signal instanceof AbortSignal);
 run.store.close();
-rmSync(dir, { recursive: true, force: true });
 
 // ---- Scenario 2: client cancel aborts the in-flight llm.call; kernel logs aborted failure.
 const cancelNotifications = [];
@@ -224,7 +252,7 @@ const cancelAdapter = {
 const cancelRun = spawnRuntime({
   sessionId: 'ses_cancel',
   prompt: 'Cancel me',
-  workspaceRoots: [],
+  workspaceRoots: [root],
   chatAdapter: cancelAdapter,
   notifications: cancelNotifications,
 });
@@ -232,7 +260,7 @@ await firstChunk;
 await cancelRun.server.handle({
   jsonrpc: '2.0',
   method: '$/cancelRequest',
-  params: { effectId: 'eff_llm_1', reason: 'user interrupt' },
+  params: { effectId: 'eff_llm_2', reason: 'user interrupt' },
 });
 const cancelExit = await cancelRun.exited;
 await cancelRun.chain;
@@ -246,6 +274,9 @@ assert.deepEqual(
     'user/message',
     'step/start',
     'request/header',
+    'effect/intent',
+    'snapshot/created',
+    'effect/outcome',
     'request/dispatch',
     'effect/intent',
     'effect/outcome',
@@ -255,16 +286,20 @@ assert.deepEqual(
   ],
 );
 const cancelEffects = effectSequence(cancelEvents);
-assert.deepEqual(cancelEffects.outcomeStatuses, ['error']);
-const cancelOutcome = cancelEvents.find((event) => event.type === 'effect/outcome');
+assert.deepEqual(cancelEffects.intentKinds, ['Snapshot', 'LLMCall']);
+assert.deepEqual(cancelEffects.outcomeStatuses, ['ok', 'error']);
+const cancelOutcome = cancelEvents.find(
+  (event) => event.type === 'effect/outcome' && event.data.effectId === 'eff_llm_2',
+);
 assert.equal(cancelOutcome.data.error.code, 'ABORTED');
 const cancelAttempt = cancelEvents.find((event) => event.type === 'assistant/attempt');
 assert.equal(cancelAttempt.data.failure.code, 'ABORTED');
 const cancelTurnEnd = cancelEvents.find((event) => event.type === 'turn/end');
 assert.equal(cancelTurnEnd.data.reason, 'error');
-assert.ok(cancelRun.server.cancelRequests.some((item) => item.effectId === 'eff_llm_1'));
+assert.ok(cancelRun.server.cancelRequests.some((item) => item.effectId === 'eff_llm_2'));
 assert.match(cancelRun.getStderr(), /runtime ok session=ses_cancel/);
 cancelRun.store.close();
+rmSync(dir, { recursive: true, force: true });
 
 console.log(
   JSON.stringify(
@@ -284,7 +319,7 @@ console.log(
         exitCode: cancelExit.code,
         events: cancelEvents.length,
         types: cancelEvents.map((event) => event.type),
-        outcomeStatus: cancelEffects.outcomeStatuses[0],
+        outcomeStatus: cancelOutcome.data.status,
         failureCode: cancelAttempt.data.failure.code,
         turnEndReason: cancelTurnEnd.data.reason,
         stderr: cancelRun.getStderr().trim(),
@@ -294,3 +329,4 @@ console.log(
     2,
   ),
 );
+rmSync(snapRoot, { recursive: true, force: true });

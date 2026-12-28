@@ -15,6 +15,7 @@ if (!binary) {
 }
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ruyi-recovery-live-')));
+const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-recovery-snap-'));
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
 const cleanups = new Set();
@@ -65,6 +66,7 @@ async function startScenario({ sessionId, adapter, toolExecutorFactory }) {
     kernelBinaryPath: binary,
     chatAdapter: adapter,
     model: 'deepseek-chat',
+    snapshotRoot: snapRoot,
     ...(toolExecutorFactory !== undefined ? { toolExecutorFactory } : {}),
   });
   const http = new HostHttpServer({ store, sessionManager: manager, defaultWorkspaceRoots: [root], heartbeatMs: 100 });
@@ -426,4 +428,5 @@ try {
 } finally {
   await Promise.allSettled([...cleanups].map((cleanup) => cleanup()));
   rmSync(root, { recursive: true, force: true });
+  rmSync(snapRoot, { recursive: true, force: true });
 }

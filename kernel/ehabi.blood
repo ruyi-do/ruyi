@@ -459,9 +459,9 @@ struct SnapshotRestoreResponse {
     result: SnapshotRestoreResultJson
 }
 
-pub fn snapshot_create(turn: u64, step: u64, phase: str, id: u64, mut pending: std.bytes.Bytes) -> Option<SnapshotCreateResultJson> needs { std.sys.Stdio } {
+pub fn snapshot_create(turn: u64, step: u64, phase: str, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<SnapshotCreateResultJson> needs { std.sys.Stdio } {
     let phase_esc = json_escape(phase)
-    let params = "{\"turn\":${turn},\"step\":${step},\"phase\":\"${phase_esc}\"}"
+    let params = "{\"turn\":${turn},\"step\":${step},\"phase\":\"${phase_esc}\",\"token\":${token_json}}"
     let line = rpc_request("snapshot.create", params, id, mut pending)?
     let response: SnapshotCreateResponse = decode_line<SnapshotCreateResponse>(line)?
     if response.id != id {
@@ -471,9 +471,9 @@ pub fn snapshot_create(turn: u64, step: u64, phase: str, id: u64, mut pending: s
     }
 }
 
-pub fn snapshot_restore(snapshot_id: str, paths_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<SnapshotRestoreResultJson> needs { std.sys.Stdio } {
+pub fn snapshot_restore(snapshot_id: str, paths_json: str, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<SnapshotRestoreResultJson> needs { std.sys.Stdio } {
     let snapshot_esc = json_escape(snapshot_id)
-    let params = "{\"snapshotId\":\"${snapshot_esc}\",\"paths\":${paths_json}}"
+    let params = "{\"snapshotId\":\"${snapshot_esc}\",\"paths\":${paths_json},\"token\":${token_json}}"
     let line = rpc_request("snapshot.restore", params, id, mut pending)?
     let response: SnapshotRestoreResponse = decode_line<SnapshotRestoreResponse>(line)?
     if response.id != id {

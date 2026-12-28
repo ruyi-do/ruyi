@@ -14,6 +14,7 @@ if (!binary) {
 
 const dir = mkdtempSync(join(tmpdir(), 'ruyi-live-'));
 const root = realpathSync(dir);
+const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-live-snap-'));
 const store = new EventStore();
 
 const adapterCalls = [];
@@ -30,7 +31,7 @@ const chatAdapter = {
   },
 };
 
-const manager = new SessionManager({ store, kernelBinaryPath: binary, chatAdapter, model: 'deepseek-chat' });
+const manager = new SessionManager({ store, kernelBinaryPath: binary, chatAdapter, model: 'deepseek-chat', snapshotRoot: snapRoot });
 const http = new HostHttpServer({
   store,
   sessionManager: manager,
@@ -127,10 +128,16 @@ try {
       'user/message',
       'step/start',
       'request/header',
+      'effect/intent',
+      'snapshot/created',
+      'effect/outcome',
       'request/dispatch',
       'effect/intent',
       'effect/outcome',
       'assistant/message',
+      'effect/intent',
+      'snapshot/created',
+      'effect/outcome',
       'step/end',
       'turn/end',
     ],
@@ -178,10 +185,16 @@ try {
       'user/message',
       'step/start',
       'request/header',
+      'effect/intent',
+      'snapshot/created',
+      'effect/outcome',
       'request/dispatch',
       'effect/intent',
       'effect/outcome',
       'assistant/message',
+      'effect/intent',
+      'snapshot/created',
+      'effect/outcome',
       'step/end',
       'turn/end',
     ],
@@ -198,6 +211,7 @@ try {
   assert.equal(input2Row.status, 'promoted');
   assert.equal(input2Row.promotedSeq, user2.seq);
 
+  assert.equal(allEvents.filter((event) => event.type === 'snapshot/created').length, 4, 'each step gets pre+post snapshots');
   assert.equal(adapterCalls.length, 2);
   assert.equal(adapterCalls[0].messages.filter((m) => m.role === 'user')[0].content[0].text, 'First live prompt');
   assert.equal(adapterCalls[1].messages.filter((m) => m.role === 'user')[0].content[0].text, 'Second live prompt');
@@ -240,4 +254,5 @@ try {
 } finally {
   store.close();
   rmSync(dir, { recursive: true, force: true });
+  rmSync(snapRoot, { recursive: true, force: true });
 }

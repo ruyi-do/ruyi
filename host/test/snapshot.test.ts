@@ -32,6 +32,25 @@ function makeToken(sessionId: string, root: string, target: string, overrides: R
   };
 }
 
+function makeSnapshotToken(sessionId: string, root: string, op: 'create' | 'restore', resource: string) {
+  const now = Date.now();
+  return {
+    capId: `cap_${randomUUID()}`,
+    sessionId,
+    turn: 1,
+    step: 1,
+    callId: op === 'create' ? 'snapshot_create' : 'snapshot_restore',
+    effectKind: 'Snapshot',
+    ops: [op],
+    resources: [resource],
+    write: false,
+    preset: 'build',
+    policyDigest: genesisPolicyDigest([root]),
+    issuedAt: now,
+    expiresAt: now + 60_000,
+  };
+}
+
 async function startSnapshotServer(options: {
   sessionId: string;
   root: string;
@@ -87,7 +106,12 @@ test('snapshot.create/restore EHABI endpoints snapshot workspace and restore onl
   writeFileSync(join(root, 'c.txt'), 'keep');
   const { store, snapshots, server, call } = await startSnapshotServer({ sessionId, root, snapshotRoot: snapRoot });
   try {
-    const pre = await call('snapshot.create', { turn: 1, step: 1, phase: 'pre' });
+    const pre = await call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'pre',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
     assert.equal(pre.ok, true);
     assert.match(pre.snapshotId, /^snap_/);
     assert.match(pre.repoOid, /^[0-9a-f]{40,64}$/);
@@ -117,7 +141,12 @@ test('snapshot.create/restore EHABI endpoints snapshot workspace and restore onl
     assert.equal(readFileSync(aTarget, 'utf8'), 'v2');
     assert.equal(readFileSync(bTarget, 'utf8'), 'new file');
 
-    const post = await call('snapshot.create', { turn: 1, step: 1, phase: 'post' });
+    const post = await call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'post',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
     assert.equal(post.ok, true);
     assert.notEqual(post.repoOid, pre.repoOid);
     assert.equal(snapshots.listSnapshotEvents(sessionId as SessionId).length, 2);
@@ -129,6 +158,7 @@ test('snapshot.create/restore EHABI endpoints snapshot workspace and restore onl
     const restored = await call('snapshot.restore', {
       snapshotId: pre.snapshotId,
       paths: ['a.txt', 'b.txt'],
+      token: makeSnapshotToken(sessionId, root, 'restore', pre.snapshotId),
     });
     assert.equal(restored.ok, true);
     assert.equal(restored.snapshotId, pre.snapshotId);
@@ -138,7 +168,11 @@ test('snapshot.create/restore EHABI endpoints snapshot workspace and restore onl
     assert.equal(existsSync(bTarget), false);
     assert.equal(readFileSync(join(root, 'c.txt'), 'utf8'), 'keep', 'unrequested paths are untouched');
 
-    const missing = await call('snapshot.restore', { snapshotId: 'snap_missing', paths: ['a.txt'] });
+    const missing = await call('snapshot.restore', {
+      snapshotId: 'snap_missing',
+      paths: ['a.txt'],
+      token: makeSnapshotToken(sessionId, root, 'restore', 'snap_missing'),
+    });
     assert.equal(missing.ok, false);
     assert.equal(missing.error.code, 'SNAPSHOT_NOT_FOUND');
 
@@ -180,18 +214,32 @@ test('shadow-git snapshots respect .gitignore and exclude oversized files', asyn
     maxFileBytes: 64,
   });
   try {
-    const pre = await call('snapshot.create', { turn: 1, step: 1, phase: 'pre' });
+    const pre = await call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'pre',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
     assert.equal(pre.ok, true);
     writeFileSync(join(root, 'tracked.txt'), 't2');
     writeFileSync(join(root, 'ignored.txt'), 'ig2');
     writeFileSync(join(root, 'big.bin'), 'y'.repeat(200));
     writeFileSync(join(root, 'new-tracked.txt'), 'n');
-    const post = await call('snapshot.create', { turn: 1, step: 1, phase: 'post' });
+    const post = await call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'post',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
     assert.equal(post.ok, true);
     const changed = snapshots.diffPaths(sessionId as SessionId, pre.repoOid, post.repoOid).sort();
     assert.deepEqual(changed, ['new-tracked.txt', 'tracked.txt']);
 
-    const restored = await call('snapshot.restore', { snapshotId: pre.snapshotId, paths: changed });
+    const restored = await call('snapshot.restore', {
+      snapshotId: pre.snapshotId,
+      paths: changed,
+      token: makeSnapshotToken(sessionId, root, 'restore', pre.snapshotId),
+    });
     assert.equal(restored.ok, true);
     assert.equal(readFileSync(join(root, 'tracked.txt'), 'utf8'), 't1');
     assert.equal(existsSync(join(root, 'new-tracked.txt')), false);
@@ -217,7 +265,12 @@ test('snapshot failures are returned as best-effort errors and DryRun never crea
     gitBinary: join(snapRoot, 'missing-git-binary'),
   });
   try {
-    const result = await broken.call('snapshot.create', { turn: 1, step: 1, phase: 'pre' });
+    const result = await broken.call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'pre',
+      token: makeSnapshotToken('ses_snap_broken', root, 'create', root),
+    });
     assert.equal(result.ok, false);
     assert.equal(result.error.code, 'SNAPSHOT_FAILED');
     assert.equal(

@@ -957,6 +957,27 @@ export class EhabiServer {
           ok: false,
           error: { code: 'REPLAY_MISMATCH', message: 'no recorded snapshot.create outcome for this request' },
         };
+      if (result !== null && typeof result === 'object' && !Array.isArray(result)) {
+        const record = result as { ok?: unknown; snapshotId?: unknown; repoOid?: unknown };
+        if (record.ok === true && typeof record.snapshotId === 'string' && typeof record.repoOid === 'string') {
+          try {
+            this.eventStore.append(sessionId, [
+              {
+                type: 'snapshot/created',
+                data: {
+                  snapshotId: record.snapshotId as never,
+                  turn,
+                  step,
+                  phase,
+                  repoOid: record.repoOid,
+                },
+              },
+            ]);
+          } catch (error) {
+            return failure(id, JSON_RPC_ERRORS.internalError, `cannot log replay snapshot: ${(error as Error).message}`);
+          }
+        }
+      }
       return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
     }
     if (this.mode === 'dry-run') {
@@ -972,7 +993,20 @@ export class EhabiServer {
       this.fixtures.recordEffect(fixtureKey, result);
       return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
     }
-    const result = this.snapshots.createSnapshot(sessionId, { turn, step, phase });
+    const tokenCheck = this.tools.capabilityVerifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'Snapshot',
+        op: 'create',
+        resource: this.workspaceRoots[0] ?? '',
+        write: false,
+        policyDigest: this.currentPolicyDigest(),
+      },
+      params['token'],
+    );
+    const result = tokenCheck.ok
+      ? this.snapshots.createSnapshot(sessionId, { turn, step, phase })
+      : { ok: false, error: { code: tokenCheck.code, message: tokenCheck.message } };
     this.fixtures.recordEffect(fixtureKey, result);
     return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
   }
@@ -1024,21 +1058,34 @@ export class EhabiServer {
       this.fixtures.recordEffect(fixtureKey, result);
       return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
     }
+    const tokenCheck = this.tools.capabilityVerifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'Snapshot',
+        op: 'restore',
+        resource: snapshotId,
+        write: false,
+        policyDigest: this.currentPolicyDigest(),
+      },
+      params['token'],
+    );
     const snapshot = this.snapshots.getSnapshot(sessionId, snapshotId);
-    const result = snapshot === undefined
-      ? { ok: false, error: { code: 'SNAPSHOT_NOT_FOUND', message: `unknown snapshot: ${snapshotId}` } }
-      : (() => {
-          const outcome = this.snapshots!.restorePaths(sessionId, snapshot.repoOid, paths);
-          return outcome.ok
-            ? { ok: true, snapshotId, restored: outcome.restored, deleted: outcome.deleted }
-            : {
-                ok: false,
-                snapshotId,
-                restored: outcome.restored,
-                deleted: outcome.deleted,
-                error: outcome.error,
-              };
-        })();
+    const result = !tokenCheck.ok
+      ? { ok: false, error: { code: tokenCheck.code, message: tokenCheck.message } }
+      : snapshot === undefined
+        ? { ok: false, error: { code: 'SNAPSHOT_NOT_FOUND', message: `unknown snapshot: ${snapshotId}` } }
+        : (() => {
+            const outcome = this.snapshots!.restorePaths(sessionId, snapshot.repoOid, paths);
+            return outcome.ok
+              ? { ok: true, snapshotId, restored: outcome.restored, deleted: outcome.deleted }
+              : {
+                  ok: false,
+                  snapshotId,
+                  restored: outcome.restored,
+                  deleted: outcome.deleted,
+                  error: outcome.error,
+                };
+          })();
     this.fixtures.recordEffect(fixtureKey, result);
     return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
   }

@@ -14,6 +14,7 @@ if (!binary) {
 
 const dir = mkdtempSync(join(tmpdir(), 'ruyi-approval-'));
 const root = realpathSync(dir);
+const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-approval-snap-'));
 const store = new EventStore();
 
 const toolCall = (id, command) => {
@@ -66,7 +67,7 @@ const chatAdapter = {
   },
 };
 
-const manager = new SessionManager({ store, kernelBinaryPath: binary, chatAdapter, model: 'deepseek-chat' });
+const manager = new SessionManager({ store, kernelBinaryPath: binary, chatAdapter, model: 'deepseek-chat', snapshotRoot: snapRoot });
 const http = new HostHttpServer({ store, sessionManager: manager, defaultWorkspaceRoots: [root], heartbeatMs: 100 });
 const { url } = await http.start(0, '127.0.0.1');
 
@@ -385,4 +386,5 @@ try {
   process.exitCode = 1;
 } finally {
   rmSync(dir, { recursive: true, force: true });
+  rmSync(snapRoot, { recursive: true, force: true });
 }

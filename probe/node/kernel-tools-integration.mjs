@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NdjsonDecoder, encodeFrame } from '../../host/src/ehabi/framing.ts';
-import { EhabiServer } from '../../host/src/ehabi/server.ts';
+import { EhabiServer, genesisPolicyDigest } from '../../host/src/ehabi/server.ts';
 import { EventStore } from '../../host/src/session/event-store.ts';
 
 const binary = process.argv[2];
@@ -19,6 +19,7 @@ const outside = mkdtempSync(join(tmpdir(), 'ruyi-kernel-tools-outside-'));
 const root = realpathSync(dir);
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const outsideReal = realpathSync(outside);
+const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-tools-snap-'));
 const notesPath = join(root, 'notes.txt');
 const escapePath = join(root, '..', 'ruyi-escape.txt');
 const outsidePwn = join(outsideReal, 'pwn.txt');
@@ -69,6 +70,7 @@ const server = new EhabiServer({
   workspaceRoots: [root],
   newGrantId: () => 'grant_tools',
   eventStore: store,
+  snapshotRoot: snapRoot,
   chatAdapter: scriptedAdapter,
   sendNotification: (note) => {
     notifications.push(note);
@@ -132,49 +134,56 @@ assert.deepEqual(events.map((event) => event.seq), events.map((_event, index) =>
 
 assert.deepEqual(
   intents.map((event) => event.data.kind),
-  ['LLMCall', 'FsWrite', 'FsWrite', 'ShellExec', 'ShellExec', 'FsRead', 'FsWrite', 'LLMCall'],
+  ['Snapshot', 'LLMCall', 'FsWrite', 'FsWrite', 'ShellExec', 'ShellExec', 'FsRead', 'FsWrite', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot'],
 );
 assert.deepEqual(
   outcomes.map((event) => event.data.status),
-  ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'error', 'ok'],
+  ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok'],
 );
 assert.deepEqual(
   outcomes.map((event) => event.data.effectId),
   intents.map((event) => event.data.effectId),
 );
-assert.equal(outcomes[6].data.error.code, 'PATH_DENIED');
+assert.equal(outcomes[7].data.error.code, 'PATH_DENIED');
+const snapshotEvents = events.filter((event) => event.type === 'snapshot/created');
+assert.equal(snapshotEvents.length, 4);
+assert.deepEqual(snapshotEvents.map((event) => event.data.phase), ['pre', 'post', 'pre', 'post']);
 assert.equal(autoApproved.length, 2, 'both shell commands required approval');
 assert.equal(events.filter((event) => event.type === 'approval/asked').length, 2);
 assert.equal(events.filter((event) => event.type === 'approval/decided').length, 2);
 assert.ok(events.filter((event) => event.type === 'approval/decided').every((event) => event.data.outcome === 'allowed-once'));
 
 // Capability tokens are attached to write/edit/shell intents and unique per effect.
-const tokenIntents = intents.filter(
-  (event) => event.data.kind === 'FsWrite' || (event.data.kind === 'ShellExec' && event.data.capability?.capId),
-);
+const tokenIntents = intents.filter((event) => event.data.capability?.capId);
 const capIds = tokenIntents.map((event) => event.data.capability.capId);
 assert.equal(new Set(capIds).size, capIds.length);
 assert.ok(capIds.every((capId) => typeof capId === 'string' && capId.startsWith('cap_')));
-const writeToken = intents[1].data.capability;
+const writeToken = intents[2].data.capability;
 assert.equal(writeToken.effectKind, 'FsWrite');
 assert.deepEqual(writeToken.ops, ['write']);
 assert.deepEqual(writeToken.resources, [notesPath]);
 assert.equal(writeToken.write, true);
-const shellToken = intents[3].data.capability;
+const shellToken = intents[4].data.capability;
 assert.equal(shellToken.effectKind, 'ShellExec');
 assert.deepEqual(shellToken.resources, ['printf shell-appended >> notes.txt']);
 assert.equal(shellToken.write, true);
+const snapshotTokens = intents.filter((event) => event.data.kind === 'Snapshot');
+assert.equal(snapshotTokens.length, 4);
+assert.ok(snapshotTokens.every((event) => event.data.capability.effectKind === 'Snapshot'));
+assert.ok(snapshotTokens.every((event) => event.data.capability.ops[0] === 'create'));
+assert.ok(snapshotTokens.every((event) => event.data.capability.write === false));
+assert.ok(snapshotTokens.every((event) => event.data.capability.resources[0] === root));
 
 // FsWrite intents carry recovery.files hashes so crash reconciliation can decide ok/not_applied/unknown.
-const writeRecovery = intents[1].data.recovery?.files?.[0];
+const writeRecovery = intents[2].data.recovery?.files?.[0];
 assert.equal(writeRecovery?.path, notesPath);
 assert.equal(writeRecovery?.beforeHash, '', 'new file has empty beforeHash');
 assert.equal(writeRecovery?.afterHash, sha('hello tools\n'));
-const editRecovery = intents[2].data.recovery?.files?.[0];
+const editRecovery = intents[3].data.recovery?.files?.[0];
 assert.equal(editRecovery?.path, notesPath);
 assert.equal(editRecovery?.beforeHash, sha('hello tools\n'));
 assert.equal(editRecovery?.afterHash, sha('HELLO tools\n'));
-const shellRecovery = intents[3].data.recovery;
+const shellRecovery = intents[4].data.recovery;
 assert.equal(shellRecovery, undefined, 'shell intents have no file recovery metadata');
 
 assert.equal(toolResults.length, 6);
@@ -209,6 +218,54 @@ assert.equal(adapterCalls[1].messages[7].content[0].text, 'HELLO tools\nshell-ap
 assert.equal(events.filter((event) => event.type === 'turn/end')[0].data.reason, 'completed');
 assert.equal(events.filter((event) => event.type === 'step/start').length, 2);
 
+// Automatic pre/post step snapshots can restore the real trajectory through EHABI snapshot.restore.
+const preStep1 = snapshotEvents[0];
+const postStep1 = snapshotEvents[1];
+const makeRestoreToken = (snapshotId, index) => {
+  const now = Date.now();
+  return {
+    capId: `cap_restore_${index}`,
+    sessionId: 'ses_tools_rt',
+    turn: 1,
+    step: 1,
+    callId: `restore_${index}`,
+    effectKind: 'Snapshot',
+    ops: ['restore'],
+    resources: [snapshotId],
+    write: false,
+    preset: 'build',
+    policyDigest: genesisPolicyDigest([root]),
+    issuedAt: now,
+    expiresAt: now + 60_000,
+  };
+};
+const restorePre = await server.handle({
+  jsonrpc: '2.0',
+  id: 900,
+  method: 'snapshot.restore',
+  params: {
+    snapshotId: preStep1.data.snapshotId,
+    paths: ['notes.txt'],
+    token: makeRestoreToken(preStep1.data.snapshotId, 1),
+  },
+});
+assert.equal(restorePre.result.ok, true);
+assert.deepEqual(restorePre.result.deleted, ['notes.txt']);
+assert.equal(existsSync(notesPath), false, 'restoring the pre-step snapshot deletes the file created in the step');
+const restorePost = await server.handle({
+  jsonrpc: '2.0',
+  id: 901,
+  method: 'snapshot.restore',
+  params: {
+    snapshotId: postStep1.data.snapshotId,
+    paths: ['notes.txt'],
+    token: makeRestoreToken(postStep1.data.snapshotId, 2),
+  },
+});
+assert.equal(restorePost.result.ok, true);
+assert.deepEqual(restorePost.result.restored, ['notes.txt']);
+assert.equal(readFileSync(notesPath, 'utf8'), 'HELLO tools\nshell-appended');
+
 console.log(
   JSON.stringify(
     {
@@ -223,6 +280,9 @@ console.log(
         text: event.data.message.content[0].text.split('\n')[0],
       })),
       notesFile: readFileSync(notesPath, 'utf8'),
+      snapshots: snapshotEvents.map((event) => event.data.phase),
+      restorePreDeleted: restorePre.result.deleted,
+      restorePostRestored: restorePost.result.restored,
       notifications: notifications.length,
       adapterCalls: adapterCalls.length,
       approvals: autoApproved.length,
@@ -238,3 +298,4 @@ store.close();
 server.close();
 rmSync(dir, { recursive: true, force: true });
 rmSync(outside, { recursive: true, force: true });
+rmSync(snapRoot, { recursive: true, force: true });

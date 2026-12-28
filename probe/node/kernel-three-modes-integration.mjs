@@ -15,6 +15,7 @@ if (!binary) {
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ruyi-modes-')));
 const rootDry = realpathSync(mkdtempSync(join(tmpdir(), 'ruyi-modes-dry-')));
+const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-modes-snap-'));
 const MANAGE_SCRIPTS = [
   {
     id: 'call_write',
@@ -76,6 +77,7 @@ async function startScenario({ sessionId, mode, workspaceRoot, store, fixtures, 
     model: 'deepseek-chat',
     fixtures,
     mode,
+    snapshotRoot: snapRoot,
   });
   const http = new HostHttpServer({ store, sessionManager: manager, defaultWorkspaceRoots: [workspaceRoot], heartbeatMs: 100 });
   const { url } = await http.start(0, '127.0.0.1');
@@ -346,4 +348,5 @@ try {
   await Promise.allSettled([...cleanups].map((cleanup) => cleanup()));
   rmSync(root, { recursive: true, force: true });
   rmSync(rootDry, { recursive: true, force: true });
+  rmSync(snapRoot, { recursive: true, force: true });
 }
