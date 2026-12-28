@@ -113,7 +113,7 @@ export class ToolExecutor {
     return readWorkspaceText(this.roots, requested);
   }
 
-  async write(params: unknown, sessionId: string): Promise<WriteResult> {
+  async write(params: unknown, sessionId: string, policyDigest?: string): Promise<WriteResult> {
     if (!isRecord(params) || typeof params['path'] !== 'string' || typeof params['content'] !== 'string') {
       return fail('INVALID_ARGS', 'write requires string path and content');
     }
@@ -126,6 +126,7 @@ export class ToolExecutor {
         op: 'write',
         resource: resolved.path,
         write: true,
+        ...(policyDigest !== undefined ? { policyDigest } : {}),
       },
       params['token'],
     );
@@ -144,7 +145,7 @@ export class ToolExecutor {
     };
   }
 
-  async edit(params: unknown, sessionId: string): Promise<EditResult> {
+  async edit(params: unknown, sessionId: string, policyDigest?: string): Promise<EditResult> {
     if (
       !isRecord(params) ||
       typeof params['path'] !== 'string' ||
@@ -169,6 +170,7 @@ export class ToolExecutor {
         op: 'edit',
         resource: resolved.path,
         write: true,
+        ...(policyDigest !== undefined ? { policyDigest } : {}),
       },
       params['token'],
     );
@@ -208,7 +210,7 @@ export class ToolExecutor {
     };
   }
 
-  async shell(params: unknown, sessionId: string): Promise<ShellResult> {
+  async shell(params: unknown, sessionId: string, policyDigest?: string): Promise<ShellResult> {
     const invalid = (message: string): ShellResult => ({
       ok: false,
       exitCode: -1,
@@ -266,7 +268,14 @@ export class ToolExecutor {
       };
     }
     const check = this.verifier.verifyAndConsume(
-      { sessionId, effectKind: 'ShellExec', op: 'exec', resource: command, write: true },
+      {
+        sessionId,
+        effectKind: 'ShellExec',
+        op: 'exec',
+        resource: command,
+        write: true,
+        ...(policyDigest !== undefined ? { policyDigest } : {}),
+      },
       params['token'],
     );
     if (!check.ok) {

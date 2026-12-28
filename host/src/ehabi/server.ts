@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { dirname, isAbsolute, resolve, sep } from 'node:path';
-import { canonicalDigest, canonicalJson } from '../../../protocol/src/canonical.ts';
+import { canonicalJson } from '../../../protocol/src/canonical.ts';
 import type { JsonValue } from '../../../protocol/src/canonical.ts';
-import type { LlmFailure, SessionId } from '../../../protocol/src/core.ts';
+import type { LlmFailure, RuleId, SessionId } from '../../../protocol/src/core.ts';
 import type { EventInput } from '../../../protocol/src/events.ts';
 import { validateEventInput } from '../../../protocol/src/events.ts';
+import {
+  basePolicySnapshot,
+  foldPolicySnapshot,
+  policyDigestOf,
+  savedRulesOf,
+} from '../../../protocol/src/policy.ts';
+import type { PolicySnapshot } from '../../../protocol/src/policy.ts';
 import type { EventStore } from '../session/event-store.ts';
 import { EHABI_PROTOCOL_VERSION, JSON_RPC_ERRORS } from '../../../protocol/src/ehabi.ts';
 import type {
@@ -13,6 +20,7 @@ import type {
   EhabiInitializeParams,
   EhabiInitializeResult,
   EhabiLlmCallResult,
+  EhabiPolicyState,
   EhabiQuestionResult,
   EhabiReadResult,
   EhabiSavedRule,
@@ -157,13 +165,7 @@ interface PendingQuestionEntry extends PendingQuestionInfo {
 }
 
 export function genesisPolicyDigest(workspaceRoots: string[]): string {
-  return canonicalDigest({
-    approval: 'ask',
-    preset: 'build',
-    rules: [],
-    savedRules: [],
-    workspaceRoots: [...workspaceRoots].sort(),
-  });
+  return policyDigestOf(basePolicySnapshot(workspaceRoots));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -194,7 +196,7 @@ export class EhabiServer {
   private readonly hostVersion: string;
   private readonly workspaceRoots: string[];
   private readonly newGrantId: () => string;
-  private readonly policyDigestFor: (workspaceRoots: string[]) => string;
+  private readonly customPolicyDigestFor?: (workspaceRoots: string[]) => string;
   private readonly eventStore?: EventStore;
   private readonly chatAdapter?: ChatAdapter;
   private readonly sendNotification?: (message: JsonRpcNotification) => void;
@@ -216,12 +218,71 @@ export class EhabiServer {
       }
     });
     this.newGrantId = options.newGrantId ?? (() => `grant_${randomUUID()}`);
-    this.policyDigestFor = options.policyDigestFor ?? genesisPolicyDigest;
+    this.customPolicyDigestFor = options.policyDigestFor;
     this.eventStore = options.eventStore;
     this.chatAdapter = options.chatAdapter;
     this.sendNotification = options.sendNotification;
     this.tools = options.toolExecutor ?? new ToolExecutor(this.workspaceRoots);
     this.approvalPolicy = options.approvalPolicy ?? 'ask';
+  }
+
+  private foldedPolicy(eventsSessionId?: SessionId): PolicySnapshot {
+    const sessionId = eventsSessionId ?? this.state.sessionId;
+    const events = this.eventStore !== undefined && sessionId !== undefined ? this.eventStore.readAll(sessionId) : [];
+    return foldPolicySnapshot(this.workspaceRoots, events, { approval: this.approvalPolicy });
+  }
+
+  /** Host-folded policy snapshot for tests/HTTP inspection (§3.2). */
+  currentPolicySnapshot(): PolicySnapshot {
+    return this.foldedPolicy();
+  }
+
+  /** Host-folded digest: `sha256(canonicalJson(snapshot))` unless overridden by a test hook. */
+  currentPolicyDigest(): string {
+    if (this.customPolicyDigestFor !== undefined) return this.customPolicyDigestFor(this.workspaceRoots);
+    return policyDigestOf(this.currentPolicySnapshot());
+  }
+
+  getPolicyState(): EhabiPolicyState {
+    const snapshot = this.currentPolicySnapshot();
+    return {
+      policyDigest: this.customPolicyDigestFor?.(this.workspaceRoots) ?? policyDigestOf(snapshot),
+      preset: snapshot.preset,
+      approval: snapshot.approval,
+      savedRules: savedRulesOf(snapshot),
+    };
+  }
+
+  getPolicyView(): EhabiPolicyState & { workspaceRoots: string[]; rules: PolicySnapshot['savedRules'] } {
+    const snapshot = this.currentPolicySnapshot();
+    return {
+      ...this.getPolicyState(),
+      workspaceRoots: snapshot.workspaceRoots,
+      rules: snapshot.savedRules,
+    };
+  }
+
+  /** Append `permission/rule-removed` for a saved project rule (CLI/TUI/HTTP removal). */
+  removeSavedRule(ruleId: string): { ok: true; policyDigest: string } | { ok: false; status: number; code: string; message: string } {
+    if (this.eventStore === undefined) {
+      return { ok: false, status: 500, code: 'EVENT_STORE_UNAVAILABLE', message: 'event store is not configured' };
+    }
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined) {
+      return { ok: false, status: 409, code: 'SESSION_NOT_INITIALIZED', message: 'session is not initialized' };
+    }
+    const exists = this.foldedPolicy(sessionId).savedRules.some((rule) => rule.ruleId === ruleId);
+    if (!exists) {
+      return { ok: false, status: 404, code: 'RULE_NOT_FOUND', message: `unknown saved rule: ${ruleId}` };
+    }
+    try {
+      this.eventStore.append(sessionId, [
+        { type: 'permission/rule-removed', data: { ruleId: ruleId as RuleId } },
+      ]);
+    } catch (error) {
+      return { ok: false, status: 500, code: 'LOG_APPEND_FAILED', message: (error as Error).message };
+    }
+    return { ok: true, policyDigest: this.currentPolicyDigest() };
   }
 
   handle(message: unknown): Promise<JsonRpcResponse | null> {
@@ -299,22 +360,26 @@ export class EhabiServer {
       return reply(await this.handleQuestionAsk(request.params, id));
     }
 
+    if (request.method === 'policy.get') {
+      return reply({ jsonrpc: '2.0', id, result: this.getPolicyState() as unknown as JsonValue });
+    }
+
     if (request.method === 'fs.read') {
       return reply(await this.handleFsRead(request.params, id));
     }
 
     if (request.method === 'fs.write') {
-      const result = await this.tools.write(request.params, this.state.sessionId ?? '');
+      const result = await this.tools.write(request.params, this.state.sessionId ?? '', this.currentPolicyDigest());
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
     if (request.method === 'fs.edit') {
-      const result = await this.tools.edit(request.params, this.state.sessionId ?? '');
+      const result = await this.tools.edit(request.params, this.state.sessionId ?? '', this.currentPolicyDigest());
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
     if (request.method === 'shell.exec') {
-      const result = await this.tools.shell(request.params, this.state.sessionId ?? '');
+      const result = await this.tools.shell(request.params, this.state.sessionId ?? '', this.currentPolicyDigest());
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
@@ -440,6 +505,7 @@ export class EhabiServer {
       approvalId,
       outcome,
       ...(savedRule !== undefined ? { savedRule } : {}),
+      policyDigest: this.currentPolicyDigest(),
     };
     entry.resolve(result);
     return { ok: true, result };
@@ -525,7 +591,11 @@ export class EhabiServer {
       } catch (error) {
         return failure(id, JSON_RPC_ERRORS.internalError, `cannot log approval/decided: ${(error as Error).message}`);
       }
-      const result: EhabiApprovalResult = { approvalId, outcome: 'rejected' };
+      const result: EhabiApprovalResult = {
+        approvalId,
+        outcome: 'rejected',
+        policyDigest: this.currentPolicyDigest(),
+      };
       return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
     }
     const result = await new Promise<EhabiApprovalResult>((resolvePromise) => {
@@ -836,13 +906,17 @@ export class EhabiServer {
     this.state.kernelVersion = raw.kernelVersion;
     this.state.sessionId = sessionId;
     this.state.sessionGrantId = grantId;
+    const folded = this.foldedPolicy(sessionId);
+    const policyDigest =
+      this.customPolicyDigestFor !== undefined ? this.customPolicyDigestFor(this.workspaceRoots) : policyDigestOf(folded);
     const result: EhabiInitializeResult = {
       ok: true,
       protocolVersion: EHABI_PROTOCOL_VERSION,
       hostVersion: this.hostVersion,
       sessionGrantId: grantId,
       workspaceRoots: this.workspaceRoots,
-      policyDigest: this.policyDigestFor(this.workspaceRoots),
+      policyDigest,
+      savedRules: savedRulesOf(folded),
     };
     return {
       jsonrpc: '2.0',

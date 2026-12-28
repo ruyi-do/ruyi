@@ -62,6 +62,16 @@ export interface EhabiInitializeResult {
   sessionGrantId: string;
   workspaceRoots: string[];
   policyDigest: string;
+  /** Project-level saved rules folded from `permission/rule-added|removed` (restart recovery). */
+  savedRules: EhabiSavedRule[];
+}
+
+/** Result of `policy.get`: the host-folded policy snapshot summary. */
+export interface EhabiPolicyState {
+  policyDigest: string;
+  preset: string;
+  approval: 'ask' | 'never';
+  savedRules: EhabiSavedRule[];
 }
 
 /** Host-to-kernel notifications and stream frames (methods start with "$/"). */
@@ -164,6 +174,8 @@ export interface EhabiApprovalResult {
   approvalId: string;
   outcome: 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable';
   savedRule?: EhabiSavedRule;
+  /** Host-folded policy digest after the decision (updated when a savedRule was added). */
+  policyDigest?: string;
 }
 
 export interface EhabiQuestionResult {

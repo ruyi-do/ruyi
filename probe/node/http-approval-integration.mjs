@@ -23,6 +23,7 @@ const toolCall = (id, command) => {
 const firstA = toolCall('call_a', 'printf first-approved');
 const firstB = toolCall('call_b', 'printf second-allowed');
 const denied = toolCall('call_c', 'echo rejected-test');
+const resumed = toolCall('call_d', 'printf after-restart');
 const adapterCalls = [];
 
 const chatAdapter = {
@@ -46,10 +47,20 @@ const chatAdapter = {
       yield { type: 'tool-call-delta', index: 0, id: denied.id, name: 'shell', argumentsDelta: denied.raw };
       yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: denied.id, name: 'shell', argumentsRaw: denied.raw } };
       yield { type: 'finish', reason: 'tool_calls' };
-    } else {
+    } else if (index === 4) {
       yield { type: 'block-start', index: 0, blockType: 'text' };
       yield { type: 'text-delta', index: 0, text: 'Rejected tool handled.' };
       yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Rejected tool handled.' } };
+      yield { type: 'finish', reason: 'stop' };
+    } else if (index === 5) {
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+      yield { type: 'tool-call-delta', index: 0, id: resumed.id, name: 'shell', argumentsDelta: resumed.raw };
+      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: resumed.id, name: 'shell', argumentsRaw: resumed.raw } };
+      yield { type: 'finish', reason: 'tool_calls' };
+    } else {
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text: 'Resumed rule reused.' };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Resumed rule reused.' } };
       yield { type: 'finish', reason: 'stop' };
     }
   },
@@ -191,6 +202,12 @@ try {
   assert.equal(turn1.at(-1).data.reason, 'completed');
   assert.equal(turn1.filter((event) => event.type === 'effect/intent' && event.data.kind === 'ShellExec').length, 2);
 
+  const policyAfterRule = await get('/sessions/ses_appr_live/policy');
+  assert.equal(policyAfterRule.status, 200);
+  assert.deepEqual(policyAfterRule.body.savedRules, [{ action: 'shell', resource: 'printf *' }]);
+  assert.equal(policyAfterRule.body.policyDigest, live.server.currentPolicyDigest());
+  assert.equal(policyAfterRule.body.rules.length, 1);
+
   // Turn 2: approval denied; the shell effect must not execute.
   const prompt2 = await post('/sessions/ses_appr_live/prompt', {
     text: 'Run denied command',
@@ -266,11 +283,58 @@ try {
   assert.equal(live.server.listPendingQuestions().length, 0);
   assert.deepEqual(live.errors, []);
 
+  // Restart: stop the kernel and resume the same session from the persisted log.
+  // The folded policy digest + saved rule must come back; turn 3 reuses `printf *`
+  // with no approval prompt and a token sealed against the restored digest.
+  const digestBeforeRestart = live.server.currentPolicyDigest();
+  await live.stop();
+  assert.equal(manager.get('ses_appr_live'), undefined);
+  const resumeResponse = await post('/sessions/ses_appr_live/resume');
+  assert.equal(resumeResponse.status, 200);
+  assert.equal(resumeResponse.body.resumed, true);
+  const live2 = manager.get('ses_appr_live');
+  assert.ok(live2);
+  sessionRef = live2;
+  await waitFor(() => live2.server.state.initialized || live2.errors.length > 0, 3000, 'resumed kernel init');
+  assert.deepEqual(live2.errors, []);
+  assert.equal(live2.server.currentPolicyDigest(), digestBeforeRestart);
+  const policyAfterResume = await get('/sessions/ses_appr_live/policy');
+  assert.equal(policyAfterResume.status, 200);
+  assert.equal(policyAfterResume.body.policyDigest, digestBeforeRestart);
+  assert.deepEqual(policyAfterResume.body.savedRules, [{ action: 'shell', resource: 'printf *' }]);
+
+  const prompt3 = await post('/sessions/ses_appr_live/prompt', {
+    text: 'Run after restart',
+    delivery: 'steer',
+    idempotencyKey: 'appr3',
+  });
+  assert.equal(prompt3.status, 202);
+  await nextSseChunk(reader, state, (buffer) => completedCount(buffer) >= 3);
+  const eventsAfterResume = parseSseEvents(state.buffer);
+  const endIndexes = eventsAfterResume
+    .map((event, index) => (event.type === 'turn/end' ? index : -1))
+    .filter((index) => index >= 0);
+  assert.equal(endIndexes.length, 3);
+  const turn3Start = eventsAfterResume.findIndex((event, index) => index > endIndexes[1] && event.type === 'input/admitted');
+  assert.ok(turn3Start > endIndexes[1]);
+  const turn3 = eventsAfterResume.slice(turn3Start, endIndexes[2] + 1);
+  assert.equal(turn3.filter((event) => event.type === 'approval/asked').length, 0, 'saved rule must not re-prompt after restart');
+  assert.equal(turn3.filter((event) => event.type === 'effect/intent' && event.data.kind === 'ShellExec').length, 1);
+  const toolResults3 = turn3.filter((event) => event.type === 'tool/result');
+  assert.equal(toolResults3.length, 1);
+  assert.match(toolResults3[0].data.message.content[0].text, /after-restart/);
+  const assistants3 = turn3.filter((event) => event.type === 'assistant/message');
+  assert.deepEqual(assistants3.at(-1).data.message.content, [{ type: 'text', text: 'Resumed rule reused.' }]);
+  assert.equal(turn3.at(-1).type, 'turn/end');
+  assert.equal(turn3.at(-1).data.reason, 'completed');
+  assert.equal(adapterCalls.length, 6);
+  assert.deepEqual(live2.errors, []);
+
   abort.abort();
   await reader.cancel().catch(() => undefined);
   await http.close();
-  kernelExit = live.exitInfo();
-  stderrText = live.stderrText();
+  kernelExit = live2.exitInfo();
+  stderrText = live2.stderrText();
   assert.ok(kernelExit !== null);
   assert.equal(manager.list().length, 0);
   store.close();
@@ -294,9 +358,17 @@ try {
           toolResult: toolResults2[0].data.message.content[0].text,
         },
         askUser: { questionId, answered: questionResponse.result.answer },
+        restart: {
+          policyDigest: digestBeforeRestart,
+          savedRules: policyAfterResume.body.savedRules,
+          turn3Types: turn3.map((event) => event.type),
+          approvalAsked: 0,
+          shellEffects: 1,
+          toolResult: toolResults3[0].data.message.content[0].text.split('\n').slice(0, 3).join(' | '),
+        },
         kernelExit,
         kernelStderr: stderrText.trim(),
-        sessionErrors: live.errors,
+        sessionErrors: live2.errors,
       },
       null,
       2,

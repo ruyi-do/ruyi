@@ -11,6 +11,12 @@ struct IdOnly {
 }
 
 @derive(std.Json)
+pub struct SavedRuleJson {
+    pub action: str
+    pub resource: str
+}
+
+@derive(std.Json)
 pub struct InitializeResult {
     pub ok: bool
     pub protocolVersion: str
@@ -18,6 +24,7 @@ pub struct InitializeResult {
     pub sessionGrantId: str
     pub workspaceRoots: Vec<str>
     pub policyDigest: str
+    pub savedRules: Option<Vec<SavedRuleJson>>
 }
 
 @derive(std.Json)
@@ -101,16 +108,24 @@ struct ReadResponse {
 }
 
 @derive(std.Json)
-pub struct SavedRuleJson {
-    pub action: str
-    pub resource: str
-}
-
-@derive(std.Json)
 pub struct ApprovalResultJson {
     pub approvalId: str
     pub outcome: str
     pub savedRule: Option<SavedRuleJson>
+    pub policyDigest: Option<str>
+}
+
+@derive(std.Json)
+pub struct PolicyStateJson {
+    pub policyDigest: str
+    pub savedRules: Option<Vec<SavedRuleJson>>
+}
+
+@derive(std.Json)
+struct PolicyResponse {
+    jsonrpc: str
+    id: u64
+    result: PolicyStateJson
 }
 
 @derive(std.Json)
@@ -393,6 +408,16 @@ pub fn question_ask(questions_json: str, id: u64, mut pending: std.bytes.Bytes) 
     let params = "{\"questions\":${questions_json}}"
     let line = rpc_request("question.ask", params, id, mut pending)?
     let response: QuestionResponse = decode_line<QuestionResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn policy_get(id: u64, mut pending: std.bytes.Bytes) -> Option<PolicyStateJson> needs { std.sys.Stdio } {
+    let line = rpc_request("policy.get", "{}", id, mut pending)?
+    let response: PolicyResponse = decode_line<PolicyResponse>(line)?
     if response.id != id {
         .None
     } else {

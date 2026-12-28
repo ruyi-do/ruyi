@@ -47,6 +47,19 @@ fn shell_pattern_match(pattern: str, command: str) -> bool {
     wildcard_match(pattern, command)
 }
 
+fn local_rules_from(saved: Option<Vec<SavedRuleJson>>) -> Vec<LocalRule> {
+    let out = Vec.new<LocalRule>()
+    match saved {
+        .Some(items) => {
+            for item in items {
+                out.push(LocalRule { action: item.action.clone(), resource: item.resource.clone() })
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
 fn shell_allowed(saved: Vec<LocalRule>, command: str) -> bool {
     for rule in saved {
         if rule.action == "shell" && shell_pattern_match(rule.resource, command) {
@@ -222,7 +235,7 @@ fn tool_result_history(call_id: str, content: str) -> str {
     "{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}"
 }
 
-fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_digest: str, turn: u64, now_ms: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_digest: str, turn: u64, now_ms: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -494,6 +507,10 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_digest:
                                     let approval = permission_ask(call_id, tool_name, "shell", command, "shell command requires approval", suggestion, ask_id, mut pending)?
                                     let approval_outcome = approval.outcome.clone()
                                     let approval_rule = approval.savedRule
+                                    match approval.policyDigest {
+                                        .Some(digest) => { policy_digest = digest.clone() }
+                                        .None => {}
+                                    }
                                     if approval_outcome == "allowed-once" {
                                         match approval_rule {
                                             .Some(rule) => {
@@ -611,10 +628,10 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let policy_digest = init.result.policyDigest.clone()
     let next_id: u64 = 2
     let eff_counter: u64 = 0
-    let saved_rules = Vec.new<LocalRule>()
+    let saved_rules = local_rules_from(init.result.savedRules)
     let now_ms = clock_now(next_id, mut pending)?
     next_id = next_id + 1
-    run_turn(session_id, model_esc, workspace_root, policy_digest, 1, now_ms, .None, .None, "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    run_turn(session_id, model_esc, workspace_root, mut policy_digest, 1, now_ms, .None, .None, "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -626,7 +643,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let next_id: u64 = 2
     let eff_counter: u64 = 0
     let turn: u64 = 0
-    let saved_rules = Vec.new<LocalRule>()
+    let saved_rules = local_rules_from(init.result.savedRules)
     let running = true
     while running {
         let claim = inbox_claim("idle", 5000, next_id, mut pending)?
@@ -634,9 +651,15 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
         match claim.input {
             .Some(input) => {
                 turn = turn + 1
+                // Safe step boundary: refresh folded policy + saved rules before the turn.
+                let policy_id = next_id
+                next_id = next_id + 1
+                let policy = policy_get(policy_id, mut pending)?
+                policy_digest = policy.policyDigest.clone()
+                saved_rules = local_rules_from(policy.savedRules)
                 let now_ms = clock_now(next_id, mut pending)?
                 next_id = next_id + 1
-                let _ = run_turn(session_id, model_esc, workspace_root, policy_digest, turn, now_ms, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                let _ = run_turn(session_id, model_esc, workspace_root, mut policy_digest, turn, now_ms, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

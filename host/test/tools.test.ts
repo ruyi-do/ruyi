@@ -36,6 +36,7 @@ async function startToolsServer(root: string, options: { sessionId?: string; too
   const server = new EhabiServer({
     workspaceRoots: [root],
     eventStore: store,
+    policyDigestFor: () => 'digest-test',
     ...(options.toolExecutor !== undefined ? { toolExecutor: options.toolExecutor } : {}),
   });
   await server.handle({
@@ -166,6 +167,11 @@ test('fs.write enforces workspace confinement and capability-token rules', async
       { label: 'wrong resource', token: makeToken({ resources: [join(root, 'other.txt')] }), expected: 'CAPABILITY_DENIED' },
       { label: 'read-only token', token: makeToken({ resources: [target], write: false }), expected: 'CAPABILITY_DENIED' },
       { label: 'plan preset', token: makeToken({ resources: [target], preset: 'plan' }), expected: 'CAPABILITY_DENIED' },
+      {
+        label: 'stale policy digest',
+        token: makeToken({ resources: [target], policyDigest: 'old-digest' }),
+        expected: 'CAPABILITY_DENIED',
+      },
       {
         label: 'expired token',
         token: makeToken({ resources: [target], issuedAt: Date.now() - 10_000, expiresAt: Date.now() - 1 }),

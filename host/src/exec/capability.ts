@@ -14,6 +14,8 @@ export interface CapabilityExpectation {
   /** Canonical resource: absolute resolved path for fs ops, exact command text for ShellExec. */
   resource: string;
   write: boolean;
+  /** Host-folded policy digest the token must be sealed against (§3.2). */
+  policyDigest?: string;
 }
 
 export interface CapabilityVerifierOptions {
@@ -104,6 +106,9 @@ export class CapabilityVerifier {
     }
     if (token['preset'] === 'plan' && expected.write) {
       return deny('CAPABILITY_DENIED', 'plan preset forbids write effects');
+    }
+    if (expected.policyDigest !== undefined && token['policyDigest'] !== expected.policyDigest) {
+      return deny('CAPABILITY_DENIED', 'capability token policyDigest does not match the current policy snapshot');
     }
     const now = this.now();
     const issuedAt = token['issuedAt'] as number;

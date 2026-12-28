@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { InputDelivery, SessionId } from '../../../protocol/src/core.ts';
+import type { InputDelivery, RuleId, SessionId } from '../../../protocol/src/core.ts';
 import { SESSION_FORMAT_VERSION } from '../../../protocol/src/core.ts';
 import type { SessionEvent } from '../../../protocol/src/events.ts';
+import { foldPolicySnapshot, policyDigestOf, savedRulesOf } from '../../../protocol/src/policy.ts';
 import { HOST_VERSION } from '../ehabi/server.ts';
 import type { EventStore, InboxKind, InboxStatus } from '../session/event-store.ts';
 import type { SessionManager } from '../session/session-manager.ts';
@@ -224,6 +225,52 @@ export class HostHttpServer {
         sendJson(res, 200, { sessionId });
         return;
       }
+      if (segments.length === 3 && segments[2] === 'resume' && method === 'POST') {
+        requireSession();
+        if (this.sessionManager === undefined) {
+          throw new HttpError(409, 'SESSION_MANAGER_UNAVAILABLE', 'no session manager is configured');
+        }
+        if (this.sessionManager.get(sessionId) !== undefined) {
+          throw new HttpError(409, 'SESSION_ALREADY_LIVE', `session is already running: ${sessionId}`);
+        }
+        const roots =
+          this.store.listSessions().find((session) => session.sessionId === sessionId)?.workspaceRoots ?? [];
+        try {
+          await this.sessionManager.createSession(sessionId, roots);
+        } catch (error) {
+          throw new HttpError(500, 'KERNEL_START_FAILED', (error as Error).message);
+        }
+        sendJson(res, 200, { sessionId, workspaceRoots: roots, resumed: true });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'policy' && method === 'GET') {
+        requireSession();
+        sendJson(res, 200, this.policyPayload(sessionId));
+        return;
+      }
+      if (segments.length === 5 && segments[2] === 'rules' && segments[4] === 'remove' && method === 'POST') {
+        requireSession();
+        const ruleId = segments[3] ?? '';
+        const live = this.sessionManager?.get(sessionId);
+        if (live !== undefined) {
+          const outcome = live.server.removeSavedRule(ruleId);
+          if (!outcome.ok) throw new HttpError(outcome.status, outcome.code, outcome.message);
+          sendJson(res, 200, { ok: true, ruleId, policyDigest: outcome.policyDigest, policy: this.policyPayload(sessionId) });
+          return;
+        }
+        const snapshot = foldPolicySnapshot(
+          this.store.listSessions().find((session) => session.sessionId === sessionId)?.workspaceRoots ?? [],
+          this.store.readAll(sessionId),
+        );
+        if (!snapshot.savedRules.some((rule) => rule.ruleId === ruleId)) {
+          throw new HttpError(404, 'RULE_NOT_FOUND', `unknown saved rule: ${ruleId}`);
+        }
+        this.store.append(sessionId, [
+          { type: 'permission/rule-removed', data: { ruleId: ruleId as RuleId } },
+        ]);
+        sendJson(res, 200, { ok: true, ruleId, policy: this.policyPayload(sessionId) });
+        return;
+      }
       if (segments.length === 3 && segments[2] === 'prompt' && method === 'POST') {
         requireSession();
         await this.admitPrompt(req, res, sessionId);
@@ -290,6 +337,21 @@ export class HostHttpServer {
     }
 
     throw new HttpError(404, 'NOT_FOUND', `no route for ${method} ${url.pathname}`);
+  }
+
+  private policyPayload(sessionId: SessionId): object {
+    const live = this.sessionManager?.get(sessionId);
+    if (live !== undefined) return live.server.getPolicyView();
+    const roots = this.store.listSessions().find((session) => session.sessionId === sessionId)?.workspaceRoots ?? [];
+    const snapshot = foldPolicySnapshot(roots, this.store.readAll(sessionId));
+    return {
+      policyDigest: policyDigestOf(snapshot),
+      preset: snapshot.preset,
+      approval: snapshot.approval,
+      savedRules: savedRulesOf(snapshot),
+      rules: snapshot.savedRules,
+      workspaceRoots: snapshot.workspaceRoots,
+    };
   }
 
   private async createSession(req: IncomingMessage, res: ServerResponse): Promise<void> {
