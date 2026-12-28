@@ -20,7 +20,8 @@
     "kernel:modes-test": "node probe/node/kernel-three-modes-integration.mjs .probe-out/ruyi_kernel",
     "kernel:recovery-test": "node probe/node/kernel-recovery-integration.mjs .probe-out/ruyi_kernel",
     "kernel:compaction-test": "node probe/node/kernel-compaction-antiloop-integration.mjs .probe-out/ruyi_kernel",
-    "kernel:integration": "pnpm kernel:build && pnpm kernel:ehabi-test && pnpm kernel:runtime-test && pnpm kernel:tools-test && pnpm kernel:http-test && pnpm kernel:approval-test && pnpm kernel:modes-test && pnpm kernel:recovery-test && pnpm kernel:compaction-test"
+    "kernel:jobs-test": "node probe/node/kernel-background-job-integration.mjs .probe-out/ruyi_kernel",
+    "kernel:integration": "pnpm kernel:build && pnpm kernel:ehabi-test && pnpm kernel:runtime-test && pnpm kernel:tools-test && pnpm kernel:http-test && pnpm kernel:approval-test && pnpm kernel:modes-test && pnpm kernel:recovery-test && pnpm kernel:compaction-test && pnpm kernel:jobs-test"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

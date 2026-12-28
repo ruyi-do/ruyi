@@ -169,6 +169,7 @@ pub struct ClaimedInputJson {
     pub inputId: str
     pub delivery: str
     pub kind: str
+    pub sourceKind: Option<str>
     pub text: str
     pub admittedSeq: Option<u64>
 }
@@ -242,6 +243,7 @@ pub struct ShellResultJson {
     pub truncated: bool
     pub error: Option<ReadErrorJson>
     pub simulated: Option<bool>
+    pub jobId: Option<str>
 }
 
 @derive(std.Json)
@@ -551,10 +553,13 @@ pub fn fs_edit(path: str, old_string: str, new_string: str, replace_all: bool, t
     }
 }
 
-pub fn shell_exec(command: str, workdir: str, timeout_ms: u64, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ShellResultJson> needs { std.sys.Stdio } {
+pub fn shell_exec(command: str, workdir: str, timeout_ms: u64, background: bool, pty: bool, call_id: str, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ShellResultJson> needs { std.sys.Stdio } {
     let escaped_command = json_escape(command)
     let escaped_workdir = json_escape(workdir)
-    let params = "{\"command\":\"${escaped_command}\",\"workdir\":\"${escaped_workdir}\",\"timeoutMs\":${timeout_ms},\"token\":${token_json}}"
+    let escaped_call = json_escape(call_id)
+    let bg_text = if background { "true" } else { "false" }
+    let pty_text = if pty { "true" } else { "false" }
+    let params = "{\"command\":\"${escaped_command}\",\"workdir\":\"${escaped_workdir}\",\"timeoutMs\":${timeout_ms},\"background\":${bg_text},\"pty\":${pty_text},\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
     let line = rpc_request("shell.exec", params, id, mut pending)?
     let response: ShellResponse = decode_line<ShellResponse>(line)?
     if response.id != id {

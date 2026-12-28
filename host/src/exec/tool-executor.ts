@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -43,6 +44,23 @@ export interface ShellResult {
   error?: WorkspaceOpError;
   simulated?: true;
   preview?: EhabiSimulationPreview;
+  jobId?: string;
+}
+
+export interface BackgroundShellSpawn {
+  ok: true;
+  child: ChildProcess;
+  pid: number;
+  pgid: number;
+  command: string;
+  workdir: string;
+  pty: boolean;
+  timeoutMs: number;
+}
+
+export interface BackgroundShellFailure {
+  ok: false;
+  error: WorkspaceOpError;
 }
 
 export interface ToolExecutorOptions {
@@ -427,6 +445,107 @@ export class ToolExecutor {
     };
   }
 
+  /**
+   * Start a detached background shell (or PTY-backed shell when `pty: true`)
+   * after the same validation, workspace confinement, sandbox and token checks
+   * as foreground shell. The caller (JobManager) owns event/table/blob lifecycle.
+   */
+  async startBackgroundShell(
+    params: unknown,
+    sessionId: string,
+    policyDigest?: string,
+  ): Promise<BackgroundShellSpawn | BackgroundShellFailure> {
+    const fail = (code: string, message: string): BackgroundShellFailure => ({
+      ok: false,
+      error: { code, message },
+    });
+    if (!isRecord(params) || typeof params['command'] !== 'string' || params['command'].trim().length === 0) {
+      return fail('INVALID_ARGS', 'shell requires a non-empty string command');
+    }
+    if (params['background'] !== undefined && typeof params['background'] !== 'boolean') {
+      return fail('INVALID_ARGS', 'background must be boolean');
+    }
+    if (params['pty'] !== undefined && typeof params['pty'] !== 'boolean') {
+      return fail('INVALID_ARGS', 'pty must be boolean');
+    }
+    const command = params['command'];
+    const pty = params['pty'] === true;
+    const workdirParam = params['workdir'] === undefined ? '.' : params['workdir'];
+    if (typeof workdirParam !== 'string' || workdirParam.length === 0) {
+      return fail('INVALID_ARGS', 'workdir must be a non-empty string');
+    }
+    let timeoutMs = this.shellTimeoutMs;
+    if (params['timeoutMs'] !== undefined) {
+      if (
+        typeof params['timeoutMs'] !== 'number' ||
+        !Number.isFinite(params['timeoutMs']) ||
+        params['timeoutMs'] <= 0
+      ) {
+        return fail('INVALID_ARGS', 'timeoutMs must be a positive number');
+      }
+      timeoutMs = Math.min(Math.floor(params['timeoutMs']), this.shellTimeoutMs);
+    }
+    const workdir = await resolveWorkspacePath(this.roots, workdirParam, { allowMissing: false });
+    if (!workdir.ok) return { ok: false, error: workdir.error };
+    try {
+      const info = await stat(workdir.path);
+      if (!info.isDirectory()) return fail('NOT_A_DIRECTORY', 'workdir is not a directory');
+    } catch {
+      return fail('NOT_FOUND', 'workdir not found');
+    }
+    const check = this.verifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'ShellExec',
+        op: 'exec',
+        resource: command,
+        write: true,
+        ...(policyDigest !== undefined ? { policyDigest } : {}),
+      },
+      params['token'],
+    );
+    if (!check.ok) return fail(check.code, check.message);
+    const sandbox = this.buildSandbox(command, workdir.path, pty);
+    if (!sandbox.ok) return { ok: false, error: sandbox.error };
+    const home = this.ensureShellHome();
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      LANG: 'C.UTF-8',
+      TERM: pty ? 'xterm-256color' : 'dumb',
+      HOME: home,
+      TMPDIR: home,
+    };
+    let child: ChildProcess;
+    try {
+      child = spawn(sandbox.command, sandbox.args, {
+        cwd: workdir.path,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: this.platform !== 'win32',
+      });
+    } catch (error) {
+      return fail('SPAWN_FAILED', (error as Error).message);
+    }
+    if (child.pid === undefined) {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      return fail('SPAWN_FAILED', 'background process did not receive a pid');
+    }
+    return {
+      ok: true,
+      child,
+      pid: child.pid,
+      pgid: child.pid,
+      command,
+      workdir: workdir.path,
+      pty,
+      timeoutMs,
+    };
+  }
+
   async shell(params: unknown, sessionId: string, policyDigest?: string): Promise<ShellResult> {
     const invalid = (message: string): ShellResult => ({
       ok: false,
@@ -643,6 +762,7 @@ export class ToolExecutor {
   private buildSandbox(
     command: string,
     workdir: string,
+    pty = false,
   ): { ok: true; command: string; args: string[] } | { ok: false; error: WorkspaceOpError } {
     const home = this.ensureShellHome();
     if (this.platform === 'darwin') {
@@ -652,7 +772,17 @@ export class ToolExecutor {
       const writable = new Set<string>(this.roots);
       writable.add(home);
       const allowWrites = [...writable].map((root) => `(allow file-write* (subpath "${sandboxEscape(root)}"))`).join('');
-      const profile = `(version 1)(allow default)(deny network-outbound)(deny file-write*)${allowWrites}`;
+      const deviceWrites = pty
+        ? '(allow file-write* (literal "/dev/null") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))'
+        : '';
+      const profile = `(version 1)(allow default)(deny network-outbound)(deny file-write*)${allowWrites}${deviceWrites}`;
+      if (pty) {
+        return {
+          ok: true,
+          command: this.sandboxExecPath,
+          args: ['-p', profile, '/usr/bin/script', '-q', '/dev/null', '/bin/sh', '-c', command],
+        };
+      }
       return { ok: true, command: this.sandboxExecPath, args: ['-p', profile, '/bin/sh', '-c', command] };
     }
     if (this.platform === 'linux') {
@@ -664,7 +794,12 @@ export class ToolExecutor {
       }
       const args: string[] = ['--ro-bind', '/', '/'];
       for (const root of this.roots) args.push('--bind', root, root);
-      args.push('--bind', home, home, '--dev-bind', '/dev', '/dev', '--unshare-net', '--chdir', workdir, '/bin/sh', '-c', command);
+      args.push('--bind', home, home, '--dev-bind', '/dev', '/dev', '--unshare-net', '--chdir', workdir);
+      if (pty) {
+        args.push('/usr/bin/script', '-q', '-c', command, '/dev/null');
+      } else {
+        args.push('/bin/sh', '-c', command);
+      }
       return { ok: true, command: this.bwrapPath, args };
     }
     return { ok: false, error: { code: 'SANDBOX_UNAVAILABLE', message: `no shell sandbox for platform ${this.platform}` } };

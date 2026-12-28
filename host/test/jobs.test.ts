@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { SessionId } from '../../protocol/src/core.ts';
+import type { JsonRpcSuccess } from '../../protocol/src/ehabi.ts';
+import { EhabiServer } from '../src/ehabi/server.ts';
+import { EventStore } from '../src/session/event-store.ts';
+
+function shellToken(sessionId: string, command: string) {
+  const now = Date.now();
+  return {
+    capId: `cap_${randomUUID()}`,
+    sessionId,
+    turn: 1,
+    step: 1,
+    callId: 'call_shell',
+    effectKind: 'ShellExec',
+    ops: ['exec'],
+    resources: [command],
+    write: true,
+    preset: 'build',
+    policyDigest: 'digest-test',
+    issuedAt: now,
+    expiresAt: now + 60_000,
+  };
+}
+
+async function startJobServer(root: string, blobRoot: string, extra: { jobMaxOutputBytes?: number } = {}) {
+  const store = new EventStore();
+  const server = new EhabiServer({
+    workspaceRoots: [root],
+    eventStore: store,
+    policyDigestFor: () => 'digest-test',
+    blobRoot,
+    ...(extra.jobMaxOutputBytes !== undefined ? { jobMaxOutputBytes: extra.jobMaxOutputBytes } : {}),
+  });
+  const sessionId = 'ses_jobs';
+  await server.handle({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'ehabi.initialize',
+    params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId, capabilities: ['ndjson'] },
+  });
+  let nextId = 2;
+  const call = async (method: string, params: unknown): Promise<any> => {
+    const response = (await server.handle({ jsonrpc: '2.0', id: nextId++, method, params })) as JsonRpcSuccess;
+    return response.result;
+  };
+  return { store, server, call, sessionId };
+}
+
+test('background shell returns jobId, captures output blob, and enqueues a job-notice system input', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-jobs-ws-'));
+  const blobRoot = mkdtempSync(join(tmpdir(), 'ruyi-jobs-blob-'));
+  const root = realpathSync(dir);
+  const { store, server, call, sessionId } = await startJobServer(root, blobRoot);
+  try {
+    const command = 'printf out-line; printf err-line >&2';
+    const result = await call('shell.exec', {
+      command,
+      callId: 'call_bg1',
+      background: true,
+      token: shellToken(sessionId, command),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.exitCode, 0);
+    assert.match(result.jobId, /^job_/);
+    const jobId = result.jobId;
+    await server.getJobManager()?.waitForExit(jobId, 4000);
+
+    const events = store.readAll(sessionId as SessionId);
+    const started = events.find((event) => event.type === 'job/started') as any;
+    assert.equal(started.data.jobId, jobId);
+    assert.equal(started.data.callId, 'call_bg1');
+    assert.equal(started.data.kind, 'shell');
+    assert.equal(started.data.command, command);
+    assert.equal(started.data.workdir, root);
+    const exited = events.find((event) => event.type === 'job/exited') as any;
+    assert.equal(exited.data.jobId, jobId);
+    assert.equal(exited.data.exitCode, 0);
+    assert.match(exited.data.outputBlob, /^[0-9a-f]{64}$/);
+
+    const blob = server.getJobManager()!.blobs.get(exited.data.outputBlob);
+    const output = blob.toString('utf8');
+    assert.match(output, /out-line/);
+    assert.match(output, /err-line/);
+    assert.equal(store.getBlob(exited.data.outputBlob)?.size, blob.length);
+    const row = store.getJob(jobId);
+    assert.equal(row?.status, 'exited');
+    assert.equal(row?.exitCode, 0);
+    assert.equal(row?.outputBlob, exited.data.outputBlob);
+
+    const notice = events.find((event) => event.type === 'input/admitted') as any;
+    assert.equal(notice.data.kind, 'system');
+    assert.equal(notice.data.delivery, 'queue');
+    assert.equal(notice.data.source.kind, 'job-notice');
+    assert.equal(notice.data.source.jobId, jobId);
+    assert.match(notice.data.content.text, new RegExp(`\\[job ${jobId}\\]`));
+    assert.match(notice.data.content.text, /output blob sha256:/);
+    const inputId = notice.data.inputId;
+    const input = store.getInput(sessionId as SessionId, inputId);
+    assert.equal(input?.kind, 'system');
+    assert.equal((input?.source as any)?.kind, 'job-notice');
+    assert.equal(existsSync(join(blobRoot, exited.data.outputBlob)), true);
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(blobRoot, { recursive: true, force: true });
+  }
+});
+
+test('per-session background job cap is 4 and graceful close kills process groups with job/killed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-jobs-cap-'));
+  const blobRoot = mkdtempSync(join(tmpdir(), 'ruyi-jobs-cap-blob-'));
+  const root = realpathSync(dir);
+  const { store, server, call, sessionId } = await startJobServer(root, blobRoot);
+  const jobIds: string[] = [];
+  try {
+    for (let i = 1; i <= 4; i += 1) {
+      const command = `sleep 5; printf done-${i}`;
+      const started = await call('shell.exec', {
+        command,
+        callId: `call_sleep_${i}`,
+        background: true,
+        token: shellToken(sessionId, command),
+      });
+      assert.equal(started.ok, true, `job ${i} should start`);
+      jobIds.push(started.jobId);
+    }
+    assert.equal(new Set(jobIds).size, 4);
+    assert.equal(server.getJobManager()?.activeCount(sessionId as SessionId), 4);
+    const fifthCommand = 'sleep 5; printf fifth';
+    const fifth = await call('shell.exec', {
+      command: fifthCommand,
+      callId: 'call_sleep_5',
+      background: true,
+      token: shellToken(sessionId, fifthCommand),
+    });
+    assert.equal(fifth.ok, false);
+    assert.equal(fifth.error.code, 'JOB_LIMIT');
+    assert.equal(server.getJobManager()?.activeCount(sessionId as SessionId), 4);
+
+    const rowsBefore = jobIds.map((jobId) => store.getJob(jobId)!);
+    for (const row of rowsBefore) {
+      assert.equal(row.status, 'running');
+      assert.equal(row.kind, 'shell');
+      assert.ok(row.pgid !== null && row.pgid > 1);
+    }
+    server.close();
+    assert.equal(server.getJobManager()?.activeCount(sessionId as SessionId), 0);
+
+    const events = store.readAll(sessionId as SessionId);
+    const killed = events.filter((event) => event.type === 'job/killed') as any[];
+    assert.equal(killed.length, 4);
+    for (const jobId of jobIds) {
+      const killEvent = killed.find((event) => event.data.jobId === jobId);
+      assert.equal(killEvent?.data.reason, 'shutdown');
+      assert.equal(store.getJob(jobId)?.status, 'killed');
+      assert.equal(store.getJob(jobId)?.endedAt !== null, true);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    for (const row of rowsBefore) {
+      assert.throws(() => process.kill(row.pgid as number, 0), 'killed job process group must be gone');
+    }
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(blobRoot, { recursive: true, force: true });
+  }
+});
+
+test('pty:true starts a PTY-backed background job recorded as kind pty', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-jobs-pty-'));
+  const blobRoot = mkdtempSync(join(tmpdir(), 'ruyi-jobs-pty-blob-'));
+  const root = realpathSync(dir);
+  const { store, server, call, sessionId } = await startJobServer(root, blobRoot);
+  try {
+    const command = 'printf pty-output';
+    const started = await call('shell.exec', {
+      command,
+      callId: 'call_pty',
+      pty: true,
+      token: shellToken(sessionId, command),
+    });
+    assert.equal(started.ok, true);
+    assert.match(started.jobId, /^job_/);
+    await server.getJobManager()?.waitForExit(started.jobId, 4000);
+    const events = store.readAll(sessionId as SessionId);
+    const startedEvent = events.find((event) => event.type === 'job/started') as any;
+    assert.equal(startedEvent.data.kind, 'pty');
+    const exited = events.find((event) => event.type === 'job/exited') as any;
+    assert.equal(exited.data.exitCode, 0);
+    const output = server.getJobManager()!.blobs.get(exited.data.outputBlob).toString('utf8');
+    assert.match(output, /pty-output/);
+    assert.equal(store.getJob(started.jobId)?.kind, 'pty');
+    assert.equal(store.getJob(started.jobId)?.status, 'exited');
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(blobRoot, { recursive: true, force: true });
+  }
+});
+
+test('background job output is truncated at the configured cap and marked truncated', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-jobs-trunc-'));
+  const blobRoot = mkdtempSync(join(tmpdir(), 'ruyi-jobs-trunc-blob-'));
+  const root = realpathSync(dir);
+  const { store, server, call, sessionId } = await startJobServer(root, blobRoot, { jobMaxOutputBytes: 8 });
+  try {
+    const command = 'printf 1234567890';
+    const started = await call('shell.exec', {
+      command,
+      callId: 'call_trunc',
+      background: true,
+      token: shellToken(sessionId, command),
+    });
+    assert.equal(started.ok, true);
+    await server.getJobManager()?.waitForExit(started.jobId, 4000);
+    const events = store.readAll(sessionId as SessionId);
+    const exited = events.find((event) => event.type === 'job/exited') as any;
+    assert.equal(exited.data.truncated, true);
+    const blob = server.getJobManager()!.blobs.get(exited.data.outputBlob);
+    assert.equal(blob.length, 8);
+    assert.equal(blob.toString('utf8'), '12345678');
+    assert.equal(store.getBlob(exited.data.outputBlob)?.size, 8);
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(blobRoot, { recursive: true, force: true });
+  }
+});

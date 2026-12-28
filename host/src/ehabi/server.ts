@@ -44,6 +44,8 @@ import { buildMechanicalSummary } from '../context/compaction.ts';
 import { DEFAULT_COMPACTION_THRESHOLD_RATIO, DEFAULT_CONTEXT_WINDOW } from '../context/token-meter.ts';
 import { FixtureStore, effectFixtureKey } from './fixtures.ts';
 import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
+import { JobManager } from '../jobs/job-manager.ts';
+import { BlobStore } from '../blob/blob-store.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
 
 export const HOST_VERSION = '0.1.0';
@@ -81,6 +83,12 @@ export interface EhabiServerOptions {
   contextWindowTokens?: number;
   /** Compaction pressure threshold ratio (default 0.75). */
   compactionThresholdRatio?: number;
+  /** Optional background job manager (defaults to one backed by eventStore). */
+  jobs?: JobManager;
+  blobRoot?: string;
+  blobStore?: BlobStore;
+  maxJobsPerSession?: number;
+  jobMaxOutputBytes?: number;
 }
 
 export type ApprovalRespondResult =
@@ -218,6 +226,7 @@ export class EhabiServer {
   readonly cancelRequests: { effectId: string; reason?: string }[] = [];
   readonly mode: EffectMode;
   private readonly snapshots?: ShadowGitSnapshots;
+  private readonly jobs?: JobManager;
   private readonly contextWindowTokens: number;
   private readonly compactionThresholdRatio: number;
   lastRecovery: RecoveryReport | null = null;
@@ -268,6 +277,21 @@ export class EhabiServer {
     this.approvalPolicy = options.approvalPolicy ?? 'ask';
     this.contextWindowTokens = options.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW;
     this.compactionThresholdRatio = options.compactionThresholdRatio ?? DEFAULT_COMPACTION_THRESHOLD_RATIO;
+    this.jobs =
+      options.jobs ??
+      (options.eventStore !== undefined
+        ? new JobManager({
+            store: options.eventStore,
+            ...(options.blobStore !== undefined ? { blobStore: options.blobStore } : {}),
+            ...(options.blobRoot !== undefined ? { blobRoot: options.blobRoot } : {}),
+            ...(options.maxJobsPerSession !== undefined ? { maxJobsPerSession: options.maxJobsPerSession } : {}),
+            ...(options.jobMaxOutputBytes !== undefined ? { maxOutputBytes: options.jobMaxOutputBytes } : {}),
+          })
+        : undefined);
+  }
+
+  getJobManager(): JobManager | undefined {
+    return this.jobs;
   }
 
   private effectiveNowMs(): number {
@@ -507,7 +531,10 @@ export class EhabiServer {
     return reply(failure(id, JSON_RPC_ERRORS.methodNotFound, `unknown method: ${request.method}`));
   }
 
-  close(options: { cancelPending?: boolean; abortActive?: boolean } = {}): void {
+  close(options: { cancelPending?: boolean; abortActive?: boolean; killJobs?: boolean } = {}): void {
+    if (options.killJobs !== false && this.jobs !== undefined && this.state.sessionId !== undefined) {
+      this.jobs.killSession(this.state.sessionId, 'shutdown');
+    }
     if (options.abortActive === true) {
       for (const controller of this.activeCalls.values()) {
         controller.abort(new Error('server detached'));
@@ -1206,11 +1233,16 @@ export class EhabiServer {
         typeof row.content === 'object' && row.content !== null
           ? ((row.content as Record<string, unknown>)['text'] as string | undefined) ?? ''
           : '';
+      const sourceKind =
+        typeof row.source === 'object' && row.source !== null && !Array.isArray(row.source)
+          ? (row.source as { kind?: unknown }).kind
+          : undefined;
       return {
         input: {
           inputId: row.inputId,
           delivery: row.delivery,
           kind: row.kind,
+          ...(typeof sourceKind === 'string' ? { sourceKind } : {}),
           text,
           admittedSeq: row.admittedSeq,
         },
@@ -1459,6 +1491,74 @@ export class EhabiServer {
       const resource = isRecord(params) && typeof params.command === 'string' ? params.command : '';
       const decision = this.simulatedPolicyDecision('shell', resource);
       const result = await this.tools.simulateShell(params, sessionId, decision, this.currentPolicyDigest());
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const shellError = (code: string, message: string) => ({
+      ok: false,
+      exitCode: -1,
+      timedOut: false,
+      stdout: '',
+      stderr: '',
+      truncated: false,
+      error: { code, message },
+    });
+    const wantsBackground = isRecord(params) && (params['background'] === true || params['pty'] === true);
+    if (wantsBackground) {
+      if (this.jobs === undefined || this.state.sessionId === undefined) {
+        const result = shellError('BACKGROUND_UNAVAILABLE', 'background jobs require a persistent session and event store');
+        this.fixtures.recordEffect(key, result);
+        return result;
+      }
+      if (this.tools.capabilityVerifier === undefined) {
+        const result = shellError('BACKGROUND_UNAVAILABLE', 'capability verifier is unavailable');
+        this.fixtures.recordEffect(key, result);
+        return result;
+      }
+      if (this.jobs.activeCount(this.state.sessionId) >= this.jobs.maxJobsPerSession) {
+        const result = shellError('JOB_LIMIT', `session already has ${this.jobs.maxJobsPerSession} active background jobs`);
+        this.fixtures.recordEffect(key, result);
+        return result;
+      }
+      const spawn = await this.tools.startBackgroundShell(params, sessionId, this.currentPolicyDigest());
+      if (!spawn.ok) {
+        const result = shellError(spawn.error.code, spawn.error.message);
+        this.fixtures.recordEffect(key, result);
+        return result;
+      }
+      const callId =
+        isRecord(params) && typeof params['callId'] === 'string' && params['callId'].length > 0
+          ? params['callId']
+          : undefined;
+      const started = this.jobs.startShellJob({
+        sessionId: this.state.sessionId,
+        ...(callId !== undefined ? { callId } : {}),
+        kind: spawn.pty ? 'pty' : 'shell',
+        command: spawn.command,
+        workdir: spawn.workdir,
+        child: spawn.child,
+        pgid: spawn.pgid,
+        timeoutMs: spawn.timeoutMs,
+      });
+      if (!started.ok) {
+        try {
+          spawn.child.kill('SIGKILL');
+        } catch {
+          // process already gone
+        }
+        const result = shellError(started.error.code, started.error.message);
+        this.fixtures.recordEffect(key, result);
+        return result;
+      }
+      const result = {
+        ok: true,
+        exitCode: 0,
+        timedOut: false,
+        stdout: `started background job ${started.jobId}`,
+        stderr: '',
+        truncated: false,
+        jobId: started.jobId,
+      };
       this.fixtures.recordEffect(key, result);
       return result;
     }

@@ -28,6 +28,10 @@ export interface SessionManagerOptions {
   snapshots?: ShadowGitSnapshots;
   /** Root directory for the default shadow snapshot service. */
   snapshotRoot?: string;
+  /** Blob store root for background job output blobs. */
+  blobRoot?: string;
+  maxJobsPerSession?: number;
+  jobMaxOutputBytes?: number;
 }
 
 export interface LiveSession {
@@ -67,6 +71,9 @@ export class SessionManager {
   private readonly toolExecutorFactory?: (workspaceRoots: string[]) => ToolExecutor;
   private readonly newGrantId?: (sessionId: SessionId) => string;
   private readonly defaultMode: EffectMode;
+  private readonly blobRoot?: string;
+  private readonly maxJobsPerSession?: number;
+  private readonly jobMaxOutputBytes?: number;
   readonly fixtures: FixtureStore;
   readonly snapshots: ShadowGitSnapshots;
   private readonly sessions = new Map<SessionId, LiveSession>();
@@ -84,6 +91,9 @@ export class SessionManager {
     this.snapshots =
       options.snapshots ??
       new ShadowGitSnapshots(this.store, options.snapshotRoot !== undefined ? { rootDir: options.snapshotRoot } : {});
+    this.blobRoot = options.blobRoot;
+    this.maxJobsPerSession = options.maxJobsPerSession;
+    this.jobMaxOutputBytes = options.jobMaxOutputBytes;
   }
 
   get(sessionId: SessionId): LiveSession | undefined {
@@ -132,6 +142,9 @@ export class SessionManager {
       mode,
       fixtures: this.fixtures,
       snapshots: this.snapshots,
+      ...(this.blobRoot !== undefined ? { blobRoot: this.blobRoot } : {}),
+      ...(this.maxJobsPerSession !== undefined ? { maxJobsPerSession: this.maxJobsPerSession } : {}),
+      ...(this.jobMaxOutputBytes !== undefined ? { jobMaxOutputBytes: this.jobMaxOutputBytes } : {}),
       newGrantId: () => this.newGrantId?.(sessionId) ?? `grant_${sessionId}`,
       sendNotification: (note) => {
         if (!child.stdin.destroyed && child.stdin.writable) {
@@ -233,7 +246,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionId);
     if (session === undefined) return;
     try {
-      session.server.close({ cancelPending: false, abortActive: true });
+      session.server.close({ cancelPending: false, abortActive: true, killJobs: false });
     } catch {
       // ignore server cleanup errors
     }

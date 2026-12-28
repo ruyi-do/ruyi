@@ -182,6 +182,8 @@ export interface EhabiShellResult {
   error?: EhabiOpError;
   simulated?: true;
   preview?: EhabiSimulationPreview;
+  /** Present for background/PTY jobs: immediate `{jobId}` result (§5.9). */
+  jobId?: string;
 }
 
 export interface EhabiClockResult {

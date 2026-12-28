@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS input (
   kind TEXT NOT NULL,
   idempotency_key TEXT NOT NULL,
   content_json TEXT NOT NULL,
+  source_json TEXT,
   status TEXT NOT NULL,
   admitted_at INTEGER NOT NULL,
   admitted_seq INTEGER,
@@ -119,6 +120,7 @@ interface InputRow {
   kind: string;
   idempotency_key: string;
   content_json: string;
+  source_json: string | null;
   status: string;
   admitted_at: number;
   admitted_seq: number | null;
@@ -137,6 +139,7 @@ export interface InputRecord {
   kind: InboxKind;
   idempotencyKey: string;
   content: unknown;
+  source: unknown;
   status: InboxStatus;
   admittedAt: number;
   admittedSeq: number | null;
@@ -179,6 +182,7 @@ function parseInputRow(row: InputRow): InputRecord {
     kind: row.kind as InboxKind,
     idempotencyKey: row.idempotency_key,
     content: JSON.parse(row.content_json) as unknown,
+    source: row.source_json !== null && row.source_json !== undefined ? (JSON.parse(row.source_json) as unknown) : { kind: 'user' },
     status: row.status as InboxStatus,
     admittedAt: Number(row.admitted_at),
     admittedSeq: row.admitted_seq === null ? null : Number(row.admitted_seq),
@@ -230,6 +234,10 @@ export class EventStore {
       this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
     }
     this.db.exec(SCHEMA_SQL);
+    const columns = this.db.prepare('PRAGMA table_info(input)').all() as unknown as { name: string }[];
+    if (!columns.some((column) => column.name === 'source_json')) {
+      this.db.exec('ALTER TABLE input ADD COLUMN source_json TEXT');
+    }
   }
 
   onEvent(listener: SessionEventListener): () => void {
@@ -579,6 +587,13 @@ export class EventStore {
     const inputId = params.inputId ?? `inp_${randomUUID()}`;
     const now = params.time ?? Date.now();
     const source = params.source ?? { kind: 'user' };
+    let sourceJson: string;
+    try {
+      sourceJson = JSON.stringify(source);
+    } catch (error) {
+      throw new EventStoreError(`source is not JSON-serializable: ${(error as Error).message}`);
+    }
+    if (sourceJson === undefined) throw new EventStoreError('source is not JSON-serializable');
 
     this.db.exec('BEGIN IMMEDIATE');
     let committedEvent: SessionEvent | undefined;
@@ -606,10 +621,10 @@ export class EventStore {
       committedEvent = this.insertEventRow(insert, sessionId, seq, eventInput, now);
       this.db
         .prepare(
-          `INSERT INTO input (session_id, input_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq)
-           VALUES (?, ?, ?, ?, ?, ?, 'admitted', ?, ?)`,
+          `INSERT INTO input (session_id, input_id, delivery, kind, idempotency_key, content_json, source_json, status, admitted_at, admitted_seq)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'admitted', ?, ?)`,
         )
-        .run(sessionId, inputId, params.delivery, kind, idempotencyKey, contentJson, now, seq);
+        .run(sessionId, inputId, params.delivery, kind, idempotencyKey, contentJson, sourceJson, now, seq);
       this.db.exec('COMMIT');
       const row = this.getInput(sessionId, inputId);
       if (row === undefined) throw new EventStoreError('admitted input row disappeared');
@@ -901,6 +916,72 @@ export class EventStore {
       targetSeq: Number(row.target_seq),
       snapshotId: row.snapshot_id,
       status: row.status,
+    }));
+  }
+
+  insertBlob(hash: string, size: number, kind: string, createdAt = Date.now()): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO blob (hash, size, kind, created_at) VALUES (?, ?, ?, ?)')
+      .run(hash, size, kind, createdAt);
+  }
+
+  getBlob(hash: string): { hash: string; size: number; kind: string; createdAt: number } | undefined {
+    const row = this.db.prepare('SELECT hash, size, kind, created_at FROM blob WHERE hash = ?').get(hash) as
+      | { hash: string; size: number; kind: string; created_at: number }
+      | undefined;
+    if (row === undefined) return undefined;
+    return { hash: row.hash, size: Number(row.size), kind: row.kind, createdAt: Number(row.created_at) };
+  }
+
+  finishJob(
+    jobId: string,
+    status: string,
+    endedAt: number,
+    exitCode: number | null,
+    outputBlob: string | null,
+  ): void {
+    this.db
+      .prepare('UPDATE job SET status = ?, ended_at = ?, exit_code = ?, output_blob = ? WHERE job_id = ?')
+      .run(status, endedAt, exitCode, outputBlob, jobId);
+  }
+
+  listJobs(sessionId: SessionId): {
+    jobId: string;
+    callId: string;
+    kind: string;
+    pid: number | null;
+    pgid: number | null;
+    status: string;
+    startedAt: number;
+    endedAt: number | null;
+    exitCode: number | null;
+    outputBlob: string | null;
+  }[] {
+    const rows = this.db
+      .prepare('SELECT * FROM job WHERE session_id = ? ORDER BY started_at ASC, rowid ASC')
+      .all(sessionId) as unknown as {
+      job_id: string;
+      call_id: string;
+      kind: string;
+      pid: number | null;
+      pgid: number | null;
+      status: string;
+      started_at: number;
+      ended_at: number | null;
+      exit_code: number | null;
+      output_blob: string | null;
+    }[];
+    return rows.map((row) => ({
+      jobId: row.job_id,
+      callId: row.call_id,
+      kind: row.kind,
+      pid: row.pid === null ? null : Number(row.pid),
+      pgid: row.pgid === null ? null : Number(row.pgid),
+      status: row.status,
+      startedAt: Number(row.started_at),
+      endedAt: row.ended_at === null ? null : Number(row.ended_at),
+      exitCode: row.exit_code === null ? null : Number(row.exit_code),
+      outputBlob: row.output_blob,
     }));
   }
 
