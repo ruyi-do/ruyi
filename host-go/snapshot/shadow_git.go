@@ -173,15 +173,35 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 	return oid, nil
 }
 
+// confinedAncestor verifies the nearest existing ancestor of target resolves inside realRoot.
+func confinedAncestor(realRoot, target string) error {
+	prefix := realRoot + string(filepath.Separator)
+	ancestor := filepath.Dir(target)
+	for ancestor != realRoot {
+		if _, statErr := os.Stat(ancestor); statErr == nil {
+			break
+		}
+		parent := filepath.Dir(ancestor)
+		if parent == ancestor {
+			break
+		}
+		ancestor = parent
+	}
+	ancReal, aErr := filepath.EvalSymlinks(ancestor)
+	if aErr != nil || (ancReal != realRoot && !strings.HasPrefix(ancReal, prefix)) {
+		return fmt.Errorf("%w: restore escapes workspace", ErrPathDenied)
+	}
+	return nil
+}
+
 // RestorePaths restores only requested paths safely (dangling symlink delete,
-// ancestor realpath check before MkdirAll, dir replacement).
+// ancestor realpath check before MkdirAll/delete, dir replacement).
 func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []string) (restored, deleted []string, err error) {
 	realRoot, err := filepath.EvalSymlinks(worktree)
 	if err != nil {
 		return nil, nil, err
 	}
 	repoDir := s.repoDir(sessionID, realRoot)
-	prefix := realRoot + string(filepath.Separator)
 	for _, raw := range paths {
 		rel, ok := safeRelPath(raw)
 		if !ok {
@@ -210,6 +230,9 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 		}
 		if blobOid == "" {
 			if info, lErr := os.Lstat(target); lErr == nil {
+				if cErr := confinedAncestor(realRoot, target); cErr != nil {
+					return restored, deleted, fmt.Errorf("%w: %s", cErr, rel)
+				}
 				if info.IsDir() {
 					_ = os.RemoveAll(target)
 				} else {
@@ -220,20 +243,8 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 			continue
 		}
 		// Check nearest existing ancestor BEFORE MkdirAll so symlink escape cannot mkdir outside root.
-		ancestor := filepath.Dir(target)
-		for ancestor != realRoot {
-			if _, statErr := os.Stat(ancestor); statErr == nil {
-				break
-			}
-			parent := filepath.Dir(ancestor)
-			if parent == ancestor {
-				break
-			}
-			ancestor = parent
-		}
-		ancReal, aErr := filepath.EvalSymlinks(ancestor)
-		if aErr != nil || (ancReal != realRoot && !strings.HasPrefix(ancReal, prefix)) {
-			return restored, deleted, fmt.Errorf("%w: restore escapes workspace: %s", ErrPathDenied, rel)
+		if cErr := confinedAncestor(realRoot, target); cErr != nil {
+			return restored, deleted, fmt.Errorf("%w: %s", cErr, rel)
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return restored, deleted, err

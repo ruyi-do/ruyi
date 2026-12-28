@@ -54,4 +54,16 @@ func TestShadowGitCreateRestoreAndSymlinkGuards(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(outside, "nested")); !os.IsNotExist(err) {
 		t.Fatal("must not create directory outside workspace")
 	}
+
+	// Delete branch must also reject escaping parent symlink before removing outside files.
+	outsideFile := filepath.Join(outside, "victim.txt")
+	_ = os.WriteFile(outsideFile, []byte("keep"), 0o644)
+	_ = os.RemoveAll(filepath.Join(root, "escape-del"))
+	_ = os.Symlink(outside, filepath.Join(root, "escape-del"))
+	if _, _, err := sg.RestorePaths("ses_1", root, oid1, []string{"escape-del/victim.txt"}); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("expected ErrPathDenied on delete branch, got %v", err)
+	}
+	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "keep" {
+		t.Fatalf("outside file must be untouched, err=%v content=%q", err, string(got))
+	}
 }
