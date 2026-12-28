@@ -44,6 +44,13 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 }
 
 func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("fs.write", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.write outcome"}})
+	}
 	var p struct {
 		Path    string            `json:"path"`
 		Content string            `json:"content"`
@@ -62,15 +69,28 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 	}, p.Token); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
 	}
+	if s.mode == ModeDryRun {
+		res := map[string]any{
+			"ok":          true,
+			"simulated":   true,
+			"path":        resolved,
+			"size":        len(p.Content),
+			"contentHash": workspace.SHA256Text(p.Content),
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
 	if err := workspace.AtomicWrite(resolved, []byte(p.Content), 0o644); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
 	}
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"ok":          true,
 		"path":        resolved,
 		"size":        len(p.Content),
 		"contentHash": workspace.SHA256Text(p.Content),
-	})
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }
 
 func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
@@ -125,6 +145,16 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 }
 
 func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("shell.exec", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "", "truncated": false,
+			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded shell.exec outcome"},
+		})
+	}
 	var p struct {
 		Command    string            `json:"command"`
 		Workdir    string            `json:"workdir"`
@@ -136,6 +166,19 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.Command == "" {
 		return okResp(id, map[string]any{"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "", "truncated": false})
+	}
+	if s.mode == ModeDryRun {
+		res := map[string]any{
+			"ok":        true,
+			"simulated": true,
+			"exitCode":  0,
+			"timedOut":  false,
+			"stdout":    "[dry-run] would run: " + p.Command,
+			"stderr":    "",
+			"truncated": false,
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
 	}
 	digest, _, _, _ := s.foldedPolicy(sessionID)
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
@@ -278,5 +321,6 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
 		})
 	}
+	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
 }

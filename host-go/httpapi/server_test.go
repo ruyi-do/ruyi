@@ -354,3 +354,59 @@ func TestServerControlPlaneAndDeleteRestoreTrigger(t *testing.T) {
 		t.Fatal("expected event_no_delete trigger restored after DeleteSession")
 	}
 }
+
+func TestServerGCRevertAndControls(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	blobs := blob.New(t.TempDir())
+	keptRec, _ := blobs.Put([]byte("keep-me"), "job-output")
+	_, _ = blobs.Put([]byte("orphan-me"), "job-output")
+	_, _ = store.DB().Exec(`INSERT INTO blob_ref (hash, session_id, seq) VALUES (?, 'ses_gc', 0)`, keptRec.Hash)
+
+	srv := New(Options{Store: store, Blobs: blobs, DefaultRoots: []string{"/tmp"}})
+	_, _ = store.OpenSession("ses_gc", []string{"/tmp"}, "real")
+	_ = store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: "s1", SessionID: "ses_gc", Turn: 1, Step: 1, Phase: "pre", RepoOID: "o1"})
+	_ = store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: "s2", SessionID: "ses_gc", Turn: 1, Step: 2, Phase: "post", RepoOID: "o2"})
+	_ = store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: "s3", SessionID: "ses_gc", Turn: 2, Step: 3, Phase: "post", RepoOID: "o3"})
+
+	// Blob GC removes only unreferenced blob.
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/blobs/gc", bytes.NewBufferString(`{"dryRun":false}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"kept":1`) {
+		t.Fatalf("blob gc failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Stage revert pins s1 so snapshot GC skips it and only deletes s2.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_gc/revert/stage", bytes.NewBufferString(`{"targetSeq":1,"snapshotId":"s1"}`)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("stage revert failed: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_gc/snapshots/gc", bytes.NewBufferString(`{"retainSteps":1}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"s2"`) || strings.Contains(w.Body.String(), `"s1"`) {
+		t.Fatalf("snapshot gc should delete s2 and preserve pinned s1: %d %s", w.Code, w.Body.String())
+	}
+
+	// Commit revert transitions status cleanly.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_gc/revert/commit", bytes.NewBufferString(`{"targetSeq":1}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"committed"`) {
+		t.Fatalf("commit revert failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Control endpoint rejects unknown and accepts mode.set.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_gc/control", bytes.NewBufferString(`{"control":"bogus"}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on unknown control, got %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_gc/control", bytes.NewBufferString(`{"control":"mode.set","preset":"plan"}`)))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("control mode.set failed: %d %s", w.Code, w.Body.String())
+	}
+}

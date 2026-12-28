@@ -62,6 +62,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /providers", s.handleProviders)
 	s.mux.HandleFunc("GET /models", s.handleModels)
 	s.mux.HandleFunc("GET /blobs", s.handleListBlobs)
+	s.mux.HandleFunc("POST /blobs/gc", s.handleBlobsGC)
 	s.mux.HandleFunc("GET /blobs/{hash}", s.handleGetBlob)
 	s.mux.HandleFunc("GET /sessions", s.handleListSessions)
 	s.mux.HandleFunc("POST /sessions", s.handleCreateSession)
@@ -84,6 +85,12 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/{id}/questions", s.handleListQuestions)
 	s.mux.HandleFunc("POST /sessions/{id}/questions/{questionId}/answer", s.handleAnswerQuestion)
 	s.mux.HandleFunc("GET /sessions/{id}/snapshots", s.handleListSnapshots)
+	s.mux.HandleFunc("POST /sessions/{id}/snapshots/gc", s.handleSnapshotsGC)
+	s.mux.HandleFunc("GET /sessions/{id}/reverts", s.handleListReverts)
+	s.mux.HandleFunc("POST /sessions/{id}/revert/stage", s.handleStageRevert)
+	s.mux.HandleFunc("POST /sessions/{id}/revert/commit", s.handleCommitRevert)
+	s.mux.HandleFunc("POST /sessions/{id}/revert/cancel", s.handleCancelRevert)
+	s.mux.HandleFunc("POST /sessions/{id}/control", s.handleSessionControl)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs", s.handleListJobs)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs/{jobId}/output", s.handleJobOutput)
 	s.mux.HandleFunc("POST /sessions/{id}/jobs/{jobId}/input", s.handleJobInput)
@@ -149,8 +156,9 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/openapi.json":         map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
 			"/providers":            map[string]any{"get": map[string]string{"summary": "List configured providers"}},
 			"/models":               map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
-			"/blobs":                map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
-			"/blobs/{hash}":         map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
+			"/blobs":                                          map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
+			"/blobs/gc":                                       map[string]any{"post": map[string]string{"summary": "Garbage-collect unreferenced blobs"}},
+			"/blobs/{hash}":                                   map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
 			"/sessions":                                       map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
 			"/sessions/{id}":                                  map[string]any{"get": map[string]string{"summary": "Get session summary"}, "delete": map[string]string{"summary": "Delete session safely"}},
 			"/sessions/{id}/archive":                          map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
@@ -170,6 +178,12 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/questions":                        map[string]any{"get": map[string]string{"summary": "List pending questions"}},
 			"/sessions/{id}/questions/{questionId}/answer":    map[string]any{"post": map[string]string{"summary": "Answer a pending question"}},
 			"/sessions/{id}/snapshots":                        map[string]any{"get": map[string]string{"summary": "List session snapshots"}},
+			"/sessions/{id}/snapshots/gc":                     map[string]any{"post": map[string]string{"summary": "Prune old snapshot records"}},
+			"/sessions/{id}/reverts":                          map[string]any{"get": map[string]string{"summary": "List session revert records"}},
+			"/sessions/{id}/revert/stage":                     map[string]any{"post": map[string]string{"summary": "Stage a snapshot revert"}},
+			"/sessions/{id}/revert/commit":                    map[string]any{"post": map[string]string{"summary": "Commit a staged revert"}},
+			"/sessions/{id}/revert/cancel":                    map[string]any{"post": map[string]string{"summary": "Cancel a staged revert"}},
+			"/sessions/{id}/control":                          map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert)"}},
 			"/sessions/{id}/jobs":                             map[string]any{"get": map[string]string{"summary": "List session background jobs"}},
 			"/sessions/{id}/jobs/{jobId}/output":              map[string]any{"get": map[string]string{"summary": "Read background job output slice"}},
 			"/sessions/{id}/jobs/{jobId}/input":               map[string]any{"post": map[string]string{"summary": "Write stdin data to background job"}},
@@ -812,6 +826,194 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snaps})
+}
+
+func (s *Server) handleBlobsGC(w http.ResponseWriter, r *http.Request) {
+	if s.blobs == nil {
+		writeJSON(w, http.StatusOK, blob.GCReport{Deleted: []string{}})
+		return
+	}
+	var body struct {
+		DryRun bool `json:"dryRun"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	referenced := map[string]bool{}
+	if s.store != nil {
+		if ref, err := s.store.ReferencedBlobHashes(); err == nil {
+			referenced = ref
+		}
+	}
+	report, err := s.blobs.CollectGarbage(referenced, body.DryRun)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "BLOB_GC_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (s *Server) handleSnapshotsGC(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		RetainSteps int `json:"retainSteps"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	retain := body.RetainSteps
+	if retain <= 0 {
+		retain = 10
+	}
+	snaps, err := s.store.ListSnapshots(ses.SessionID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	reverts, _ := s.store.ListReverts(ses.SessionID)
+	pinned := map[string]bool{}
+	for _, rv := range reverts {
+		pinned[rv.SnapshotID] = true
+	}
+	deleted := []string{}
+	if len(snaps) > retain {
+		for _, sn := range snaps[:len(snaps)-retain] {
+			if pinned[sn.SnapshotID] {
+				continue
+			}
+			if s.store.DeleteSnapshot(ses.SessionID, sn.SnapshotID) == nil {
+				deleted = append(deleted, sn.SnapshotID)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "scanned": len(snaps), "deleted": deleted, "retainSteps": retain})
+}
+
+func (s *Server) handleListReverts(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	reverts, err := s.store.ListReverts(ses.SessionID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reverts": reverts})
+}
+
+func (s *Server) handleStageRevert(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		TargetSeq  int    `json:"targetSeq"`
+		SnapshotID string `json:"snapshotId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.SnapshotID == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires snapshotId and targetSeq")
+		return
+	}
+	if _, found, err := s.store.GetSnapshot(ses.SessionID, body.SnapshotID); err != nil || !found {
+		writeError(w, http.StatusNotFound, "SNAPSHOT_NOT_FOUND", "unknown snapshot")
+		return
+	}
+	rec := eventstore.RevertRecord{SessionID: ses.SessionID, TargetSeq: body.TargetSeq, SnapshotID: body.SnapshotID, Status: "staged"}
+	if err := s.store.UpsertRevert(rec); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	_, _ = s.store.Append(ses.SessionID, []eventstore.EventInput{
+		{Type: "revert/staged", Data: map[string]any{"targetSeq": body.TargetSeq, "snapshotId": body.SnapshotID}},
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revert": rec})
+}
+
+func (s *Server) handleCommitRevert(w http.ResponseWriter, r *http.Request) {
+	s.transitionRevert(w, r, "committed", "revert/committed")
+}
+
+func (s *Server) handleCancelRevert(w http.ResponseWriter, r *http.Request) {
+	s.transitionRevert(w, r, "cancelled", "revert/cancelled")
+}
+
+func (s *Server) transitionRevert(w http.ResponseWriter, r *http.Request, nextStatus, eventType string) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		TargetSeq *int `json:"targetSeq"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	reverts, err := s.store.ListReverts(ses.SessionID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	var chosen *eventstore.RevertRecord
+	for i := len(reverts) - 1; i >= 0; i-- {
+		if reverts[i].Status != "staged" {
+			continue
+		}
+		if body.TargetSeq != nil && reverts[i].TargetSeq != *body.TargetSeq {
+			continue
+		}
+		cp := reverts[i]
+		chosen = &cp
+		break
+	}
+	if chosen == nil {
+		writeError(w, http.StatusNotFound, "REVERT_NOT_FOUND", "no matching staged revert")
+		return
+	}
+	chosen.Status = nextStatus
+	if err := s.store.UpsertRevert(*chosen); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	_, _ = s.store.Append(ses.SessionID, []eventstore.EventInput{
+		{Type: eventType, Data: map[string]any{"targetSeq": chosen.TargetSeq, "snapshotId": chosen.SnapshotID}},
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revert": chosen})
+}
+
+func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		Control string `json:"control"`
+		Preset  string `json:"preset"`
+		Approval string `json:"approval"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Control == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires control field")
+		return
+	}
+	if body.Control != "mode.set" && body.Control != "compact" && body.Control != "revert" {
+		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert")
+		return
+	}
+	in, dup, err := s.store.AdmitInput(ses.SessionID, "queue", "control", "", body)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	if body.Control == "mode.set" {
+		var evs []eventstore.EventInput
+		if body.Preset == "build" || body.Preset == "plan" {
+			evs = append(evs, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "preset", "value": body.Preset}})
+		}
+		if body.Approval == "ask" || body.Approval == "never" {
+			evs = append(evs, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "approval", "value": body.Approval}})
+		}
+		if len(evs) > 0 {
+			_, _ = s.store.Append(ses.SessionID, evs)
+		}
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "inputId": in.InputID, "duplicate": dup, "control": body.Control})
 }
 
 func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {

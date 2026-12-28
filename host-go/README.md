@@ -5,7 +5,7 @@ Go 1.26 host runtime (`CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `l
 | Package | Responsibility |
 | --- | --- |
 | `eventstore` | Pure-Go SQLite (`modernc.org/sqlite`) append-only `event` table with `BEFORE UPDATE`/`DELETE` abort triggers, durable idempotent `input` inbox, `snapshot` records, `session` archive/list, schema-compatible with the Node reference host |
-| `blob` | Content-addressed SHA-256 `BlobStore` with atomic writes, dedup, quota errors, list/delete |
+| `blob` | Content-addressed SHA-256 `BlobStore` with atomic writes, dedup, quota errors, list/delete, referenced-hash `CollectGarbage` |
 | `workspace` | `realpath` confinement, symlink/traversal/sensitive-dir rejection, atomic write |
 | `capability` | Single-use capability token verifier (`session`, `effect`, `op`, `resource`, `write`, `plan`, `policyDigest`, expiry, replay) |
 | `framing` | EHABI stdio NDJSON frame encoder/decoder with byte cap |
@@ -15,8 +15,8 @@ Go 1.26 host runtime (`CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `l
 | `jobs` | Background job manager wired into `shell.exec` and `/sessions/{id}/jobs` (4-job cap, 16 MiB output cap, live `PeekOutput`, 64 KiB `WriteInput`, timeout `SIGKILL` / `timed-out`, FIFO eviction of exited jobs beyond 32/session, `KillSession`) |
 | `lsp` | `Content-Length` framed stdio decoder/encoder and stdio LSP client wired into `lsp.query` |
 | `snapshot` | Bare shadow-git repo with persistent index, dangling-symlink deletion, pre-`MkdirAll` ancestor confinement, dir replacement |
-| `ehabi` | EHABI v1 NDJSON server (**20/20 methods**: `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `permission.ask`, `question.ask`, `snapshot.create`, `snapshot.restore`, `compact.summarize`, `fs.read`/`fs.write`/`fs.edit`/`fs.patch`, `lsp.query`, `mcp.list`/`mcp.call`, sandboxed/background `shell.exec` with timeout, streaming `llm.call` with `toolCalls`, `$/cancelRequest`) + RFC 8785 no-HTML-escape `FoldPolicy` + idempotent `RecoverSession` + concurrent `RunKernel` |
-| `httpapi` | `net/http` + SSE server (32 routes) with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`DELETE`, `/resume`, `/fork`, `/interrupt`, `/mode`, `/export`, `/metrics`, `/rules/{ruleId}/remove`, `/events`, `/prompt`, `/inputs`, `/policy`, `/approvals`, `/questions`, `/snapshots`, `/jobs`, `/archive`, `/stream`) |
+| `ehabi` | EHABI v1 NDJSON server (**20/20 methods**: `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `permission.ask`, `question.ask`, `snapshot.create`, `snapshot.restore`, `compact.summarize`, `fs.read`/`fs.write`/`fs.edit`/`fs.patch`, `lsp.query`, `mcp.list`/`mcp.call`, sandboxed/background `shell.exec` with timeout, streaming `llm.call` with `toolCalls`, `$/cancelRequest`) + Real/DryRun/Replay `FixtureStore` + RFC 8785 no-HTML-escape `FoldPolicy` + idempotent `RecoverSession` + concurrent `RunKernel` |
+| `httpapi` | `net/http` + SSE server (**39 routes**) with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs` (`/gc`), `/sessions` (`DELETE`, `/resume`, `/fork`, `/interrupt`, `/mode`, `/export`, `/metrics`, `/control`, `/rules/{ruleId}/remove`, `/events`, `/prompt`, `/inputs`, `/policy`, `/approvals`, `/questions`, `/snapshots` + `/gc`, `/reverts`, `/revert/stage|commit|cancel`, `/jobs`, `/archive`, `/stream`) |
 | `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`, `--snapshots`, `--kernel`, `--enable-patch`) with graceful `SIGINT`/`SIGTERM` shutdown and smoke test |
 
 ## Verify

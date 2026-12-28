@@ -351,7 +351,28 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 	defer cleanup()
 	approvalID := randomBrokerID("apr")
 	now := time.Now().UnixMilli()
-	_, _, approvalPolicy, _ := s.foldedPolicy(sessionID)
+	digest, _, approvalPolicy, rules := s.foldedPolicy(sessionID)
+	key := effectFixtureKey("permission.ask", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, ApprovalResult{ApprovalID: approvalID, Outcome: "unavailable", PolicyDigest: digest})
+	}
+	if s.mode == ModeDryRun {
+		sim := simulatedPolicyDecision(p.Action, p.Resource, rules, approvalPolicy)
+		outcome := "allowed-once"
+		if sim == "would_deny" {
+			outcome = "rejected"
+		}
+		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+			{Type: "approval/asked", Data: map[string]any{"approvalId": approvalID, "toolName": p.ToolName, "action": p.Action, "resource": p.Resource, "mode": ModeDryRun, "decision": sim}, Time: now},
+			{Type: "approval/decided", Data: map[string]any{"approvalId": approvalID, "outcome": outcome, "mode": ModeDryRun}},
+		})
+		res := ApprovalResult{ApprovalID: approvalID, Outcome: outcome, PolicyDigest: digest}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
 
 	askedData := map[string]any{
 		"approvalId": approvalID,

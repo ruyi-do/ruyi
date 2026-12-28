@@ -48,7 +48,7 @@ flowchart TB
 
     subgraph L3["L3 · 宿主执行层 (Dual Host Runtime)"]
         direction LR
-        H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n20/20 EHABI · 32 HTTP Routes"]
+        H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n20/20 EHABI · 39 HTTP Routes"]
         H2["host/\nNode 24 · TS Reference\n20/20 EHABI · Golden Oracle"]
     end
 
@@ -249,7 +249,7 @@ bash scripts/package-release.sh
 | 路径 | 职责 |
 | :--- | :--- |
 | [`protocol/`](./protocol) | 共享 TS 契约：核心类型、事件目录、RFC 8785 `canonicalJson`、`policy.ts`、`revert.ts` |
-| [`host-go/`](./host-go) | Go 1.26 原生宿主（14 包，纯 Go SQLite，**20/20 EHABI**，32 个 HTTP 路由） |
+| [`host-go/`](./host-go) | Go 1.26 原生宿主（14 包，纯 Go SQLite，**20/20 EHABI**，39 个 HTTP 路由，含 DryRun/Replay/Recovery/GC/Revert） |
 | [`host/`](./host) | Node 24 / TS 参考宿主（EHABI 20/20，SQLite `EventStore`，Golden 对比基准） |
 | [`kernel/`](./kernel) | Blood 0.0.25 确定性内核（`AgentLoop`、策略、投影、恢复矩阵、压缩与反死循环） |
 | [`clients/tui/`](./clients/tui) | Go 1.24 零依赖统一 CLI + TUI（`ruyi` / `ruyi-tui`） |

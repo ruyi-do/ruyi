@@ -24,6 +24,7 @@ type SessionManager struct {
 	Jobs         *jobs.Manager
 	LSP          *lsp.Manager
 	MCP          McpClient
+	Fixtures     *FixtureStore
 	PatchEnabled bool
 	KernelBinary string
 	DefaultModel string
@@ -38,6 +39,7 @@ func NewSessionManager(store *eventstore.Store, providers *provider.Registry, sn
 		Store:        store,
 		Providers:    providers,
 		Snapshots:    snapshots,
+		Fixtures:     NewFixtureStore(),
 		KernelBinary: kernelBinary,
 		DefaultModel: defaultModel,
 		sessions:     map[string]*liveEntry{},
@@ -57,6 +59,10 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 	if model == "" {
 		model = m.DefaultModel
 	}
+	mode := ModeReal
+	if m.Store != nil {
+		mode = m.Store.SessionMode(sessionID)
+	}
 	srv := NewServer(Options{
 		Store:          m.Store,
 		Providers:      m.Providers,
@@ -64,6 +70,8 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		Jobs:           m.Jobs,
 		LSP:            m.LSP,
 		MCP:            m.MCP,
+		Mode:           mode,
+		Fixtures:       m.Fixtures,
 		PatchEnabled:   m.PatchEnabled,
 		WorkspaceRoots: roots,
 	})

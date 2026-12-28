@@ -681,3 +681,75 @@ func (s *Store) ListSnapshots(sessionID string) ([]SnapshotRecord, error) {
 	}
 	return out, rows.Err()
 }
+
+func (s *Store) DeleteSnapshot(sessionID, snapshotID string) error {
+	_, err := s.db.Exec(`DELETE FROM snapshot WHERE session_id = ? AND id = ?`, sessionID, snapshotID)
+	return err
+}
+
+func (s *Store) ReferencedBlobHashes() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT hash FROM blob_ref`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		out[h] = true
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SessionMode(sessionID string) string {
+	var headerJSON string
+	if err := s.db.QueryRow(`SELECT header_json FROM session WHERE id = ?`, sessionID).Scan(&headerJSON); err != nil {
+		return "real"
+	}
+	var hdr struct {
+		Mode string `json:"mode"`
+	}
+	if json.Unmarshal([]byte(headerJSON), &hdr) != nil || hdr.Mode == "" {
+		return "real"
+	}
+	return hdr.Mode
+}
+
+type RevertRecord struct {
+	SessionID  string `json:"sessionId"`
+	TargetSeq  int    `json:"targetSeq"`
+	SnapshotID string `json:"snapshotId"`
+	Status     string `json:"status"`
+}
+
+func (s *Store) UpsertRevert(rec RevertRecord) error {
+	_, err := s.db.Exec(
+		`INSERT INTO revert (session_id, target_seq, snapshot_id, status) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(session_id, target_seq) DO UPDATE SET snapshot_id = excluded.snapshot_id, status = excluded.status`,
+		rec.SessionID, rec.TargetSeq, rec.SnapshotID, rec.Status,
+	)
+	return err
+}
+
+func (s *Store) ListReverts(sessionID string) ([]RevertRecord, error) {
+	rows, err := s.db.Query(
+		`SELECT session_id, target_seq, snapshot_id, status FROM revert WHERE session_id = ? ORDER BY target_seq ASC`,
+		sessionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RevertRecord{}
+	for rows.Next() {
+		var rec RevertRecord
+		if err := rows.Scan(&rec.SessionID, &rec.TargetSeq, &rec.SnapshotID, &rec.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}

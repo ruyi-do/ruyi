@@ -129,3 +129,64 @@ func TestRecoverSessionIsIdempotentAndReconcilesHashes(t *testing.T) {
 		t.Fatalf("expected idempotent second RecoverSession, got %+v err=%v", rep2, err)
 	}
 }
+
+func TestEhabiDryRunAndReplayModes(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+
+	fixtures := NewFixtureStore()
+	ctx := context.Background()
+
+	// DryRun simulates fs.write, shell.exec, and permission.ask with zero OS side effects.
+	dry := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeDryRun, Fixtures: fixtures})
+	initResp := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_dry"}}`))
+	digest := initResp.Result.(map[string]any)["policyDigest"].(string)
+
+	target := filepath.Join(root, "never-created.txt")
+	now := time.Now().UnixMilli()
+	tok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_d1", SessionID: "ses_dry", Turn: 1, Step: 1,
+		EffectKind: "FsWrite", Ops: []string{"write"}, Resources: []string{target},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	writeReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "fs.write",
+		"params": map[string]any{"path": target, "content": "ghost", "token": json.RawMessage(tok)},
+	})
+	wResp := dry.Handle(ctx, writeReq)
+	wm := wResp.Result.(map[string]any)
+	if wm["ok"] != true || wm["simulated"] != true {
+		t.Fatalf("expected simulated fs.write, got %+v", wm)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("dry-run must not write file to disk, err=%v", err)
+	}
+
+	shResp := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":3,"method":"shell.exec","params":{"command":"rm -rf nope"}}`))
+	sm := shResp.Result.(map[string]any)
+	if sm["ok"] != true || sm["simulated"] != true {
+		t.Fatalf("expected simulated shell.exec, got %+v", sm)
+	}
+
+	permResp := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":4,"method":"permission.ask","params":{"toolName":"shell","action":"shell","resource":"ls"}}`))
+	if permResp.Result.(ApprovalResult).Outcome != "allowed-once" {
+		t.Fatalf("expected dry-run auto-answer allowed-once, got %+v", permResp)
+	}
+
+	// Replay returns recorded fixture and rejects missing fixture with REPLAY_MISMATCH.
+	rep := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeReplay, Fixtures: fixtures})
+	rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_rep"}}`))
+	hit := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":2,"method":"shell.exec","params":{"command":"rm -rf nope"}}`))
+	if hit.Result.(map[string]any)["ok"] != true {
+		t.Fatalf("expected replay hit, got %+v", hit)
+	}
+	miss := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":3,"method":"shell.exec","params":{"command":"never recorded"}}`))
+	if miss.Result.(map[string]any)["ok"] != false {
+		t.Fatalf("expected REPLAY_MISMATCH, got %+v", miss)
+	}
+}

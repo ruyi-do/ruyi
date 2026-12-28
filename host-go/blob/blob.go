@@ -158,3 +158,36 @@ func (s *Store) TotalBytes() (int64, error) {
 	}
 	return total, nil
 }
+
+type GCReport struct {
+	Scanned      int      `json:"scanned"`
+	Kept         int      `json:"kept"`
+	Deleted      []string `json:"deleted"`
+	ReclaimedBytes int64  `json:"reclaimedBytes"`
+	DryRun       bool     `json:"dryRun"`
+}
+
+// CollectGarbage removes (or previews removing) blobs absent from referenced.
+func (s *Store) CollectGarbage(referenced map[string]bool, dryRun bool) (GCReport, error) {
+	report := GCReport{Deleted: []string{}, DryRun: dryRun}
+	files, err := s.ListFiles()
+	if err != nil {
+		return report, err
+	}
+	report.Scanned = len(files)
+	for _, hash := range files {
+		if referenced[hash] {
+			report.Kept++
+			continue
+		}
+		info, sErr := os.Stat(s.PathFor(hash))
+		if sErr == nil {
+			report.ReclaimedBytes += info.Size()
+		}
+		report.Deleted = append(report.Deleted, hash)
+		if !dryRun {
+			_, _ = s.Delete(hash)
+		}
+	}
+	return report, nil
+}

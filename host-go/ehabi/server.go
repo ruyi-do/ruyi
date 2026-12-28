@@ -34,6 +34,8 @@ type Options struct {
 	Jobs           *jobs.Manager
 	LSP            *lsp.Manager
 	MCP            McpClient
+	Mode           string
+	Fixtures       *FixtureStore
 	PatchEnabled   bool
 	WorkspaceRoots []string
 	ContextWindow  int
@@ -47,6 +49,8 @@ type Server struct {
 	jobs          *jobs.Manager
 	lsp           *lsp.Manager
 	mcp           McpClient
+	mode          string
+	fixtures      *FixtureStore
 	patchEnabled  bool
 	verifier      *capability.Verifier
 	roots         []string
@@ -86,6 +90,8 @@ func NewServer(opts Options) *Server {
 		jobs:              opts.Jobs,
 		lsp:               opts.LSP,
 		mcp:               opts.MCP,
+		mode:              NormalizeMode(opts.Mode),
+		fixtures:          opts.Fixtures,
 		patchEnabled:      opts.PatchEnabled,
 		verifier:          capability.NewVerifier(),
 		roots:             roots,
