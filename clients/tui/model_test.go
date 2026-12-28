@@ -280,7 +280,17 @@ func TestHTTPClientExtendedEndpoints(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/sessions/ses_1/interrupt" {
-			_, _ = w.Write([]byte(`{"cancelledInputIds":["i1","i2"]}`))
+			_, _ = w.Write([]byte(`{"cancelledInputs":["i1","i2"]}`))
+			return
+		}
+		if r.URL.Path == "/sessions/ses_1/control" {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["control"] != "compact" {
+				http.Error(w, "expected control=compact", http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(`{"ok":true}`))
 			return
 		}
 		if r.URL.Path == "/sessions/ses_1/jobs/job_1/output" {

@@ -1071,6 +1071,20 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert")
 		return
 	}
+	if body.Control == "mode.set" {
+		if body.Preset == "" && body.Approval == "" {
+			writeError(w, http.StatusBadRequest, "INVALID_BODY", "mode.set requires preset and/or approval")
+			return
+		}
+		if body.Preset != "" && body.Preset != "build" && body.Preset != "plan" {
+			writeError(w, http.StatusBadRequest, "INVALID_PRESET", "preset must be build or plan")
+			return
+		}
+		if body.Approval != "" && body.Approval != "ask" && body.Approval != "never" {
+			writeError(w, http.StatusBadRequest, "INVALID_APPROVAL", "approval must be ask or never")
+			return
+		}
+	}
 	in, dup, err := s.store.AdmitInput(ses.SessionID, "queue", "control", "", body)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
@@ -1078,14 +1092,15 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Control == "mode.set" {
 		var evs []eventstore.EventInput
-		if body.Preset == "build" || body.Preset == "plan" {
+		if body.Preset != "" {
 			evs = append(evs, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "preset", "value": body.Preset}})
 		}
-		if body.Approval == "ask" || body.Approval == "never" {
+		if body.Approval != "" {
 			evs = append(evs, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "approval", "value": body.Approval}})
 		}
-		if len(evs) > 0 {
-			_, _ = s.store.Append(ses.SessionID, evs)
+		if _, err := s.store.Append(ses.SessionID, evs); err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
 		}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "inputId": in.InputID, "duplicate": dup, "control": body.Control})

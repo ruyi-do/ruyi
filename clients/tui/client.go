@@ -295,13 +295,13 @@ func (c *Client) ForkSession(ctx context.Context, sessionID, childSessionID stri
 
 func (c *Client) Compact(ctx context.Context, sessionID string) error {
 	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/control", map[string]any{
-		"action": "compact",
+		"control": "compact",
 	}, nil)
 }
 
 func (c *Client) Interrupt(ctx context.Context, sessionID string) (int, error) {
 	var resp struct {
-		CancelledInputIDs []string `json:"cancelledInputIds"`
+		CancelledInputIDs []string `json:"cancelledInputs"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/interrupt", map[string]any{}, &resp); err != nil {
 		return 0, err

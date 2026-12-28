@@ -592,3 +592,42 @@ func TestServerForkContractAndModeInheritance(t *testing.T) {
 		t.Fatalf("expected 400 for invalid upToSeq, got %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestServerControlValidation(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_ctl"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	bad := []struct {
+		body string
+		code string
+	}{
+		{`{"control":"mode.set"}`, "INVALID_BODY"},
+		{`{"control":"mode.set","preset":"yolo"}`, "INVALID_PRESET"},
+		{`{"control":"mode.set","approval":"always"}`, "INVALID_APPROVAL"},
+		{`{"control":"wat"}`, "UNKNOWN_CONTROL"},
+	}
+	for _, tc := range bad {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_ctl/control", strings.NewReader(tc.body)))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.code) {
+			t.Fatalf("body=%s: expected 400 %s, got %d %s", tc.body, tc.code, w.Code, w.Body.String())
+		}
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_ctl/control", strings.NewReader(`{"control":"mode.set","preset":"plan","approval":"never"}`)))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("valid mode.set control failed: %d %s", w.Code, w.Body.String())
+	}
+	digest, preset, approval, _ := ehabi.FoldPolicy(store, "ses_ctl", []string{"/tmp"})
+	if preset != "plan" || approval != "never" || digest == "" {
+		t.Fatalf("expected folded plan/never policy, got preset=%s approval=%s digest=%s", preset, approval, digest)
+	}
+}

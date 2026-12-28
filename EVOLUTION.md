@@ -23,7 +23,6 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-113] [L2]` `host-go/httpapi/server.go`, `clients/tui/client.go` | TUI `/compact` sends `action` not `control`; interrupt field mismatch; invalid mode.set silently ignored | align payloads, validate values; tests | 高
 - `[EV-114] [L2]` `clients/tui/model.go`, `host-go/httpapi/server.go` | `/metrics` response shape mismatches TUI status bar (all zeros) | align metrics contract (turns/steps/tokens/cache/cost) + tests | 中
 - `[EV-115] [L2]` `host-go/ehabi/tools.go` | shell.exec panics on empty roots; invalid workdir silently falls back to root; pipe errors ignored | explicit errors, pipe error checks; tests | 高
 - `[EV-116] [L2]` `host-go/workspace/workspace.go`, `ehabi/tools.go`, `patch.go` | edit/write drop existing executable mode; restore tmp name fixed | preserve existing file mode in AtomicWrite; tests | 中
@@ -43,6 +42,7 @@
 - `[EV-130] [L6]` `host-go/ehabi`, `kernel` | `/model <provider/model>` route policy not honored end-to-end | decide route contract (host fold + kernel model selection) or return clear unsupported error; tests | 高
 
 ## Done
+- `[EV-113]` `host-go/httpapi/server.go`, `clients/tui/{client,model_test}.go` | httpapi race + tui tests PASS | round-13
 - `[EV-112]` `host-go/httpapi/server.go`, `eventstore/store.go`, tests | httpapi+store race tests PASS | round-12
 - `[EV-111]` `host-go/ehabi/server.go`, `server_test.go` | ehabi race tests PASS | round-11
 - `[EV-110]` `host-go/ehabi/brokers.go`, `server_test.go` | ehabi race tests PASS | round-10
