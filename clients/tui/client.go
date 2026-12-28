@@ -121,6 +121,7 @@ type PolicyView struct {
 	PolicyDigest string      `json:"policyDigest"`
 	Preset       string      `json:"preset"`
 	Approval     string      `json:"approval"`
+	Route        string      `json:"route,omitempty"`
 	SavedRules   []SavedRule `json:"savedRules"`
 	Rules        []SavedRule `json:"rules,omitempty"`
 }

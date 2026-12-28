@@ -936,3 +936,44 @@ func TestServerJobOutputParameterValidationAndKernelStartError(t *testing.T) {
 		t.Fatal("resume failure must keep persisted session")
 	}
 }
+
+func TestServerModelRoutePolicy(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	reg := provider.NewRegistry(provider.RegistryOptions{Env: map[string]string{}, AuthFilePath: "/nonexistent/auth.json"})
+	srv := New(Options{Store: store, Providers: reg, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_route"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_route/mode", strings.NewReader(`{"route":"openai/gpt-4.1"}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"route":"openai/gpt-4.1"`) {
+		t.Fatalf("set route failed: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_route/policy", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"route":"openai/gpt-4.1"`) {
+		t.Fatalf("get route failed: %d %s", w.Code, w.Body.String())
+	}
+	if got := ehabi.PolicyRoute(store, "ses_route"); got != "openai/gpt-4.1" {
+		t.Fatalf("PolicyRoute mismatch: %q", got)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_route/mode", strings.NewReader(`{"route":"unknown/model"}`)))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "INVALID_ROUTE") {
+		t.Fatalf("expected INVALID_ROUTE, got %d %s", w.Code, w.Body.String())
+	}
+	// ehabi policy.get exposes route to the kernel.
+	eSrv := ehabi.NewServer(ehabi.Options{Store: store, Providers: reg, WorkspaceRoots: []string{"/tmp"}})
+	eSrv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_route"}}`))
+	resp := eSrv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":2,"method":"policy.get","params":{}}`))
+	m := resp.Result.(map[string]any)
+	if m["route"] != "openai/gpt-4.1" {
+		t.Fatalf("expected policy.get route, got %+v", m)
+	}
+}

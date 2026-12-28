@@ -528,12 +528,28 @@ func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Preset   string `json:"preset"`
 		Approval string `json:"approval"`
+		Route    string `json:"route"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be valid JSON object")
 		return
 	}
+	body.Route = strings.TrimSpace(body.Route)
+	if body.Route != "" {
+		parsed := provider.ParseModelRef(body.Route, "deepseek")
+		if parsed.ProviderID == "" || parsed.ModelID == "" {
+			writeError(w, http.StatusBadRequest, "INVALID_ROUTE", "route must be provider/model")
+			return
+		}
+		if _, ok := s.providers.GetProvider(parsed.ProviderID); !ok {
+			writeError(w, http.StatusBadRequest, "INVALID_ROUTE", "unknown provider in route: "+parsed.ProviderID)
+			return
+		}
+	}
 	var events []eventstore.EventInput
+	if body.Route != "" {
+		events = append(events, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "route", "value": body.Route}})
+	}
 	if body.Preset != "" {
 		if body.Preset != "build" && body.Preset != "plan" {
 			writeError(w, http.StatusBadRequest, "INVALID_PRESET", "preset must be build or plan")
@@ -549,7 +565,7 @@ func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 		events = append(events, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "approval", "value": body.Approval}})
 	}
 	if len(events) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_BODY", "provide preset and/or approval")
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "provide route, preset and/or approval")
 		return
 	}
 	if _, err := s.store.Append(ses.SessionID, events); err != nil {
@@ -568,6 +584,7 @@ func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 			"preset":       preset,
 			"approval":     approval,
 			"savedRules":   rules,
+			"route":        ehabi.PolicyRoute(s.store, ses.SessionID),
 		},
 	})
 }
@@ -847,6 +864,7 @@ func (s *Server) handleGetPolicy(w http.ResponseWriter, r *http.Request) {
 		"preset":       preset,
 		"approval":     approval,
 		"savedRules":   rules,
+		"route":        ehabi.PolicyRoute(s.store, ses.SessionID),
 	})
 }
 

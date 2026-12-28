@@ -84,7 +84,6 @@ func NewServer(opts Options) *Server {
 	if cw <= 0 {
 		cw = DefaultContextWindow
 	}
-	AttachJobHooks(opts.Store, opts.Jobs)
 	return &Server{
 		store:             opts.Store,
 		providers:         opts.Providers,
@@ -249,6 +248,7 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 			"preset":       preset,
 			"approval":     approval,
 			"savedRules":   rules,
+			"route":        PolicyRoute(s.store, sid),
 		})
 	case "inbox.claim":
 		resp = s.handleInboxClaim(ctx, req.ID, req.Params, sid)
@@ -342,6 +342,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"policyDigest":    digest,
 		"savedRules":      saved,
 		"preset":          preset,
+		"route":           PolicyRoute(s.store, p.SessionID),
 		"contextWindow":   s.contextWindow,
 		"patchEnabled":    s.patchEnabled,
 		"lspEnabled":      s.lsp.HasServers(),

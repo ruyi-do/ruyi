@@ -115,3 +115,30 @@ func marshalNoEscapeHTML(v any) ([]byte, error) {
 func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string, rules []PolicyRule) {
 	return FoldPolicy(s.store, sessionID, s.roots)
 }
+
+// PolicyRoute returns the latest route override recorded via policy/set{key:"route"}.
+func PolicyRoute(store *eventstore.Store, sessionID string) string {
+	route := ""
+	if store == nil || sessionID == "" {
+		return route
+	}
+	events, err := store.ReadAfter(sessionID, -1)
+	if err != nil {
+		return route
+	}
+	for _, ev := range events {
+		if ev.Type != "policy/set" {
+			continue
+		}
+		var data map[string]any
+		if json.Unmarshal(ev.Data, &data) != nil {
+			continue
+		}
+		if key, _ := data["key"].(string); key == "route" {
+			if v, ok := data["value"].(string); ok && v != "" {
+				route = v
+			}
+		}
+	}
+	return route
+}

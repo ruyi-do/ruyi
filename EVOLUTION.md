@@ -10,7 +10,7 @@
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
   4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 63 host-go + 18 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 64 host-go + 18 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -24,9 +24,9 @@
 
 ## Open
 - `[EV-129] [L4]` `docs/audit/remaining-deliverables.md`, `docs/user-guide.md`, `docs/README.md` | stale retired TS host paths and commands | refresh to Go-only actual state | 中
-- `[EV-130] [L6]` `host-go/ehabi`, `kernel` | `/model <provider/model>` route policy not honored end-to-end | decide route contract (host fold + kernel model selection) or return clear unsupported error; tests | 高
 
 ## Done
+- `[EV-130]` `host-go/ehabi/{policy,server}.go`, `httpapi/server.go`, `clients/tui/{client,model}.go`, `kernel/{ehabi,runtime}.blood` | host+tui race tests + 40 blood + integration PASS | round-28
 - `[EV-128]` `clients/tui/cli.go`, `cli_test.go` | tui tests PASS (18) | round-27
 - `[EV-127]` `host-go/httpapi/server.go`, `ehabi/sessions.go`, `server_test.go` | httpapi+ehabi race tests PASS | round-26
 - `[EV-126]` `clients/web-ide/client.ts`, `client.test.ts`, `package.json` | typecheck + 21 protocol + 2 web-ide tests PASS | round-25

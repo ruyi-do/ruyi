@@ -26,6 +26,7 @@ pub struct InitializeResult {
     pub policyDigest: str
     pub savedRules: Option<Vec<SavedRuleJson>>
     pub preset: Option<str>
+    pub route: Option<str>
     pub contextWindow: Option<u64>
     pub patchEnabled: Option<bool>
     pub mcpTools: Option<Vec<McpToolJson>>
@@ -132,6 +133,7 @@ pub struct PolicyStateJson {
     pub policyDigest: str
     pub preset: Option<str>
     pub savedRules: Option<Vec<SavedRuleJson>>
+    pub route: Option<str>
 }
 
 @derive(std.Json)

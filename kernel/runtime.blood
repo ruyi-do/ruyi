@@ -489,7 +489,7 @@ fn step_snapshot(session_id: str, workspace_root: str, policy_preset: str, polic
     .Some(())
 }
 
-fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, lsp_enabled: bool, mcp_tools: Vec<McpToolJson>, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, lsp_enabled: bool, mcp_tools: Vec<McpToolJson>, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -522,7 +522,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
     let _ = log_ok(ev_step_start(turn, r2.state.step), next_id, mut pending)?;
     next_id = next_id + 1;
 
-    let config_json = "{\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"thinkingMode\":\"auto\"}"
+    let active_model_esc = if route_model_esc.len() > 0 { route_model_esc.clone() } else { model_esc.clone() }
+    let config_json = "{\"provider\":\"deepseek\",\"model\":\"${active_model_esc}\",\"thinkingMode\":\"auto\"}"
     let patch_tool_json = if patch_enabled { ",{\"name\":\"patch\",\"description\":\"Apply a unified diff patch atomically inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"patch\":{\"type\":\"string\"}},\"required\":[\"patch\"]}}" } else { "" }
     let lsp_tool_json = if lsp_enabled { ",{\"name\":\"lsp\",\"description\":\"Query a configured language server (definition, references, hover, documentSymbol)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"definition\",\"references\",\"hover\",\"documentSymbol\"]},\"path\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"character\":{\"type\":\"integer\"}},\"required\":[\"op\",\"path\"]}}" } else { "" }
     let mcp_suffix_json = mcp_tools_suffix_json(mcp_tools)
@@ -746,8 +747,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
             next_id = next_id + 1
             let assistant_id = "msg_assistant_${cur_step}"
             let usage_suffix = usage_field(outcome.usage)
-            let assistant_history = "{\"id\":\"${assistant_id}\",\"role\":\"assistant\",\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"content\":${blocks_json}}"
-            let assistant_seq = log_one(ev_assistant_message(assistant_id, model_esc, blocks_json, usage_suffix), next_id, mut pending)?
+            let assistant_history = "{\"id\":\"${assistant_id}\",\"role\":\"assistant\",\"provider\":\"deepseek\",\"model\":\"${active_model_esc}\",\"content\":${blocks_json}}"
+            let assistant_seq = log_one(ev_assistant_message(assistant_id, active_model_esc, blocks_json, usage_suffix), next_id, mut pending)?
             next_id = next_id + 1
             entry_jsons.push(assistant_history.clone())
             entry_seqs.push(assistant_seq)
@@ -1625,6 +1626,10 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let pending = std.bytes.Bytes.new()
     let init = initialize_handshake(session_id, mut pending)?
     let model_esc = json_escape(model)
+    let initial_route_esc = match init.result.route {
+        .Some(r) => json_escape(r)
+        .None => "".clone()
+    }
     let workspace_root = init.result.workspaceRoots.get(0) ?? ""
     let policy_preset = init.result.preset ?? "build"
     let policy_digest = init.result.policyDigest.clone()
@@ -1635,13 +1640,17 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let patch_enabled = init.result.patchEnabled ?? false
     let lsp_enabled = init.result.lspEnabled ?? false
     let mcp_tools = mcp_tools_from(init.result.mcpTools)
-    run_turn(session_id, model_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, lsp_enabled, mcp_tools, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    run_turn(session_id, model_esc, initial_route_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, lsp_enabled, mcp_tools, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
     let pending = std.bytes.Bytes.new()
     let init = initialize_handshake(session_id, mut pending)?
     let model_esc = json_escape(model)
+    let route_model_esc = match init.result.route {
+        .Some(r) => json_escape(r)
+        .None => "".clone()
+    }
     let workspace_root = init.result.workspaceRoots.get(0) ?? ""
     let policy_preset = init.result.preset ?? "build"
     let policy_digest = init.result.policyDigest.clone()
@@ -1667,6 +1676,10 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                 policy_preset = policy.preset ?? policy_preset
                 policy_digest = policy.policyDigest.clone()
                 saved_rules = local_rules_from(policy.savedRules)
+                route_model_esc = match policy.route {
+                    .Some(r) => json_escape(r)
+                    .None => route_model_esc.clone()
+                }
                 let mcp_id = next_id
                 next_id = next_id + 1
                 match mcp_list(mcp_id, mut pending) {
@@ -1685,7 +1698,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                     }
                     .None => input.delivery.clone()
                 }
-                let _ = run_turn(session_id, model_esc, workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, mcp_tools, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                let _ = run_turn(session_id, model_esc, route_model_esc.clone(), workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, mcp_tools, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

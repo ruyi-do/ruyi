@@ -112,6 +112,9 @@ func Update(m Model, msg Msg) (Model, []Action) {
 		if v.Policy.Approval != "" {
 			m.ApprovalPolicy = v.Policy.Approval
 		}
+		if v.Policy.Route != "" {
+			m.ActiveModel = v.Policy.Route
+		}
 		if len(v.Policy.Rules) > 0 {
 			m.SavedRules = v.Policy.Rules
 		} else {
