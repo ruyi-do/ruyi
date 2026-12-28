@@ -121,14 +121,19 @@ func ResolvePath(workspaceRoots []string, requested string, allowMissing bool) (
 }
 
 // AtomicWrite writes data to path via temp file + rename in the same directory.
+// Existing files keep their permission bits; new files use mode.
 func AtomicWrite(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
+	}
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
 	}
 	var rnd [8]byte
 	_, _ = rand.Read(rnd[:])
 	tmp := fmt.Sprintf("%s.ruyi-tmp-%s", path, hex.EncodeToString(rnd[:]))
 	if err := os.WriteFile(tmp, data, mode); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {

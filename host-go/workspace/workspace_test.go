@@ -40,3 +40,33 @@ func TestResolvePathConfinementAndAtomicWrite(t *testing.T) {
 		t.Fatalf("expected ErrPathDenied on symlink escape, got %v", err)
 	}
 }
+
+func TestAtomicWritePreservesExistingMode(t *testing.T) {
+	root := t.TempDir()
+	script := filepath.Join(root, "run.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho v1\n"), 0o755); err != nil {
+		t.Fatalf("seed script: %v", err)
+	}
+	if err := AtomicWrite(script, []byte("#!/bin/sh\necho v2\n"), 0o644); err != nil {
+		t.Fatalf("AtomicWrite overwrite: %v", err)
+	}
+	info, err := os.Stat(script)
+	if err != nil {
+		t.Fatalf("stat script: %v", err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("expected existing mode 0755 preserved, got %o", info.Mode().Perm())
+	}
+	got, _ := os.ReadFile(script)
+	if string(got) != "#!/bin/sh\necho v2\n" {
+		t.Fatalf("unexpected content: %q", string(got))
+	}
+	fresh := filepath.Join(root, "nested", "secret.txt")
+	if err := AtomicWrite(fresh, []byte("s"), 0o600); err != nil {
+		t.Fatalf("AtomicWrite new file: %v", err)
+	}
+	finfo, _ := os.Stat(fresh)
+	if finfo.Mode().Perm() != 0o600 {
+		t.Fatalf("expected new file mode 0600, got %o", finfo.Mode().Perm())
+	}
+}
