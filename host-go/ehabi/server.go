@@ -33,6 +33,7 @@ type Options struct {
 	Snapshots      *snapshot.ShadowGit
 	Jobs           *jobs.Manager
 	LSP            *lsp.Manager
+	MCP            McpClient
 	PatchEnabled   bool
 	WorkspaceRoots []string
 	ContextWindow  int
@@ -45,6 +46,7 @@ type Server struct {
 	snapshots     *snapshot.ShadowGit
 	jobs          *jobs.Manager
 	lsp           *lsp.Manager
+	mcp           McpClient
 	patchEnabled  bool
 	verifier      *capability.Verifier
 	roots         []string
@@ -83,6 +85,7 @@ func NewServer(opts Options) *Server {
 		snapshots:         opts.Snapshots,
 		jobs:              opts.Jobs,
 		lsp:               opts.LSP,
+		mcp:               opts.MCP,
 		patchEnabled:      opts.PatchEnabled,
 		verifier:          capability.NewVerifier(),
 		roots:             roots,
@@ -261,6 +264,10 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 		resp = s.handleFsPatch(req.ID, req.Params, sid)
 	case "lsp.query":
 		resp = s.handleLspQuery(ctx, req.ID, req.Params, sid)
+	case "mcp.list":
+		resp = s.handleMcpList(req.ID)
+	case "mcp.call":
+		resp = s.handleMcpCall(ctx, req.ID, req.Params, sid)
 	case "shell.exec":
 		resp = s.handleShellExec(ctx, req.ID, req.Params, sid)
 	case "llm.call":
@@ -292,6 +299,8 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 	if s.store != nil {
 		if _, exists, _ := s.store.GetSession(p.SessionID); !exists {
 			_, _ = s.store.OpenSession(p.SessionID, s.roots, "real")
+		} else {
+			_, _ = RecoverSession(s.store, p.SessionID)
 		}
 	}
 	s.initialized = true
@@ -305,7 +314,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 	for _, r := range rules {
 		saved = append(saved, map[string]string{"action": r.Action, "resource": r.Resource})
 	}
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"ok":              true,
 		"protocolVersion": ProtocolVersion,
 		"hostVersion":     HostVersion,
@@ -317,7 +326,11 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"contextWindow":   s.contextWindow,
 		"patchEnabled":    s.patchEnabled,
 		"lspEnabled":      s.lsp.HasServers(),
-	})
+	}
+	if mcpTools := s.listMcpTools(); len(mcpTools) > 0 {
+		res["mcpTools"] = mcpTools
+	}
+	return okResp(id, res)
 }
 
 func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string) *rpcResponse {

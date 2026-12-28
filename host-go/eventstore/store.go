@@ -351,6 +351,45 @@ func (s *Store) ArchiveSession(sessionID string, archived bool) error {
 	return nil
 }
 
+// DeleteSession removes a session and all related rows atomically, restoring the append-only trigger.
+func (s *Store) DeleteSession(sessionID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	if err := tx.QueryRow(`SELECT 1 FROM session WHERE id = ?`, sessionID).Scan(&exists); err != nil {
+		return ErrSessionNotFound
+	}
+	if _, err := tx.Exec(`DROP TRIGGER IF EXISTS event_no_delete`); err != nil {
+		return err
+	}
+	for _, stmt := range []string{
+		`DELETE FROM event WHERE session_id = ?`,
+		`DELETE FROM input WHERE session_id = ?`,
+		`DELETE FROM blob_ref WHERE session_id = ?`,
+		`DELETE FROM snapshot WHERE session_id = ?`,
+		`DELETE FROM revert WHERE session_id = ?`,
+		`DELETE FROM job WHERE session_id = ?`,
+		`DELETE FROM session WHERE id = ?`,
+	} {
+		if _, err := tx.Exec(stmt, sessionID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`
+CREATE TRIGGER IF NOT EXISTS event_no_delete
+BEFORE DELETE ON event
+BEGIN
+  SELECT RAISE(ABORT, 'event log is append-only');
+END;`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 	if len(inputs) == 0 {
 		return nil, nil

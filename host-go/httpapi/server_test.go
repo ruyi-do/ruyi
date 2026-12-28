@@ -273,3 +273,84 @@ func TestServerJobEndpoints(t *testing.T) {
 		t.Fatalf("job kill failed: code=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+func TestServerControlPlaneAndDeleteRestoreTrigger(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+
+	// Create + seed events
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewBufferString(`{"sessionId":"ses_ctrl"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create failed: %d %s", w.Code, w.Body.String())
+	}
+	_, _ = store.Append("ses_ctrl", []eventstore.EventInput{
+		{Type: "turn/start", Data: map[string]any{"turn": 1}},
+		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "r1", "action": "shell", "resource": "echo *"}},
+		{Type: "effect/outcome", Data: map[string]any{"effectId": "e1", "status": "ok", "usage": map[string]any{"inputTokens": 10, "outputTokens": 5}}},
+	})
+	_, _, _ = store.AdmitInput("ses_ctrl", "queue", "prompt", "ik1", map[string]string{"text": "pending"})
+
+	// Mode switch
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_ctrl/mode", bytes.NewBufferString(`{"preset":"plan","approval":"never"}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"preset":"plan"`) {
+		t.Fatalf("mode failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Remove rule
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_ctrl/rules/r1/remove", nil))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"echo *"`) {
+		t.Fatalf("rule remove failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Interrupt cancels admitted input
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_ctrl/interrupt", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"inp_`) {
+		t.Fatalf("interrupt failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Resume reconciles open turn 1
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_ctrl/resume", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"recovered":true`) {
+		t.Fatalf("resume failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Metrics
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_ctrl/metrics", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"input":10`) || !strings.Contains(w.Body.String(), `"turns":1`) {
+		t.Fatalf("metrics failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Export JSONL
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_ctrl/export?format=jsonl", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"recordType":"session"`) {
+		t.Fatalf("export failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Fork
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_ctrl/fork", bytes.NewBufferString(`{"sessionId":"ses_fork"}`)))
+	if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"ses_fork"`) {
+		t.Fatalf("fork failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Delete session & confirm event_no_delete trigger is restored on surviving forked session!
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/sessions/ses_ctrl", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := store.DB().Exec(`DELETE FROM event WHERE session_id = 'ses_fork'`); err == nil {
+		t.Fatal("expected event_no_delete trigger restored after DeleteSession")
+	}
+}

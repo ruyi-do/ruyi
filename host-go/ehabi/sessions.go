@@ -23,6 +23,7 @@ type SessionManager struct {
 	Snapshots    *snapshot.ShadowGit
 	Jobs         *jobs.Manager
 	LSP          *lsp.Manager
+	MCP          McpClient
 	PatchEnabled bool
 	KernelBinary string
 	DefaultModel string
@@ -62,6 +63,7 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		Snapshots:      m.Snapshots,
 		Jobs:           m.Jobs,
 		LSP:            m.LSP,
+		MCP:            m.MCP,
 		PatchEnabled:   m.PatchEnabled,
 		WorkspaceRoots: roots,
 	})

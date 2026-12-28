@@ -66,11 +66,19 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions", s.handleListSessions)
 	s.mux.HandleFunc("POST /sessions", s.handleCreateSession)
 	s.mux.HandleFunc("GET /sessions/{id}", s.handleGetSession)
+	s.mux.HandleFunc("DELETE /sessions/{id}", s.handleDeleteSession)
 	s.mux.HandleFunc("POST /sessions/{id}/archive", s.handleArchiveSession)
+	s.mux.HandleFunc("POST /sessions/{id}/resume", s.handleResumeSession)
+	s.mux.HandleFunc("POST /sessions/{id}/fork", s.handleForkSession)
+	s.mux.HandleFunc("POST /sessions/{id}/interrupt", s.handleInterruptSession)
+	s.mux.HandleFunc("POST /sessions/{id}/mode", s.handleSetMode)
+	s.mux.HandleFunc("GET /sessions/{id}/export", s.handleExportSession)
+	s.mux.HandleFunc("GET /sessions/{id}/metrics", s.handleSessionMetrics)
 	s.mux.HandleFunc("GET /sessions/{id}/events", s.handleGetEvents)
 	s.mux.HandleFunc("POST /sessions/{id}/prompt", s.handleAdmitPrompt)
 	s.mux.HandleFunc("GET /sessions/{id}/inputs", s.handleListInputs)
 	s.mux.HandleFunc("GET /sessions/{id}/policy", s.handleGetPolicy)
+	s.mux.HandleFunc("POST /sessions/{id}/rules/{ruleId}/remove", s.handleRemoveRule)
 	s.mux.HandleFunc("GET /sessions/{id}/approvals", s.handleListApprovals)
 	s.mux.HandleFunc("POST /sessions/{id}/approvals/{approvalId}/respond", s.handleRespondApproval)
 	s.mux.HandleFunc("GET /sessions/{id}/questions", s.handleListQuestions)
@@ -144,12 +152,19 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/blobs":                map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
 			"/blobs/{hash}":         map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
 			"/sessions":                                       map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
-			"/sessions/{id}":                                  map[string]any{"get": map[string]string{"summary": "Get session summary"}},
+			"/sessions/{id}":                                  map[string]any{"get": map[string]string{"summary": "Get session summary"}, "delete": map[string]string{"summary": "Delete session safely"}},
 			"/sessions/{id}/archive":                          map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
+			"/sessions/{id}/resume":                           map[string]any{"post": map[string]string{"summary": "Recover interrupted state and restart kernel"}},
+			"/sessions/{id}/fork":                             map[string]any{"post": map[string]string{"summary": "Fork session history into a new session"}},
+			"/sessions/{id}/interrupt":                        map[string]any{"post": map[string]string{"summary": "Cancel pending admitted inputs"}},
+			"/sessions/{id}/mode":                             map[string]any{"post": map[string]string{"summary": "Set session preset or approval policy"}},
+			"/sessions/{id}/export":                           map[string]any{"get": map[string]string{"summary": "Export session log (jsonl or json)"}},
+			"/sessions/{id}/metrics":                          map[string]any{"get": map[string]string{"summary": "Aggregate session metrics from event log"}},
 			"/sessions/{id}/events":                           map[string]any{"get": map[string]string{"summary": "Read events after cursor"}},
 			"/sessions/{id}/prompt":                           map[string]any{"post": map[string]string{"summary": "Admit prompt into durable inbox"}},
 			"/sessions/{id}/inputs":                           map[string]any{"get": map[string]string{"summary": "List inbox inputs"}},
 			"/sessions/{id}/policy":                           map[string]any{"get": map[string]string{"summary": "Get folded policy snapshot and digest"}},
+			"/sessions/{id}/rules/{ruleId}/remove":            map[string]any{"post": map[string]string{"summary": "Remove a saved permission rule"}},
 			"/sessions/{id}/approvals":                        map[string]any{"get": map[string]string{"summary": "List pending approvals"}},
 			"/sessions/{id}/approvals/{approvalId}/respond":   map[string]any{"post": map[string]string{"summary": "Respond to a pending approval"}},
 			"/sessions/{id}/questions":                        map[string]any{"get": map[string]string{"summary": "List pending questions"}},
@@ -301,6 +316,274 @@ func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "archived": archived})
+}
+
+func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	sid := r.PathValue("id")
+	if s.sessions != nil {
+		s.sessions.StopSession(sid)
+	}
+	if s.jobs != nil {
+		s.jobs.KillSession(sid)
+	}
+	if err := s.store.DeleteSession(sid); err != nil {
+		if errors.Is(err, eventstore.ErrSessionNotFound) {
+			writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": sid})
+}
+
+func (s *Server) handleResumeSession(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	report, err := ehabi.RecoverSession(s.store, ses.SessionID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "RECOVERY_ERROR", err.Error())
+		return
+	}
+	if s.sessions != nil {
+		roots := ses.WorkspaceRoots
+		if len(roots) == 0 {
+			roots = s.defaultRoots
+		}
+		_ = s.sessions.StartSession(context.Background(), ses.SessionID, roots, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session": ses, "recovery": report})
+}
+
+func (s *Server) handleForkSession(w http.ResponseWriter, r *http.Request) {
+	src, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		SessionID string `json:"sessionId"`
+		UpToSeq   *int   `json:"upToSeq"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	child, err := s.store.OpenSession(body.SessionID, src.WorkspaceRoots, "real")
+	if err != nil {
+		if errors.Is(err, eventstore.ErrSessionExists) {
+			writeError(w, http.StatusConflict, "SESSION_EXISTS", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	events, err := s.store.ReadAfter(src.SessionID, -1)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	copied := make([]eventstore.EventInput, 0, len(events))
+	for _, ev := range events {
+		if body.UpToSeq != nil && ev.Seq > *body.UpToSeq {
+			break
+		}
+		copied = append(copied, eventstore.EventInput{Type: ev.Type, Data: json.RawMessage(ev.Data), Time: ev.Time})
+	}
+	if len(copied) > 0 {
+		if _, err := s.store.Append(child.SessionID, copied); err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"session": child, "copiedEvents": len(copied), "parentId": src.SessionID})
+}
+
+func (s *Server) handleInterruptSession(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	items, err := s.store.ListInputs(ses.SessionID, "admitted")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	cancelled := []string{}
+	for _, it := range items {
+		if ok, _ := s.store.CancelInput(ses.SessionID, it.InputID, "interrupted"); ok {
+			cancelled = append(cancelled, it.InputID)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelledInputs": cancelled})
+}
+
+func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		Preset   string `json:"preset"`
+		Approval string `json:"approval"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be valid JSON object")
+		return
+	}
+	var events []eventstore.EventInput
+	if body.Preset != "" {
+		if body.Preset != "build" && body.Preset != "plan" {
+			writeError(w, http.StatusBadRequest, "INVALID_PRESET", "preset must be build or plan")
+			return
+		}
+		events = append(events, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "preset", "value": body.Preset}})
+	}
+	if body.Approval != "" {
+		if body.Approval != "ask" && body.Approval != "never" {
+			writeError(w, http.StatusBadRequest, "INVALID_APPROVAL", "approval must be ask or never")
+			return
+		}
+		events = append(events, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "approval", "value": body.Approval}})
+	}
+	if len(events) == 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "provide preset and/or approval")
+		return
+	}
+	if _, err := s.store.Append(ses.SessionID, events); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	roots := ses.WorkspaceRoots
+	if len(roots) == 0 {
+		roots = s.defaultRoots
+	}
+	digest, preset, approval, rules := ehabi.FoldPolicy(s.store, ses.SessionID, roots)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true,
+		"policy": map[string]any{
+			"policyDigest": digest,
+			"preset":       preset,
+			"approval":     approval,
+			"savedRules":   rules,
+		},
+	})
+}
+
+func (s *Server) handleRemoveRule(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	ruleID := r.PathValue("ruleId")
+	if ruleID == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_RULE", "ruleId required")
+		return
+	}
+	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{
+		{Type: "permission/rule-removed", Data: map[string]string{"ruleId": ruleID}},
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	roots := ses.WorkspaceRoots
+	if len(roots) == 0 {
+		roots = s.defaultRoots
+	}
+	digest, preset, approval, rules := ehabi.FoldPolicy(s.store, ses.SessionID, roots)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"ruleId": ruleID,
+		"policy": map[string]any{
+			"policyDigest": digest,
+			"preset":       preset,
+			"approval":     approval,
+			"savedRules":   rules,
+		},
+	})
+}
+
+func (s *Server) handleExportSession(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	events, err := s.store.ReadAfter(ses.SessionID, -1)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	snaps, _ := s.store.ListSnapshots(ses.SessionID)
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" || format == "jsonl" {
+		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		enc := json.NewEncoder(w)
+		_ = enc.Encode(map[string]any{"recordType": "session", "session": ses, "snapshots": snaps})
+		for _, ev := range events {
+			_ = enc.Encode(ev)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": ses, "events": events, "snapshots": snaps})
+}
+
+func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	events, err := s.store.ReadAfter(ses.SessionID, -1)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	var turns, toolResults, approvalsAsked, approvalsDecided, errorsCount int
+	var inputTokens, outputTokens, cacheReadTokens int64
+	for _, ev := range events {
+		var data map[string]any
+		_ = json.Unmarshal(ev.Data, &data)
+		switch ev.Type {
+		case "turn/start":
+			turns++
+		case "tool/result":
+			toolResults++
+		case "approval/asked":
+			approvalsAsked++
+		case "approval/decided":
+			approvalsDecided++
+		case "effect/outcome":
+			if st, _ := data["status"].(string); st == "error" {
+				errorsCount++
+			}
+			if u, ok := data["usage"].(map[string]any); ok {
+				if v, ok := u["inputTokens"].(float64); ok {
+					inputTokens += int64(v)
+				}
+				if v, ok := u["outputTokens"].(float64); ok {
+					outputTokens += int64(v)
+				}
+				if v, ok := u["cacheReadTokens"].(float64); ok {
+					cacheReadTokens += int64(v)
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"sessionId":        ses.SessionID,
+		"eventCount":       len(events),
+		"turns":            turns,
+		"toolResults":      toolResults,
+		"approvalsAsked":   approvalsAsked,
+		"approvalsDecided": approvalsDecided,
+		"errors":           errorsCount,
+		"tokens": map[string]int64{
+			"input":     inputTokens,
+			"output":    outputTokens,
+			"cacheRead": cacheReadTokens,
+		},
+	})
 }
 
 func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {

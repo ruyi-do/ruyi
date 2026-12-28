@@ -1,0 +1,259 @@
+package ehabi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"ruyi.local/host/eventstore"
+)
+
+type RecoveryOutcome struct {
+	EffectID string `json:"effectId"`
+	Kind     string `json:"kind"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+type RecoveryReport struct {
+	SessionID       string            `json:"sessionId"`
+	Recovered       bool              `json:"recovered"`
+	ClosedTurn      *int              `json:"closedTurn,omitempty"`
+	Outcomes        []RecoveryOutcome `json:"outcomes"`
+	ApprovalsClosed []string          `json:"approvalsClosed"`
+	EventsAppended  []int             `json:"eventsAppended"`
+	NoticeInputID   string            `json:"noticeInputId,omitempty"`
+}
+
+func currentFileSHA256(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func reconcileFsWrite(data map[string]any) (string, string) {
+	rec, _ := data["recovery"].(map[string]any)
+	rawFiles, _ := rec["files"].([]any)
+	type fEntry struct{ path, beforeHash, afterHash string }
+	var files []fEntry
+	for _, item := range rawFiles {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		p, ok1 := m["path"].(string)
+		bh, ok2 := m["beforeHash"].(string)
+		ah, ok3 := m["afterHash"].(string)
+		if ok1 && ok2 && ok3 {
+			files = append(files, fEntry{path: p, beforeHash: bh, afterHash: ah})
+		}
+	}
+	if len(files) == 0 {
+		return "unknown", "FsWrite intent has no recovery.files hashes"
+	}
+	allAfter, allBefore := true, true
+	var conflicts []string
+	for _, f := range files {
+		cur := currentFileSHA256(f.path)
+		if cur != f.afterHash {
+			allAfter = false
+		}
+		if cur != f.beforeHash {
+			allBefore = false
+		}
+		if cur != f.beforeHash && cur != f.afterHash {
+			conflicts = append(conflicts, f.path)
+		}
+	}
+	if allAfter {
+		return "ok", ""
+	}
+	if allBefore {
+		return "not_applied", ""
+	}
+	if len(conflicts) > 0 {
+		return "unknown", "FsWrite conflict on " + strings.Join(conflicts, ", ")
+	}
+	return "unknown", "FsWrite content matches neither hash on some files"
+}
+
+func reconcileEffect(data map[string]any, snapshotIDs map[string]bool) (string, string) {
+	kind, _ := data["kind"].(string)
+	if kind == "" {
+		kind = "unknown"
+	}
+	switch kind {
+	case "FsWrite":
+		return reconcileFsWrite(data)
+	case "AskPermission", "AskUser":
+		return "cancelled", ""
+	case "Snapshot":
+		rec, _ := data["recovery"].(map[string]any)
+		sid, _ := rec["snapshotId"].(string)
+		if sid != "" && snapshotIDs[sid] {
+			return "ok", ""
+		}
+		return "unknown", "Snapshot intent has no matching snapshot/created event"
+	case "ShellExec":
+		capMap, _ := data["capability"].(map[string]any)
+		resList, _ := capMap["resources"].([]any)
+		cmd := ""
+		if len(resList) > 0 {
+			cmd, _ = resList[0].(string)
+		}
+		if cmd != "" {
+			return "unknown", "ShellExec may have executed: " + cmd
+		}
+		return "unknown", "ShellExec may have executed"
+	case "LLMCall":
+		return "unknown", "LLMCall may have been billed"
+	case "NetFetch":
+		return "unknown", "NetFetch may have reached the external service"
+	case "FsRead":
+		return "unknown", "FsRead outcome is unknown; re-request in the next step if needed"
+	case "LspQuery":
+		return "unknown", "LspQuery outcome is unknown"
+	default:
+		return "unknown", kind + " outcome is unknown"
+	}
+}
+
+// RecoverSession performs append-only, idempotent crash reconciliation (§2.4).
+// It never re-dispatches effects.
+func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, error) {
+	report := RecoveryReport{
+		SessionID:       sessionID,
+		Outcomes:        []RecoveryOutcome{},
+		ApprovalsClosed: []string{},
+		EventsAppended:  []int{},
+	}
+	if store == nil || sessionID == "" {
+		return report, nil
+	}
+	events, err := store.ReadAfter(sessionID, -1)
+	if err != nil {
+		return report, err
+	}
+
+	type intentRec struct {
+		effectID string
+		data     map[string]any
+	}
+	var intents []intentRec
+	seenOutcomes := map[string]bool{}
+	snapshotIDs := map[string]bool{}
+	askedApprovals := []string{}
+	decidedApprovals := map[string]bool{}
+	openTurn := -1
+	lastSeq := -1
+
+	for _, ev := range events {
+		lastSeq = ev.Seq
+		var data map[string]any
+		if json.Unmarshal(ev.Data, &data) != nil {
+			continue
+		}
+		switch ev.Type {
+		case "turn/start":
+			if t, ok := data["turn"].(float64); ok {
+				openTurn = int(t)
+			}
+		case "turn/end":
+			if t, ok := data["turn"].(float64); ok && int(t) == openTurn {
+				openTurn = -1
+			}
+		case "effect/intent":
+			if eid, ok := data["effectId"].(string); ok && eid != "" {
+				intents = append(intents, intentRec{effectID: eid, data: data})
+			}
+		case "effect/outcome":
+			if eid, ok := data["effectId"].(string); ok && eid != "" {
+				seenOutcomes[eid] = true
+			}
+		case "snapshot/created":
+			if sid, ok := data["snapshotId"].(string); ok && sid != "" {
+				snapshotIDs[sid] = true
+			}
+		case "approval/asked":
+			if aid, ok := data["approvalId"].(string); ok && aid != "" {
+				askedApprovals = append(askedApprovals, aid)
+			}
+		case "approval/decided":
+			if aid, ok := data["approvalId"].(string); ok && aid != "" {
+				decidedApprovals[aid] = true
+			}
+		}
+	}
+
+	var toAppend []eventstore.EventInput
+	for _, it := range intents {
+		if seenOutcomes[it.effectID] {
+			continue
+		}
+		status, reason := reconcileEffect(it.data, snapshotIDs)
+		kind, _ := it.data["kind"].(string)
+		outData := map[string]any{
+			"effectId": it.effectID,
+			"status":   status,
+			"reconciled": true,
+		}
+		if reason != "" {
+			outData["reason"] = reason
+		}
+		toAppend = append(toAppend, eventstore.EventInput{Type: "effect/outcome", Data: outData})
+		report.Outcomes = append(report.Outcomes, RecoveryOutcome{
+			EffectID: it.effectID,
+			Kind:     kind,
+			Status:   status,
+			Reason:   reason,
+		})
+	}
+	for _, aid := range askedApprovals {
+		if decidedApprovals[aid] {
+			continue
+		}
+		toAppend = append(toAppend, eventstore.EventInput{
+			Type: "approval/decided",
+			Data: map[string]any{"approvalId": aid, "outcome": "cancelled"},
+		})
+		report.ApprovalsClosed = append(report.ApprovalsClosed, aid)
+	}
+	if openTurn >= 0 {
+		t := openTurn
+		report.ClosedTurn = &t
+		toAppend = append(toAppend, eventstore.EventInput{
+			Type: "turn/end",
+			Data: map[string]any{"turn": openTurn, "reason": "interrupted"},
+		})
+	}
+	if len(toAppend) == 0 {
+		return report, nil
+	}
+	appended, err := store.Append(sessionID, toAppend)
+	if err != nil {
+		return report, err
+	}
+	report.Recovered = true
+	for _, ev := range appended {
+		report.EventsAppended = append(report.EventsAppended, ev.Seq)
+	}
+
+	noticeText := fmt.Sprintf("Session recovered after interruption: %d effect(s) reconciled, %d approval(s) cancelled",
+		len(report.Outcomes), len(report.ApprovalsClosed))
+	if report.ClosedTurn != nil {
+		noticeText += fmt.Sprintf(", turn %d closed as interrupted", *report.ClosedTurn)
+	}
+	in, _, admErr := store.AdmitInput(sessionID, "queue", "system", fmt.Sprintf("recovery:%s:%d", sessionID, lastSeq), map[string]string{
+		"text": noticeText,
+	})
+	if admErr == nil {
+		report.NoticeInputID = in.InputID
+	}
+	return report, nil
+}

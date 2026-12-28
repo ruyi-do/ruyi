@@ -191,8 +191,8 @@ describe('architecture adherence', () => {
     const missingInTs = [...bloodMethods].filter((m) => !tsMethods.has(m)).sort();
     assert.deepEqual(missingInTs, [], `Blood methods missing from TS host: ${missingInTs.join(', ')}`);
 
-    // Explicit tracked parity gap allowlist between TS reference host and Go host.
-    const trackedGoGaps = new Set(['mcp.call', 'mcp.list']);
+    // Explicit tracked parity gap allowlist between TS reference host and Go host (now 0 gaps: 20/20).
+    const trackedGoGaps = new Set<string>();
     const unexpectedMissingInGo = [...tsMethods].filter((m) => !goMethods.has(m) && !trackedGoGaps.has(m)).sort();
     assert.deepEqual(
       unexpectedMissingInGo,
