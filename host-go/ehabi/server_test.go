@@ -1015,3 +1015,43 @@ func TestShellExecGuardsRootsAndWorkdir(t *testing.T) {
 		t.Fatalf("dry-run must reject outside workdir, got %+v", dm)
 	}
 }
+
+func TestLogAppendRejectsCrossSessionAndInvalidEvents(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open: %v", err)
+	}
+	defer store.Close()
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{t.TempDir()}})
+	ctx := context.Background()
+	srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_log_guard"}}`))
+	cases := []struct {
+		name string
+		raw  string
+		code string
+	}{
+		{"cross-session", `{"jsonrpc":"2.0","id":2,"method":"log.append","params":{"sessionId":"ses_other","events":[{"type":"turn/start","data":{"turn":1}}]}}`, "SESSION_MISMATCH"},
+		{"empty-type", `{"jsonrpc":"2.0","id":3,"method":"log.append","params":{"events":[{"type":"   ","data":{}}]}}`, "INVALID_EVENT"},
+		{"array-data", `{"jsonrpc":"2.0","id":4,"method":"log.append","params":{"events":[{"type":"turn/start","data":[]}]}}`, "INVALID_EVENT"},
+	}
+	for _, tc := range cases {
+		resp := srv.Handle(ctx, []byte(tc.raw))
+		if resp == nil || resp.Error == nil || resp.Error.Code != -32602 {
+			t.Fatalf("%s: expected -32602 error, got %+v", tc.name, resp)
+		}
+		if data, ok := resp.Error.Data.(map[string]string); !ok || data["code"] != tc.code {
+			t.Fatalf("%s: expected code %s, got %+v", tc.name, tc.code, resp.Error.Data)
+		}
+	}
+	valid := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":5,"method":"log.append","params":{"sessionId":"ses_log_guard","events":[{"type":"turn/start","data":{"turn":1}}]}}`))
+	if valid == nil || valid.Error != nil {
+		t.Fatalf("valid log.append failed: %+v", valid)
+	}
+	evs, _ := store.ReadAfter("ses_log_guard", -1)
+	if len(evs) != 1 || evs[0].Type != "turn/start" {
+		t.Fatalf("expected only valid event persisted, got %+v", evs)
+	}
+	if other, _ := store.ReadAfter("ses_other", -1); len(other) != 0 {
+		t.Fatalf("cross-session append must not write events: %+v", other)
+	}
+}

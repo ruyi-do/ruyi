@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -368,20 +369,27 @@ func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string
 	if err := json.Unmarshal(rawParams, &p); err != nil || len(p.Events) == 0 {
 		return errResp(id, -32602, "log.append requires non-empty events", nil)
 	}
-	target := sessionID
-	if p.SessionID != "" {
-		target = p.SessionID
+	if p.SessionID != "" && p.SessionID != sessionID {
+		return errResp(id, -32602, "log.append sessionId does not match the initialized session", map[string]string{"code": "SESSION_MISMATCH"})
 	}
 	inputs := make([]eventstore.EventInput, 0, len(p.Events))
 	for _, ev := range p.Events {
-		var data any = map[string]any{}
-		if len(ev.Data) > 0 {
-			_ = json.Unmarshal(ev.Data, &data)
+		if strings.TrimSpace(ev.Type) == "" {
+			return errResp(id, -32602, "log.append event type must be non-empty", map[string]string{"code": "INVALID_EVENT"})
+		}
+		data := map[string]any{}
+		if len(ev.Data) > 0 && string(ev.Data) != "null" {
+			if err := json.Unmarshal(ev.Data, &data); err != nil || data == nil {
+				return errResp(id, -32602, "log.append event data must be a JSON object", map[string]string{"code": "INVALID_EVENT"})
+			}
 		}
 		inputs = append(inputs, eventstore.EventInput{Type: ev.Type, Data: data, Time: ev.Time})
 	}
-	appended, err := s.store.Append(target, inputs)
+	appended, err := s.store.Append(sessionID, inputs)
 	if err != nil {
+		if errors.Is(err, eventstore.ErrSessionNotFound) {
+			return errResp(id, -32602, "unknown session", map[string]string{"code": "SESSION_NOT_FOUND"})
+		}
 		return errResp(id, -32603, err.Error(), nil)
 	}
 	seqs := make([]int, len(appended))
