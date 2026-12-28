@@ -1,0 +1,47 @@
+namespace ruyi_kernel
+
+// Anti-doom-loop signatures and thresholds (spec §3.5). Pure helpers used by
+// runtime.blood; thresholds are hard upper bounds that configuration, plugins
+// or steer cannot relax.
+
+pub const REPEAT_CALL_LIMIT: u64 = 2
+pub const REPEAT_FAILURE_LIMIT: u64 = 3
+pub const NO_PROGRESS_LIMIT: u64 = 6
+
+/// Signature for an identical tool call (tool name + canonical/raw arguments).
+pub fn call_signature(tool_name: str, arguments_raw: str) -> str {
+    sha256_hex_text("${tool_name}|${arguments_raw}")
+}
+
+/// Signature for a repeated tool failure (tool name + arguments + normalized code).
+pub fn failure_signature(tool_name: str, arguments_raw: str, code: str) -> str {
+    sha256_hex_text("${tool_name}|${arguments_raw}|${code}")
+}
+
+/// L1: after two consecutive identical calls, the third is blocked.
+pub fn repeat_call_trips(consecutive_same: u64) -> bool {
+    consecutive_same >= REPEAT_CALL_LIMIT
+}
+
+/// L2: three accumulated identical failure signatures pause via AskUser.
+pub fn repeat_failure_trips(total: u64) -> bool {
+    total >= REPEAT_FAILURE_LIMIT
+}
+
+/// L2: six consecutive steps without a progress marker pause via AskUser.
+pub fn no_progress_trips(consecutive_steps: u64) -> bool {
+    consecutive_steps >= NO_PROGRESS_LIMIT
+}
+
+pub fn count_signature(signatures: Vec<str>, needle: str) -> u64 {
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < signatures.len() {
+        let item = signatures.get(i) ?? ""
+        if item == needle {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    count
+}

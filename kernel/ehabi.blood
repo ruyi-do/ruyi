@@ -25,6 +25,7 @@ pub struct InitializeResult {
     pub workspaceRoots: Vec<str>
     pub policyDigest: str
     pub savedRules: Option<Vec<SavedRuleJson>>
+    pub contextWindow: Option<u64>
 }
 
 @derive(std.Json)
@@ -139,7 +140,21 @@ struct ApprovalResponse {
 pub struct QuestionResultJson {
     pub questionId: str
     pub answered: bool
+    pub answer: Option<str>
     pub reason: Option<str>
+}
+
+@derive(std.Json)
+pub struct CompactSummaryResultJson {
+    pub summary: str
+    pub strategy: str
+}
+
+@derive(std.Json)
+struct CompactSummaryResponse {
+    jsonrpc: str
+    id: u64
+    result: CompactSummaryResultJson
 }
 
 @derive(std.Json)
@@ -404,6 +419,17 @@ pub fn permission_ask(call_id: str, tool_name: str, action: str, resource: str, 
     let params = "{\"callId\":\"${call_esc}\",\"toolName\":\"${tool_esc}\",\"action\":\"${action_esc}\",\"resource\":\"${resource_esc}\",\"reason\":\"${reason_esc}\"${suggested_suffix}}"
     let line = rpc_request("permission.ask", params, id, mut pending)?
     let response: ApprovalResponse = decode_line<ApprovalResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn compact_summarize(texts_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<CompactSummaryResultJson> needs { std.sys.Stdio } {
+    let params = "{\"texts\":${texts_json}}"
+    let line = rpc_request("compact.summarize", params, id, mut pending)?
+    let response: CompactSummaryResponse = decode_line<CompactSummaryResponse>(line)?
     if response.id != id {
         .None
     } else {

@@ -64,6 +64,13 @@ export interface EhabiInitializeResult {
   policyDigest: string;
   /** Project-level saved rules folded from `permission/rule-added|removed` (restart recovery). */
   savedRules: EhabiSavedRule[];
+  /** Context window size used by the host token meter (kernel triggers compaction at 75%). */
+  contextWindow?: number;
+}
+
+export interface EhabiCompactSummaryResult {
+  summary: string;
+  strategy: 'model' | 'mechanical';
 }
 
 /** Result of `policy.get`: the host-folded policy snapshot summary. */

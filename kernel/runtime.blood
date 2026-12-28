@@ -216,8 +216,75 @@ fn ev_request_header(header_json: str) -> str {
     "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"initial\",\"startsSeries\":true}}"
 }
 
-fn ev_request_dispatch(turn: u64, step: u64, header_seq: u64, request_hash: str) -> str {
-    "{\"type\":\"request/dispatch\",\"data\":{\"turn\":${turn},\"step\":${step},\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":${header_seq},\"requestHash\":\"${request_hash}\"}}"
+fn ev_request_header_series(header_json: str) -> str {
+    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"series\",\"startsSeries\":true}}"
+}
+
+fn ev_request_dispatch(turn: u64, step: u64, header_seq: u64, request_hash: str, series_id: str) -> str {
+    "{\"type\":\"request/dispatch\",\"data\":{\"turn\":${turn},\"step\":${step},\"attempt\":0,\"seriesId\":\"${series_id}\",\"headerSeq\":${header_seq},\"requestHash\":\"${request_hash}\"}}"
+}
+
+fn ev_loop_tripped(rule: str, detail: str, action: str) -> str {
+    let rule_esc = json_escape(rule)
+    let detail_esc = json_escape(detail)
+    let action_esc = json_escape(action)
+    "{\"type\":\"loop/tripped\",\"data\":{\"rule\":\"${rule_esc}\",\"detail\":\"${detail_esc}\",\"action\":\"${action_esc}\"}}"
+}
+
+fn ev_policy_notice(text: str) -> str {
+    let escaped = json_escape(text)
+    "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"policy-notice\"}},\"surfaceOp\":\"append\"}"
+}
+
+fn notice_history_json(text: str) -> str {
+    let escaped = json_escape(text)
+    "{\"id\":\"msg_notice\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}]}"
+}
+
+fn ev_compaction_summary(summary: str, replaced_json: str, source_json: str, strategy: str, start_seq: u64, end_seq: u64) -> str {
+    let summary_esc = json_escape(summary)
+    let strategy_esc = json_escape(strategy)
+    "{\"type\":\"compaction/summary\",\"data\":{\"summary\":\"${summary_esc}\",\"replacedSeqs\":${replaced_json},\"sourceEventSeqs\":${source_json},\"strategy\":\"${strategy_esc}\"},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":${start_seq},\"endSeq\":${end_seq}},\"sourceEventSeqs\":${source_json}}"
+}
+
+fn join_history(entries: [str]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < entries.len() {
+        let item = entries[i]
+        if i > 0 {
+            out = "${out},"
+        }
+        out = "${out}${item}"
+        i = i + 1
+    }
+    out
+}
+
+fn entry_texts_json(entries: [str], start: u64, end: u64) -> str {
+    let out = "["
+    let i = start
+    while i <= end {
+        if i > start {
+            out = "${out},"
+        }
+        out = "${out}\"${json_escape(entries[i])}\""
+        i = i + 1
+    }
+    "${out}]"
+}
+
+fn entry_seqs_json(entries: [u64], start: u64, end: u64) -> str {
+    let out = "["
+    let i = start
+    while i <= end {
+        if i > start {
+            out = "${out},"
+        }
+        out = "${out}${entries[i]}"
+        i = i + 1
+    }
+    "${out}]"
 }
 
 fn ev_effect_intent_llm(effect_id: str, request_hash: str) -> str {
@@ -318,7 +385,7 @@ fn step_snapshot(session_id: str, workspace_root: str, policy_digest: str, turn:
     .Some(())
 }
 
-fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_digest: str, turn: u64, now_ms: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_digest: str, turn: u64, now_ms: u64, context_window: u64, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -327,13 +394,14 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
 
     // T3: Claim -> Assemble: promote the claimed input (or CLI prompt) and open step 1.
     let r2 = advance(r1.state, Signal.PromotePrompt { steer_batch: false, compact_control: false })?
+    let user_message_seq: u64 = 0
     match input_id {
         .Some(id) => {
             let seq = admitted_seq ?? 0
-            let _ = log_ok(ev_user_message_input(prompt, id, delivery, seq), next_id, mut pending)?
+            user_message_seq = log_one(ev_user_message_input(prompt, id, delivery, seq), next_id, mut pending)?
         }
         .None => {
-            let _ = log_ok(ev_user_message(prompt), next_id, mut pending)?
+            user_message_seq = log_one(ev_user_message(prompt), next_id, mut pending)?
         }
     }
     next_id = next_id + 1;
@@ -345,28 +413,153 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"0-unverified\"}"
     let user_msg_json = "{\"id\":\"msg_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${prompt_esc}\"}],\"source\":{\"kind\":\"user\"}}"
     let system_msg_json = "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
-    let history_json = "${system_msg_json},${user_msg_json}"
+    let entry_jsons = Vec.new<str>()
+    let entry_seqs = Vec.new<u64>()
+    let entry_kinds = Vec.new<str>()
+    entry_jsons.push(system_msg_json.clone())
+    entry_seqs.push(0)
+    entry_kinds.push("system".clone())
+    entry_jsons.push(user_msg_json.clone())
+    entry_seqs.push(user_message_seq)
+    entry_kinds.push("user".clone())
+    let history_json = join_history(entry_jsons.view_of())
     let header_seq: u64 = 0
     let header_logged = false
+    let series_num: u64 = 1
+    let force_new_series = false
+    let last_call_sig = ""
+    let consecutive_same_calls: u64 = 0
+    let failure_sigs = Vec.new<str>()
+    let no_progress_steps: u64 = 0
+    let step_progress = false
+    let loop_abort = false
     let state = r2.state
 
     // The loop terminates by reaching Idle through Finalize.
     while state.phase != Phase.Idle {
-        // T5: Assemble -> Think (write header snapshot once, then dispatch).
-        let think = advance(state, Signal.Assembled)?
-        state = think.state
-        if !header_logged {
-            header_seq = log_one(ev_request_header(header_json), next_id, mut pending)?
-            next_id = next_id + 1
-            header_logged = true
+        // Compaction pressure (T4/T12): replace old assistant/tool nodes when >=75% of the window.
+        if state.phase is .Assemble {
+            let estimate_tokens = (history_json.len() + tools_json.len()) / 4
+            let threshold_tokens = context_window * 3 / 4
+            let entry_count = entry_jsons.len()
+            let compact_start: u64 = entry_count
+            let compact_end: u64 = 0
+            if entry_count >= 5 {
+                let scan: u64 = 0
+                while scan + 2 < entry_count {
+                    let kind = entry_kinds.get(scan) ?? ""
+                    if scan >= 1 && (kind == "assistant" || kind == "tool") {
+                        if compact_start == entry_count {
+                            compact_start = scan
+                        }
+                        compact_end = scan
+                    }
+                    scan = scan + 1
+                }
+            }
+            if estimate_tokens >= threshold_tokens && compact_start < entry_count {
+                let compacting = advance(state, Signal.PressureHigh)?
+                state = compacting.state
+                let first_seq = entry_seqs.get(compact_start) ?? 0
+                let last_seq = entry_seqs.get(compact_end) ?? first_seq
+                let texts_json = entry_texts_json(entry_jsons.view_of(), compact_start, compact_end)
+                let seqs_json = entry_seqs_json(entry_seqs.view_of(), compact_start, compact_end)
+                let compact_id = next_id
+                next_id = next_id + 1
+                let compact_result = compact_summarize(texts_json, compact_id, mut pending)
+                let summary = match compact_result {
+                    .Some(result) => result.summary.clone()
+                    .None => "mechanical summary: ${entry_count} events compacted"
+                }
+                let strategy = match compact_result {
+                    .Some(result) => result.strategy.clone()
+                    .None => "mechanical"
+                }
+                let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq), next_id, mut pending)?
+                next_id = next_id + 1
+                let next_jsons = Vec.new<str>()
+                let next_seqs = Vec.new<u64>()
+                let next_kinds = Vec.new<str>()
+                let keep_i: u64 = 0
+                while keep_i < compact_start {
+                    next_jsons.push((entry_jsons.get(keep_i) ?? "").clone())
+                    next_seqs.push(entry_seqs.get(keep_i) ?? 0)
+                    next_kinds.push((entry_kinds.get(keep_i) ?? "").clone())
+                    keep_i = keep_i + 1
+                }
+                let summary_esc = json_escape(summary.clone())
+                let summary_entry = "{\"id\":\"msg_summary\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
+                next_jsons.push(summary_entry)
+                next_seqs.push(compact_seq)
+                next_kinds.push("summary".clone())
+                let tail_i = compact_end + 1
+                while tail_i < entry_count {
+                    next_jsons.push((entry_jsons.get(tail_i) ?? "").clone())
+                    next_seqs.push(entry_seqs.get(tail_i) ?? 0)
+                    next_kinds.push((entry_kinds.get(tail_i) ?? "").clone())
+                    tail_i = tail_i + 1
+                }
+                entry_jsons = next_jsons
+                entry_seqs = next_seqs
+                entry_kinds = next_kinds
+                history_json = join_history(entry_jsons.view_of())
+                let compact_done = advance(state, Signal.CompactDone { owed: state.step_open })?
+                state = compact_done.state
+                header_logged = false
+                force_new_series = true
+                series_num = series_num + 1
+            }
+            if no_progress_trips(no_progress_steps) {
+                let _ = log_ok(ev_loop_tripped("no_progress", "no workspace/test progress for 6 consecutive steps", "L2"), next_id, mut pending)?
+                next_id = next_id + 1
+                let ask_id = next_id
+                next_id = next_id + 1
+                let question = question_ask("[{\"header\":\"Loop guard\",\"question\":\"No progress detected for 6 steps. Continue, change approach, or abort?\",\"options\":[{\"label\":\"Continue\"},{\"label\":\"Change approach\"},{\"label\":\"Abort\"}]}]", ask_id, mut pending)?
+                let answer = match question.answer {
+                    .Some(value) => value.clone()
+                    .None => "Continue"
+                }
+                let notice_text = "[loop-guard L2] no_progress: user answered ${answer}"
+                let notice_seq = log_one(ev_policy_notice(notice_text), next_id, mut pending)?
+                next_id = next_id + 1
+                let notice_json = notice_history_json(notice_text)
+                entry_jsons.push(notice_json.clone())
+                entry_seqs.push(notice_seq)
+                entry_kinds.push("notice".clone())
+                history_json = "${history_json},${notice_json}"
+                no_progress_steps = 0
+                let abort_at = answer.find("Abort") ?? answer.len()
+                if abort_at < answer.len() {
+                    let _ = log_ok(ev_step_end(turn, state.step), next_id, mut pending)?
+                    next_id = next_id + 1
+                    let _ = log_ok(ev_turn_end(turn, "cancelled"), next_id, mut pending)?
+                    next_id = next_id + 1
+                    state = initial_state()
+                }
+            }
         }
-        let cur_step = state.step
-        let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "pre", now_ms, mut pending, mut next_id, mut eff_counter)?
-        let request_source = "{\"header\":${header_json},\"messages\":[${history_json}],\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\"}"
-        let request_canonical = canonical_json_text(request_source)?
-        let request_hash = sha256_hex_text(request_canonical)
-        let _ = log_ok(ev_request_dispatch(turn, cur_step, header_seq, request_hash), next_id, mut pending)?
-        next_id = next_id + 1
+        if state.phase != Phase.Idle {
+            step_progress = false
+            // T5: Assemble -> Think (write header snapshot once, then dispatch).
+            let think = advance(state, Signal.Assembled)?
+            state = think.state
+            if !header_logged {
+                if force_new_series {
+                    header_seq = log_one(ev_request_header_series(header_json), next_id, mut pending)?
+                    force_new_series = false
+                } else {
+                    header_seq = log_one(ev_request_header(header_json), next_id, mut pending)?
+                }
+                next_id = next_id + 1
+                header_logged = true
+            }
+            let cur_step = state.step
+            let _ = step_snapshot(session_id, workspace_root, policy_digest, turn, cur_step, "pre", now_ms, mut pending, mut next_id, mut eff_counter)?
+            let request_source = "{\"header\":${header_json},\"messages\":[${history_json}],\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\"}"
+            let request_canonical = canonical_json_text(request_source)?
+            let request_hash = sha256_hex_text(request_canonical)
+            let _ = log_ok(ev_request_dispatch(turn, cur_step, header_seq, request_hash, "s${series_num}"), next_id, mut pending)?
+            next_id = next_id + 1
 
         eff_counter = eff_counter + 1
         let llm_eff = "eff_llm_${eff_counter}"
@@ -408,9 +601,13 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
             next_id = next_id + 1
             let assistant_id = "msg_assistant_${cur_step}"
             let usage_suffix = usage_field(outcome.usage)
-            let _ = log_ok(ev_assistant_message(assistant_id, model_esc, blocks_json, usage_suffix), next_id, mut pending)?
+            let assistant_history = "{\"id\":\"${assistant_id}\",\"role\":\"assistant\",\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"content\":${blocks_json}}"
+            let assistant_seq = log_one(ev_assistant_message(assistant_id, model_esc, blocks_json, usage_suffix), next_id, mut pending)?
             next_id = next_id + 1
-            history_json = "${history_json},{\"id\":\"${assistant_id}\",\"role\":\"assistant\",\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"content\":${blocks_json}}"
+            entry_jsons.push(assistant_history.clone())
+            entry_seqs.push(assistant_seq)
+            entry_kinds.push("assistant".clone())
+            history_json = "${history_json},${assistant_history}"
 
             if finish_reason == "tool_calls" && tool_calls.len() > 0 {
                 let act = advance(state, Signal.ThinkToolCalls)?
@@ -422,7 +619,46 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                     let id_esc = json_escape(call_id)
                     let _ = log_ok(ev_tool_call(turn, cur_step, call_id, tool_name, arguments_raw), next_id, mut pending)?
                     next_id = next_id + 1
+                    let call_failed = false
+                    let failure_code = ""
+                    let call_sig = call_signature(tool_name, arguments_raw)
+                    let repeat_trip = call_sig == last_call_sig && repeat_call_trips(consecutive_same_calls)
 
+                    if repeat_trip {
+                        let _ = log_ok(ev_loop_tripped("repeat_call", "identical tool call repeated: ${tool_name}", "L1"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let text = "LOOP_TRIPPED: repeated identical tool call blocked; change strategy or report."
+                        let result_history = tool_result_history(call_id, text)
+                        let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "LOOP_TRIPPED"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        entry_jsons.push(result_history.clone())
+                        entry_seqs.push(result_seq)
+                        entry_kinds.push("tool".clone())
+                        history_json = "${history_json},${result_history}"
+                        let notice_text = "[loop-guard L1] repeated identical tool call blocked; change strategy or report."
+                        let notice_seq = log_one(ev_policy_notice(notice_text), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let notice_json = notice_history_json(notice_text)
+                        entry_jsons.push(notice_json.clone())
+                        entry_seqs.push(notice_seq)
+                        entry_kinds.push("notice".clone())
+                        history_json = "${history_json},${notice_json}"
+                    } else if loop_abort {
+                        let text = "LOOP_ABORTED: turn aborted by user after loop guard"
+                        let result_history = tool_result_history(call_id, text)
+                        let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "LOOP_ABORTED"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        entry_jsons.push(result_history.clone())
+                        entry_seqs.push(result_seq)
+                        entry_kinds.push("tool".clone())
+                        history_json = "${history_json},${result_history}"
+                    } else {
+                        if call_sig == last_call_sig {
+                            consecutive_same_calls = consecutive_same_calls + 1
+                        } else {
+                            last_call_sig = call_sig.clone()
+                            consecutive_same_calls = 1
+                        }
                     if tool_name == "read" {
                         match decode_args<ReadArgs>(arguments_raw) {
                             .Some(args) => {
@@ -443,9 +679,14 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     }
                                     let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, content), next_id, mut pending)?
+                                    let result_history = tool_result_history(call_id, content)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, content), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, content)}"
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    step_progress = true
                                 } else {
                                     let code = match read.error {
                                         .Some(err) => err.code.clone(),
@@ -458,16 +699,28 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
                                     next_id = next_id + 1
                                     let text = "${code}: ${message}"
-                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = code.clone()
                                 }
                             }
                             .None => {
                                 let text = "read requires a JSON object with a string path"
-                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
                                 next_id = next_id + 1
-                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
                             }
                         }
                     } else if tool_name == "write" {
@@ -508,9 +761,14 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     next_id = next_id + 1
                                     let simulated = write.simulated ?? false
                                     let text = if simulated { "simulated write ${size} bytes to ${resolved} (sha256 ${hash}); no file was written" } else { "wrote ${size} bytes to ${resolved} (sha256 ${hash})" }
-                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    step_progress = true
                                 } else {
                                     let code = match write.error {
                                         .Some(err) => err.code.clone(),
@@ -523,16 +781,28 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
                                     next_id = next_id + 1
                                     let text = "${code}: ${message}"
-                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = code.clone()
                                 }
                             }
                             .None => {
                                 let text = "write requires string path and content"
-                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
                                 next_id = next_id + 1
-                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
                             }
                         }
                     } else if tool_name == "edit" {
@@ -589,9 +859,14 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     next_id = next_id + 1
                                     let simulated = edit.simulated ?? false
                                     let text = if simulated { "simulated edit ${resolved} (${replacements} replacement(s), sha256 ${hash}); no file was modified" } else { "edited ${resolved} (${replacements} replacement(s), sha256 ${hash})" }
-                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    step_progress = true
                                 } else {
                                     let code = match edit.error {
                                         .Some(err) => err.code.clone(),
@@ -604,16 +879,28 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
                                     next_id = next_id + 1
                                     let text = "${code}: ${message}"
-                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
                                     next_id = next_id + 1
-                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = code.clone()
                                 }
                             }
                             .None => {
                                 let text = "edit requires string path, oldString and newString"
-                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
                                 next_id = next_id + 1
-                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
                             }
                         }
                     } else if tool_name == "shell" {
@@ -651,9 +938,15 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                         permission_ok = false
                                         let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
                                         let text = "${code}: approval outcome ${approval_outcome}"
-                                        let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                        let result_history = tool_result_history(call_id, text)
+                                        let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
                                         next_id = next_id + 1
-                                        history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                        entry_jsons.push(result_history.clone())
+                                        entry_seqs.push(result_seq)
+                                        entry_kinds.push("tool".clone())
+                                        history_json = "${history_json},${result_history}"
+                                        call_failed = true
+                                        failure_code = code.clone()
                                     }
                                 }
                                 if permission_ok {
@@ -671,9 +964,16 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                     let text = if simulated { shell.stdout.clone() } else { "exit=${shell.exitCode} timedOut=${shell.timedOut}\nstdout:\n${shell.stdout}\nstderr:\n${shell.stderr}" }
                                         let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                                         next_id = next_id + 1
-                                        let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                        let result_history = tool_result_history(call_id, text)
+                                        let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
                                         next_id = next_id + 1
-                                        history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                        entry_jsons.push(result_history.clone())
+                                        entry_seqs.push(result_seq)
+                                        entry_kinds.push("tool".clone())
+                                        history_json = "${history_json},${result_history}"
+                                        if shell.exitCode == 0 {
+                                            step_progress = true
+                                        }
                                     } else {
                                         let code = match shell.error {
                                             .Some(err) => err.code.clone(),
@@ -686,27 +986,87 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                         let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
                                         next_id = next_id + 1
                                         let text = "${code}: ${message}"
-                                        let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                        let result_history = tool_result_history(call_id, text)
+                                        let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
                                         next_id = next_id + 1
-                                        history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                        entry_jsons.push(result_history.clone())
+                                        entry_seqs.push(result_seq)
+                                        entry_kinds.push("tool".clone())
+                                        history_json = "${history_json},${result_history}"
+                                        call_failed = true
+                                        failure_code = code.clone()
                                     }
                                 }
                             }
                             .None => {
                                 let text = "shell requires a string command"
-                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
                                 next_id = next_id + 1
-                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
                             }
                         }
                     } else {
                         let text = "unknown tool: ${tool_name}"
-                        let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "UNKNOWN_TOOL"), next_id, mut pending)?
+                        let result_history = tool_result_history(call_id, text)
+                        let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "UNKNOWN_TOOL"), next_id, mut pending)?
                         next_id = next_id + 1
-                        history_json = "${history_json},${tool_result_history(call_id, text)}"
+                        entry_jsons.push(result_history.clone())
+                        entry_seqs.push(result_seq)
+                        entry_kinds.push("tool".clone())
+                        history_json = "${history_json},${result_history}"
+                        call_failed = true
+                        failure_code = "UNKNOWN_TOOL"
+                    }
+                    }
+                    if !repeat_trip && call_failed {
+                        let sig = failure_signature(tool_name, arguments_raw, failure_code)
+                        failure_sigs.push(sig.clone())
+                        let total = count_signature(failure_sigs, sig)
+                        if repeat_failure_trips(total) {
+                            let _ = log_ok(ev_loop_tripped("repeated_failure", "${tool_name}:${failure_code}", "L2"), next_id, mut pending)?
+                            next_id = next_id + 1
+                            let ask_id = next_id
+                            next_id = next_id + 1
+                            let question = question_ask("[{\"header\":\"Loop guard\",\"question\":\"Repeated identical failure detected. Continue, change approach, or abort?\",\"options\":[{\"label\":\"Continue\"},{\"label\":\"Change approach\"},{\"label\":\"Abort\"}]}]", ask_id, mut pending)?
+                            let answer = match question.answer {
+                                .Some(value) => value.clone()
+                                .None => "Continue"
+                            }
+                            let notice_text = "[loop-guard L2] repeated_failure ${failure_code}: user answered ${answer}"
+                            let notice_seq = log_one(ev_policy_notice(notice_text), next_id, mut pending)?
+                            next_id = next_id + 1
+                            let notice_json = notice_history_json(notice_text)
+                            entry_jsons.push(notice_json.clone())
+                            entry_seqs.push(notice_seq)
+                            entry_kinds.push("notice".clone())
+                            history_json = "${history_json},${notice_json}"
+                            failure_sigs.clear()
+                            let abort_at = answer.find("Abort") ?? answer.len()
+                            if abort_at < answer.len() {
+                                loop_abort = true
+                            }
+                        }
                     }
                 }
 
+                if step_progress {
+                    no_progress_steps = 0
+                } else {
+                    no_progress_steps = no_progress_steps + 1
+                }
+                if loop_abort {
+                    let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
+                    next_id = next_id + 1
+                    let _ = log_ok(ev_turn_end(turn, "cancelled"), next_id, mut pending)?
+                    next_id = next_id + 1
+                    state = initial_state()
+                } else {
                 // T9: Act -> Settle, close the step, then T11 opens the next step.
                 let settle = advance(state, Signal.BatchSettled)?
                 state = settle.state
@@ -721,9 +1081,14 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                 } else if state.phase is .Finish {
                     let finalized = advance(state, Signal.Finalize)?
                     let reason = if state.end_reason is .Some(EndReason.Budget) { "budget" } else { "error" }
+                    if state.end_reason is .Some(EndReason.Budget) {
+                        let _ = log_ok(ev_loop_tripped("step_budget", "step budget exhausted", "L3"), next_id, mut pending)?
+                        next_id = next_id + 1
+                    }
                     let _ = log_ok(ev_turn_end(turn, reason), next_id, mut pending)?
                     next_id = next_id + 1
                     state = finalized.state
+                }
                 }
             } else if finish_reason == "stop" {
                 let settle = advance(state, Signal.ThinkTextOnly)?
@@ -748,6 +1113,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                 state = finalized.state
             }
         }
+        }
     }
     .Some(())
 }
@@ -763,7 +1129,8 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let saved_rules = local_rules_from(init.result.savedRules)
     let now_ms = clock_now(next_id, mut pending)?
     next_id = next_id + 1
-    run_turn(session_id, model_esc, workspace_root, mut policy_digest, 1, now_ms, .None, .None, "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    let context_window = init.result.contextWindow ?? 128000
+    run_turn(session_id, model_esc, workspace_root, mut policy_digest, 1, now_ms, context_window, .None, .None, "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -776,6 +1143,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let eff_counter: u64 = 0
     let turn: u64 = 0
     let saved_rules = local_rules_from(init.result.savedRules)
+    let context_window = init.result.contextWindow ?? 128000
     let running = true
     while running {
         let claim = inbox_claim("idle", 5000, next_id, mut pending)?
@@ -791,7 +1159,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                 saved_rules = local_rules_from(policy.savedRules)
                 let now_ms = clock_now(next_id, mut pending)?
                 next_id = next_id + 1
-                let _ = run_turn(session_id, model_esc, workspace_root, mut policy_digest, turn, now_ms, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                let _ = run_turn(session_id, model_esc, workspace_root, mut policy_digest, turn, now_ms, context_window, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

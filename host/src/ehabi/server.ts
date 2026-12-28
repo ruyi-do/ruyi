@@ -40,6 +40,8 @@ import { LlmRequestError } from '../adapter/deepseek/adapter.ts';
 import { BlockAssembler, StreamProtocolError } from '../adapter/deepseek/block-assembler.ts';
 import { ToolExecutor } from '../exec/tool-executor.ts';
 import { resolveWorkspacePath, sha256Text } from '../exec/workspace.ts';
+import { buildMechanicalSummary } from '../context/compaction.ts';
+import { DEFAULT_COMPACTION_THRESHOLD_RATIO, DEFAULT_CONTEXT_WINDOW } from '../context/token-meter.ts';
 import { FixtureStore, effectFixtureKey } from './fixtures.ts';
 import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
@@ -75,6 +77,10 @@ export interface EhabiServerOptions {
   snapshots?: ShadowGitSnapshots;
   /** Optional override for the default shadow snapshot root directory. */
   snapshotRoot?: string;
+  /** Context window used by the host token meter / kernel compaction threshold. */
+  contextWindowTokens?: number;
+  /** Compaction pressure threshold ratio (default 0.75). */
+  compactionThresholdRatio?: number;
 }
 
 export type ApprovalRespondResult =
@@ -212,6 +218,8 @@ export class EhabiServer {
   readonly cancelRequests: { effectId: string; reason?: string }[] = [];
   readonly mode: EffectMode;
   private readonly snapshots?: ShadowGitSnapshots;
+  private readonly contextWindowTokens: number;
+  private readonly compactionThresholdRatio: number;
   lastRecovery: RecoveryReport | null = null;
   private readonly fixtures: FixtureStore;
   private readonly hostVersion: string;
@@ -258,6 +266,8 @@ export class EhabiServer {
         verifierOptions: { now: () => this.effectiveNowMs() },
       });
     this.approvalPolicy = options.approvalPolicy ?? 'ask';
+    this.contextWindowTokens = options.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW;
+    this.compactionThresholdRatio = options.compactionThresholdRatio ?? DEFAULT_COMPACTION_THRESHOLD_RATIO;
   }
 
   private effectiveNowMs(): number {
@@ -266,6 +276,10 @@ export class EhabiServer {
 
   getFixtureStore(): FixtureStore {
     return this.fixtures;
+  }
+
+  getContextConfig(): { contextWindow: number; thresholdRatio: number } {
+    return { contextWindow: this.contextWindowTokens, thresholdRatio: this.compactionThresholdRatio };
   }
 
   exportFixtures() {
@@ -460,6 +474,10 @@ export class EhabiServer {
 
     if (request.method === 'snapshot.restore') {
       return reply(await this.handleSnapshotRestore(request.params, id));
+    }
+
+    if (request.method === 'compact.summarize') {
+      return reply(await this.handleCompactSummarize(request.params, id));
     }
 
     if (request.method === 'fs.read') {
@@ -924,6 +942,69 @@ export class EhabiServer {
    * input with optional long-poll (waitMs up to 30s). The kernel logs
    * user/message with inputId; EventStore.append promotes the row atomically.
    */
+  private async handleCompactSummarize(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
+    if (
+      !isRecord(params) ||
+      !Array.isArray(params['texts']) ||
+      params['texts'].length === 0 ||
+      !params['texts'].every((item) => typeof item === 'string')
+    ) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'compact.summarize requires a non-empty texts[] array of strings');
+    }
+    const texts = params['texts'] as string[];
+    const fixtureKey = effectFixtureKey('compact.summarize', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(fixtureKey);
+      const result =
+        recorded ??
+        ({ summary: buildMechanicalSummary(texts), strategy: 'mechanical' } as const);
+      return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+    }
+    let result: { summary: string; strategy: 'model' | 'mechanical' } = {
+      summary: buildMechanicalSummary(texts),
+      strategy: 'mechanical',
+    };
+    if (this.chatAdapter !== undefined) {
+      try {
+        const assembler = new BlockAssembler();
+        let sawFinish = false;
+        const prompt =
+          'Summarize the following compacted conversation context for a coding agent. Keep file paths, commands, decisions, and open tasks. Be concise.\n\n' +
+          texts.join('\n---\n');
+        for await (const chunk of this.chatAdapter.stream({
+          config: { provider: 'deepseek', model: 'deepseek-chat', thinkingMode: 'off' },
+          messages: [
+            {
+              id: 'msg_compact',
+              role: 'user',
+              content: [{ type: 'text', text: prompt }],
+              source: { kind: 'runtime-context' },
+            },
+          ] as unknown as DeepSeekCallRequest['messages'],
+          replayPolicy: 'normal',
+        })) {
+          assembler.push(chunk);
+          if (chunk.type === 'finish') sawFinish = true;
+        }
+        if (sawFinish) {
+          const assembled = assembler.result();
+          if (assembled.finishReason === 'stop') {
+            const text = assembled.blocks
+              .filter((block): block is Extract<typeof block, { type: 'text' }> => block.type === 'text')
+              .map((block) => block.text)
+              .join('')
+              .trim();
+            if (text.length > 0) result = { summary: text, strategy: 'model' };
+          }
+        }
+      } catch {
+        // Mechanical fallback is used when the auxiliary summarization call fails.
+      }
+    }
+    this.fixtures.recordEffect(fixtureKey, result);
+    return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
+  }
+
   private async handleSnapshotCreate(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
     if (this.eventStore === undefined || this.snapshots === undefined) {
       return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {
@@ -1637,6 +1718,7 @@ export class EhabiServer {
       workspaceRoots: this.workspaceRoots,
       policyDigest,
       savedRules: savedRulesOf(folded),
+      contextWindow: this.contextWindowTokens,
     };
     return {
       jsonrpc: '2.0',

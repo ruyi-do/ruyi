@@ -1,0 +1,41 @@
+namespace ruyi_kernel
+
+test "call and failure signatures are deterministic hex digests sensitive to inputs" {
+    let a = call_signature("read", "{\"path\":\"a.txt\"}")
+    let b = call_signature("read", "{\"path\":\"a.txt\"}")
+    let c = call_signature("read", "{\"path\":\"b.txt\"}")
+    let d = call_signature("edit", "{\"path\":\"a.txt\"}")
+    assert a == b
+    assert a != c
+    assert a != d
+    assert a.len() == 64 || a.len() == 0
+
+    let f1 = failure_signature("read", "{\"path\":\"a.txt\"}", "NOT_FOUND")
+    let f2 = failure_signature("read", "{\"path\":\"a.txt\"}", "NOT_FOUND")
+    let f3 = failure_signature("read", "{\"path\":\"a.txt\"}", "PATH_DENIED")
+    assert f1 == f2
+    assert f1 != f3
+    assert f1 != a
+}
+
+test "anti-loop thresholds match the spec defaults and are hard limits" {
+    assert !repeat_call_trips(0)
+    assert !repeat_call_trips(1)
+    assert repeat_call_trips(2)
+    assert repeat_call_trips(3)
+    assert !repeat_failure_trips(2)
+    assert repeat_failure_trips(3)
+    assert !no_progress_trips(5)
+    assert no_progress_trips(6)
+}
+
+test "count_signature counts accumulated occurrences" {
+    let sigs = Vec.new<str>()
+    sigs.push("a".clone())
+    sigs.push("b".clone())
+    sigs.push("a".clone())
+    sigs.push("a".clone())
+    assert count_signature(sigs, "a") == 3
+    assert count_signature(sigs, "b") == 1
+    assert count_signature(sigs, "c") == 0
+}
