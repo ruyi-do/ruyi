@@ -1,3 +1,5 @@
+<p><img src="./docs/assets/brand/logo-256.png" alt="ruyi（如意）Logo" width="96" /></p>
+
 # ruyi（如意）
 
 <p align="right"><a href="./README.md">English</a> · <strong>简体中文</strong></p>
