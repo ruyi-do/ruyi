@@ -130,3 +130,32 @@ func TestCancelInputEmitsEventOnce(t *testing.T) {
 		t.Fatalf("expected single input/cancelled event, got %+v", events)
 	}
 }
+
+func TestAppendUserMessagePromotesInboxInput(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("ses_promote", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	in, _, err := s.AdmitInput("ses_promote", "steer", "prompt", "k1", map[string]string{"text": "hi"})
+	if err != nil {
+		t.Fatalf("AdmitInput: %v", err)
+	}
+	evs, err := s.Append("ses_promote", []EventInput{
+		{Type: "user/message", Data: map[string]any{"inputId": in.InputID, "content": []any{}}},
+	})
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("Append: evs=%v err=%v", evs, err)
+	}
+	admitted, _ := s.ListInputs("ses_promote", "admitted")
+	if len(admitted) != 0 {
+		t.Fatalf("expected promoted input removed from admitted queue, got %+v", admitted)
+	}
+	promoted, _ := s.ListInputs("ses_promote", "promoted")
+	if len(promoted) != 1 || promoted[0].InputID != in.InputID || promoted[0].PromotedSeq == nil || *promoted[0].PromotedSeq != evs[0].Seq {
+		t.Fatalf("expected promoted input with promotedSeq=%d, got %+v", evs[0].Seq, promoted)
+	}
+}

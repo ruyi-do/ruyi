@@ -22,8 +22,8 @@ var (
 	ErrInputNotFound   = errors.New("INPUT_NOT_FOUND")
 )
 
-// SchemaSQL mirrors host/src/session/schema.ts byte-for-byte in table & trigger layout
-// so session databases are interchangeable between the Node reference host and Go host.
+// SchemaSQL preserves the table & trigger layout of the archived Node reference host
+// (archive/ts-host) so existing session databases remain readable by the Go host.
 const SchemaSQL = `
 CREATE TABLE IF NOT EXISTS session (
   id TEXT PRIMARY KEY,
@@ -452,6 +452,19 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 			sessionID, nextSeq, in.Type, ts, string(dataBytes),
 		); err != nil {
 			return nil, err
+		}
+		if in.Type == "user/message" {
+			var meta struct {
+				InputID string `json:"inputId"`
+			}
+			if json.Unmarshal(dataBytes, &meta) == nil && meta.InputID != "" {
+				if _, err := tx.Exec(
+					`UPDATE input SET status = 'promoted', promoted_seq = ? WHERE session_id = ? AND input_id = ? AND status = 'admitted'`,
+					nextSeq, sessionID, meta.InputID,
+				); err != nil {
+					return nil, err
+				}
+			}
 		}
 		appended = append(appended, Event{
 			Seq:  nextSeq,

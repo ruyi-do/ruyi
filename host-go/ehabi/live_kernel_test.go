@@ -109,4 +109,30 @@ func TestRealBloodKernelServeTurnWithGoHost(t *testing.T) {
 	if len(evs) < 3 {
 		t.Fatalf("expected >= 3 persisted events, got %d", len(evs))
 	}
+	// The claimed input must be promoted so the serve loop waits for new input instead of re-running the turn.
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		admitted, _ := store.ListInputs("ses_go_e2e", "admitted")
+		promoted, _ := store.ListInputs("ses_go_e2e", "promoted")
+		if len(admitted) == 0 && len(promoted) == 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	admitted, _ := store.ListInputs("ses_go_e2e", "admitted")
+	promoted, _ := store.ListInputs("ses_go_e2e", "promoted")
+	if len(admitted) != 0 || len(promoted) != 1 {
+		t.Fatalf("expected input promoted after turn, admitted=%d promoted=%d", len(admitted), len(promoted))
+	}
+	time.Sleep(300 * time.Millisecond)
+	turnStarts := 0
+	evs, _ = store.ReadAfter("ses_go_e2e", -1)
+	for _, ev := range evs {
+		if ev.Type == "turn/start" {
+			turnStarts++
+		}
+	}
+	if turnStarts != 1 {
+		t.Fatalf("serve loop must not re-run promoted input; observed %d turn/start events", turnStarts)
+	}
 }

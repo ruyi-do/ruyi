@@ -25,6 +25,7 @@
 ## Open
 
 ## Done
+- `[EV-131]` `host-go/eventstore/store.go`, `store_test.go`, `ehabi/live_kernel_test.go` | eventstore+ehabi race tests incl. live kernel single-turn PASS | round-30
 - `[EV-129]` `docs/audit/remaining-deliverables.md`, `docs/user-guide.md` | docs-only refresh | round-29
 - `[EV-130]` `host-go/ehabi/{policy,server}.go`, `httpapi/server.go`, `clients/tui/{client,model}.go`, `kernel/{ehabi,runtime}.blood` | host+tui race tests + 40 blood + integration PASS | round-28
 - `[EV-128]` `clients/tui/cli.go`, `cli_test.go` | tui tests PASS (18) | round-27
@@ -57,5 +58,6 @@
 - `[EV-000]` baseline audit | typecheck + 21 protocol + 14 invariants + 38 host-go + 15 tui + 40 blood PASS | `be4a230`
 
 ## Blocked & Proposals
+- `RFC-103`: Manual `/compact`/`revert` control inputs are admitted as `kind=control` and the Blood kernel does not yet apply forced compaction or skip control turns; host-side `mode.set` policy updates work independently. Follow-up: interpret `kind=control` in `kernel/runtime.blood` and promote/acknowledge control inputs without running a model turn.
 - `RFC-101`: Full Web-IDE browser E2E automation harness (needs headless browser in CI; out of current Go/Node stdlib scope).
 - `RFC-102`: 100k-file shadow-git snapshot perf benchmark (§7.2 remaining).
