@@ -1,0 +1,83 @@
+{
+  "protocolVersion": "1",
+  "transport": "ndjson-stdio",
+  "maxFrameBytes": 16777216,
+  "domainErrors": [
+    "CAPABILITY_DENIED",
+    "CAPABILITY_UNKNOWN",
+    "PROTOCOL_VIOLATION",
+    "REPLAY_MISMATCH",
+    "TIMEOUT",
+    "STALE_READ",
+    "JOB_LIMIT",
+    "MCP_UNAVAILABLE"
+  ],
+  "notifications": {
+    "$/stream": { "direction": "host->kernel", "params": ["requestId", "effectId", "chunk"] },
+    "$/cancelRequest": { "direction": "bidirectional", "params": ["effectId", "reason?"] },
+    "$/shutdown": { "direction": "host->kernel", "params": [] }
+  },
+  "methods": {
+    "ehabi.initialize": {
+      "params": { "protocolVersion": "string", "kernelVersion": "string", "sessionId": "SessionId", "capabilities": "string[]" },
+      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?" }
+    },
+    "log.append": {
+      "params": { "sessionId": "SessionId", "events": "EventInput[]" },
+      "result": { "seqs": "number[]" }
+    },
+    "inbox.claim": {
+      "params": { "sessionId": "SessionId", "boundary": "step|idle", "waitMs": "number?" },
+      "result": { "input": "InputRecord|null", "eventSeq": "number?" }
+    },
+    "llm.call": {
+      "params": { "effectId": "EffectId", "request": "PreparedCall", "token": "CapabilityToken" },
+      "streams": "$/stream",
+      "result": { "finishReason": "stop|tool_calls|length|error|aborted", "blocks": "ContentBlock[]", "usage": "TokenUsage?", "failure": "LlmFailure?" }
+    },
+    "fs.read": {
+      "params": { "path": "string", "token": "CapabilityToken", "callId": "CallId?" },
+      "result": { "ok": "boolean", "path": "string?", "content": "string?", "size": "number?", "error": "EhabiOpError?" }
+    },
+    "fs.write": {
+      "params": { "path": "string", "content": "string", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "path": "string?", "size": "number?", "contentHash": "string?", "error": "EhabiOpError?" }
+    },
+    "fs.edit": {
+      "params": { "path": "string", "oldString": "string", "newString": "string", "replaceAll": "boolean?", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "path": "string?", "replacements": "number?", "contentHash": "string?", "error": "EhabiOpError?" }
+    },
+    "shell.exec": {
+      "params": { "command": "string", "workdir": "string?", "timeoutMs": "number?", "background": "boolean?", "pty": "boolean?", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "exitCode": "number", "timedOut": "boolean", "stdout": "string", "stderr": "string", "truncated": "boolean", "jobId": "string?" }
+    },
+    "clock.now": {
+      "params": {},
+      "result": { "nowMs": "number" }
+    },
+    "permission.ask": {
+      "params": { "toolName": "string", "action": "string", "resource": "string", "reason": "string?", "suggestedRule": "SavedRule?", "callId": "CallId?" },
+      "result": { "approvalId": "string", "outcome": "allowed-once|rejected|cancelled|unavailable", "savedRule": "SavedRule?", "policyDigest": "string?" }
+    },
+    "question.ask": {
+      "params": { "questions": "unknown[]" },
+      "result": { "questionId": "string", "answered": "boolean", "answer": "unknown?" }
+    },
+    "policy.get": {
+      "params": {},
+      "result": { "policyDigest": "string", "preset": "string", "approval": "ask|never", "savedRules": "SavedRule[]" }
+    },
+    "snapshot.create": {
+      "params": { "turn": "number", "step": "number", "phase": "pre|post", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "snapshotId": "string?", "repoOid": "string?", "error": "EhabiOpError?" }
+    },
+    "snapshot.restore": {
+      "params": { "snapshotId": "string", "paths": "string[]?", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "snapshotId": "string?", "restored": "string[]?", "deleted": "string[]?", "error": "EhabiOpError?" }
+    },
+    "compact.summarize": {
+      "params": { "texts": "string[]" },
+      "result": { "summary": "string", "strategy": "model|mechanical" }
+    }
+  }
+}

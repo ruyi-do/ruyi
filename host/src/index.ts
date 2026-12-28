@@ -76,3 +76,6 @@ export {
 export type { BlobRecord, BlobPutResult, BlobGcResult, BlobStoreOptions } from './blob/blob-store.ts';
 export { applyControlInput, drainControlInputs } from './session/controls.ts';
 export type { ControlAction, ControlExecutionResult } from './session/controls.ts';
+export { maybeSpillOutput, readBlobRange, SPILL_MAX_LINES, SPILL_MAX_BYTES } from './context/spill.ts';
+export type { SpillOptions, SpillResult } from './context/spill.ts';
+export { calibrateCharsPerToken } from './context/token-meter.ts';

@@ -20,6 +20,7 @@ import type { McpClientManager } from '../mcp/client.ts';
 import { buildOpenApiSpec } from './openapi.ts';
 import { BlobStore } from '../blob/blob-store.ts';
 import { applyControlInput, drainControlInputs } from '../session/controls.ts';
+import { FixtureStore } from '../ehabi/fixtures.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -49,6 +50,8 @@ export interface HostHttpServerOptions {
   mcp?: McpClientManager;
   /** Optional content-addressed blob store for downloads and GC (§8.3). */
   blobStore?: BlobStore;
+  /** Optional shared fixture store for export/import endpoints (§3.7). */
+  fixtures?: FixtureStore;
 }
 
 interface JsonObject {
@@ -148,6 +151,7 @@ export class HostHttpServer {
   private readonly extensions?: ExtensionRegistry;
   private readonly mcp?: McpClientManager;
   private readonly blobStore: BlobStore;
+  private readonly fixtures: FixtureStore;
   private readonly server: Server;
   private readonly activeStreams = new Set<ServerResponse>();
   private listening = false;
@@ -161,6 +165,7 @@ export class HostHttpServer {
     this.extensions = options.extensions;
     this.mcp = options.mcp;
     this.blobStore = options.blobStore ?? new BlobStore();
+    this.fixtures = options.fixtures ?? options.sessionManager?.fixtures ?? new FixtureStore();
     this.snapshots =
       options.snapshotService ??
       options.sessionManager?.snapshots ??
@@ -237,6 +242,30 @@ export class HostHttpServer {
     if (method === 'GET' && segments.length === 1 && segments[0] === 'openapi.json') {
       sendJson(res, 200, buildOpenApiSpec(this.hostVersion));
       return;
+    }
+
+    if (segments[0] === 'fixtures') {
+      if (segments.length === 1 && method === 'GET') {
+        sendJson(res, 200, this.fixtures.exportFile());
+        return;
+      }
+      if (segments.length === 2 && segments[1] === 'import' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const imported = FixtureStore.fromFile(body);
+        const exported = imported.exportFile();
+        for (const item of exported.llm) this.fixtures.recordLlm(item);
+        for (const [k, v] of Object.entries(exported.effects)) this.fixtures.recordEffect(k, v);
+        for (const t of exported.clock) this.fixtures.recordClock(t);
+        sendJson(res, 200, {
+          ok: true,
+          imported: {
+            llm: exported.llm.length,
+            effects: Object.keys(exported.effects).length,
+            clock: exported.clock.length,
+          },
+        });
+        return;
+      }
     }
 
     if (segments[0] === 'blobs') {
@@ -498,6 +527,51 @@ export class HostHttpServer {
       if (segments.length === 3 && segments[2] === 'snapshots' && method === 'GET') {
         requireSession();
         sendJson(res, 200, { snapshots: this.snapshots.listSnapshotEvents(sessionId) });
+        return;
+      }
+      if (segments.length === 4 && segments[2] === 'snapshots' && segments[3] === 'gc' && method === 'POST') {
+        requireSession();
+        const body = await readJsonBody(req);
+        const retainSteps =
+          isRecord(body) && typeof body['retainSteps'] === 'number' && Number.isInteger(body['retainSteps']) && body['retainSteps'] >= 1
+            ? body['retainSteps']
+            : undefined;
+        sendJson(res, 200, this.snapshots.collectGarbage(sessionId, { ...(retainSteps !== undefined ? { retainSteps } : {}) }));
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'jobs' && method === 'GET') {
+        requireSession();
+        sendJson(res, 200, { jobs: this.store.listJobs(sessionId) });
+        return;
+      }
+      if (segments.length === 5 && segments[2] === 'jobs' && segments[4] === 'kill' && method === 'POST') {
+        requireSession();
+        const jobId = segments[3] ?? '';
+        const job = this.store.getJob(jobId);
+        if (job === undefined || job.sessionId !== sessionId) {
+          throw new HttpError(404, 'JOB_NOT_FOUND', `unknown job: ${jobId}`);
+        }
+        if (job.status !== 'running') {
+          sendJson(res, 200, { ok: true, jobId, alreadyEnded: true, status: job.status });
+          return;
+        }
+        const live = this.sessionManager?.get(sessionId);
+        let killed = false;
+        if (live !== undefined) {
+          const maybeJobs = (live.server as unknown as { jobs?: { killJob?: (id: string, reason?: string) => boolean } }).jobs;
+          killed = maybeJobs?.killJob?.(jobId, 'http_kill') ?? false;
+        }
+        if (!killed && job.pgid !== null && job.pgid > 1) {
+          try {
+            process.kill(-job.pgid, 'SIGTERM');
+          } catch {
+            // already gone
+          }
+          this.store.finishJob(jobId, 'killed', Date.now(), null, job.outputBlob);
+          this.store.append(sessionId, [{ type: 'job/killed', data: { jobId: jobId as never, reason: 'http_kill' } }]);
+          killed = true;
+        }
+        sendJson(res, 200, { ok: true, jobId, killed });
         return;
       }
       if (segments.length === 3 && segments[2] === 'reverts' && method === 'GET') {

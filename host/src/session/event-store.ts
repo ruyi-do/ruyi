@@ -1004,6 +1004,13 @@ export class EventStore {
     }));
   }
 
+  deleteSnapshot(sessionId: SessionId, snapshotId: string): boolean {
+    const info = this.db
+      .prepare('DELETE FROM snapshot WHERE session_id = ? AND id = ?')
+      .run(sessionId, snapshotId);
+    return Number(info.changes ?? 0) > 0;
+  }
+
   upsertRevert(sessionId: SessionId, targetSeq: number, snapshotId: string, status: string): void {
     this.db
       .prepare(

@@ -446,6 +446,47 @@ export class ShadowGitSnapshots {
       };
     }
   }
+
+  /**
+   * Prune old snapshot metadata rows beyond the latest `retainSteps` unique
+   * `(turn, step)` pairs per session, preserving any snapshot referenced by
+   * the `revert` table (§8.3).
+   */
+  collectGarbage(
+    sessionId: SessionId,
+    options: { retainSteps?: number } = {},
+  ): { scanned: number; keptRecent: number; keptRevertRef: number; deleted: string[] } {
+    const retainSteps = Math.max(1, Math.floor(options.retainSteps ?? 20));
+    const snapshots = this.store.listSnapshots(sessionId);
+    const revertRefs = new Set(this.store.listReverts(sessionId).map((r) => r.snapshotId));
+
+    const uniqueSteps: string[] = [];
+    for (let i = snapshots.length - 1; i >= 0; i -= 1) {
+      const key = `${snapshots[i]!.turn}:${snapshots[i]!.step}`;
+      if (!uniqueSteps.includes(key)) uniqueSteps.push(key);
+    }
+    const recentStepKeys = new Set(uniqueSteps.slice(0, retainSteps));
+
+    let keptRecent = 0;
+    let keptRevertRef = 0;
+    const deleted: string[] = [];
+
+    for (const snap of snapshots) {
+      const key = `${snap.turn}:${snap.step}`;
+      if (recentStepKeys.has(key)) {
+        keptRecent += 1;
+        continue;
+      }
+      if (revertRefs.has(snap.snapshotId)) {
+        keptRevertRef += 1;
+        continue;
+      }
+      if (this.store.deleteSnapshot(sessionId, snap.snapshotId)) {
+        deleted.push(snap.snapshotId);
+      }
+    }
+    return { scanned: snapshots.length, keptRecent, keptRevertRef, deleted };
+  }
 }
 
 export function snapshotTempDir(prefix = 'ruyi-snapshots-'): string {

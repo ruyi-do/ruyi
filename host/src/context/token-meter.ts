@@ -25,3 +25,18 @@ export function shouldCompact(
 ): boolean {
   return usedTokens >= compactionThresholdTokens(contextWindow, ratio);
 }
+
+/**
+ * Calibrate the chars-per-token ratio using authoritative provider `usage`
+ * (§6.1). Clamped to [1.5, 8.0] with exponential smoothing so estimates stay
+ * stable across varying content mixes.
+ */
+export function calibrateCharsPerToken(
+  observedTokens: number,
+  observedChars: number,
+  previousRatio = 4,
+): number {
+  if (observedTokens <= 0 || observedChars <= 0) return previousRatio;
+  const sample = Math.max(1.5, Math.min(8, observedChars / observedTokens));
+  return Math.round((previousRatio * 0.7 + sample * 0.3) * 100) / 100;
+}

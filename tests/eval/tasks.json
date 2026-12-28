@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "split": { "dev": 16, "holdout": 8 },
+  "tasks": [
+    { "id": "dev-01", "split": "dev", "category": "bugfix", "title": "Fix off-by-one slice boundary", "oracle": "unit-test" },
+    { "id": "dev-02", "split": "dev", "category": "bugfix", "title": "Handle null payload in JSON parser", "oracle": "unit-test" },
+    { "id": "dev-03", "split": "dev", "category": "feature", "title": "Add pagination cursor validation", "oracle": "unit-test" },
+    { "id": "dev-04", "split": "dev", "category": "refactor", "title": "Extract canonical sorting helper", "oracle": "unit-test" },
+    { "id": "dev-05", "split": "dev", "category": "security", "title": "Reject symlink escape outside workspace", "oracle": "security-test" },
+    { "id": "dev-06", "split": "dev", "category": "security", "title": "Scrub secret env vars in shell tool", "oracle": "security-test" },
+    { "id": "dev-07", "split": "dev", "category": "editing", "title": "Enforce read-before-edit STALE_READ check", "oracle": "integration-test" },
+    { "id": "dev-08", "split": "dev", "category": "editing", "title": "Apply multi-file unified patch atomically", "oracle": "unit-test" },
+    { "id": "dev-09", "split": "dev", "category": "recovery", "title": "Reconcile interrupted FsWrite after SIGKILL", "oracle": "integration-test" },
+    { "id": "dev-10", "split": "dev", "category": "recovery", "title": "Cancel unresolved approval on crash resume", "oracle": "integration-test" },
+    { "id": "dev-11", "split": "dev", "category": "context", "title": "Trigger compaction at 75% pressure", "oracle": "integration-test" },
+    { "id": "dev-12", "split": "dev", "category": "context", "title": "Externalize oversized tool output to blob", "oracle": "unit-test" },
+    { "id": "dev-13", "split": "dev", "category": "antiloop", "title": "Block 3rd identical repeated tool call", "oracle": "integration-test" },
+    { "id": "dev-14", "split": "dev", "category": "antiloop", "title": "Pause via AskUser after 3 identical failures", "oracle": "integration-test" },
+    { "id": "dev-15", "split": "dev", "category": "policy", "title": "Reject bare shell wildcard savedRule", "oracle": "unit-test" },
+    { "id": "dev-16", "split": "dev", "category": "docs", "title": "Update CLI flags reference from source", "oracle": "rubric" },
+    { "id": "hold-01", "split": "holdout", "category": "bugfix", "title": "Fix concurrent edit ordering conflict", "oracle": "unit-test" },
+    { "id": "hold-02", "split": "holdout", "category": "security", "title": "Block Unicode normalization traversal", "oracle": "security-test" },
+    { "id": "hold-03", "split": "holdout", "category": "recovery", "title": "Terminate orphaned background job pgid", "oracle": "integration-test" },
+    { "id": "hold-04", "split": "holdout", "category": "replay", "title": "Return REPLAY_MISMATCH on altered prompt", "oracle": "integration-test" },
+    { "id": "hold-05", "split": "holdout", "category": "revert", "title": "Hide committed revert range in projection", "oracle": "unit-test" },
+    { "id": "hold-06", "split": "holdout", "category": "mcp", "title": "Reject untrusted project MCP server", "oracle": "unit-test" },
+    { "id": "hold-07", "split": "holdout", "category": "extensions", "title": "Reject AgentLoop replacement manifest", "oracle": "unit-test" },
+    { "id": "hold-08", "split": "holdout", "category": "obs", "title": "Export deterministic OTLP step spans", "oracle": "unit-test" }
+  ]
+}

@@ -16,6 +16,8 @@ export function buildOpenApiSpec(hostVersion: string): Record<string, unknown> {
       '/blobs': { get: { summary: 'List blobs and total size' } },
       '/blobs/{hash}': { get: { summary: 'Fetch blob bytes by sha256 hash' } },
       '/blobs/gc': { post: { summary: 'Garbage-collect unreferenced blobs past grace period' } },
+      '/fixtures': { get: { summary: 'Export recorded replay fixture bundle' } },
+      '/fixtures/import': { post: { summary: 'Import replay fixtures into shared store' } },
       '/sessions': {
         get: { summary: 'List sessions (?includeArchived=false supported)' },
         post: { summary: 'Create a session (real / dry-run / replay)' },
@@ -42,6 +44,9 @@ export function buildOpenApiSpec(hostVersion: string): Record<string, unknown> {
       '/sessions/{id}/policy': { get: { summary: 'Get folded policy snapshot and digest' } },
       '/sessions/{id}/rules/{ruleId}/remove': { post: { summary: 'Remove saved permission rule' } },
       '/sessions/{id}/snapshots': { get: { summary: 'List shadow-git snapshots' } },
+      '/sessions/{id}/snapshots/gc': { post: { summary: 'Prune old snapshot metadata beyond recent N steps' } },
+      '/sessions/{id}/jobs': { get: { summary: 'List background shell/PTY jobs for session' } },
+      '/sessions/{id}/jobs/{jobId}/kill': { post: { summary: 'Terminate a running background job' } },
       '/sessions/{id}/reverts': { get: { summary: 'List revert state and ranges' } },
       '/sessions/{id}/revert/stage': { post: { summary: 'Stage undo revert' } },
       '/sessions/{id}/revert/commit': { post: { summary: 'Commit staged revert' } },
