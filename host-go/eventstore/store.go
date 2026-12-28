@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -262,7 +263,10 @@ func (s *Store) OpenSession(sessionID string, workspaceRoots []string, mode stri
 		sessionID, SessionFormatVersion, string(headerJSON), string(rootsJSON), now, now,
 	)
 	if err != nil {
-		return SessionSummary{}, fmt.Errorf("%w: %v", ErrSessionExists, err)
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return SessionSummary{}, fmt.Errorf("%w: %v", ErrSessionExists, err)
+		}
+		return SessionSummary{}, err
 	}
 	return SessionSummary{
 		SessionID:      sessionID,
@@ -361,7 +365,10 @@ func (s *Store) DeleteSession(sessionID string) error {
 
 	var exists int
 	if err := tx.QueryRow(`SELECT 1 FROM session WHERE id = ?`, sessionID).Scan(&exists); err != nil {
-		return ErrSessionNotFound
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrSessionNotFound
+		}
+		return err
 	}
 	if _, err := tx.Exec(`DROP TRIGGER IF EXISTS event_no_delete`); err != nil {
 		return err
@@ -400,6 +407,13 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	var sessionExists int
+	if err := tx.QueryRow(`SELECT 1 FROM session WHERE id = ?`, sessionID).Scan(&sessionExists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrSessionNotFound
+		}
+		return nil, err
+	}
 	var nextSeq int
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq) + 1, 0) FROM event WHERE session_id = ?`, sessionID).Scan(&nextSeq); err != nil {
 		return nil, err

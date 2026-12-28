@@ -1,6 +1,7 @@
 package eventstore
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,5 +71,30 @@ func TestEventStoreAppendOnlyTriggersInboxAndReopen(t *testing.T) {
 	all, err := s2.ReadAfter("ses_go", -1)
 	if err != nil || len(all) != 3 {
 		t.Fatalf("expected 3 durable events after reopen, got %d err=%v", len(all), err)
+	}
+}
+
+func TestEventStoreRejectsOrphanEventsAndDistinguishesErrors(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	if _, err := s.Append("missing_session", []EventInput{{Type: "turn/start", Data: map[string]any{"turn": 1}}}); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("expected ErrSessionNotFound for orphan append, got %v", err)
+	}
+	if evs, err := s.ReadAfter("missing_session", -1); err != nil || len(evs) != 0 {
+		t.Fatalf("orphan events must not be persisted: evs=%v err=%v", evs, err)
+	}
+	if _, err := s.OpenSession("ses_dup", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("OpenSession failed: %v", err)
+	}
+	if _, err := s.OpenSession("ses_dup", []string{"/tmp"}, "real"); !errors.Is(err, ErrSessionExists) {
+		t.Fatalf("expected ErrSessionExists on duplicate, got %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := s.OpenSession("ses_closed", []string{"/tmp"}, "real"); err == nil || errors.Is(err, ErrSessionExists) {
+		t.Fatalf("expected non-conflict DB error on closed store, got %v", err)
 	}
 }
