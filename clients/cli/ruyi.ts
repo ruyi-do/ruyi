@@ -11,6 +11,7 @@ export interface CliArgs {
   command: string;
   task?: string;
   url: string;
+  token?: string;
   sessionId?: string;
   json: boolean;
   permissionMode?: 'build' | 'plan';
@@ -25,6 +26,7 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
   const result: CliArgs = {
     command,
     url: process.env['RUYI_HOST_URL'] ?? 'http://127.0.0.1:8787',
+    ...(process.env['RUYI_CLIENT_TOKEN'] ? { token: process.env['RUYI_CLIENT_TOKEN'] } : {}),
     json: false,
     delivery: 'steer',
     format: 'json',
@@ -37,6 +39,8 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       result.json = true;
     } else if (arg === '--url' && argv[i + 1]) {
       result.url = argv[++i] as string;
+    } else if (arg === '--token' && argv[i + 1]) {
+      result.token = argv[++i] as string;
     } else if (arg === '--session-id' && argv[i + 1]) {
       result.sessionId = argv[++i] as string;
     } else if (arg === '--permission-mode' && argv[i + 1]) {
@@ -56,7 +60,12 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       if (value !== 'json' && value !== 'jsonl' && value !== 'otel') throw new Error(`invalid --format: ${value}`);
       result.format = value;
     } else if (arg === '--timeout-ms' && argv[i + 1]) {
-      result.timeoutMs = Number(argv[++i]);
+      const raw = argv[++i] as string;
+      const ms = Number(raw);
+      if (!Number.isInteger(ms) || ms <= 0) {
+        throw new Error(`invalid --timeout-ms: ${raw} (must be a positive integer)`);
+      }
+      result.timeoutMs = ms;
     } else if (!arg.startsWith('--')) {
       positional.push(arg);
     } else {
@@ -105,20 +114,22 @@ export async function runHeadless(
     return 2;
   }
 
+  const authHeaders: Record<string, string> = args.token ? { authorization: `Bearer ${args.token}` } : {};
   let sessionId = args.sessionId;
   if (sessionId === undefined) {
-    const created = (await httpJson(`${base}/sessions`, { method: 'POST', body: JSON.stringify({}) })) as { sessionId: string };
+    const created = (await httpJson(`${base}/sessions`, { method: 'POST', headers: authHeaders, body: JSON.stringify({}) })) as { sessionId: string };
     sessionId = created.sessionId;
   } else {
-    const check = await fetch(`${base}/sessions/${encodeURIComponent(sessionId)}`);
+    const check = await fetch(`${base}/sessions/${encodeURIComponent(sessionId)}`, { headers: authHeaders });
     if (check.status === 404) {
-      await httpJson(`${base}/sessions`, { method: 'POST', body: JSON.stringify({ sessionId }) });
+      await httpJson(`${base}/sessions`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ sessionId }) });
     }
   }
 
   if (args.permissionMode !== undefined || args.approvalPolicy !== undefined) {
     await httpJson(`${base}/sessions/${encodeURIComponent(sessionId)}/mode`, {
       method: 'POST',
+      headers: authHeaders,
       body: JSON.stringify({
         ...(args.permissionMode !== undefined ? { preset: args.permissionMode } : {}),
         ...(args.approvalPolicy !== undefined ? { approval: args.approvalPolicy } : {}),
@@ -126,7 +137,7 @@ export async function runHeadless(
     });
   }
 
-  const beforeEvents = (await httpJson(`${base}/sessions/${encodeURIComponent(sessionId)}/events?after=-1`)) as {
+  const beforeEvents = (await httpJson(`${base}/sessions/${encodeURIComponent(sessionId)}/events?after=-1`, { headers: authHeaders })) as {
     events: Array<{ seq: number }>;
   };
   const startCursor = beforeEvents.events.length > 0 ? Math.max(...beforeEvents.events.map((e) => e.seq)) : -1;
@@ -138,6 +149,7 @@ export async function runHeadless(
   const streamPromise = (async () => {
     const res = await fetch(`${base}/sessions/${encodeURIComponent(sessionId)}/stream?after=${startCursor}`, {
       signal: controller.signal,
+      headers: authHeaders,
     });
     if (!res.ok || !res.body) throw new Error(`SSE stream failed: HTTP ${res.status}`);
     const reader = res.body.getReader();
@@ -147,7 +159,7 @@ export async function runHeadless(
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       let idx = buffer.indexOf('\n\n');
       while (idx >= 0) {
         const frame = buffer.slice(0, idx);
@@ -177,6 +189,7 @@ export async function runHeadless(
 
   await httpJson(`${base}/sessions/${encodeURIComponent(sessionId)}/prompt`, {
     method: 'POST',
+    headers: authHeaders,
     body: JSON.stringify({ text: args.task, delivery: args.delivery }),
   });
 

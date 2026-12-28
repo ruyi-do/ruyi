@@ -20,7 +20,8 @@
 - (L1–L4 queue empty after 7 rounds; remaining architectural items recorded under Proposals)
 
 ## Done
-- `[EV-008]` `host/src/extensions/registry.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | (pending commit)
+- `[EV-009]` `clients/cli/ruyi.ts`, `host/test/m6-integration.test.ts` | typecheck + m6-integration PASS(2/2) | (pending commit)
+- `[EV-008]` `host/src/extensions/registry.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `02deb07`
 - `[EV-007]` `host/src/blob/blob-store.ts`, `host/src/context/spill.ts`, `host/test/lifecycle-blob-controls.test.ts` | typecheck + 121 host + 21 protocol + 7 invariants PASS | `2ed7a55`
 - `[EV-006]` `host/src/obs/metrics.ts`, `host/test/obs.test.ts` | typecheck + obs PASS(4/4) | `6b1cd49`
 - `[EV-005]` `host/src/extensions/patch.ts`, `host/test/extensions.test.ts` | typecheck + extensions PASS(4/4) | `dc4068d`

@@ -108,3 +108,11 @@ test('HTTP M6 endpoints, OpenAPI, fork, mode, metrics, OTel, and dual-client SSE
     store.close();
   }
 });
+
+test('parseCliArgs rejects invalid --timeout-ms and accepts --token', () => {
+  assert.throws(() => parseCliArgs(['headless', 'hi', '--timeout-ms', 'abc']), /timeout-ms/);
+  assert.throws(() => parseCliArgs(['headless', 'hi', '--timeout-ms', '0']), /timeout-ms/);
+  const parsed = parseCliArgs(['headless', 'hi', '--token', 'tok_123', '--timeout-ms', '5000']) as { token?: string; timeoutMs: number };
+  assert.equal(parsed.token, 'tok_123');
+  assert.equal(parsed.timeoutMs, 5000);
+});
