@@ -8,7 +8,7 @@
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 140 host + 7 invariant + 6 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites (incl. 8/8 T8/T16/steer/question/patch/MCP/LSP scenarios) passing, 24/24 eval oracles passing.
+- Health: 0 typecheck errors, 21 protocol + 148 host + 7 invariant + 10 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites (incl. 8/8 T8/T16/steer/question/patch/MCP/LSP scenarios) passing, 24/24 eval oracles passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.
@@ -34,5 +34,5 @@
 - _(Historical archive: 12 earlier rounds `EV-001`–`EV-012` completed and verified; see `git log` for full commit trail.)_
 
 ## Blocked & Proposals
-- `RFC-001` (in progress): Extracted `host/src/ehabi/saved-rules.ts` (92 LOC), `host/src/session/schema.ts` (222 LOC), and `host/src/server/http-helpers.ts` (97 LOC) with full re-export compatibility. Remaining splits: `host/src/ehabi/server.ts` (2,060 LOC), `kernel/runtime.blood` (~1.6k LOC), `host/src/session/event-store.ts` (1,032 LOC), `host/src/server/http-api.ts` (1,030 LOC).
+- `RFC-001` (in progress): Extracted `host/src/ehabi/saved-rules.ts` (92 LOC), `host/src/session/schema.ts` (222 LOC), `host/src/server/http-helpers.ts` (97 LOC), and CLI modules `clients/cli/{auth,serve,help,update}.ts` (`ruyi.ts` reduced to 670 LOC) with full re-export compatibility. Remaining splits: `host/src/ehabi/server.ts` (2,060 LOC), `kernel/runtime.blood` (~1.7k LOC), `host/src/session/event-store.ts` (1,032 LOC), `host/src/server/http-api.ts` (1,052 LOC).
 - ~~`RFC-002`~~ (Done): `question`, capability-gated `patch`, dynamic `MCP` (`mcp.list`/`mcp.call` + default `ask` approval gate), and read-only `LSP` (`lsp.query`) are wired into `kernel/runtime.blood` and verified end-to-end.
