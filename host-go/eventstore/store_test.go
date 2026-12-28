@@ -69,8 +69,11 @@ func TestEventStoreAppendOnlyTriggersInboxAndReopen(t *testing.T) {
 	}
 	defer s2.Close()
 	all, err := s2.ReadAfter("ses_go", -1)
-	if err != nil || len(all) != 3 {
-		t.Fatalf("expected 3 durable events after reopen, got %d err=%v", len(all), err)
+	if err != nil || len(all) != 4 {
+		t.Fatalf("expected 4 durable events after reopen (incl. input/cancelled), got %d err=%v", len(all), err)
+	}
+	if all[3].Type != "input/cancelled" || !strings.Contains(string(all[3].Data), in1.InputID) {
+		t.Fatalf("expected input/cancelled event for %s, got %+v", in1.InputID, all[3])
 	}
 }
 
@@ -96,5 +99,34 @@ func TestEventStoreRejectsOrphanEventsAndDistinguishesErrors(t *testing.T) {
 	}
 	if _, err := s.OpenSession("ses_closed", []string{"/tmp"}, "real"); err == nil || errors.Is(err, ErrSessionExists) {
 		t.Fatalf("expected non-conflict DB error on closed store, got %v", err)
+	}
+}
+
+func TestCancelInputEmitsEventOnce(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("ses_cancel", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	in, _, err := s.AdmitInput("ses_cancel", "steer", "prompt", "k1", map[string]string{"text": "hi"})
+	if err != nil {
+		t.Fatalf("AdmitInput: %v", err)
+	}
+	var events []Event
+	unsub := s.OnEvent(func(_ string, ev Event) { events = append(events, ev) })
+	ok, err := s.CancelInput("ses_cancel", in.InputID, "interrupted")
+	if err != nil || !ok {
+		t.Fatalf("CancelInput failed: ok=%v err=%v", ok, err)
+	}
+	ok2, err := s.CancelInput("ses_cancel", in.InputID, "interrupted")
+	if err != nil || ok2 {
+		t.Fatalf("second CancelInput should be no-op: ok=%v err=%v", ok2, err)
+	}
+	unsub()
+	if len(events) != 1 || events[0].Type != "input/cancelled" || !strings.Contains(string(events[0].Data), "interrupted") {
+		t.Fatalf("expected single input/cancelled event, got %+v", events)
 	}
 }

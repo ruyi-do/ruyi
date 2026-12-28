@@ -645,7 +645,12 @@ func (s *Store) ListInputs(sessionID, status string) ([]InputRecord, error) {
 }
 
 func (s *Store) CancelInput(sessionID, inputID, reason string) (bool, error) {
-	res, err := s.db.Exec(
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.Exec(
 		`UPDATE input SET status = 'cancelled', reason = ? WHERE session_id = ? AND input_id = ? AND status = 'admitted'`,
 		reason, sessionID, inputID,
 	)
@@ -653,7 +658,32 @@ func (s *Store) CancelInput(sessionID, inputID, reason string) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	return n > 0, nil
+	if n == 0 {
+		return false, nil
+	}
+	var seq int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq) + 1, 0) FROM event WHERE session_id = ?`, sessionID).Scan(&seq); err != nil {
+		return false, err
+	}
+	now := time.Now().UnixMilli()
+	payload, err := json.Marshal(map[string]any{"inputId": inputID, "reason": reason})
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO event (session_id, seq, type, time, payload_json) VALUES (?, ?, 'input/cancelled', ?, ?)`,
+		sessionID, seq, now, string(payload),
+	); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`UPDATE session SET updated_at = ? WHERE id = ?`, now, sessionID); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	s.emit(sessionID, Event{Seq: seq, Time: now, Type: "input/cancelled", Data: json.RawMessage(payload)})
+	return true, nil
 }
 
 type SnapshotRecord struct {
