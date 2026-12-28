@@ -22,6 +22,13 @@ type cliOptions struct {
 	Token          string
 	SessionID      string
 	JobID          string
+	ApprovalID     string
+	QuestionID     string
+	Decision       string
+	Answer         string
+	SnapshotID     string
+	TargetSeq      int
+	SaveRule       bool
 	Data           string
 	HasData        bool
 	Offset         int
@@ -113,6 +120,12 @@ func formatHelp(topic string) string {
 			"  job-output                Read live or persisted output bytes from a job",
 			"  job-input                 Send stdin text to an interactive PTY job",
 			"  job-kill                  Terminate a running background job",
+			"  approvals                 List pending approvals for a session",
+			"  approve                   Respond to an approval (--decision allow|deny|cancel, --save-rule)",
+			"  questions                 List pending questions for a session",
+			"  answer                    Answer a pending question (--answer TEXT)",
+			"  snapshots, reverts        List session snapshots or revert records",
+			"  revert-stage/commit/cancel  Stage, commit, or cancel a snapshot revert",
 			"  update, upgrade           Check for and install updates from npm",
 			"  help [command]            Show help for a command",
 			"  version                   Print version",
@@ -150,6 +163,7 @@ func parseCLIArgs(argv []string) (cliOptions, error) {
 		Limit:     65536,
 		TimeoutMs: 120000,
 		Tag:       "latest",
+		TargetSeq: -1,
 	}
 	if len(argv) == 0 {
 		return opts, nil
@@ -232,6 +246,51 @@ func parseCLIArgs(argv []string) (cliOptions, error) {
 				return opts, err
 			}
 			opts.JobID = v
+		case "--approval-id":
+			v, err := take()
+			if err != nil {
+				return opts, err
+			}
+			opts.ApprovalID = v
+		case "--question-id":
+			v, err := take()
+			if err != nil {
+				return opts, err
+			}
+			opts.QuestionID = v
+		case "--decision":
+			v, err := take()
+			if err != nil {
+				return opts, err
+			}
+			if v != "allow" && v != "deny" && v != "cancel" {
+				return opts, fmt.Errorf("invalid --decision: %s", v)
+			}
+			opts.Decision = v
+		case "--answer":
+			v, err := take()
+			if err != nil {
+				return opts, err
+			}
+			opts.Answer = v
+		case "--snapshot-id":
+			v, err := take()
+			if err != nil {
+				return opts, err
+			}
+			opts.SnapshotID = v
+		case "--target-seq":
+			v, err := take()
+			if err != nil {
+				return opts, err
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return opts, fmt.Errorf("invalid --target-seq: %s", v)
+			}
+			opts.TargetSeq = n
+		case "--save-rule":
+			opts.SaveRule = true
 		case "--data":
 			v, err := take()
 			if err != nil {
@@ -642,6 +701,90 @@ func dispatchCLI(ctx context.Context, argv []string, stdin io.Reader, stdout, st
 			return 1
 		}
 		fmt.Fprintf(stdout, "{\"ok\":true,\"jobId\":%q,\"killed\":true}\n", opts.JobID)
+		return 0
+	case "approvals", "questions", "snapshots", "reverts":
+		if opts.SessionID == "" {
+			fmt.Fprintln(stderr, "[ruyi] --session-id is required")
+			return 2
+		}
+		raw, err := client.GetRaw(ctx, "/sessions/"+url.PathEscape(opts.SessionID)+"/"+opts.Command)
+		if err != nil {
+			fmt.Fprintf(stderr, "[ruyi] %v\n", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, string(raw))
+		return 0
+	case "approve":
+		if opts.SessionID == "" || opts.ApprovalID == "" || opts.Decision == "" {
+			fmt.Fprintln(stderr, "[ruyi] --session-id, --approval-id, and --decision are required")
+			return 2
+		}
+		var rule *SavedRule
+		if opts.SaveRule {
+			list, err := client.ListApprovals(ctx, opts.SessionID)
+			if err != nil {
+				fmt.Fprintf(stderr, "[ruyi] %v\n", err)
+				return 1
+			}
+			for _, a := range list {
+				if a.ApprovalID == opts.ApprovalID {
+					rule = a.SuggestedRule
+					break
+				}
+			}
+			if rule == nil {
+				fmt.Fprintln(stderr, "[ruyi] approval has no suggestedRule to save")
+				return 1
+			}
+		}
+		if err := client.RespondApproval(ctx, opts.SessionID, opts.ApprovalID, opts.Decision, rule); err != nil {
+			fmt.Fprintf(stderr, "[ruyi] %v\n", err)
+			return 1
+		}
+		b, _ := json.Marshal(map[string]any{"ok": true, "approvalId": opts.ApprovalID, "decision": opts.Decision})
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	case "answer":
+		if opts.SessionID == "" || opts.QuestionID == "" || opts.Answer == "" {
+			fmt.Fprintln(stderr, "[ruyi] --session-id, --question-id, and --answer are required")
+			return 2
+		}
+		if err := client.AnswerQuestion(ctx, opts.SessionID, opts.QuestionID, opts.Answer); err != nil {
+			fmt.Fprintf(stderr, "[ruyi] %v\n", err)
+			return 1
+		}
+		b, _ := json.Marshal(map[string]any{"ok": true, "questionId": opts.QuestionID})
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	case "revert-stage":
+		if opts.SessionID == "" || (opts.TargetSeq < 0 && opts.SnapshotID == "") {
+			fmt.Fprintln(stderr, "[ruyi] --session-id and --target-seq (or --snapshot-id) are required")
+			return 2
+		}
+		if err := client.StageRevert(ctx, opts.SessionID, opts.TargetSeq, opts.SnapshotID); err != nil {
+			fmt.Fprintf(stderr, "[ruyi] %v\n", err)
+			return 1
+		}
+		b, _ := json.Marshal(map[string]any{"ok": true, "targetSeq": opts.TargetSeq})
+		fmt.Fprintln(stdout, string(b))
+		return 0
+	case "revert-commit", "revert-cancel":
+		if opts.SessionID == "" || opts.TargetSeq < 0 {
+			fmt.Fprintln(stderr, "[ruyi] --session-id and --target-seq are required")
+			return 2
+		}
+		var err error
+		if opts.Command == "revert-commit" {
+			err = client.CommitRevert(ctx, opts.SessionID, opts.TargetSeq)
+		} else {
+			err = client.CancelRevert(ctx, opts.SessionID, opts.TargetSeq)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "[ruyi] %v\n", err)
+			return 1
+		}
+		b, _ := json.Marshal(map[string]any{"ok": true, "targetSeq": opts.TargetSeq})
+		fmt.Fprintln(stdout, string(b))
 		return 0
 	default:
 		fmt.Fprintf(stderr, "[ruyi] unknown command: %s\nRun \"ruyi --help\" for usage.\n", opts.Command)

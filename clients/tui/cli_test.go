@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -216,5 +217,86 @@ func TestMetricsAndExportUseHostRoutes(t *testing.T) {
 		if len(paths) != 1 || paths[0] != tc.want {
 			t.Fatalf("argv=%v requested %v, want %s", tc.argv, paths, tc.want)
 		}
+	}
+}
+
+func TestCLIApprovalQuestionAndRevertCommands(t *testing.T) {
+	var reqs []string
+	var lastBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqs = append(reqs, r.Method+" "+r.URL.Path)
+		lastBody = nil
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&lastBody)
+		}
+		switch {
+		case r.URL.Path == "/sessions/s1/approvals" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"approvals":[{"approvalId":"a1","toolName":"shell","action":"shell","resource":"echo hi","suggestedRule":{"action":"shell","resource":"echo *"}}]}`))
+		case r.URL.Path == "/sessions/s1/approvals/a1/respond":
+			_, _ = w.Write([]byte(`{"approvalId":"a1","outcome":"allowed-once"}`))
+		case r.URL.Path == "/sessions/s1/questions":
+			_, _ = w.Write([]byte(`{"questions":[{"questionId":"q1"}]}`))
+		case r.URL.Path == "/sessions/s1/questions/q1/answer":
+			_, _ = w.Write([]byte(`{"questionId":"q1","answered":true}`))
+		case r.URL.Path == "/sessions/s1/snapshots":
+			_, _ = w.Write([]byte(`{"snapshots":[{"snapshotId":"s_pre"}]}`))
+		case r.URL.Path == "/sessions/s1/reverts":
+			_, _ = w.Write([]byte(`{"reverts":[]}`))
+		case r.URL.Path == "/sessions/s1/revert/stage" || r.URL.Path == "/sessions/s1/revert/commit" || r.URL.Path == "/sessions/s1/revert/cancel":
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	run := func(argv ...string) (int, string, string) {
+		reqs = nil
+		var out, errBuf bytes.Buffer
+		args := append(argv, "--url", srv.URL)
+		code := dispatchCLI(context.Background(), args, strings.NewReader(""), &out, &errBuf)
+		return code, out.String(), errBuf.String()
+	}
+	if code, out, errOut := run("approvals", "--session-id", "s1"); code != 0 || !strings.Contains(out, "a1") {
+		t.Fatalf("approvals failed: %d out=%s err=%s", code, out, errOut)
+	}
+	if code, _, errOut := run("approve", "--session-id", "s1", "--approval-id", "a1", "--decision", "allow", "--save-rule"); code != 0 {
+		t.Fatalf("approve --save-rule failed: %d err=%s", code, errOut)
+	}
+	if reqs[len(reqs)-1] != "POST /sessions/s1/approvals/a1/respond" || lastBody["decision"] != "allow" {
+		t.Fatalf("unexpected approve request: reqs=%v body=%+v", reqs, lastBody)
+	}
+	rule, _ := lastBody["savedRule"].(map[string]any)
+	if rule == nil || rule["resource"] != "echo *" {
+		t.Fatalf("expected savedRule from suggestion, got %+v", lastBody)
+	}
+	if code, _, _ := run("approve", "--session-id", "s1", "--approval-id", "a1", "--decision", "maybe"); code != 2 {
+		t.Fatalf("expected exit 2 for invalid decision, got %d", code)
+	}
+	if code, out, errOut := run("questions", "--session-id", "s1"); code != 0 || !strings.Contains(out, "q1") {
+		t.Fatalf("questions failed: %d out=%s err=%s", code, out, errOut)
+	}
+	if code, _, errOut := run("answer", "--session-id", "s1", "--question-id", "q1", "--answer", "yes"); code != 0 {
+		t.Fatalf("answer failed: %d err=%s", code, errOut)
+	}
+	if lastBody["answer"] != "yes" {
+		t.Fatalf("unexpected answer body: %+v", lastBody)
+	}
+	if code, out, _ := run("snapshots", "--session-id", "s1"); code != 0 || !strings.Contains(out, "s_pre") {
+		t.Fatalf("snapshots failed: %d out=%s", code, out)
+	}
+	if code, _, _ := run("reverts", "--session-id", "s1"); code != 0 {
+		t.Fatalf("reverts failed: %d", code)
+	}
+	if code, _, errOut := run("revert-stage", "--session-id", "s1", "--target-seq", "4", "--snapshot-id", "s_pre"); code != 0 {
+		t.Fatalf("revert-stage failed: %d err=%s", code, errOut)
+	}
+	if lastBody["targetSeq"].(float64) != 4 || lastBody["snapshotId"] != "s_pre" {
+		t.Fatalf("unexpected revert-stage body: %+v", lastBody)
+	}
+	if code, _, _ := run("revert-commit", "--session-id", "s1", "--target-seq", "4"); code != 0 {
+		t.Fatalf("revert-commit failed: %d", code)
+	}
+	if code, _, _ := run("revert-cancel", "--session-id", "s1", "--target-seq", "4"); code != 0 {
+		t.Fatalf("revert-cancel failed: %d", code)
 	}
 }
