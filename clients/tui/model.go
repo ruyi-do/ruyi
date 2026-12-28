@@ -19,6 +19,8 @@ type Msg interface{}
 
 type EventMsg struct{ Event SessionEvent }
 type ApprovalListMsg struct{ Approvals []PendingApproval }
+type QuestionListMsg struct{ Questions []PendingQuestion }
+type JobListMsg struct{ Jobs []JobRecord }
 type PolicyMsg struct{ Policy PolicyView }
 type MetricsMsg struct{ Metrics MetricsSummary }
 type ConnectedMsg struct{ Connected bool }
@@ -26,11 +28,13 @@ type KeyMsg struct{ Key string }
 
 // Action is a side effect requested by Update for the runtime loop to execute.
 type Action struct {
-	Kind       string // send-prompt | set-mode | approve | undo | redo | quit
+	Kind       string // send-prompt | set-mode | approve | answer | kill-job | undo | redo | quit
 	Text       string
 	Delivery   string
 	Preset     string
 	ApprovalID string
+	QuestionID string
+	JobID      string
 	Decision   string // allow | deny | cancel
 	SavedRule  *SavedRule
 	TargetSeq  int
@@ -50,9 +54,12 @@ type Model struct {
 	Cards            []Card
 	SavedRules       []SavedRule
 	PendingApprovals []PendingApproval
+	PendingQuestions []PendingQuestion
+	Jobs             []JobRecord
 	Input            string
 	QueueArmed       bool // Ctrl+X pressed before Enter => queue delivery
 	ShowRules        bool
+	ShowJobs         bool
 	StagedRevertSeq  *int
 	LastPreSnapSeq   *int
 	Notice           string
@@ -94,6 +101,14 @@ func Update(m Model, msg Msg) (Model, []Action) {
 
 	case ApprovalListMsg:
 		m.PendingApprovals = v.Approvals
+		return m, nil
+
+	case QuestionListMsg:
+		m.PendingQuestions = v.Questions
+		return m, nil
+
+	case JobListMsg:
+		m.Jobs = v.Jobs
 		return m, nil
 
 	case EventMsg:
@@ -165,6 +180,8 @@ func applyEvent(m Model, ev SessionEvent) Model {
 		m.StagedRevertSeq = nil
 	case "approval/asked":
 		m.Cards = append(m.Cards, Card{Seq: ev.Seq, Kind: "approval", Title: "approval/asked", Body: string(ev.Data)})
+	case "question/asked":
+		m.Cards = append(m.Cards, Card{Seq: ev.Seq, Kind: "system", Title: "question/asked", Body: string(ev.Data)})
 	case "job/exited":
 		m.Cards = append(m.Cards, Card{Seq: ev.Seq, Kind: "system", Title: "job/exited", Body: string(ev.Data)})
 	}
@@ -204,6 +221,9 @@ func handleKey(m Model, key string) (Model, []Action) {
 	case "ctrl+r":
 		m.ShowRules = !m.ShowRules
 		return m, nil
+	case "ctrl+j":
+		m.ShowJobs = !m.ShowJobs
+		return m, nil
 	case "ctrl+z":
 		if m.LastPreSnapSeq != nil {
 			seq := *m.LastPreSnapSeq
@@ -220,12 +240,25 @@ func handleKey(m Model, key string) (Model, []Action) {
 		return m, nil
 	case "enter":
 		text := strings.TrimSpace(m.Input)
+		m.Input = ""
+		if strings.HasPrefix(text, "/answer ") && len(m.PendingQuestions) > 0 {
+			ans := strings.TrimSpace(strings.TrimPrefix(text, "/answer "))
+			q := m.PendingQuestions[0]
+			m.PendingQuestions = m.PendingQuestions[1:]
+			return m, []Action{{Kind: "answer", QuestionID: q.QuestionID, Text: ans}}
+		}
+		if strings.HasPrefix(text, "/kill ") {
+			jid := strings.TrimSpace(strings.TrimPrefix(text, "/kill "))
+			if jid != "" {
+				return m, []Action{{Kind: "kill-job", JobID: jid}}
+			}
+			return m, nil
+		}
 		delivery := "steer"
 		if m.QueueArmed {
 			delivery = "queue"
 			m.QueueArmed = false
 		}
-		m.Input = ""
 		if text == "" {
 			return m, nil
 		}
@@ -293,6 +326,23 @@ func View(m Model) string {
 		}
 	}
 
+	if m.ShowJobs {
+		b.WriteString("\n[Background Jobs]\n")
+		if len(m.Jobs) == 0 {
+			b.WriteString("  (none)\n")
+		}
+		for _, j := range m.Jobs {
+			fmt.Fprintf(&b, "  - %s kind=%s status=%s\n", j.JobID, j.Kind, j.Status)
+		}
+	}
+
+	if len(m.PendingQuestions) > 0 {
+		q := m.PendingQuestions[0]
+		b.WriteString("\n[QUESTION PENDING]\n")
+		fmt.Fprintf(&b, "  id=%s questions=%s\n", q.QuestionID, string(q.Questions))
+		b.WriteString("  reply: /answer <text>\n")
+	}
+
 	if len(m.PendingApprovals) > 0 {
 		a := m.PendingApprovals[0]
 		b.WriteString("\n[APPROVAL REQUIRED]\n")
@@ -309,7 +359,7 @@ func View(m Model) string {
 		delivery = "queue"
 	}
 	fmt.Fprintf(&b, "(%s) > %s\n", delivery, m.Input)
-	b.WriteString("Enter=steer  Ctrl+X Enter=queue  Ctrl+P=mode  Ctrl+Z=undo  Ctrl+Y=redo  Ctrl+R=rules  Ctrl+C=quit\n")
+	b.WriteString("Enter=steer  Ctrl+X Enter=queue  Ctrl+P=mode  Ctrl+Z=undo  Ctrl+Y=redo  Ctrl+R=rules  Ctrl+J=jobs  Ctrl+C=quit\n")
 	if m.Notice != "" {
 		fmt.Fprintf(&b, "notice: %s\n", m.Notice)
 	}

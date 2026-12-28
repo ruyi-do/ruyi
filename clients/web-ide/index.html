@@ -33,6 +33,7 @@
     <select id="modeSelect"><option value="build">build</option><option value="plan">plan</option></select>
     <button id="undoBtn">Undo</button>
     <button id="redoBtn">Redo</button>
+    <button id="jobsBtn">Jobs</button>
     <span class="spacer"></span>
     <span id="status" class="status">disconnected</span>
   </header>
@@ -111,6 +112,92 @@
       }
     }
 
+    async function pollQuestions() {
+      if (!activeSession) return;
+      const { questions } = await api(`/sessions/${encodeURIComponent(activeSession)}/questions`);
+      for (const q of questions) {
+        const key = `q-${q.questionId}`;
+        if (document.getElementById(key)) continue;
+        const first = Array.isArray(q.questions) ? (q.questions[0] || {}) : {};
+        const el = document.createElement('div');
+        el.id = key;
+        el.className = 'card approval';
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `Question · ${first.header || 'Input required'}`;
+        const body = document.createElement('div');
+        body.textContent = first.question || JSON.stringify(q.questions);
+        const row = document.createElement('div');
+        row.style.marginTop = '8px';
+        const submit = async (answer) => {
+          await api(`/sessions/${encodeURIComponent(activeSession)}/questions/${encodeURIComponent(q.questionId)}/answer`, {
+            method: 'POST',
+            body: JSON.stringify({ answer }),
+          });
+          el.remove();
+        };
+        if (Array.isArray(first.options)) {
+          for (const opt of first.options) {
+            const label = typeof opt === 'string' ? opt : (opt && opt.label) || String(opt);
+            const btn = document.createElement('button');
+            btn.textContent = label;
+            btn.onclick = () => submit(label).catch((err) => addCard('error', err.message, 'error'));
+            row.append(btn, ' ');
+          }
+        }
+        const input = document.createElement('input');
+        input.placeholder = 'Custom answer...';
+        const send = document.createElement('button');
+        send.textContent = 'Answer';
+        send.onclick = () => {
+          if (input.value.trim()) submit(input.value.trim()).catch((err) => addCard('error', err.message, 'error'));
+        };
+        row.append(input, ' ', send);
+        el.append(meta, body, row);
+        $('timeline').append(el);
+      }
+    }
+
+    async function showJobs() {
+      if (!activeSession) return;
+      const { jobs } = await api(`/sessions/${encodeURIComponent(activeSession)}/jobs`);
+      const el = document.createElement('div');
+      el.className = 'card';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `Background jobs (${jobs.length})`;
+      el.append(meta);
+      if (jobs.length === 0) {
+        const empty = document.createElement('div');
+        empty.textContent = '(no jobs)';
+        el.append(empty);
+      }
+      for (const job of jobs) {
+        const row = document.createElement('div');
+        row.style.marginTop = '6px';
+        row.textContent = `${job.jobId} · ${job.kind} · ${job.status}${job.exitCode !== null && job.exitCode !== undefined ? ` (exit=${job.exitCode})` : ''} `;
+        const outBtn = document.createElement('button');
+        outBtn.textContent = 'Output';
+        outBtn.onclick = async () => {
+          const out = await api(`/sessions/${encodeURIComponent(activeSession)}/jobs/${encodeURIComponent(job.jobId)}/output`);
+          addCard(`job output · ${job.jobId}`, out.content || '(empty)');
+        };
+        row.append(outBtn, ' ');
+        if (job.status === 'running') {
+          const killBtn = document.createElement('button');
+          killBtn.textContent = 'Kill';
+          killBtn.onclick = async () => {
+            await api(`/sessions/${encodeURIComponent(activeSession)}/jobs/${encodeURIComponent(job.jobId)}/kill`, { method: 'POST' });
+            addCard('job killed', job.jobId);
+          };
+          row.append(killBtn);
+        }
+        el.append(row);
+      }
+      $('timeline').append(el);
+      $('timeline').scrollTop = $('timeline').scrollHeight;
+    }
+
     async function refreshStatus() {
       if (!activeSession) return;
       const [metrics, policy] = await Promise.all([
@@ -130,6 +217,7 @@
         lastSeq = event.seq;
         addCard(`#${event.seq} ${event.type}`, JSON.stringify(event.data, null, 2), event.type === 'assistant/attempt' ? 'error' : '');
         if (event.type === 'approval/asked') pollApprovals().catch(() => {});
+        if (event.type === 'question/asked') pollQuestions().catch(() => {});
         if (event.type === 'turn/end' || event.type === 'policy/set') refreshStatus().catch(() => {});
       });
       es.onerror = () => { $('status').textContent = `${activeSession} · reconnecting (after=${lastSeq})`; };
@@ -190,6 +278,7 @@
       stagedRevert = null;
       await refreshStatus();
     };
+    $('jobsBtn').onclick = () => showJobs().catch((err) => addCard('error', err.message, 'error'));
   </script>
 </body>
 </html>

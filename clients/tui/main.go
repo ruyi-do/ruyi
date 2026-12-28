@@ -13,6 +13,7 @@ import (
 
 func main() {
 	hostURL := flag.String("url", "http://127.0.0.1:8787", "Ruyi host HTTP URL")
+	token := flag.String("token", os.Getenv("RUYI_CLIENT_TOKEN"), "Optional Bearer client token")
 	sessionID := flag.String("session", "", "Existing session ID (empty creates a new session)")
 	mode := flag.String("mode", "", "Initial preset: build or plan")
 	flag.Parse()
@@ -21,6 +22,7 @@ func main() {
 	defer stop()
 
 	client := NewClient(*hostURL)
+	client.Token = *token
 	sid := *sessionID
 	if sid == "" {
 		created, err := client.CreateSession(ctx, "")
@@ -67,6 +69,10 @@ func main() {
 				msgs <- KeyMsg{Key: "ctrl+r"}
 				continue
 			}
+			if line == "/jobs" {
+				msgs <- KeyMsg{Key: "ctrl+j"}
+				continue
+			}
 			if strings.HasPrefix(line, "/queue ") {
 				for _, r := range strings.TrimPrefix(line, "/queue ") {
 					msgs <- KeyMsg{Key: string(r)}
@@ -103,6 +109,10 @@ func main() {
 					err = client.SetMode(ctx, sid, act.Preset)
 				case "approve":
 					err = client.RespondApproval(ctx, sid, act.ApprovalID, act.Decision, act.SavedRule)
+				case "answer":
+					err = client.AnswerQuestion(ctx, sid, act.QuestionID, act.Text)
+				case "kill-job":
+					err = client.KillJob(ctx, sid, act.JobID)
 				case "undo":
 					err = client.StageRevert(ctx, sid, act.TargetSeq)
 				case "redo":
@@ -122,6 +132,12 @@ func main() {
 			}
 			if approvals, err := client.ListApprovals(ctx, sid); err == nil {
 				model, _ = Update(model, ApprovalListMsg{Approvals: approvals})
+			}
+			if questions, err := client.ListQuestions(ctx, sid); err == nil {
+				model, _ = Update(model, QuestionListMsg{Questions: questions})
+			}
+			if jobs, err := client.ListJobs(ctx, sid); err == nil {
+				model, _ = Update(model, JobListMsg{Jobs: jobs})
 			}
 			fmt.Print("\x1b[2J\x1b[H" + View(model))
 		}

@@ -116,3 +116,49 @@ func TestHTTPClientCreateAndPrompt(t *testing.T) {
 		t.Fatalf("expected queue delivery, got %q", gotDelivery)
 	}
 }
+
+func TestMVUQuestionsJobsAndBearerAuth(t *testing.T) {
+	m := NewModel("ses_q")
+	m, _ = Update(m, QuestionListMsg{
+		Questions: []PendingQuestion{{
+			QuestionID: "q_1",
+			Questions:  json.RawMessage(`[{"header":"Choice","question":"Pick one"}]`),
+		}},
+	})
+	m, _ = Update(m, JobListMsg{
+		Jobs: []JobRecord{{JobID: "job_1", Kind: "shell", Status: "running"}},
+	})
+	m, _ = Update(m, KeyMsg{Key: "ctrl+j"})
+	view := View(m)
+	if !strings.Contains(view, "[QUESTION PENDING]") || !strings.Contains(view, "q_1") {
+		t.Fatalf("expected pending question in view, got:\n%s", view)
+	}
+	if !strings.Contains(view, "[Background Jobs]") || !strings.Contains(view, "job_1") {
+		t.Fatalf("expected background job in view, got:\n%s", view)
+	}
+	m.Input = "/answer TypeScript"
+	m, actions := Update(m, KeyMsg{Key: "enter"})
+	if len(actions) != 1 || actions[0].Kind != "answer" || actions[0].QuestionID != "q_1" || actions[0].Text != "TypeScript" {
+		t.Fatalf("expected answer action, got %+v", actions)
+	}
+	m.Input = "/kill job_1"
+	m, actions = Update(m, KeyMsg{Key: "enter"})
+	if len(actions) != 1 || actions[0].Kind != "kill-job" || actions[0].JobID != "job_1" {
+		t.Fatalf("expected kill-job action, got %+v", actions)
+	}
+
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"jobs":[]}`))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL)
+	c.Token = "tok_secret"
+	if _, err := c.ListJobs(context.Background(), "ses_q"); err != nil {
+		t.Fatalf("ListJobs failed: %v", err)
+	}
+	if gotAuth != "Bearer tok_secret" {
+		t.Fatalf("expected Bearer auth header, got %q", gotAuth)
+	}
+}

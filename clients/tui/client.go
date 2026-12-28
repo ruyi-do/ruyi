@@ -16,6 +16,7 @@ import (
 // It owns no durable session state.
 type Client struct {
 	BaseURL string
+	Token   string
 	HTTP    *http.Client
 }
 
@@ -25,6 +26,23 @@ func NewClient(baseURL string) *Client {
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		HTTP:    &http.Client{},
 	}
+}
+
+// PendingQuestion mirrors GET /sessions/:id/questions items.
+type PendingQuestion struct {
+	QuestionID string          `json:"questionId"`
+	Questions  json.RawMessage `json:"questions"`
+	CreatedAt  int64           `json:"createdAt"`
+}
+
+// JobRecord mirrors GET /sessions/:id/jobs items.
+type JobRecord struct {
+	JobID      string  `json:"jobId"`
+	CallID     string  `json:"callId"`
+	Kind       string  `json:"kind"`
+	Status     string  `json:"status"`
+	ExitCode   *int    `json:"exitCode,omitempty"`
+	OutputBlob *string `json:"outputBlob,omitempty"`
 }
 
 // SessionEvent mirrors a persisted event pushed over SSE.
@@ -86,6 +104,9 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body any, out 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
@@ -161,6 +182,32 @@ func (c *Client) ListApprovals(ctx context.Context, sessionID string) ([]Pending
 	return resp.Approvals, err
 }
 
+func (c *Client) ListQuestions(ctx context.Context, sessionID string) ([]PendingQuestion, error) {
+	var resp struct {
+		Questions []PendingQuestion `json:"questions"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/sessions/"+url.PathEscape(sessionID)+"/questions", nil, &resp)
+	return resp.Questions, err
+}
+
+func (c *Client) AnswerQuestion(ctx context.Context, sessionID, questionID string, answer any) error {
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/questions/"+url.PathEscape(questionID)+"/answer", map[string]any{
+		"answer": answer,
+	}, nil)
+}
+
+func (c *Client) ListJobs(ctx context.Context, sessionID string) ([]JobRecord, error) {
+	var resp struct {
+		Jobs []JobRecord `json:"jobs"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/sessions/"+url.PathEscape(sessionID)+"/jobs", nil, &resp)
+	return resp.Jobs, err
+}
+
+func (c *Client) KillJob(ctx context.Context, sessionID, jobID string) error {
+	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/jobs/"+url.PathEscape(jobID)+"/kill", nil, nil)
+}
+
 func (c *Client) StageRevert(ctx context.Context, sessionID string, targetSeq int) error {
 	return c.doJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/revert/stage", map[string]any{
 		"targetSeq": targetSeq,
@@ -198,6 +245,9 @@ func (c *Client) Subscribe(ctx context.Context, sessionID string, afterSeq int, 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
