@@ -120,10 +120,18 @@ export class JobManager {
     if (params.child.pid === undefined) {
       return { ok: false, error: { code: 'SPAWN_FAILED', message: 'background process has no pid' } };
     }
+    if (
+      !Number.isInteger(params.pgid) ||
+      params.pgid <= 1 ||
+      params.pgid === process.pid ||
+      params.pgid === process.ppid
+    ) {
+      return { ok: false, error: { code: 'INVALID_PGID', message: `refusing unsafe process group id: ${params.pgid}` } };
+    }
     const jobId = `job_${randomUUID()}`;
     const callId = params.callId ?? `call_${jobId}`;
     const startedAt = this.now();
-    const timeoutMs = Math.max(1, Math.floor(params.timeoutMs));
+    const timeoutMs = Number.isFinite(params.timeoutMs) ? Math.max(1, Math.floor(params.timeoutMs)) : 120_000;
     const chunks: Buffer[] = [];
     const job: ActiveJob = {
       jobId,
@@ -251,6 +259,7 @@ export class JobManager {
   }
 
   private signalGroup(pgid: number, signal: NodeJS.Signals): void {
+    if (!Number.isInteger(pgid) || pgid <= 1 || pgid === process.pid || pgid === process.ppid) return;
     try {
       process.kill(-pgid, signal);
     } catch {

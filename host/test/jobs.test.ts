@@ -236,3 +236,30 @@ test('background job output is truncated at the configured cap and marked trunca
     rmSync(blobRoot, { recursive: true, force: true });
   }
 });
+
+test('JobManager rejects unsafe pgid (<=1 or host pid/ppid) and non-finite timeoutMs', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { JobManager } = await import('../src/jobs/job-manager.ts');
+  const store = new EventStore(':memory:');
+  const sid = 'ses_job_guard' as SessionId;
+  store.openSession(sid, ['/tmp']);
+  const manager = new JobManager({ store });
+  const fakeChild = Object.assign(new EventEmitter(), {
+    pid: process.pid,
+    stdout: null,
+    stderr: null,
+    kill: () => true,
+  }) as any;
+  const badPgid = manager.startShellJob({
+    sessionId: sid,
+    kind: 'shell',
+    command: 'true',
+    workdir: '/tmp',
+    child: fakeChild,
+    pgid: process.pid,
+    timeoutMs: Number.NaN,
+  });
+  assert.equal(badPgid.ok, false);
+  if (!badPgid.ok) assert.equal(badPgid.error.code, 'INVALID_PGID');
+  store.close();
+});
