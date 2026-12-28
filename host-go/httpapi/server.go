@@ -1169,6 +1169,12 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			after = n
 		}
 	}
+	// EventSource reconnects carry Last-Event-ID; prefer it over the original query cursor.
+	if raw := strings.TrimSpace(r.Header.Get("Last-Event-ID")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= -1 {
+			after = n
+		}
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", "streaming unsupported")
@@ -1180,6 +1186,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	liveCh := make(chan eventstore.Event, 256)
+	overflowed := make(chan struct{}, 1)
 	unsub := s.store.OnEvent(func(evSID string, ev eventstore.Event) {
 		if evSID != sid {
 			return
@@ -1187,7 +1194,12 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case liveCh <- ev:
 		default:
-			// Drop under extreme backpressure to avoid blocking the SQLite writer.
+			// Never block the SQLite writer; signal the stream to end so the client can
+			// reconnect from its last seen seq and replay without silent gaps.
+			select {
+			case overflowed <- struct{}{}:
+			default:
+			}
 		}
 	})
 	defer unsub()
@@ -1217,6 +1229,8 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-overflowed:
 			return
 		case ev := <-liveCh:
 			if ev.Seq > lastSeq {

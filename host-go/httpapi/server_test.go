@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -453,4 +454,82 @@ func TestServerRejectsMalformedJSONBodies(t *testing.T) {
 			t.Fatalf("POST %s body=%q: expected 400 INVALID_BODY, got %d %s", tc.path, tc.body, w.Code, w.Body.String())
 		}
 	}
+}
+
+func TestServerSSELastEventIDAndBackpressureDisconnect(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_sse2"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := store.Append("ses_sse2", []eventstore.EventInput{{Type: "turn/start", Data: map[string]any{"turn": i + 1}}}); err != nil {
+			t.Fatalf("append %d: %v", i, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/sessions/ses_sse2/stream?after=-1", nil).WithContext(ctx)
+	req.Header.Set("Last-Event-ID", "1")
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	body := w.Body.String()
+	if w.Code != http.StatusOK || strings.Contains(body, `"seq":0`) || strings.Contains(body, `"seq":1`) || !strings.Contains(body, `"seq":2`) {
+		t.Fatalf("Last-Event-ID should resume after seq 1: code=%d body=%s", w.Code, body)
+	}
+
+	// Slow writer triggers overflow handling: stream must terminate instead of silently dropping events.
+	blocking := &blockingResponseWriter{header: http.Header{}, release: make(chan struct{}), first: make(chan struct{})}
+	if _, err := store.OpenSession("ses_slow", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("open slow session: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.ServeHTTP(blocking, httptest.NewRequest(http.MethodGet, "/sessions/ses_slow/stream?after=-1", nil))
+	}()
+	// First live event blocks inside Write while we flood the buffer.
+	go func() {
+		_, _ = store.Append("ses_slow", []eventstore.EventInput{{Type: "turn/start", Data: map[string]any{"turn": 1}}})
+	}()
+	select {
+	case <-blocking.first:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream did not write first event")
+	}
+	for i := 0; i < 400; i++ {
+		if _, err := store.Append("ses_slow", []eventstore.EventInput{{Type: "turn/start", Data: map[string]any{"turn": i + 2}}}); err != nil {
+			t.Fatalf("flood append: %v", err)
+		}
+	}
+	close(blocking.release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream did not terminate after live channel overflow")
+	}
+}
+
+type blockingResponseWriter struct {
+	header  http.Header
+	first   chan struct{}
+	release chan struct{}
+	once    sync.Once
+	writes  int
+}
+
+func (b *blockingResponseWriter) Header() http.Header { return b.header }
+func (b *blockingResponseWriter) WriteHeader(int)     {}
+func (b *blockingResponseWriter) Flush()              {}
+func (b *blockingResponseWriter) Write(p []byte) (int, error) {
+	b.writes++
+	b.once.Do(func() { close(b.first) })
+	<-b.release
+	return len(p), nil
 }
