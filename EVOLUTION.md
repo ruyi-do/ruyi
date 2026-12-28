@@ -10,7 +10,7 @@
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
   4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 50 host-go (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 51 host-go (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -23,7 +23,6 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-112] [L2]` `host-go/httpapi/server.go`, `clients/tui`, `clients/web-ide` | fork contract mismatch (`childSessionId` vs `sessionId`, response shape, mode reset to real) | align request/response + mode inheritance; Go/TS tests | 高
 - `[EV-113] [L2]` `host-go/httpapi/server.go`, `clients/tui/client.go` | TUI `/compact` sends `action` not `control`; interrupt field mismatch; invalid mode.set silently ignored | align payloads, validate values; tests | 高
 - `[EV-114] [L2]` `clients/tui/model.go`, `host-go/httpapi/server.go` | `/metrics` response shape mismatches TUI status bar (all zeros) | align metrics contract (turns/steps/tokens/cache/cost) + tests | 中
 - `[EV-115] [L2]` `host-go/ehabi/tools.go` | shell.exec panics on empty roots; invalid workdir silently falls back to root; pipe errors ignored | explicit errors, pipe error checks; tests | 高
@@ -44,6 +43,7 @@
 - `[EV-130] [L6]` `host-go/ehabi`, `kernel` | `/model <provider/model>` route policy not honored end-to-end | decide route contract (host fold + kernel model selection) or return clear unsupported error; tests | 高
 
 ## Done
+- `[EV-112]` `host-go/httpapi/server.go`, `eventstore/store.go`, tests | httpapi+store race tests PASS | round-12
 - `[EV-111]` `host-go/ehabi/server.go`, `server_test.go` | ehabi race tests PASS | round-11
 - `[EV-110]` `host-go/ehabi/brokers.go`, `server_test.go` | ehabi race tests PASS | round-10
 - `[EV-109]` `host-go/httpapi/server.go`, `server_test.go` | httpapi race tests PASS | round-9

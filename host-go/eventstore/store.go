@@ -355,6 +355,18 @@ func (s *Store) ArchiveSession(sessionID string, archived bool) error {
 	return nil
 }
 
+// SetSessionParent records the parent session id for forked sessions.
+func (s *Store) SetSessionParent(sessionID, parentID string) error {
+	res, err := s.db.Exec(`UPDATE session SET parent_id = ?, updated_at = ? WHERE id = ?`, parentID, time.Now().UnixMilli(), sessionID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrSessionNotFound
+	}
+	return nil
+}
+
 // DeleteSession removes a session and all related rows atomically, restoring the append-only trigger.
 func (s *Store) DeleteSession(sessionID string) error {
 	tx, err := s.db.Begin()

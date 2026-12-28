@@ -533,3 +533,62 @@ func (b *blockingResponseWriter) Write(p []byte) (int, error) {
 	<-b.release
 	return len(p), nil
 }
+
+func TestServerForkContractAndModeInheritance(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_parent","mode":"dry-run"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed parent failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := store.Append("ses_parent", []eventstore.EventInput{
+		{Type: "turn/start", Data: map[string]any{"turn": 1}},
+		{Type: "turn/end", Data: map[string]any{"turn": 1, "reason": "completed"}},
+		{Type: "turn/start", Data: map[string]any{"turn": 2}},
+	}); err != nil {
+		t.Fatalf("append parent events: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/sessions/ses_parent/fork", strings.NewReader(`{"childSessionId":"ses_child","upToSeq":1}`))
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("fork failed: %d %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode fork response: %v", err)
+	}
+	if resp["childId"] != "ses_child" || resp["parentId"] != "ses_parent" || resp["parentSessionId"] != "ses_parent" ||
+		resp["mode"] != "dry-run" || resp["copiedEvents"].(float64) != 2 || resp["endSeedSeq"].(float64) != 2 {
+		t.Fatalf("unexpected fork response: %+v", resp)
+	}
+	evs, err := store.ReadAfter("ses_child", -1)
+	if err != nil || len(evs) != 3 || evs[0].Type != "turn/start" || evs[1].Type != "turn/end" || evs[2].Type != "session/end-seed" {
+		t.Fatalf("unexpected child events: %+v err=%v", evs, err)
+	}
+	child, ok, err := store.GetSession("ses_child")
+	if err != nil || !ok || child.ParentID == nil || *child.ParentID != "ses_parent" {
+		t.Fatalf("expected child parent_id recorded, got %+v ok=%v err=%v", child, ok, err)
+	}
+	if got := store.SessionMode("ses_child"); got != "dry-run" {
+		t.Fatalf("expected inherited dry-run mode, got %q", got)
+	}
+
+	// Conflicting ids or invalid upToSeq are rejected.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_parent/fork", strings.NewReader(`{"sessionId":"a","childSessionId":"b"}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for conflicting ids, got %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_parent/fork", strings.NewReader(`{"upToSeq":-2}`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid upToSeq, got %d %s", w.Code, w.Body.String())
+	}
+}

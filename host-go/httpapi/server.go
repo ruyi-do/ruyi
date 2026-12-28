@@ -413,13 +413,38 @@ func (s *Server) handleForkSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		SessionID string `json:"sessionId"`
-		UpToSeq   *int   `json:"upToSeq"`
+		SessionID      string `json:"sessionId"`
+		ChildSessionID string `json:"childSessionId"`
+		UpToSeq        *int   `json:"upToSeq"`
 	}
 	if !decodeJSONBody(w, r, 1<<20, &body, true) {
 		return
 	}
-	child, err := s.store.OpenSession(body.SessionID, src.WorkspaceRoots, "real")
+	childID := body.SessionID
+	if childID == "" {
+		childID = body.ChildSessionID
+	} else if body.ChildSessionID != "" && body.ChildSessionID != childID {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "sessionId and childSessionId must match when both are provided")
+		return
+	}
+	if body.UpToSeq != nil && *body.UpToSeq < -1 {
+		writeError(w, http.StatusBadRequest, "INVALID_UP_TO_SEQ", "upToSeq must be >= -1")
+		return
+	}
+	events, err := s.store.ReadAfter(src.SessionID, -1)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	copied := make([]eventstore.EventInput, 0, len(events)+1)
+	for _, ev := range events {
+		if body.UpToSeq != nil && ev.Seq > *body.UpToSeq {
+			break
+		}
+		copied = append(copied, eventstore.EventInput{Type: ev.Type, Data: json.RawMessage(ev.Data), Time: ev.Time})
+	}
+	mode := s.store.SessionMode(src.SessionID)
+	child, err := s.store.OpenSession(childID, src.WorkspaceRoots, mode)
 	if err != nil {
 		if errors.Is(err, eventstore.ErrSessionExists) {
 			writeError(w, http.StatusConflict, "SESSION_EXISTS", err.Error())
@@ -428,25 +453,34 @@ func (s *Server) handleForkSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	events, err := s.store.ReadAfter(src.SessionID, -1)
-	if err != nil {
+	cleanup := func() {
+		_ = s.store.DeleteSession(child.SessionID)
+	}
+	if err := s.store.SetSessionParent(child.SessionID, src.SessionID); err != nil {
+		cleanup()
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	copied := make([]eventstore.EventInput, 0, len(events))
-	for _, ev := range events {
-		if body.UpToSeq != nil && ev.Seq > *body.UpToSeq {
-			break
-		}
-		copied = append(copied, eventstore.EventInput{Type: ev.Type, Data: json.RawMessage(ev.Data), Time: ev.Time})
+	parent := src.SessionID
+	child.ParentID = &parent
+	if _, err := s.store.Append(child.SessionID, append(copied, eventstore.EventInput{
+		Type: "session/end-seed",
+		Data: map[string]any{"inherited": true},
+	})); err != nil {
+		cleanup()
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
 	}
-	if len(copied) > 0 {
-		if _, err := s.store.Append(child.SessionID, copied); err != nil {
-			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
-			return
-		}
-	}
-	writeJSON(w, http.StatusCreated, map[string]any{"session": child, "copiedEvents": len(copied), "parentId": src.SessionID})
+	endSeedSeq := len(copied)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"session":         child,
+		"childId":         child.SessionID,
+		"parentId":        src.SessionID,
+		"parentSessionId": src.SessionID,
+		"mode":            mode,
+		"copiedEvents":    len(copied),
+		"endSeedSeq":      endSeedSeq,
+	})
 }
 
 func (s *Server) handleInterruptSession(w http.ResponseWriter, r *http.Request) {
