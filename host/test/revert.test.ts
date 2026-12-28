@@ -261,3 +261,25 @@ test('revert validates targets, snapshots, and explicit path restrictions', asyn
     await h.close();
   }
 });
+
+test('TS revert projection matches kernel/revert.blood conversation event set and open interval', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { isConversationEventType, isHiddenByRevert } = await import('../../protocol/src/revert.ts');
+
+  const bloodSrc = readFileSync(join(import.meta.dirname, '../../kernel/revert.blood'), 'utf8');
+  const convFn = bloodSrc.slice(bloodSrc.indexOf('pub fn is_conversation_event_type'), bloodSrc.indexOf('pub fn is_visible_after_revert'));
+  const bloodTypes = [...convFn.matchAll(/event_type == "([^"]+)"/g)].map((m) => m[1]!);
+  assert.equal(bloodTypes.length, 14);
+  for (const eventType of bloodTypes) {
+    assert.equal(isConversationEventType(eventType), true, `TS missing conversation event type ${eventType}`);
+  }
+  assert.equal(isConversationEventType('snapshot/created'), false);
+  assert.equal(isConversationEventType('policy/set'), false);
+
+  const ranges = [{ targetSeq: 5, committedSeq: 10 }];
+  assert.equal(isHiddenByRevert(5, ranges), false);
+  assert.equal(isHiddenByRevert(6, ranges), true);
+  assert.equal(isHiddenByRevert(9, ranges), true);
+  assert.equal(isHiddenByRevert(10, ranges), false);
+});

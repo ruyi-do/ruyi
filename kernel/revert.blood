@@ -1,0 +1,68 @@
+namespace ruyi_kernel
+
+// Revert projection semantics (§5.7).
+// Mirrors protocol/src/revert.ts: the event log is append-only; only
+// `revert/committed` hides conversation events with target_seq < seq < committed_seq.
+
+@derive(Copy, Eq, Show)
+pub struct RevertRange {
+    pub target_seq: u64,
+    pub committed_seq: u64,
+}
+
+@derive(Eq, Show)
+pub struct RevertEvent {
+    pub seq: u64,
+    pub event_type: str,
+    pub target_seq: u64,
+}
+
+/// Pure interval membership check matching protocol/src/revert.ts.
+pub fn is_hidden_by_revert(seq: u64, ranges: Vec<RevertRange>) -> bool {
+    for r in ranges {
+        if seq > r.target_seq && seq < r.committed_seq {
+            return true;
+        }
+    }
+    false
+}
+
+/// Conversation event types hidden inside committed revert ranges.
+pub fn is_conversation_event_type(event_type: str) -> bool {
+    event_type == "turn/start"
+        || event_type == "turn/end"
+        || event_type == "step/start"
+        || event_type == "step/end"
+        || event_type == "system/message"
+        || event_type == "user/message"
+        || event_type == "assistant/message"
+        || event_type == "assistant/attempt"
+        || event_type == "tool/call"
+        || event_type == "tool/result"
+        || event_type == "compaction/summary"
+        || event_type == "request/header"
+        || event_type == "request/context"
+        || event_type == "request/dispatch"
+}
+
+/// Whether an event remains visible in the projected conversation view.
+pub fn is_visible_after_revert(seq: u64, event_type: str, ranges: Vec<RevertRange>) -> bool {
+    if !is_conversation_event_type(event_type) {
+        return true;
+    }
+    !is_hidden_by_revert(seq, ranges)
+}
+
+/// Fold committed revert ranges from an ordered sequence of revert events.
+pub fn fold_revert_ranges(events: Vec<RevertEvent>) -> Vec<RevertRange> {
+    let ranges = Vec.new<RevertRange>()
+    for ev in events {
+        if ev.event_type == "revert/committed" {
+            ranges.push(RevertRange {
+                target_seq: ev.target_seq,
+                committed_seq: ev.seq,
+            })
+        }
+    }
+    ranges
+}

@@ -8,7 +8,7 @@
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 149 host + 7 invariant + 10 Go TUI + 32 Blood tests passing, 10/10 kernel integration suites (incl. 8/8 T8/T16/steer/question/patch/MCP/LSP scenarios) passing, 24/24 eval oracles passing.
+- Health: 0 typecheck errors, 21 protocol + 150 host + 7 invariant + 10 Go TUI + 35 Blood tests passing, 10/10 kernel integration suites (incl. 8/8 T8/T16/steer/question/patch/MCP/LSP scenarios) passing, 24/24 eval oracles passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.

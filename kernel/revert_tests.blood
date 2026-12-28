@@ -1,0 +1,52 @@
+namespace ruyi_kernel
+
+test "is_hidden_by_revert strictly checks open interval (target_seq, committed_seq)" {
+    let ranges = Vec.new<RevertRange>()
+    ranges.push(RevertRange { target_seq: 5, committed_seq: 10 })
+
+    assert !is_hidden_by_revert(4, ranges)
+    assert !is_hidden_by_revert(5, ranges)
+    assert is_hidden_by_revert(6, ranges)
+    assert is_hidden_by_revert(9, ranges)
+    assert !is_hidden_by_revert(10, ranges)
+    assert !is_hidden_by_revert(11, ranges)
+}
+
+test "fold_revert_ranges only commits revert/committed and preserves non-conversation events" {
+    let evs = Vec.new<RevertEvent>()
+    evs.push(RevertEvent { seq: 4, event_type: "revert/staged".clone(), target_seq: 2 })
+    evs.push(RevertEvent { seq: 6, event_type: "revert/cancelled".clone(), target_seq: 2 })
+    evs.push(RevertEvent { seq: 9, event_type: "revert/staged".clone(), target_seq: 3 })
+    evs.push(RevertEvent { seq: 12, event_type: "revert/committed".clone(), target_seq: 3 })
+
+    let ranges = fold_revert_ranges(evs)
+    assert ranges.len() == 1
+    assert !is_visible_after_revert(5, "assistant/message", ranges)
+    assert !is_visible_after_revert(8, "tool/result", ranges)
+    // Non-conversation events stay visible inside the range.
+    assert is_visible_after_revert(5, "snapshot/created", ranges)
+    assert is_visible_after_revert(5, "approval/decided", ranges)
+    // Boundaries and post-commit events stay visible.
+    assert is_visible_after_revert(3, "user/message", ranges)
+    assert is_visible_after_revert(12, "user/message", ranges)
+    assert is_visible_after_revert(13, "assistant/message", ranges)
+}
+
+test "is_conversation_event_type matches protocol/src/revert.ts catalog" {
+    assert is_conversation_event_type("turn/start")
+    assert is_conversation_event_type("turn/end")
+    assert is_conversation_event_type("step/start")
+    assert is_conversation_event_type("step/end")
+    assert is_conversation_event_type("system/message")
+    assert is_conversation_event_type("user/message")
+    assert is_conversation_event_type("assistant/message")
+    assert is_conversation_event_type("assistant/attempt")
+    assert is_conversation_event_type("tool/call")
+    assert is_conversation_event_type("tool/result")
+    assert is_conversation_event_type("compaction/summary")
+    assert is_conversation_event_type("request/header")
+    assert is_conversation_event_type("request/context")
+    assert is_conversation_event_type("request/dispatch")
+    assert !is_conversation_event_type("snapshot/created")
+    assert !is_conversation_event_type("policy/set")
+}
