@@ -19,7 +19,7 @@ import (
 	"ruyi.local/host/provider"
 )
 
-const HostVersion = "0.1.1"
+const HostVersion = "0.2.0"
 
 type Options struct {
 	ClientToken  string

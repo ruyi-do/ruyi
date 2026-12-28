@@ -19,7 +19,7 @@
 | **TS 参考宿主** | [`host/`](./host) | Node.js `24+` / TypeScript + `node:sqlite` | 12,566 行 | **Frozen Reference Oracle** · `pnpm test`（152 项） |
 | **共享契约层** | [`protocol/`](./protocol) | TypeScript（零运行时依赖） | 1,144 行 | RFC 8785 黄金向量 · `pnpm test`（21 项） |
 | **统一 CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, 纯 stdlib) | 2,444 行 | **主二进制 `ruyi` / `ruyi-tui`** · 15 项测试 |
-| **npm TS CLI** | [`clients/cli/`](./clients/cli) | Node.js `24+` / TypeScript | 1,365 行 | `@ruyido/ruyi@0.1.1`（过渡期保留） |
+| **npm TS CLI** | [`clients/cli/`](./clients/cli) | Node.js `24+` / TypeScript | 1,365 行 | `@ruyido/ruyi@0.2.0`（过渡期保留） |
 | **Web / IDE 客户端** | [`clients/web-ide/`](./clients/web-ide) | TypeScript / HTML | 540 行 | 纯 HTTP + SSE 客户端 |
 | **架构守护与不变量** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` | — | `invariants`（7 项）+ `architecture`（6 项） |
 | **CI / 瘦身发行包** | [`.github/workflows/`](./.github/workflows) | GitHub Actions (Node 24) | — | 5/5 Linux CI 绿灯 · 发行包仅含 `bin/*` + `protocol/` + `web-ide/` |
@@ -35,7 +35,7 @@ flowchart TB
     subgraph L1["L1 · 接入与交互层 (Stateless Clients)"]
         direction LR
         C1["ruyi / ruyi-tui (主)\nGo 1.24 stdlib · MVU"]
-        C2["@ruyido/ruyi CLI (过渡)\nNode 24 · npm 0.1.1"]
+        C2["@ruyido/ruyi CLI (过渡)\nNode 24 · npm 0.2.0"]
         C3["Web / IDE\nTS · HTML (HTTP+SSE)"]
     end
 
@@ -276,7 +276,7 @@ bash scripts/package-release.sh
 | `pnpm kernel:test` (Blood 0.0.25) | **40/40 通过** |
 | `clients/tui` (`go test` + `go vet`) | **15/15 通过** |
 | 远端 Linux CI（run `52321865635` @ `12155f0`） | **5/5 核心 Linux 任务全绿** |
-| npm 发布包 | `@ruyido/ruyi@0.1.1` |
+| npm 发布包 | `@ruyido/ruyi@0.2.0` |
 
 ---
 
