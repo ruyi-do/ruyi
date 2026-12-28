@@ -809,3 +809,72 @@ func (s *Store) ListReverts(sessionID string) ([]RevertRecord, error) {
 	}
 	return out, rows.Err()
 }
+
+type JobRecord struct {
+	JobID      string  `json:"jobId"`
+	SessionID  string  `json:"sessionId"`
+	CallID     string  `json:"callId,omitempty"`
+	Kind       string  `json:"kind"`
+	PGID       int     `json:"pgid"`
+	Status     string  `json:"status"`
+	StartedAt  int64   `json:"startedAt"`
+	EndedAt    *int64  `json:"endedAt,omitempty"`
+	ExitCode   *int    `json:"exitCode,omitempty"`
+	OutputBlob *string `json:"outputBlob,omitempty"`
+}
+
+func (s *Store) InsertJob(rec JobRecord) error {
+	_, err := s.db.Exec(
+		`INSERT OR REPLACE INTO job (job_id, session_id, call_id, kind, pgid, status, started_at, ended_at, exit_code, output_blob)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rec.JobID, rec.SessionID, rec.CallID, rec.Kind, rec.PGID, rec.Status, rec.StartedAt, rec.EndedAt, rec.ExitCode, rec.OutputBlob,
+	)
+	return err
+}
+
+func (s *Store) FinishJob(sessionID, jobID, status string, endedAt int64, exitCode *int, outputBlob string) error {
+	var blob any
+	if outputBlob != "" {
+		blob = outputBlob
+	}
+	_, err := s.db.Exec(
+		`UPDATE job SET status = ?, ended_at = ?, exit_code = ?, output_blob = ? WHERE session_id = ? AND job_id = ?`,
+		status, endedAt, exitCode, blob, sessionID, jobID,
+	)
+	return err
+}
+
+func (s *Store) ListJobs(sessionID string) ([]JobRecord, error) {
+	rows, err := s.db.Query(
+		`SELECT job_id, session_id, call_id, kind, pgid, status, started_at, ended_at, exit_code, output_blob FROM job WHERE session_id = ? ORDER BY started_at ASC, job_id ASC`,
+		sessionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []JobRecord{}
+	for rows.Next() {
+		var r JobRecord
+		var ended sql.NullInt64
+		var exitCode sql.NullInt64
+		var output sql.NullString
+		if err := rows.Scan(&r.JobID, &r.SessionID, &r.CallID, &r.Kind, &r.PGID, &r.Status, &r.StartedAt, &ended, &exitCode, &output); err != nil {
+			return nil, err
+		}
+		if ended.Valid {
+			v := ended.Int64
+			r.EndedAt = &v
+		}
+		if exitCode.Valid {
+			v := int(exitCode.Int64)
+			r.ExitCode = &v
+		}
+		if output.Valid {
+			v := output.String
+			r.OutputBlob = &v
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

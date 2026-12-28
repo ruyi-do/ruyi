@@ -707,3 +707,43 @@ func TestServerSessionMetricsNestedContract(t *testing.T) {
 		t.Fatalf("expected cost %.8f, got %.8f", wantCost, body.Cost.TotalUSD)
 	}
 }
+
+func TestServerJobLifecyclePersistedToLogAndTable(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.OpenSession("ses_jlog", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+	jm := jobs.NewManager()
+	_ = New(Options{Store: store, Jobs: jm, DefaultRoots: []string{"/tmp"}})
+	j, err := jm.Register("job_log_1", "ses_jlog", "shell", 990300, nil)
+	if err != nil {
+		t.Fatalf("Register failed: %v", err)
+	}
+	j.SetCallID("call_1")
+	mgrStatus, ok := jm.Get("ses_jlog", "job_log_1")
+	if !ok || mgrStatus.Status != "running" {
+		t.Fatalf("unexpected job summary: %+v ok=%v", mgrStatus, ok)
+	}
+	evs, err := store.ReadAfter("ses_jlog", -1)
+	if err != nil || len(evs) == 0 || evs[0].Type != "job/started" || !strings.Contains(string(evs[0].Data), "job_log_1") {
+		t.Fatalf("expected job/started event, got %+v err=%v", evs, err)
+	}
+	rows, err := store.ListJobs("ses_jlog")
+	if err != nil || len(rows) != 1 || rows[0].JobID != "job_log_1" || rows[0].Status != "running" {
+		t.Fatalf("expected running job row, got %+v err=%v", rows, err)
+	}
+	jm.MarkDone("job_log_1", 0)
+	rows, _ = store.ListJobs("ses_jlog")
+	if len(rows) != 1 || rows[0].Status != "exited" || rows[0].ExitCode == nil || *rows[0].ExitCode != 0 || rows[0].EndedAt == nil {
+		t.Fatalf("expected exited job row, got %+v", rows)
+	}
+	evs, _ = store.ReadAfter("ses_jlog", -1)
+	last := evs[len(evs)-1]
+	if last.Type != "job/exited" || !strings.Contains(string(last.Data), `"exitCode":0`) {
+		t.Fatalf("expected job/exited event, got %+v", last)
+	}
+}

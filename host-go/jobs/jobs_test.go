@@ -211,3 +211,33 @@ func TestListOrderingDeterministic(t *testing.T) {
 		t.Fatalf("List not deterministically ordered: %+v", list)
 	}
 }
+
+func TestJobLifecycleHook(t *testing.T) {
+	mgr := NewManager()
+	var events []LifecycleEvent
+	var statuses []string
+	mgr.SetHook(func(evt LifecycleEvent, sum JobSummary) {
+		events = append(events, evt)
+		statuses = append(statuses, sum.Status)
+	})
+	if _, err := mgr.Register("h1", "s_h", "shell", 990200, nil); err != nil {
+		t.Fatalf("Register h1: %v", err)
+	}
+	mgr.MarkDone("h1", 0)
+	if _, err := mgr.Register("h2", "s_h", "pty", 990201, nil); err != nil {
+		t.Fatalf("Register h2: %v", err)
+	}
+	mgr.Kill("h2")
+	want := []LifecycleEvent{LifecycleStarted, LifecycleExited, LifecycleStarted, LifecycleKilled}
+	if len(events) != len(want) {
+		t.Fatalf("expected %v, got %v", want, events)
+	}
+	for i := range want {
+		if events[i] != want[i] {
+			t.Fatalf("event %d: want %s got %s", i, want[i], events[i])
+		}
+	}
+	if statuses[1] != "exited" || statuses[3] != "killed" {
+		t.Fatalf("unexpected hook statuses: %v", statuses)
+	}
+}

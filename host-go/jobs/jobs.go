@@ -20,6 +20,18 @@ const (
 	MaxInputBytes     = 64 * 1024
 )
 
+// LifecycleEvent identifies background job transitions delivered to an optional hook.
+type LifecycleEvent string
+
+const (
+	LifecycleStarted LifecycleEvent = "started"
+	LifecycleExited  LifecycleEvent = "exited"
+	LifecycleKilled  LifecycleEvent = "killed"
+)
+
+// Hook observes job lifecycle transitions; it must not call back into blocking job methods.
+type Hook func(event LifecycleEvent, summary JobSummary)
+
 var (
 	ErrJobLimit      = errors.New("JOB_LIMIT")
 	ErrJobNotRunning = errors.New("JOB_NOT_RUNNING")
@@ -105,6 +117,7 @@ type Manager struct {
 	maxRetainedExited int
 	active            map[string]*ActiveJob
 	exitedOrder       map[string][]string
+	hook              Hook
 }
 
 func NewManager() *Manager {
@@ -114,6 +127,21 @@ func NewManager() *Manager {
 		maxRetainedExited: MaxRetainedExited,
 		active:            map[string]*ActiveJob{},
 		exitedOrder:       map[string][]string{},
+	}
+}
+
+func (m *Manager) SetHook(h Hook) {
+	m.mu.Lock()
+	m.hook = h
+	m.mu.Unlock()
+}
+
+func (m *Manager) emit(event LifecycleEvent, summary JobSummary) {
+	m.mu.Lock()
+	h := m.hook
+	m.mu.Unlock()
+	if h != nil {
+		h(event, summary)
 	}
 }
 
@@ -134,7 +162,6 @@ func (m *Manager) Register(id, sessionID, kind string, pgid int, stdin io.WriteC
 		return nil, fmt.Errorf("%w: %d", ErrInvalidPGID, pgid)
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	count := 0
 	for _, j := range m.active {
 		if j.SessionID == sessionID && !j.closed {
@@ -142,6 +169,7 @@ func (m *Manager) Register(id, sessionID, kind string, pgid int, stdin io.WriteC
 		}
 	}
 	if count >= m.maxJobs {
+		m.mu.Unlock()
 		return nil, fmt.Errorf("%w: session already has %d active jobs", ErrJobLimit, m.maxJobs)
 	}
 	job := &ActiveJob{
@@ -153,6 +181,9 @@ func (m *Manager) Register(id, sessionID, kind string, pgid int, stdin io.WriteC
 		stdin:     stdin,
 	}
 	m.active[id] = job
+	summary := job.summaryLocked()
+	m.mu.Unlock()
+	m.emit(LifecycleStarted, summary)
 	return job, nil
 }
 
@@ -294,12 +325,19 @@ func (m *Manager) Kill(jobID string) bool {
 		})
 	}
 	sid := j.SessionID
+	var killedSummary JobSummary
+	if newlyClosed {
+		killedSummary = j.summaryLocked()
+	}
 	j.mu.Unlock()
 	if newlyClosed {
 		m.retainExitedLocked(sid, jobID)
 	}
 	m.mu.Unlock()
 	executil.KillGroup(pgid, syscall.SIGTERM)
+	if newlyClosed {
+		m.emit(LifecycleKilled, killedSummary)
+	}
 	return true
 }
 
@@ -311,6 +349,7 @@ func (m *Manager) markFinished(jobID string, exitCode int, status string) {
 		return
 	}
 	var newlyClosed bool
+	var exitSummary JobSummary
 	j.mu.Lock()
 	if !j.closed {
 		now := time.Now().UnixMilli()
@@ -328,6 +367,7 @@ func (m *Manager) markFinished(jobID string, exitCode int, status string) {
 			j.killTimer = nil
 		}
 		newlyClosed = true
+		exitSummary = j.summaryLocked()
 	}
 	j.mu.Unlock()
 
@@ -335,6 +375,9 @@ func (m *Manager) markFinished(jobID string, exitCode int, status string) {
 		m.retainExitedLocked(j.SessionID, jobID)
 	}
 	m.mu.Unlock()
+	if newlyClosed {
+		m.emit(LifecycleExited, exitSummary)
+	}
 }
 
 func (m *Manager) MarkDone(jobID string, exitCode int) {
@@ -384,6 +427,7 @@ func (m *Manager) Get(sessionID, jobID string) (JobSummary, bool) {
 func (m *Manager) KillSession(sessionID string) {
 	m.mu.Lock()
 	pgids := []int{}
+	var killed []JobSummary
 	for id, j := range m.active {
 		if j.SessionID != sessionID {
 			continue
@@ -398,15 +442,22 @@ func (m *Manager) KillSession(sessionID string) {
 			_ = j.stdin.Close()
 			j.stdin = nil
 		}
+		wasClosed := j.closed
 		j.closed = true
 		j.status = "killed"
-		pgids = append(pgids, j.PGID)
+		if !wasClosed {
+			killed = append(killed, j.summaryLocked())
+			pgids = append(pgids, j.PGID)
+		}
 		j.mu.Unlock()
 	}
 	delete(m.exitedOrder, sessionID)
 	m.mu.Unlock()
 	for _, pgid := range pgids {
 		executil.KillGroup(pgid, syscall.SIGTERM)
+	}
+	for _, sum := range killed {
+		m.emit(LifecycleKilled, sum)
 	}
 	if len(pgids) > 0 {
 		grace := killGrace

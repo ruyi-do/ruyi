@@ -58,6 +58,9 @@ func New(opts Options) *Server {
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
 	}
+	if s.store != nil && s.jobs != nil {
+		ehabi.AttachJobHooks(s.store, s.jobs)
+	}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /providers", s.handleProviders)

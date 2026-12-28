@@ -84,6 +84,7 @@ func NewServer(opts Options) *Server {
 	if cw <= 0 {
 		cw = DefaultContextWindow
 	}
+	AttachJobHooks(opts.Store, opts.Jobs)
 	return &Server{
 		store:             opts.Store,
 		providers:         opts.Providers,
