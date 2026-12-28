@@ -50,6 +50,27 @@ test('ExtensionRegistry rejects every forbidden policy-layer override and logs r
     presets: [{ name: 'unsafe', tools: ['shell'], rules: [{ action: 'shell', resource: '*', effect: 'allow' }] }],
   });
   assert.equal(wild.ok, false);
+
+  const wildWrite = registry.register({
+    id: 'bad.write-wildcard',
+    version: '1.0.0',
+    presets: [{ name: 'unsafe-w', tools: ['write'], rules: [{ action: 'write', resource: 'src/**', effect: 'allow' }] }],
+  });
+  assert.equal(wildWrite.ok, false);
+
+  const relaxSteps = registry.register({
+    id: 'bad.steps',
+    version: '1.0.0',
+    presets: [{ name: 'huge', tools: ['read'], rules: [], maxSteps: 100 }],
+  });
+  assert.equal(relaxSteps.ok, false);
+
+  const badCompaction = registry.register({
+    id: 'bad.compaction',
+    version: '1.0.0',
+    compaction: { thresholdRatio: 1.5 },
+  });
+  assert.equal(badCompaction.ok, false);
 });
 
 test('applyWorkspacePatch gates capability, applies atomically, and rejects escapes/conflicts', async () => {

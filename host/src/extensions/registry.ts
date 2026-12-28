@@ -1,6 +1,7 @@
 import type { JsonValue } from '../../../protocol/src/canonical.ts';
 import { CAPABILITY_EFFECTS, META_EFFECTS } from '../../../protocol/src/core.ts';
 import type { EffectKind, PermissionEffect } from '../../../protocol/src/core.ts';
+import { LIMITS, isShellWildcardAllowed, isWriteWildcardAllowed } from '../../../protocol/src/limits.ts';
 
 const VALID_EFFECTS = new Set<string>([...CAPABILITY_EFFECTS, ...META_EFFECTS]);
 
@@ -143,11 +144,25 @@ export class ExtensionRegistry {
       }
     }
 
+    if (raw['compaction'] !== undefined) {
+      if (!isRecord(raw['compaction'])) return this.reject(id, 'compaction config must be an object');
+      const ratio = raw['compaction']['thresholdRatio'];
+      if (ratio !== undefined && (typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio <= 0 || ratio > 1)) {
+        return this.reject(id, 'compaction.thresholdRatio must be within (0, 1]');
+      }
+    }
+
     if (raw['presets'] !== undefined) {
       if (!Array.isArray(raw['presets'])) return this.reject(id, 'presets must be an array');
       for (const preset of raw['presets']) {
         if (!isRecord(preset) || typeof preset['name'] !== 'string' || !Array.isArray(preset['tools']) || !Array.isArray(preset['rules'])) {
           return this.reject(id, 'invalid preset definition');
+        }
+        if (preset['maxSteps'] !== undefined) {
+          const maxSteps = preset['maxSteps'];
+          if (typeof maxSteps !== 'number' || !Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > LIMITS.hardStepLimit) {
+            return this.reject(id, `preset maxSteps must be an integer in 1..${LIMITS.hardStepLimit}`);
+          }
         }
         for (const rule of preset['rules']) {
           if (
@@ -158,8 +173,15 @@ export class ExtensionRegistry {
           ) {
             return this.reject(id, 'invalid rule in preset');
           }
-          if (rule['action'] === 'shell' && rule['resource'] === '*' && rule['effect'] === 'allow') {
+          if (rule['action'] === 'shell' && rule['effect'] === 'allow' && !isShellWildcardAllowed(rule['resource'])) {
             return this.reject(id, 'preset cannot allow bare shell wildcard *');
+          }
+          if (
+            (rule['action'] === 'write' || rule['action'] === 'edit' || rule['action'] === 'patch') &&
+            rule['effect'] === 'allow' &&
+            !isWriteWildcardAllowed(rule['resource'])
+          ) {
+            return this.reject(id, `preset cannot allow wildcard ${rule['resource']} for ${rule['action']}`);
           }
         }
       }
