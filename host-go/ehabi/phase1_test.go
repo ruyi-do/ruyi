@@ -455,3 +455,51 @@ func TestEhabiFsReadRejectsOversizedFiles(t *testing.T) {
 		t.Fatalf("expected small read success, got %+v", om)
 	}
 }
+
+func TestRecoverSessionConfinesFsWritePaths(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open: %v", err)
+	}
+	defer store.Close()
+	root := t.TempDir()
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "outside.txt")
+	if err := os.WriteFile(outsideFile, []byte("after"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	if _, err := store.OpenSession("ses_rec_confine", []string{root}, "real"); err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+	_, _ = store.Append("ses_rec_confine", []eventstore.EventInput{
+		{Type: "effect/intent", Data: map[string]any{
+			"effectId": "eff_outside", "kind": "FsWrite",
+			"recovery": map[string]any{"files": []map[string]string{
+				{"path": outsideFile, "beforeHash": workspace.SHA256Text("before"), "afterHash": workspace.SHA256Text("after")},
+			}},
+		}},
+	})
+	rep, err := RecoverSession(store, "ses_rec_confine")
+	if err != nil {
+		t.Fatalf("RecoverSession failed: %v", err)
+	}
+	if len(rep.Outcomes) != 1 || rep.Outcomes[0].Status != "unknown" || !strings.Contains(rep.Outcomes[0].Reason, "outside workspace") {
+		t.Fatalf("expected confined unknown outcome, got %+v", rep.Outcomes)
+	}
+	// Session with no workspace roots must not hash external paths either.
+	if _, err := store.OpenSession("ses_rec_noroots", nil, "real"); err != nil {
+		t.Fatalf("open no-root session: %v", err)
+	}
+	_, _ = store.Append("ses_rec_noroots", []eventstore.EventInput{
+		{Type: "effect/intent", Data: map[string]any{
+			"effectId": "eff_noroot", "kind": "FsWrite",
+			"recovery": map[string]any{"files": []map[string]string{
+				{"path": outsideFile, "beforeHash": "a", "afterHash": "b"},
+			}},
+		}},
+	})
+	rep2, err := RecoverSession(store, "ses_rec_noroots")
+	if err != nil || len(rep2.Outcomes) != 1 || rep2.Outcomes[0].Status != "unknown" || !strings.Contains(rep2.Outcomes[0].Reason, "no workspace roots") {
+		t.Fatalf("expected no-roots unknown outcome, got %+v err=%v", rep2.Outcomes, err)
+	}
+}

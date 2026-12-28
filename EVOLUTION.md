@@ -23,10 +23,10 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-135] [L2]` `host-go/ehabi/recovery.go` | FsWrite reconciliation hashes arbitrary paths from intent without workspace confinement | resolve via workspace confinement before hashing; tests | 高
 - `[EV-136] [L2]` `clients/web-ide/index.html` | Undo/Redo uses nonexistent `snapshot.seq` so stage/cancel revert always 400 | send `snapshotId` + targetSeq/0 and track staged revert; syntax/contract check | 中
 
 ## Done
+- `[EV-135]` `host-go/ehabi/{recovery.go,phase1_test.go}` | ehabi race tests PASS | round-4-of-5
 - `[EV-134]` `host-go/httpapi/{otel.go,server.go,server_test.go}` | httpapi race tests PASS | round-3-of-5
 - `[EV-133]` `host-go/ehabi/{server.go,server_test.go}` | ehabi race tests PASS | round-2-of-5
 - `[EV-132]` `host-go/ehabi/{tools.go,phase1_test.go}` | fs.read race tests PASS | round-1-of-5

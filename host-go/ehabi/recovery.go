@@ -12,6 +12,7 @@ import (
 
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/executil"
+	"ruyi.local/host/workspace"
 )
 
 type RecoveryOutcome struct {
@@ -41,7 +42,7 @@ func currentFileSHA256(path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func reconcileFsWrite(data map[string]any) (string, string) {
+func reconcileFsWrite(data map[string]any, roots []string) (string, string) {
 	rec, _ := data["recovery"].(map[string]any)
 	rawFiles, _ := rec["files"].([]any)
 	type fEntry struct{ path, beforeHash, afterHash string }
@@ -61,10 +62,17 @@ func reconcileFsWrite(data map[string]any) (string, string) {
 	if len(files) == 0 {
 		return "unknown", "FsWrite intent has no recovery.files hashes"
 	}
+	if len(roots) == 0 {
+		return "unknown", "FsWrite recovery has no workspace roots configured"
+	}
 	allAfter, allBefore := true, true
 	var conflicts []string
 	for _, f := range files {
-		cur := currentFileSHA256(f.path)
+		resolved, rErr := workspace.ResolvePath(roots, f.path, false)
+		if rErr != nil {
+			return "unknown", "FsWrite recovery path outside workspace: " + f.path
+		}
+		cur := currentFileSHA256(resolved)
 		if cur != f.afterHash {
 			allAfter = false
 		}
@@ -87,14 +95,14 @@ func reconcileFsWrite(data map[string]any) (string, string) {
 	return "unknown", "FsWrite content matches neither hash on some files"
 }
 
-func reconcileEffect(data map[string]any, snapshotIDs map[string]bool) (string, string) {
+func reconcileEffect(data map[string]any, snapshotIDs map[string]bool, roots []string) (string, string) {
 	kind, _ := data["kind"].(string)
 	if kind == "" {
 		kind = "unknown"
 	}
 	switch kind {
 	case "FsWrite":
-		return reconcileFsWrite(data)
+		return reconcileFsWrite(data, roots)
 	case "AskPermission", "AskUser":
 		return "cancelled", ""
 	case "Snapshot":
@@ -144,6 +152,12 @@ func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, 
 	events, err := store.ReadAfter(sessionID, -1)
 	if err != nil {
 		return report, err
+	}
+	var roots []string
+	if ses, ok, sErr := store.GetSession(sessionID); sErr != nil {
+		return report, sErr
+	} else if ok {
+		roots = ses.WorkspaceRoots
 	}
 
 	type intentRec struct {
@@ -201,7 +215,7 @@ func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, 
 		if seenOutcomes[it.effectID] {
 			continue
 		}
-		status, reason := reconcileEffect(it.data, snapshotIDs)
+		status, reason := reconcileEffect(it.data, snapshotIDs, roots)
 		kind, _ := it.data["kind"].(string)
 		outData := map[string]any{
 			"effectId":   it.effectID,
