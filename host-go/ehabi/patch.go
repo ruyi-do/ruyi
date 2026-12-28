@@ -228,6 +228,13 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 			"error": map[string]string{"code": "CAPABILITY_DENIED", "message": "patch tool is disabled unless enabled"},
 		})
 	}
+	key := effectFixtureKey("fs.patch", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.patch outcome"}})
+	}
 	var p struct {
 		Patch string            `json:"patch"`
 		Token *capability.Token `json:"token"`
@@ -302,6 +309,19 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 	}
 
 	files := make([]patchFileResult, 0, len(staged))
+	if s.mode == ModeDryRun {
+		for _, st := range staged {
+			files = append(files, patchFileResult{
+				Path:       st.resolved,
+				BeforeHash: st.beforeHash,
+				AfterHash:  st.afterHash,
+				Hunks:      st.hunks,
+			})
+		}
+		res := map[string]any{"ok": true, "simulated": true, "files": files}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
 	for _, st := range staged {
 		if err := workspace.AtomicWrite(st.resolved, []byte(st.after), 0o644); err != nil {
 			return okResp(id, map[string]any{
@@ -316,5 +336,7 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 			Hunks:      st.hunks,
 		})
 	}
-	return okResp(id, map[string]any{"ok": true, "files": files})
+	res := map[string]any{"ok": true, "files": files}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }

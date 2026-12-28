@@ -94,6 +94,13 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 }
 
 func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("fs.edit", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.edit outcome"}})
+	}
 	var p struct {
 		Path       string            `json:"path"`
 		OldString  string            `json:"oldString"`
@@ -132,16 +139,23 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 		next = strings.ReplaceAll(orig, p.OldString, p.NewString)
 		replacements = count
 	}
-	if err := workspace.AtomicWrite(resolved, []byte(next), 0o644); err != nil {
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
-	}
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"ok":           true,
 		"path":         resolved,
 		"size":         len(next),
 		"replacements": replacements,
 		"contentHash":  workspace.SHA256Text(next),
-	})
+	}
+	if s.mode == ModeDryRun {
+		res["simulated"] = true
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
+	if err := workspace.AtomicWrite(resolved, []byte(next), 0o644); err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }
 
 func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {

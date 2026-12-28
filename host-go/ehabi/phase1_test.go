@@ -190,3 +190,74 @@ func TestEhabiDryRunAndReplayModes(t *testing.T) {
 		t.Fatalf("expected REPLAY_MISMATCH, got %+v", miss)
 	}
 }
+
+func TestEhabiDryRunAndReplayFsEditAndPatch(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	target := filepath.Join(root, "doc.txt")
+	if err := os.WriteFile(target, []byte("alpha\nbeta\ngamma\n"), 0o644); err != nil {
+		t.Fatalf("seed file: %v", err)
+	}
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+	fixtures := NewFixtureStore()
+	ctx := context.Background()
+
+	dry := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeDryRun, Fixtures: fixtures, PatchEnabled: true})
+	digest := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_dry_fs"}}`)).Result.(map[string]any)["policyDigest"].(string)
+	now := time.Now().UnixMilli()
+	editTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_e1", SessionID: "ses_dry_fs", Turn: 1, Step: 1,
+		EffectKind: "FsWrite", Ops: []string{"edit"}, Resources: []string{target},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	editReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "fs.edit",
+		"params": map[string]any{"path": target, "oldString": "beta", "newString": "BETA", "token": json.RawMessage(editTok)},
+	})
+	editResp := dry.Handle(ctx, editReq)
+	em := editResp.Result.(map[string]any)
+	if em["ok"] != true || em["simulated"] != true {
+		t.Fatalf("expected simulated fs.edit, got %+v", em)
+	}
+	patch := "--- a/doc.txt\n+++ b/doc.txt\n@@ -1,3 +1,3 @@\n alpha\n beta\n-gamma\n+GAMMA\n"
+	patchTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_p2", SessionID: "ses_dry_fs", Turn: 1, Step: 2,
+		EffectKind: "FsWrite", Ops: []string{"patch"}, Resources: []string{workspace.SHA256Text(patch)},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	patchReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "fs.patch",
+		"params": map[string]any{"patch": patch, "token": json.RawMessage(patchTok)},
+	})
+	patchResp := dry.Handle(ctx, patchReq)
+	pm := patchResp.Result.(map[string]any)
+	if pm["ok"] != true || pm["simulated"] != true {
+		t.Fatalf("expected simulated fs.patch, got %+v", pm)
+	}
+	got, _ := os.ReadFile(target)
+	if string(got) != "alpha\nbeta\ngamma\n" {
+		t.Fatalf("dry-run mutated file: %q", string(got))
+	}
+
+	rep := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeReplay, Fixtures: fixtures, PatchEnabled: true})
+	rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_rep_fs"}}`))
+	for _, req := range [][]byte{editReq, patchReq} {
+		resp := rep.Handle(ctx, req)
+		m := resp.Result.(map[string]any)
+		if m["ok"] != true || m["simulated"] != true {
+			t.Fatalf("expected replay fixture hit, got %+v", m)
+		}
+	}
+	miss := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":9,"method":"fs.edit","params":{"path":"x","oldString":"a","newString":"b"}}`))
+	if miss.Result.(map[string]any)["ok"] != false || miss.Result.(map[string]any)["error"].(map[string]string)["code"] != "REPLAY_MISMATCH" {
+		t.Fatalf("expected REPLAY_MISMATCH for fs.edit, got %+v", miss.Result)
+	}
+	got, _ = os.ReadFile(target)
+	if string(got) != "alpha\nbeta\ngamma\n" {
+		t.Fatalf("replay mutated file: %q", string(got))
+	}
+}
