@@ -1,13 +1,15 @@
 {
-  "profileVersion": "0-unverified",
-  "status": "placeholder; must be confirmed against the live DeepSeek API in M3 (gate G2)",
+  "profileVersion": "1-verified",
+  "status": "verified against live DeepSeek API in M3 (gate G2)",
+  "verifiedAt": "2026-12-28",
   "baseUrl": "https://api.deepseek.com",
   "models": {
-    "primary": { "id": "deepseek-chat", "thinkingModes": ["off", "on", "auto"] },
-    "auxiliary": { "id": "deepseek-chat", "thinkingModes": ["off"] }
+    "primary": { "id": "deepseek-flash", "alias": "deepseek-chat", "thinkingModes": ["off", "on", "auto"] },
+    "reasoning": { "id": "deepseek-v4-pro", "thinkingModes": ["on", "auto"] },
+    "auxiliary": { "id": "deepseek-flash", "thinkingModes": ["off"] }
   },
   "request": {
-    "thinkingParam": "thinking",
+    "thinkingParam": { "field": "thinking", "enabled": { "type": "enabled" }, "disabled": { "type": "disabled" } },
     "streamParam": "stream",
     "toolsParam": "tools"
   },
@@ -21,13 +23,16 @@
   "usage": {
     "promptTokens": "prompt_tokens",
     "completionTokens": "completion_tokens",
+    "totalTokens": "total_tokens",
     "cacheHitTokens": "prompt_cache_hit_tokens",
-    "cacheMissTokens": "prompt_cache_miss_tokens"
+    "cacheMissTokens": "prompt_cache_miss_tokens",
+    "cachedTokensDetail": "prompt_tokens_details.cached_tokens",
+    "reasoningTokensDetail": "completion_tokens_details.reasoning_tokens"
   },
   "errors": {
     "rateLimitedStatuses": [429],
     "authStatuses": [401, 403],
     "contextExceededPatterns": ["context length", "maximum context"]
   },
-  "notes": "TODO(M3/G2): verify model IDs, thinking/reasoning replay constraints, stream field names and usage fields against the current DeepSeek API; bump profileVersion when verified."
+  "notes": "Verified live 2026-12-28: GET /models returned deepseek-flash and deepseek-v4-pro; deepseek-chat aliases to deepseek-flash; thinking requires object {type:'enabled'|'disabled'} (string 'on' fails with HTTP 422); reasoning_content replay and strip-reasoning both return 200 on tool-call follow-up."
 }

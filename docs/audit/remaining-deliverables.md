@@ -38,8 +38,8 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 ## M3 — DeepSeek adapter
 
 - [x] SSE stream decoder, BlockAssembler, canonical error classification, fetch-based `DeepSeekAdapter` with fixtures (`tests/fixtures/deepseek/`) and timeout/cancel plumbing.
-- [~] `protocol/deepseek/profile.json` is marked `0-unverified`; live API contract tests (G2) not run (requires API key and current DeepSeek endpoint verification).
-- [ ] Live reasoning replay/repair behavior verified against the real API; bounded retry matrix wired into kernel recovery; cache-hit telemetry surfaced through HTTP/metrics.
+- [x] `protocol/deepseek/profile.json` verified live against DeepSeek API (`1-verified`, G2): `GET /models` returns `deepseek-flash` (alias `deepseek-chat`) and `deepseek-v4-pro`; fixed `thinking` param to `{type:'enabled'|'disabled'}` (string `'on'` failed HTTP 422); verified streaming usage fields and `reasoning_content` replay + `strip-reasoning` repair (both HTTP 200).
+- [~] Live end-to-end `ruyi_kernel` + `DeepSeekAdapter` tool-call smoke verified; cache-hit telemetry surfaced through HTTP/metrics and full 24-task eval calibration remain follow-ups.
 
 ## M4 — Tools, sandbox, snapshots
 

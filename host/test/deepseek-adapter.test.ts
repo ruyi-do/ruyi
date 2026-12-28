@@ -100,7 +100,7 @@ test('adapter maps messages/tools/reasoning and streams fixture chunks', async (
   const body = JSON.parse(String(call.init.body)) as Record<string, unknown>;
   assert.equal(body['model'], 'deepseek-chat');
   assert.equal(body['stream'], true);
-  assert.equal(body['thinking'], 'on');
+  assert.deepEqual(body['thinking'], { type: 'enabled' });
   assert.equal(body['reasoning_effort'], 'high');
   assert.equal(body['temperature'], 0.2);
   assert.equal(body['max_tokens'], 128);

@@ -106,12 +106,12 @@ test('permission precedence vectors are well formed', () => {
   }
 });
 
-test('DeepSeek API profile is versioned and marked unverified', () => {
+test('DeepSeek API profile is versioned and verified', () => {
   const profile = JSON.parse(
     readFileSync(new URL('../deepseek/profile.json', import.meta.url), 'utf8'),
   ) as Record<string, unknown>;
   assert.equal(typeof profile.profileVersion, 'string');
-  assert.match(String(profile.profileVersion), /unverified/);
+  assert.match(String(profile.profileVersion), /^\d+-verified$/);
   for (const key of ['baseUrl', 'models', 'stream', 'usage', 'errors', 'notes']) {
     assert.ok(key in profile, key);
   }

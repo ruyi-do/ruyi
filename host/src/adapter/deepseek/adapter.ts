@@ -60,7 +60,7 @@ export interface ProviderRequestBody {
   messages: ProviderMessage[];
   stream: true;
   tools?: { type: 'function'; function: { name: string; description: string; parameters: unknown } }[];
-  thinking?: 'on' | 'off';
+  thinking?: { type: 'enabled' | 'disabled' };
   reasoning_effort?: string;
   temperature?: number;
   top_p?: number;
@@ -138,7 +138,9 @@ export function buildProviderRequestBody(call: DeepSeekCallRequest): ProviderReq
     messages: toProviderMessages(call.messages, call.replayPolicy ?? 'normal'),
     stream: true,
   };
-  if (config.thinkingMode !== 'auto') body.thinking = config.thinkingMode;
+  if (config.thinkingMode !== 'auto') {
+    body.thinking = { type: config.thinkingMode === 'on' ? 'enabled' : 'disabled' };
+  }
   if (config.effort !== undefined) body.reasoning_effort = config.effort;
   if (config.temperature !== undefined) body.temperature = config.temperature;
   if (config.topP !== undefined) body.top_p = config.topP;
