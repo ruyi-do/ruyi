@@ -13,11 +13,21 @@ export function buildOpenApiSpec(hostVersion: string): Record<string, unknown> {
     paths: {
       '/health': { get: { summary: 'Health check' } },
       '/openapi.json': { get: { summary: 'OpenAPI 3.1 document' } },
+      '/blobs': { get: { summary: 'List blobs and total size' } },
+      '/blobs/{hash}': { get: { summary: 'Fetch blob bytes by sha256 hash' } },
+      '/blobs/gc': { post: { summary: 'Garbage-collect unreferenced blobs past grace period' } },
       '/sessions': {
-        get: { summary: 'List sessions' },
+        get: { summary: 'List sessions (?includeArchived=false supported)' },
         post: { summary: 'Create a session (real / dry-run / replay)' },
       },
-      '/sessions/{id}': { get: { summary: 'Get session summary' } },
+      '/sessions/{id}': {
+        get: { summary: 'Get session summary' },
+        delete: { summary: 'Delete session and all its events/metadata' },
+      },
+      '/sessions/{id}/archive': { post: { summary: 'Archive or unarchive session' } },
+      '/sessions/{id}/export': { get: { summary: 'Export session bundle (JSON or ?format=jsonl)' } },
+      '/sessions/{id}/control': { post: { summary: 'Admit/apply control input (mode.set, compact, revert)' } },
+      '/sessions/{id}/controls/drain': { post: { summary: 'Process queued control inputs' } },
       '/sessions/{id}/resume': { post: { summary: 'Resume session and run crash recovery' } },
       '/sessions/{id}/fork': { post: { summary: 'Fork session with session/end-seed marker' } },
       '/sessions/{id}/mode': { post: { summary: 'Set preset (build/plan) or approval policy (ask/never)' } },

@@ -18,6 +18,8 @@ import { computeSessionMetrics, exportMetricsJsonl, exportOtelTraces } from '../
 import type { ExtensionRegistry } from '../extensions/registry.ts';
 import type { McpClientManager } from '../mcp/client.ts';
 import { buildOpenApiSpec } from './openapi.ts';
+import { BlobStore } from '../blob/blob-store.ts';
+import { applyControlInput, drainControlInputs } from '../session/controls.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -45,6 +47,8 @@ export interface HostHttpServerOptions {
   extensions?: ExtensionRegistry;
   /** Optional MCP client manager (§5.10). */
   mcp?: McpClientManager;
+  /** Optional content-addressed blob store for downloads and GC (§8.3). */
+  blobStore?: BlobStore;
 }
 
 interface JsonObject {
@@ -111,8 +115,8 @@ function parseDelivery(value: unknown): InputDelivery {
 
 function parseKind(value: unknown): InboxKind {
   if (value === undefined) return 'prompt';
-  if (value === 'prompt' || value === 'system') return value;
-  throw new HttpError(400, 'INVALID_KIND', 'kind must be "prompt" or "system"');
+  if (value === 'prompt' || value === 'system' || value === 'control') return value;
+  throw new HttpError(400, 'INVALID_KIND', 'kind must be "prompt", "system" or "control"');
 }
 
 function parseStatus(value: string | null): InboxStatus | undefined {
@@ -143,6 +147,7 @@ export class HostHttpServer {
   private readonly snapshots: ShadowGitSnapshots;
   private readonly extensions?: ExtensionRegistry;
   private readonly mcp?: McpClientManager;
+  private readonly blobStore: BlobStore;
   private readonly server: Server;
   private readonly activeStreams = new Set<ServerResponse>();
   private listening = false;
@@ -155,6 +160,7 @@ export class HostHttpServer {
     this.sessionManager = options.sessionManager;
     this.extensions = options.extensions;
     this.mcp = options.mcp;
+    this.blobStore = options.blobStore ?? new BlobStore();
     this.snapshots =
       options.snapshotService ??
       options.sessionManager?.snapshots ??
@@ -233,6 +239,46 @@ export class HostHttpServer {
       return;
     }
 
+    if (segments[0] === 'blobs') {
+      if (segments.length === 1 && method === 'GET') {
+        sendJson(res, 200, {
+          blobs: this.store.listBlobs(),
+          totalBytes: this.store.totalBlobBytes(),
+        });
+        return;
+      }
+      if (segments.length === 2 && segments[1] === 'gc' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const gracePeriodMs =
+          isRecord(body) && typeof body['gracePeriodMs'] === 'number' && Number.isFinite(body['gracePeriodMs']) && body['gracePeriodMs'] >= 0
+            ? body['gracePeriodMs']
+            : undefined;
+        const result = this.blobStore.collectGarbage(this.store, {
+          ...(gracePeriodMs !== undefined ? { gracePeriodMs } : {}),
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (segments.length === 2 && method === 'GET') {
+        const hash = segments[1] ?? '';
+        if (!/^[a-f0-9]{64}$/.test(hash)) {
+          throw new HttpError(400, 'INVALID_BLOB_HASH', 'blob hash must be 64 lowercase hex characters');
+        }
+        const meta = this.store.getBlob(hash);
+        if (meta === undefined || !this.blobStore.has(hash)) {
+          throw new HttpError(404, 'BLOB_NOT_FOUND', `unknown blob: ${hash}`);
+        }
+        const data = this.blobStore.get(hash);
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-length': data.length,
+          'x-ruyi-blob-kind': meta.kind,
+        });
+        res.end(data);
+        return;
+      }
+    }
+
     if (segments[0] === 'sessions') {
       if (segments.length === 1) {
         if (method === 'POST') {
@@ -240,7 +286,8 @@ export class HostHttpServer {
           return;
         }
         if (method === 'GET') {
-          sendJson(res, 200, { sessions: this.store.listSessions() });
+          const includeArchived = url.searchParams.get('includeArchived') !== 'false';
+          sendJson(res, 200, { sessions: this.store.listSessions({ includeArchived }) });
           return;
         }
       }
@@ -259,7 +306,96 @@ export class HostHttpServer {
           typeof storedHeader === 'object' && storedHeader !== null && !Array.isArray(storedHeader)
             ? parseEffectMode((storedHeader as Record<string, unknown>)['mode'])
             : undefined;
-        sendJson(res, 200, { sessionId, mode: live?.mode ?? storedMode ?? 'real' });
+        sendJson(res, 200, {
+          sessionId,
+          mode: live?.mode ?? storedMode ?? 'real',
+          archivedAt: stored?.archivedAt ?? null,
+          parentId: stored?.parentId ?? null,
+        });
+        return;
+      }
+      if (segments.length === 2 && method === 'DELETE') {
+        requireSession();
+        const live = this.sessionManager?.get(sessionId);
+        if (live !== undefined) await live.stop();
+        const deleted = this.store.deleteSession(sessionId);
+        sendJson(res, 200, { deleted, sessionId });
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'archive' && method === 'POST') {
+        requireSession();
+        const body = await readJsonBody(req);
+        const archived = !(isRecord(body) && body['archived'] === false);
+        if (archived) {
+          const live = this.sessionManager?.get(sessionId);
+          if (live !== undefined) await live.stop();
+        }
+        const result = this.store.archiveSession(sessionId, { archived });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'export' && method === 'GET') {
+        requireSession();
+        const format = url.searchParams.get('format');
+        if (format === 'jsonl') {
+          const jsonl = this.store.exportSessionJsonl(sessionId);
+          res.writeHead(200, {
+            'content-type': 'application/x-ndjson; charset=utf-8',
+            'content-length': Buffer.byteLength(jsonl),
+          });
+          res.end(jsonl);
+          return;
+        }
+        sendJson(res, 200, this.store.exportSession(sessionId));
+        return;
+      }
+      if (segments.length === 3 && segments[2] === 'control' && method === 'POST') {
+        requireSession();
+        const body = await readJsonBody(req);
+        if (!isRecord(body)) throw new HttpError(400, 'INVALID_BODY', 'body must be an object');
+        const action = body['action'];
+        if (action !== 'mode.set' && action !== 'compact' && action !== 'revert') {
+          throw new HttpError(400, 'INVALID_CONTROL', 'action must be "mode.set", "compact", or "revert"');
+        }
+        const idempotencyKey =
+          typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].length > 0
+            ? body['idempotencyKey']
+            : undefined;
+        const admitted = this.store.admitInput(sessionId, {
+          delivery: parseDelivery(body['delivery']),
+          kind: 'control',
+          ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+          content: { action, params: isRecord(body['params']) ? body['params'] : body },
+          source: { kind: 'control' },
+        });
+        if (body['apply'] === false || admitted.duplicate) {
+          sendJson(res, 202, {
+            inputId: admitted.input.inputId,
+            action,
+            status: admitted.input.status,
+            admittedSeq: admitted.input.admittedSeq,
+            applied: false,
+            duplicate: admitted.duplicate,
+          });
+          return;
+        }
+        const outcome = applyControlInput(this.store, this.snapshots, sessionId, admitted.input);
+        if (!outcome.ok && outcome.error !== undefined) {
+          throw new HttpError(outcome.error.status, outcome.error.code, outcome.error.message);
+        }
+        sendJson(res, 200, {
+          inputId: outcome.inputId,
+          action: outcome.action,
+          applied: true,
+          eventSeqs: outcome.eventSeqs ?? [],
+          result: outcome.result ?? {},
+        });
+        return;
+      }
+      if (segments.length === 4 && segments[2] === 'controls' && segments[3] === 'drain' && method === 'POST') {
+        requireSession();
+        const results = drainControlInputs(this.store, this.snapshots, sessionId);
+        sendJson(res, 200, { processed: results.length, results });
         return;
       }
       if (segments.length === 3 && segments[2] === 'resume' && method === 'POST') {

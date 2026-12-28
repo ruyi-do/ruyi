@@ -266,7 +266,7 @@ export function recoverSession(
     noticePlans.push({
       key: `recovery_effect_${outcome.effectId}`,
       text,
-      source: { kind: 'recovery-notice', effectId: outcome.effectId, status: outcome.status },
+      source: { kind: 'policy-notice', effectId: outcome.effectId, status: outcome.status },
     });
   }
   for (const jobId of report.jobsClosed) {

@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    name: TypeScript (typecheck & tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run protocol and host tests
+        run: pnpm test
+
+  tui:
+    name: Go TUI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: clients/tui/go.mod
+
+      - name: Test and build TUI
+        working-directory: clients/tui
+        run: |
+          go test -v ./...
+          go build -o ../../.probe-out/ruyi_tui .
+
+  kernel:
+    name: Blood kernel & integration (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macos-arm64
+            os: macos-15
+          - label: linux-x86_64
+            os: ubuntu-24.04
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+    env:
+      BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Linux sandbox dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify Blood toolchain availability
+        id: blood
+        run: |
+          if command -v "$BLOOD_BIN" >/dev/null 2>&1 || [ -x "$BLOOD_BIN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            "$BLOOD_BIN" --version | head -1
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Blood compiler not found on runner; set repository variable BLOOD_BIN or pre-install Blood 0.0.25."
+          fi
+
+      - name: Run Blood check and unit tests
+        if: steps.blood.outputs.available == 'true'
+        run: pnpm kernel:test
+
+      - name: Build Blood kernel and run integration suites
+        if: steps.blood.outputs.available == 'true'
+        run: pnpm kernel:integration

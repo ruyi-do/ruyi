@@ -5,6 +5,7 @@ coverage/
 *.tsbuildinfo
 .ruyi/
 .probe-out/
+.dist/
 # Blood package cache and lock artifacts created by the toolchain
 .blood/
 probe/blood/.blood/

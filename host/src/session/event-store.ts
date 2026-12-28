@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS session (
   header_json TEXT NOT NULL,
   workspace_roots_json TEXT NOT NULL,
   parent_id TEXT,
+  archived_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -238,6 +239,10 @@ export class EventStore {
     if (!columns.some((column) => column.name === 'source_json')) {
       this.db.exec('ALTER TABLE input ADD COLUMN source_json TEXT');
     }
+    const sessionColumns = this.db.prepare('PRAGMA table_info(session)').all() as unknown as { name: string }[];
+    if (!sessionColumns.some((column) => column.name === 'archived_at')) {
+      this.db.exec('ALTER TABLE session ADD COLUMN archived_at INTEGER');
+    }
   }
 
   onEvent(listener: SessionEventListener): () => void {
@@ -290,12 +295,20 @@ export class EventStore {
     workspaceRoots: string[];
     header: unknown;
     parentId: string | null;
+    archivedAt: number | null;
     createdAt: number;
   } | undefined {
     const row = this.db
-      .prepare('SELECT id, workspace_roots_json, header_json, parent_id, created_at FROM session WHERE id = ?')
+      .prepare('SELECT id, workspace_roots_json, header_json, parent_id, archived_at, created_at FROM session WHERE id = ?')
       .get(id) as
-      | { id: string; workspace_roots_json: string; header_json: string; parent_id: string | null; created_at: number }
+      | {
+          id: string;
+          workspace_roots_json: string;
+          header_json: string;
+          parent_id: string | null;
+          archived_at: number | null;
+          created_at: number;
+        }
       | undefined;
     if (row === undefined) return undefined;
     return {
@@ -303,6 +316,7 @@ export class EventStore {
       workspaceRoots: JSON.parse(row.workspace_roots_json) as string[],
       header: JSON.parse(row.header_json) as unknown,
       parentId: row.parent_id,
+      archivedAt: row.archived_at === null ? null : Number(row.archived_at),
       createdAt: Number(row.created_at),
     };
   }
@@ -390,15 +404,113 @@ export class EventStore {
     }
   }
 
-  listSessions(): { sessionId: SessionId; workspaceRoots: string[]; createdAt: number }[] {
+  listSessions(options: { includeArchived?: boolean } = {}): {
+    sessionId: SessionId;
+    workspaceRoots: string[];
+    archivedAt: number | null;
+    createdAt: number;
+  }[] {
+    const includeArchived = options.includeArchived ?? true;
     const rows = this.db
-      .prepare('SELECT id, workspace_roots_json, created_at FROM session ORDER BY created_at ASC, id ASC')
-      .all() as unknown as { id: string; workspace_roots_json: string; created_at: number }[];
+      .prepare(
+        includeArchived
+          ? 'SELECT id, workspace_roots_json, archived_at, created_at FROM session ORDER BY created_at ASC, id ASC'
+          : 'SELECT id, workspace_roots_json, archived_at, created_at FROM session WHERE archived_at IS NULL ORDER BY created_at ASC, id ASC',
+      )
+      .all() as unknown as { id: string; workspace_roots_json: string; archived_at: number | null; created_at: number }[];
     return rows.map((row) => ({
       sessionId: row.id as SessionId,
       workspaceRoots: JSON.parse(row.workspace_roots_json) as string[],
+      archivedAt: row.archived_at === null ? null : Number(row.archived_at),
       createdAt: Number(row.created_at),
     }));
+  }
+
+  /** Archive (or unarchive) a session without deleting its audit log (§8.3). */
+  archiveSession(
+    sessionId: SessionId,
+    options: { archived?: boolean; now?: number } = {},
+  ): { sessionId: SessionId; archivedAt: number | null } {
+    if (!this.hasSession(sessionId)) throw new EventStoreError(`unknown session: ${sessionId}`);
+    const now = options.now ?? Date.now();
+    const archivedAt = options.archived === false ? null : now;
+    this.db
+      .prepare('UPDATE session SET archived_at = ?, updated_at = ? WHERE id = ?')
+      .run(archivedAt, now, sessionId);
+    return { sessionId, archivedAt };
+  }
+
+  /**
+   * Delete a session and all its events, inputs, snapshots, reverts and jobs
+   * inside one transaction (§8.3). Temporarily drops and restores the
+   * append-only `event_no_delete` trigger so normal appends stay protected.
+   */
+  deleteSession(sessionId: SessionId): boolean {
+    if (!this.hasSession(sessionId)) return false;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.exec('DROP TRIGGER IF EXISTS event_no_delete;');
+      this.db.prepare('DELETE FROM event WHERE session_id = ?').run(sessionId);
+      this.db.prepare('DELETE FROM input WHERE session_id = ?').run(sessionId);
+      this.db.prepare('DELETE FROM snapshot WHERE session_id = ?').run(sessionId);
+      this.db.prepare('DELETE FROM revert WHERE session_id = ?').run(sessionId);
+      this.db.prepare('DELETE FROM job WHERE session_id = ?').run(sessionId);
+      this.db.prepare('DELETE FROM session WHERE id = ?').run(sessionId);
+      this.db.exec(`
+        CREATE TRIGGER IF NOT EXISTS event_no_delete
+        BEFORE DELETE ON event
+        BEGIN
+          SELECT RAISE(ABORT, 'event log is append-only');
+        END;
+      `);
+      this.db.exec('COMMIT');
+      return true;
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure
+      }
+      throw error;
+    }
+  }
+
+  /** Export a full session bundle including events and referenced blob manifest (§8.3). */
+  exportSession(sessionId: SessionId): {
+    session: {
+      sessionId: SessionId;
+      workspaceRoots: string[];
+      header: unknown;
+      parentId: string | null;
+      archivedAt: number | null;
+      createdAt: number;
+    };
+    events: SessionEvent[];
+    inputs: InputRecord[];
+    reverts: { targetSeq: number; snapshotId: string; status: string }[];
+    jobs: ReturnType<EventStore['listJobs']>;
+    blobs: { hash: string; size: number; kind: string; createdAt: number }[];
+  } {
+    const session = this.getSession(sessionId);
+    if (session === undefined) throw new EventStoreError(`unknown session: ${sessionId}`);
+    const events = this.readAll(sessionId);
+    const inputs = this.listInputs(sessionId);
+    const reverts = this.listReverts(sessionId);
+    const jobs = this.listJobs(sessionId);
+    const refs = this.listReferencedBlobHashesForSession(sessionId);
+    const blobs = this.listBlobs().filter((b) => refs.has(b.hash));
+    return { session, events, inputs, reverts, jobs, blobs };
+  }
+
+  /** Export a session as JSONL (session header line, event lines, blob manifest line, §8.3). */
+  exportSessionJsonl(sessionId: SessionId): string {
+    const bundle = this.exportSession(sessionId);
+    const lines: string[] = [
+      JSON.stringify({ record: 'session', ...bundle.session }),
+      ...bundle.events.map((event) => JSON.stringify({ record: 'event', ...event })),
+      JSON.stringify({ record: 'blobs', blobs: bundle.blobs }),
+    ];
+    return `${lines.join('\n')}\n`;
   }
 
   nextSeq(sessionId: SessionId): number {
@@ -652,17 +764,19 @@ export class EventStore {
     let committed: SessionEvent | undefined;
     let promoted: InputRecord | undefined;
     try {
+      // Mid-turn `step` boundaries never inject `system` recovery notices or `control` inputs;
+      // recovery notices stay queued as `system` inputs for the next `idle` boundary.
       const row = (
         boundary === 'step'
           ? this.db
               .prepare(
-                `SELECT * FROM input WHERE session_id = ? AND status = 'admitted' AND delivery = 'steer'
+                `SELECT * FROM input WHERE session_id = ? AND status = 'admitted' AND kind = 'prompt' AND delivery = 'steer'
                  ORDER BY admitted_at ASC, rowid ASC LIMIT 1`,
               )
               .get(sessionId)
           : this.db
               .prepare(
-                `SELECT * FROM input WHERE session_id = ? AND status = 'admitted'
+                `SELECT * FROM input WHERE session_id = ? AND status = 'admitted' AND kind IN ('prompt', 'system')
                  ORDER BY CASE delivery WHEN 'steer' THEN 0 ELSE 1 END, admitted_at ASC, rowid ASC LIMIT 1`,
               )
               .get(sessionId)
@@ -674,8 +788,20 @@ export class EventStore {
       const record = parseInputRow(row);
       const seq = this.nextSeq(sessionId);
       const now = Date.now();
+      const rawSourceKind =
+        typeof record.source === 'object' && record.source !== null && !Array.isArray(record.source)
+          ? (record.source as Record<string, unknown>)['kind']
+          : undefined;
       const sourceKind =
-        record.kind === 'system' ? 'runtime-context' : record.delivery === 'steer' ? 'steer' : 'queue';
+        record.kind === 'system'
+          ? rawSourceKind === 'job-notice'
+            ? 'job-notice'
+            : rawSourceKind === 'policy-notice' || rawSourceKind === 'recovery-notice'
+              ? 'policy-notice'
+              : 'inject'
+          : record.delivery === 'steer'
+            ? 'steer'
+            : 'queue';
       const eventInput: EventInput = {
         type: 'user/message',
         data: {
@@ -919,6 +1045,14 @@ export class EventStore {
     }));
   }
 
+  /** Mark a processed `control` inbox input as promoted with its resulting event seq. */
+  promoteControlInput(sessionId: SessionId, inputId: string, promotedSeq: number): boolean {
+    const info = this.db
+      .prepare("UPDATE input SET status = 'promoted', promoted_seq = ? WHERE session_id = ? AND input_id = ? AND status = 'admitted'")
+      .run(promotedSeq, sessionId, inputId);
+    return Number(info.changes ?? 0) > 0;
+  }
+
   insertBlob(hash: string, size: number, kind: string, createdAt = Date.now()): void {
     this.db
       .prepare('INSERT OR IGNORE INTO blob (hash, size, kind, created_at) VALUES (?, ?, ?, ?)')
@@ -931,6 +1065,76 @@ export class EventStore {
       | undefined;
     if (row === undefined) return undefined;
     return { hash: row.hash, size: Number(row.size), kind: row.kind, createdAt: Number(row.created_at) };
+  }
+
+  listBlobs(): { hash: string; size: number; kind: string; createdAt: number }[] {
+    const rows = this.db
+      .prepare('SELECT hash, size, kind, created_at FROM blob ORDER BY created_at ASC, hash ASC')
+      .all() as unknown as { hash: string; size: number; kind: string; created_at: number }[];
+    return rows.map((row) => ({
+      hash: row.hash,
+      size: Number(row.size),
+      kind: row.kind,
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  deleteBlob(hash: string): boolean {
+    const info = this.db.prepare('DELETE FROM blob WHERE hash = ?').run(hash);
+    return Number(info.changes ?? 0) > 0;
+  }
+
+  totalBlobBytes(): number {
+    const row = this.db.prepare('SELECT COALESCE(SUM(size), 0) AS total FROM blob').get() as { total: number };
+    return Number(row.total);
+  }
+
+  /** Collect all sha256 blob hashes referenced by events, unfinished effects, or jobs for one session. */
+  listReferencedBlobHashesForSession(sessionId: SessionId): Set<string> {
+    const refs = new Set<string>();
+    const hexPattern = /[a-f0-9]{64}/g;
+    const eventRows = this.db
+      .prepare('SELECT payload_json FROM event WHERE session_id = ?')
+      .all(sessionId) as unknown as { payload_json: string }[];
+    for (const row of eventRows) {
+      const matches = row.payload_json.match(hexPattern);
+      if (matches) {
+        for (const h of matches) refs.add(h);
+      }
+    }
+    const jobRows = this.db
+      .prepare('SELECT output_blob FROM job WHERE session_id = ? AND output_blob IS NOT NULL')
+      .all(sessionId) as unknown as { output_blob: string }[];
+    for (const row of jobRows) {
+      const matches = row.output_blob.match(hexPattern);
+      if (matches) {
+        for (const h of matches) refs.add(h);
+      }
+    }
+    return refs;
+  }
+
+  /** Collect all sha256 blob hashes referenced across all sessions (used by GC, §8.3). */
+  listReferencedBlobHashes(): Set<string> {
+    const refs = new Set<string>();
+    const hexPattern = /[a-f0-9]{64}/g;
+    const eventRows = this.db.prepare('SELECT payload_json FROM event').all() as unknown as { payload_json: string }[];
+    for (const row of eventRows) {
+      const matches = row.payload_json.match(hexPattern);
+      if (matches) {
+        for (const h of matches) refs.add(h);
+      }
+    }
+    const jobRows = this.db
+      .prepare('SELECT output_blob FROM job WHERE output_blob IS NOT NULL')
+      .all() as unknown as { output_blob: string }[];
+    for (const row of jobRows) {
+      const matches = row.output_blob.match(hexPattern);
+      if (matches) {
+        for (const h of matches) refs.add(h);
+      }
+    }
+    return refs;
   }
 
   finishJob(

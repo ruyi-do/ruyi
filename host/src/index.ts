@@ -66,3 +66,13 @@ export type {
 export { applyWorkspacePatch, parseUnifiedPatch } from './extensions/patch.ts';
 export { validateAttachment, MAX_ATTACHMENT_BYTES } from './extensions/attachments.ts';
 export { buildOpenApiSpec } from './server/openapi.ts';
+export {
+  BlobStore,
+  BlobQuotaError,
+  DEFAULT_BLOB_GRACE_PERIOD_MS,
+  DEFAULT_SESSION_BLOB_QUOTA_BYTES,
+  DEFAULT_TOTAL_BLOB_QUOTA_BYTES,
+} from './blob/blob-store.ts';
+export type { BlobRecord, BlobPutResult, BlobGcResult, BlobStoreOptions } from './blob/blob-store.ts';
+export { applyControlInput, drainControlInputs } from './session/controls.ts';
+export type { ControlAction, ControlExecutionResult } from './session/controls.ts';

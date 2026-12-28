@@ -1,0 +1,74 @@
+name: P0 Feasibility Probes (G1)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'probe/**'
+      - 'kernel/**'
+      - 'protocol/**'
+      - '.github/workflows/p0-probes.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'probe/**'
+      - 'kernel/**'
+      - 'protocol/**'
+      - '.github/workflows/p0-probes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p0-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  p0:
+    name: P0 probes (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-24.04
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+          - label: macos-arm64
+            os: macos-15
+    env:
+      BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
+      P0_REPORT: .probe-out/G1-${{ matrix.label }}.md
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Linux sandbox dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+
+      - name: Run P0 probes
+        run: bash probe/run-p0.sh
+
+      - name: Upload P0 report and raw logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g1-probe-${{ matrix.label }}
+          path: |
+            .probe-out/G1-${{ matrix.label }}.md
+            .probe-out/raw/
+          if-no-files-found: warn
+          retention-days: 30
