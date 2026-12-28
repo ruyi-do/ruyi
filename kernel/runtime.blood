@@ -426,15 +426,16 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                     if tool_name == "read" {
                         match decode_args<ReadArgs>(arguments_raw) {
                             .Some(args) => {
+                                let resolved = resolve_path(workspace_root, args.path)
                                 eff_counter = eff_counter + 1
                                 let tool_eff = "eff_fs_${eff_counter}"
-                                let path_esc = json_escape(args.path)
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_digest, now_ms)
                                 let args_hash = sha256_hex_text(arguments_raw)
-                                let _ = log_ok(ev_effect_intent_fsread(tool_eff, id_esc, args_hash, path_esc), next_id, mut pending)?
+                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
                                 next_id = next_id + 1
                                 let read_id = next_id
                                 next_id = next_id + 1
-                                let read = fs_read(args.path, read_id, mut pending)?
+                                let read = fs_read(resolved, token, .Some(call_id.clone()), read_id, mut pending)?
                                 if read.ok {
                                     let content = match read.content {
                                         .Some(value) => value,
@@ -479,7 +480,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 let args_hash = sha256_hex_text(arguments_raw)
                                 let before_id = next_id
                                 next_id = next_id + 1
-                                let before_read = fs_read(resolved.clone(), before_id, mut pending)?
+                                let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_digest, now_ms)
+                                let before_read = fs_read(resolved.clone(), pre_token, .None, before_id, mut pending)?
                                 let before_hash = if before_read.ok {
                                     let before_content = match before_read.content {
                                         .Some(value) => value,
@@ -547,7 +549,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 let args_hash = sha256_hex_text(arguments_raw)
                                 let before_id = next_id
                                 next_id = next_id + 1
-                                let before_read = fs_read(resolved.clone(), before_id, mut pending)?
+                                let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_digest, now_ms)
+                                let before_read = fs_read(resolved.clone(), pre_token, .None, before_id, mut pending)?
                                 let before_content = if before_read.ok {
                                     match before_read.content {
                                         .Some(value) => value,

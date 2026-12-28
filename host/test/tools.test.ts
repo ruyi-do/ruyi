@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { SessionId } from '../../protocol/src/core.ts';
 import type { JsonRpcSuccess } from '../../protocol/src/ehabi.ts';
 import { EhabiServer } from '../src/ehabi/server.ts';
 import { ToolExecutor } from '../src/exec/tool-executor.ts';
@@ -32,7 +33,7 @@ function makeToken(overrides: Record<string, unknown> = {}, sessionId = 'ses_too
 
 async function startToolsServer(root: string, options: { sessionId?: string; toolExecutor?: ToolExecutor } = {}) {
   const store = new EventStore();
-  const sessionId = options.sessionId ?? 'ses_tools';
+  const sessionId = (options.sessionId ?? 'ses_tools') as SessionId;
   const server = new EhabiServer({
     workspaceRoots: [root],
     eventStore: store,
@@ -56,7 +57,7 @@ async function startToolsServer(root: string, options: { sessionId?: string; too
 test('fs.write and fs.edit succeed inside the workspace with valid tokens', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ruyi-tools-'));
   const root = realpathSync(dir);
-  const { store, server, call } = await startToolsServer(root);
+  const { store, server, call, sessionId } = await startToolsServer(root);
   try {
     const target = join(root, 'notes', 'a.txt');
     const write = await call('fs.write', {
@@ -70,6 +71,27 @@ test('fs.write and fs.edit succeed inside the workspace with valid tokens', asyn
     assert.equal(write.contentHash, sha256Text('hello world'));
     assert.equal(readFileSync(target, 'utf8'), 'hello world');
 
+    const readFresh = async (file: string, callId: string) => {
+      const read = await call('fs.read', {
+        path: file,
+        callId,
+        token: makeToken({ effectKind: 'FsRead', ops: ['read'], resources: [file], write: false }),
+      });
+      assert.equal(read.ok, true);
+      return read;
+    };
+
+    const firstRead = await readFresh(target, 'call_read_1');
+    assert.equal(firstRead.content, 'hello world');
+    const observed = store
+      .readAll(sessionId)
+      .filter((event) => event.type === 'fs/observed') as any[];
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0].data.path, target);
+    assert.equal(observed[0].data.contentHash, sha256Text('hello world'));
+    assert.equal(observed[0].data.size, Buffer.byteLength('hello world'));
+    assert.equal(observed[0].data.callId, 'call_read_1');
+
     const edit = await call('fs.edit', {
       path: target,
       oldString: 'world',
@@ -81,6 +103,7 @@ test('fs.write and fs.edit succeed inside the workspace with valid tokens', asyn
     assert.equal(edit.contentHash, sha256Text('hello ruyi'));
     assert.equal(readFileSync(target, 'utf8'), 'hello ruyi');
 
+    await readFresh(target, 'call_read_2');
     const missingNeedle = await call('fs.edit', {
       path: target,
       oldString: 'nope',
@@ -96,6 +119,7 @@ test('fs.write and fs.edit succeed inside the workspace with valid tokens', asyn
       token: makeToken({ resources: [target] }),
     });
     assert.equal(duplicate.ok, true);
+    await readFresh(target, 'call_read_3');
     const ambiguous = await call('fs.edit', {
       path: target,
       oldString: 'x',
@@ -120,6 +144,98 @@ test('fs.write and fs.edit succeed inside the workspace with valid tokens', asyn
     const badArgs = await call('fs.write', { path: target, content: 7, token: makeToken({ resources: [target] }) });
     assert.equal(badArgs.ok, false);
     assert.equal(badArgs.error.code, 'INVALID_ARGS');
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('fs.read requires a FsRead token and fs.edit requires a fresh fs/observed read', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-tools-read-'));
+  const root = realpathSync(dir);
+  const { store, server, call, sessionId } = await startToolsServer(root);
+  try {
+    const target = join(root, 'file.txt');
+    const write = await call('fs.write', {
+      path: target,
+      content: 'v1',
+      token: makeToken({ resources: [target] }),
+    });
+    assert.equal(write.ok, true);
+    const readToken = () =>
+      makeToken({ effectKind: 'FsRead', ops: ['read'], resources: [target], write: false });
+
+    const noToken = await call('fs.read', { path: target });
+    assert.equal(noToken.ok, false);
+    assert.equal(noToken.error.code, 'CAPABILITY_DENIED');
+    const wrongToken = await call('fs.read', {
+      path: target,
+      token: makeToken({ effectKind: 'FsRead', ops: ['read'], resources: [join(root, 'other.txt')], write: false }),
+    });
+    assert.equal(wrongToken.ok, false);
+    assert.equal(wrongToken.error.code, 'CAPABILITY_DENIED');
+
+    // Editing without any prior observed read fails closed.
+    const staleNoRead = await call('fs.edit', {
+      path: target,
+      oldString: 'v1',
+      newString: 'v2',
+      token: makeToken({ ops: ['edit'], resources: [target] }),
+    });
+    assert.equal(staleNoRead.ok, false);
+    assert.equal(staleNoRead.error.code, 'STALE_READ');
+    assert.equal(readFileSync(target, 'utf8'), 'v1');
+
+    const read1 = await call('fs.read', { path: target, callId: 'call_read_1', token: readToken() });
+    assert.equal(read1.ok, true);
+    assert.equal(read1.content, 'v1');
+    const observedEvents = store
+      .readAll(sessionId)
+      .filter((event) => event.type === 'fs/observed') as any[];
+    assert.equal(observedEvents.length, 1);
+    assert.equal(observedEvents[0].data.path, target);
+    assert.equal(observedEvents[0].data.contentHash, sha256Text('v1'));
+    assert.equal(observedEvents[0].data.size, 2);
+    assert.equal(observedEvents[0].data.callId, 'call_read_1');
+    assert.ok(typeof observedEvents[0].data.mtimeNs === 'number' && observedEvents[0].data.mtimeNs > 0);
+
+    const edit1 = await call('fs.edit', {
+      path: target,
+      oldString: 'v1',
+      newString: 'v2',
+      token: makeToken({ ops: ['edit'], resources: [target] }),
+    });
+    assert.equal(edit1.ok, true);
+    assert.equal(readFileSync(target, 'utf8'), 'v2');
+
+    // External modification invalidates the observation hash.
+    writeFileSync(target, 'external');
+    const staleChanged = await call('fs.edit', {
+      path: target,
+      oldString: 'v2',
+      newString: 'v3',
+      token: makeToken({ ops: ['edit'], resources: [target] }),
+    });
+    assert.equal(staleChanged.ok, false);
+    assert.equal(staleChanged.error.code, 'STALE_READ');
+    assert.equal(readFileSync(target, 'utf8'), 'external');
+
+    const read2 = await call('fs.read', { path: target, callId: 'call_read_2', token: readToken() });
+    assert.equal(read2.ok, true);
+    assert.equal(read2.content, 'external');
+    const edit2 = await call('fs.edit', {
+      path: target,
+      oldString: 'external',
+      newString: 'v4',
+      token: makeToken({ ops: ['edit'], resources: [target] }),
+    });
+    assert.equal(edit2.ok, true);
+    assert.equal(readFileSync(target, 'utf8'), 'v4');
+    assert.equal(
+      store.readAll(sessionId).filter((event) => event.type === 'fs/observed').length,
+      2,
+    );
   } finally {
     server.close();
     store.close();

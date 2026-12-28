@@ -143,6 +143,7 @@ assert.deepEqual(types, [
   'assistant/message',
   'tool/call',
   'effect/intent',
+  'fs/observed',
   'effect/outcome',
   'tool/result',
   'effect/intent',
@@ -208,6 +209,12 @@ assert.equal(assistants[0].surfaceOp, 'append');
 const toolResults = events.filter((event) => event.type === 'tool/result');
 assert.equal(toolResults.length, 1);
 assert.equal(toolResults[0].data.message.content[0].text, 'hello from a.txt\n');
+const observedEvents = events.filter((event) => event.type === 'fs/observed');
+assert.equal(observedEvents.length, 1);
+assert.equal(observedEvents[0].data.path, file);
+assert.equal(observedEvents[0].data.callId, 'call_read_1');
+assert.equal(observedEvents[0].data.size, Buffer.byteLength('hello from a.txt\n'));
+assert.match(observedEvents[0].data.contentHash, /^[0-9a-f]{64}$/);
 const turnEnd = events.find((event) => event.type === 'turn/end');
 assert.equal(turnEnd.data.reason, 'completed');
 assert.equal(events.filter((event) => event.type === 'step/start').length, 2);

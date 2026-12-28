@@ -363,9 +363,13 @@ pub fn call_llm(effect_id: str, request_json: str, id: u64, mut pending: std.byt
     }
 }
 
-pub fn fs_read(path: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+pub fn fs_read(path: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
     let escaped_path = json_escape(path)
-    let params = "{\"path\":\"${escaped_path}\"}"
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    let params = "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}}"
     let line = rpc_request("fs.read", params, id, mut pending)?
     let response: ReadResponse = decode_line<ReadResponse>(line)?
     if response.id != id {

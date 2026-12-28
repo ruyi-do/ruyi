@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -226,44 +227,77 @@ test('fs.read stays inside workspace roots and reports domain errors', async () 
     symlinkSync(join(outside, 'secret.txt'), join(root, 'escape.txt'));
 
     const store = new EventStore();
-    const server = new EhabiServer({ workspaceRoots: [root], eventStore: store });
+    const server = new EhabiServer({
+      workspaceRoots: [root],
+      eventStore: store,
+      policyDigestFor: () => 'digest-test',
+    });
     await server.handle(initRequest(1));
-    const read = async (id: number, path: string): Promise<EhabiReadResult> => {
+    const makeReadToken = (resource: string) => {
+      const now = Date.now();
+      return {
+        capId: `cap_${randomUUID()}`,
+        sessionId: 'ses_llm',
+        turn: 1,
+        step: 1,
+        callId: 'call_read',
+        effectKind: 'FsRead',
+        ops: ['read'],
+        resources: [resource],
+        write: false,
+        preset: 'build',
+        policyDigest: 'digest-test',
+        issuedAt: now,
+        expiresAt: now + 60_000,
+      };
+    };
+    const read = async (id: number, path: string, resource: string, withToken = true): Promise<EhabiReadResult> => {
       const response = (await server.handle({
         jsonrpc: '2.0',
         id,
         method: 'fs.read',
-        params: { path },
+        params: {
+          path,
+          ...(withToken ? { token: makeReadToken(resource), callId: `call_read_${id}` } : {}),
+        },
       })) as JsonRpcSuccess;
       return response.result as unknown as EhabiReadResult;
     };
 
-    const ok = await read(2, 'a.txt');
+    const noToken = await read(10, 'a.txt', join(root, 'a.txt'), false);
+    assert.equal(noToken.ok, false);
+    assert.equal(noToken.error?.code, 'CAPABILITY_DENIED');
+
+    const ok = await read(2, 'a.txt', join(root, 'a.txt'));
     assert.equal(ok.ok, true);
     assert.equal(ok.content, 'hello from a.txt');
     assert.equal(ok.path, join(root, 'a.txt'));
     assert.equal(ok.size, Buffer.byteLength('hello from a.txt'));
+    const observed = store.readAll('ses_llm' as never).filter((event) => event.type === 'fs/observed') as any[];
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0].data.path, join(root, 'a.txt'));
+    assert.equal(observed[0].data.callId, 'call_read_2');
 
-    const absoluteOk = await read(3, join(root, 'a.txt'));
+    const absoluteOk = await read(3, join(root, 'a.txt'), join(root, 'a.txt'));
     assert.equal(absoluteOk.ok, true);
 
-    const denied = await read(4, join(outside, 'secret.txt'));
+    const denied = await read(4, join(outside, 'secret.txt'), join(outside, 'secret.txt'));
     assert.equal(denied.ok, false);
     assert.equal(denied.error?.code, 'PATH_DENIED');
 
-    const traversal = await read(5, '../etc/passwd');
+    const traversal = await read(5, '../etc/passwd', '../etc/passwd');
     assert.equal(traversal.ok, false);
     assert.equal(traversal.error?.code, 'PATH_DENIED');
 
-    const symlinkEscape = await read(6, 'escape.txt');
+    const symlinkEscape = await read(6, 'escape.txt', join(root, 'escape.txt'));
     assert.equal(symlinkEscape.ok, false);
     assert.equal(symlinkEscape.error?.code, 'PATH_DENIED');
 
-    const missing = await read(7, 'missing.txt');
+    const missing = await read(7, 'missing.txt', join(root, 'missing.txt'));
     assert.equal(missing.ok, false);
     assert.equal(missing.error?.code, 'NOT_FOUND');
 
-    const directory = await read(8, '.');
+    const directory = await read(8, '.', root);
     assert.equal(directory.ok, false);
     assert.equal(directory.error?.code, 'NOT_A_FILE');
 

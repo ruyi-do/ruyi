@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import { canonicalJson, requestHash as computeRequestDigest } from '../../../protocol/src/canonical.ts';
 import type { JsonValue } from '../../../protocol/src/canonical.ts';
@@ -39,6 +39,7 @@ import type { ChatAdapter, DeepSeekCallRequest } from '../adapter/deepseek/adapt
 import { LlmRequestError } from '../adapter/deepseek/adapter.ts';
 import { BlockAssembler, StreamProtocolError } from '../adapter/deepseek/block-assembler.ts';
 import { ToolExecutor } from '../exec/tool-executor.ts';
+import { resolveWorkspacePath, sha256Text } from '../exec/workspace.ts';
 import { FixtureStore, effectFixtureKey } from './fixtures.ts';
 import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
@@ -1199,6 +1200,44 @@ export class EhabiServer {
     }
   }
 
+  private async verifyFreshReadForEdit(
+    rawPath: unknown,
+  ): Promise<{ ok: true } | { ok: false; error: { code: string; message: string } }> {
+    if (typeof rawPath !== 'string') return { ok: true };
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined || this.eventStore === undefined) {
+      return {
+        ok: false,
+        error: { code: 'STALE_READ', message: 'read-before-edit requires an initialized event store' },
+      };
+    }
+    const resolved = await resolveWorkspacePath(this.workspaceRoots, rawPath, { allowMissing: false });
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    let current: string;
+    try {
+      current = readFileSync(resolved.path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { ok: false, error: { code: 'NOT_FOUND', message: 'file not found in workspace' } };
+      }
+      return { ok: true };
+    }
+    const currentHash = sha256Text(current);
+    const events = this.eventStore.readAll(sessionId);
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const event = events[i];
+      if (event === undefined || event.type !== 'fs/observed') continue;
+      const data = event.data as { path?: unknown; contentHash?: unknown };
+      if (data.path !== resolved.path) continue;
+      if (data.contentHash === currentHash) return { ok: true };
+      return {
+        ok: false,
+        error: { code: 'STALE_READ', message: 'file changed since last read; read it again before editing' },
+      };
+    }
+    return { ok: false, error: { code: 'STALE_READ', message: 'file must be read before editing' } };
+  }
+
   private async handleFsRead(params: unknown, id: string | number | null): Promise<JsonRpcResponse> {
     if (!isRecord(params) || typeof params.path !== 'string' || params.path.length === 0) {
       return failure(id, JSON_RPC_ERRORS.invalidParams, 'fs.read requires params.path');
@@ -1212,7 +1251,54 @@ export class EhabiServer {
           : { ok: false, error: { code: 'REPLAY_MISMATCH', message: `no recorded fs.read outcome for ${params.path}` } };
       return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
     }
-    const result: EhabiReadResult = await this.tools.read(params.path);
+    const sessionId = this.state.sessionId ?? '';
+    const resolved = await resolveWorkspacePath(this.workspaceRoots, params.path, { allowMissing: true });
+    let result: EhabiReadResult;
+    if (!resolved.ok) {
+      result = { ok: false, error: resolved.error };
+    } else {
+      const tokenCheck = this.tools.capabilityVerifier.verifyAndConsume(
+        {
+          sessionId,
+          effectKind: 'FsRead',
+          op: 'read',
+          resource: resolved.path,
+          write: false,
+          policyDigest: this.currentPolicyDigest(),
+        },
+        params['token'],
+      );
+      result = tokenCheck.ok
+        ? await this.tools.read(params.path)
+        : { ok: false, error: { code: tokenCheck.code, message: tokenCheck.message } };
+    }
+    if (
+      result.ok &&
+      this.eventStore !== undefined &&
+      this.state.sessionId !== undefined &&
+      typeof params['callId'] === 'string' &&
+      typeof result.path === 'string' &&
+      typeof result.content === 'string'
+    ) {
+      let mtimeNs = 0;
+      try {
+        mtimeNs = Number(statSync(result.path, { bigint: true }).mtimeNs);
+      } catch {
+        // mtime is advisory metadata for fs/observed
+      }
+      this.eventStore.append(this.state.sessionId, [
+        {
+          type: 'fs/observed',
+          data: {
+            path: result.path,
+            contentHash: sha256Text(result.content),
+            size: Buffer.byteLength(result.content, 'utf8'),
+            mtimeNs,
+            callId: params['callId'] as never,
+          },
+        },
+      ]);
+    }
     this.fixtures.recordEffect(key, result);
     return { jsonrpc: '2.0', id, result: result as unknown as JsonValue };
   }
@@ -1253,6 +1339,12 @@ export class EhabiServer {
       );
     }
     const sessionId = this.state.sessionId ?? '';
+    const fresh = await this.verifyFreshReadForEdit(isRecord(params) ? params['path'] : undefined);
+    if (!fresh.ok) {
+      const result = { ok: false, error: fresh.error };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
     if (this.mode === 'dry-run') {
       const resource = isRecord(params) && typeof params.path === 'string' ? params.path : '';
       const decision = this.simulatedPolicyDecision('edit', resource);

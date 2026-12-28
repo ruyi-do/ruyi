@@ -26,6 +26,8 @@ const outsidePwn = join(outsideReal, 'pwn.txt');
 
 const toolCalls = [
   { id: 'call_write', name: 'write', args: { path: 'notes.txt', content: 'hello tools\n' } },
+  { id: 'call_edit_stale', name: 'edit', args: { path: 'notes.txt', oldString: 'hello', newString: 'HELLO' } },
+  { id: 'call_read_before_edit', name: 'read', args: { path: 'notes.txt' } },
   { id: 'call_edit', name: 'edit', args: { path: 'notes.txt', oldString: 'hello', newString: 'HELLO' } },
   { id: 'call_shell_append', name: 'shell', args: { command: 'printf shell-appended >> notes.txt' } },
   { id: 'call_shell_escape', name: 'shell', args: { command: `printf pwn > '${outsidePwn}'` } },
@@ -134,17 +136,18 @@ assert.deepEqual(events.map((event) => event.seq), events.map((_event, index) =>
 
 assert.deepEqual(
   intents.map((event) => event.data.kind),
-  ['Snapshot', 'LLMCall', 'FsWrite', 'FsWrite', 'ShellExec', 'ShellExec', 'FsRead', 'FsWrite', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot'],
+  ['Snapshot', 'LLMCall', 'FsWrite', 'FsWrite', 'FsRead', 'FsWrite', 'ShellExec', 'ShellExec', 'FsRead', 'FsWrite', 'Snapshot', 'Snapshot', 'LLMCall', 'Snapshot'],
 );
 assert.deepEqual(
   outcomes.map((event) => event.data.status),
-  ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok'],
+  ['ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok', 'ok', 'error', 'ok', 'ok', 'ok', 'ok'],
 );
 assert.deepEqual(
   outcomes.map((event) => event.data.effectId),
   intents.map((event) => event.data.effectId),
 );
-assert.equal(outcomes[7].data.error.code, 'PATH_DENIED');
+assert.equal(outcomes[3].data.error.code, 'STALE_READ');
+assert.equal(outcomes[9].data.error.code, 'PATH_DENIED');
 const snapshotEvents = events.filter((event) => event.type === 'snapshot/created');
 assert.equal(snapshotEvents.length, 4);
 assert.deepEqual(snapshotEvents.map((event) => event.data.phase), ['pre', 'post', 'pre', 'post']);
@@ -163,7 +166,16 @@ assert.equal(writeToken.effectKind, 'FsWrite');
 assert.deepEqual(writeToken.ops, ['write']);
 assert.deepEqual(writeToken.resources, [notesPath]);
 assert.equal(writeToken.write, true);
-const shellToken = intents[4].data.capability;
+const staleEditToken = intents[3].data.capability;
+assert.equal(staleEditToken.effectKind, 'FsWrite');
+assert.deepEqual(staleEditToken.ops, ['edit']);
+const readTokens = intents.filter((event) => event.data.kind === 'FsRead');
+assert.equal(readTokens.length, 2);
+assert.ok(readTokens.every((event) => event.data.capability.effectKind === 'FsRead'));
+assert.ok(readTokens.every((event) => event.data.capability.ops[0] === 'read'));
+assert.ok(readTokens.every((event) => event.data.capability.write === false));
+assert.ok(readTokens.every((event) => event.data.capability.resources[0] === notesPath));
+const shellToken = intents[6].data.capability;
 assert.equal(shellToken.effectKind, 'ShellExec');
 assert.deepEqual(shellToken.resources, ['printf shell-appended >> notes.txt']);
 assert.equal(shellToken.write, true);
@@ -179,21 +191,36 @@ const writeRecovery = intents[2].data.recovery?.files?.[0];
 assert.equal(writeRecovery?.path, notesPath);
 assert.equal(writeRecovery?.beforeHash, '', 'new file has empty beforeHash');
 assert.equal(writeRecovery?.afterHash, sha('hello tools\n'));
-const editRecovery = intents[3].data.recovery?.files?.[0];
+const staleEditRecovery = intents[3].data.recovery?.files?.[0];
+assert.equal(staleEditRecovery?.beforeHash, sha('hello tools\n'));
+assert.equal(staleEditRecovery?.afterHash, sha('HELLO tools\n'));
+const editRecovery = intents[5].data.recovery?.files?.[0];
 assert.equal(editRecovery?.path, notesPath);
 assert.equal(editRecovery?.beforeHash, sha('hello tools\n'));
 assert.equal(editRecovery?.afterHash, sha('HELLO tools\n'));
-const shellRecovery = intents[4].data.recovery;
+const shellRecovery = intents[6].data.recovery;
 assert.equal(shellRecovery, undefined, 'shell intents have no file recovery metadata');
 
-assert.equal(toolResults.length, 6);
+const observedEvents = events.filter((event) => event.type === 'fs/observed');
+assert.equal(observedEvents.length, 2, 'only model read tools emit fs/observed; internal pre-reads do not');
+assert.equal(observedEvents[0].data.path, notesPath);
+assert.equal(observedEvents[0].data.callId, 'call_read_before_edit');
+assert.equal(observedEvents[0].data.contentHash, sha('hello tools\n'));
+assert.equal(observedEvents[1].data.callId, 'call_read');
+assert.equal(observedEvents[1].data.contentHash, sha('HELLO tools\nshell-appended'));
+
+assert.equal(toolResults.length, 8);
 assert.match(toolResults[0].data.message.content[0].text, /^wrote \d+ bytes to /);
-assert.match(toolResults[1].data.message.content[0].text, /1 replacement\(s\)/);
-assert.match(toolResults[2].data.message.content[0].text, /^exit=0 timedOut=false/);
-assert.match(toolResults[3].data.message.content[0].text, /^exit=[1-9]/);
-assert.equal(toolResults[4].data.message.content[0].text, 'HELLO tools\nshell-appended');
-assert.equal(toolResults[5].data.message.isError, true);
-assert.equal(toolResults[5].data.error.code, 'PATH_DENIED');
+assert.equal(toolResults[1].data.message.isError, true);
+assert.equal(toolResults[1].data.error.code, 'STALE_READ');
+assert.match(toolResults[1].data.message.content[0].text, /^STALE_READ:/);
+assert.equal(toolResults[2].data.message.content[0].text, 'hello tools\n');
+assert.match(toolResults[3].data.message.content[0].text, /1 replacement\(s\)/);
+assert.match(toolResults[4].data.message.content[0].text, /^exit=0 timedOut=false/);
+assert.match(toolResults[5].data.message.content[0].text, /^exit=[1-9]/);
+assert.equal(toolResults[6].data.message.content[0].text, 'HELLO tools\nshell-appended');
+assert.equal(toolResults[7].data.message.isError, true);
+assert.equal(toolResults[7].data.error.code, 'PATH_DENIED');
 
 assert.equal(readFileSync(notesPath, 'utf8'), 'HELLO tools\nshell-appended');
 assert.equal(existsSync(outsidePwn), false, 'sandbox must block writes outside workspace roots');
@@ -213,8 +240,12 @@ assert.deepEqual(adapterCalls[1].messages.map((message) => message.role), [
   'tool-result',
   'tool-result',
   'tool-result',
+  'tool-result',
+  'tool-result',
 ]);
-assert.equal(adapterCalls[1].messages[7].content[0].text, 'HELLO tools\nshell-appended');
+assert.match(adapterCalls[1].messages[4].content[0].text, /^STALE_READ:/);
+assert.equal(adapterCalls[1].messages[5].content[0].text, 'hello tools\n');
+assert.equal(adapterCalls[1].messages[9].content[0].text, 'HELLO tools\nshell-appended');
 assert.equal(events.filter((event) => event.type === 'turn/end')[0].data.reason, 'completed');
 assert.equal(events.filter((event) => event.type === 'step/start').length, 2);
 
@@ -281,6 +312,7 @@ console.log(
       })),
       notesFile: readFileSync(notesPath, 'utf8'),
       snapshots: snapshotEvents.map((event) => event.data.phase),
+      observed: observedEvents.map((event) => ({ callId: event.data.callId, contentHash: event.data.contentHash.slice(0, 12) })),
       restorePreDeleted: restorePre.result.deleted,
       restorePostRestored: restorePost.result.restored,
       notifications: notifications.length,
