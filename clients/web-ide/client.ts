@@ -113,6 +113,50 @@ export class RuyiWebIdeClient {
     });
   }
 
+  listQuestions(sessionId: string): Promise<{ questions: Array<Record<string, unknown>> }> {
+    return this.request(`/sessions/${encodeURIComponent(sessionId)}/questions`);
+  }
+
+  listJobs(sessionId: string): Promise<{ jobs: Array<Record<string, unknown>> }> {
+    return this.request(`/sessions/${encodeURIComponent(sessionId)}/jobs`);
+  }
+
+  getJob(sessionId: string, jobId: string): Promise<{ job: Record<string, unknown> }> {
+    return this.request(`/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`);
+  }
+
+  getJobOutput(
+    sessionId: string,
+    jobId: string,
+    options: { offset?: number; limit?: number } = {},
+  ): Promise<{
+    jobId: string;
+    status: string;
+    live: boolean;
+    available: boolean;
+    content: string;
+    offset: number;
+    nextOffset: number;
+    totalBytes: number;
+    truncated: boolean;
+    eof: boolean;
+    outputBlob?: string;
+  }> {
+    const qs = new URLSearchParams();
+    if (options.offset !== undefined) qs.set('offset', String(options.offset));
+    if (options.limit !== undefined) qs.set('limit', String(options.limit));
+    const query = qs.toString();
+    return this.request(
+      `/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}/output${query ? `?${query}` : ''}`,
+    );
+  }
+
+  killJob(sessionId: string, jobId: string): Promise<{ ok: boolean; jobId: string; killed?: boolean; alreadyEnded?: boolean; status?: string }> {
+    return this.request(`/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}/kill`, {
+      method: 'POST',
+    });
+  }
+
   stageRevert(sessionId: string, targetSeq: number): Promise<Record<string, unknown>> {
     return this.request(`/sessions/${encodeURIComponent(sessionId)}/revert/stage`, {
       method: 'POST',

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import type { SessionId } from '../../protocol/src/core.ts';
+import { BlobStore } from '../src/blob/blob-store.ts';
 import { calibrateCharsPerToken } from '../src/context/token-meter.ts';
 import { FixtureStore } from '../src/ehabi/fixtures.ts';
 import { HostHttpServer } from '../src/server/http-api.ts';
@@ -20,7 +24,9 @@ test('HTTP snapshot GC, job list/kill, and fixture export/import endpoints work 
   const snapshots = new ShadowGitSnapshots(store);
   const fixtures = new FixtureStore();
   fixtures.recordClock(12345);
-  const http = new HostHttpServer({ store, defaultWorkspaceRoots: ['/tmp'], snapshotService: snapshots, fixtures });
+  const blobDir = mkdtempSync(join(tmpdir(), 'ruyi-rem-blobs-'));
+  const blobStore = new BlobStore({ rootDir: blobDir });
+  const http = new HostHttpServer({ store, defaultWorkspaceRoots: ['/tmp'], snapshotService: snapshots, fixtures, blobStore });
   const { url } = await http.start(0);
   try {
     const sid = 'ses_rem' as SessionId;
@@ -80,6 +86,65 @@ test('HTTP snapshot GC, job list/kill, and fixture export/import endpoints work 
     assert.equal(nullKill.killed, true);
     assert.equal(store.getJob('job_null_pgid')?.status, 'killed');
 
+    // Job detail + ranged output over persisted blob
+    const outBlob = blobStore.put('0123456789abcdef', 'job-output');
+    store.insertJob({
+      jobId: 'job_out',
+      sessionId: sid,
+      callId: 'c3',
+      kind: 'shell',
+      pid: 12345,
+      pgid: 12345,
+      status: 'running',
+      startedAt: Date.now(),
+    });
+    store.finishJob('job_out', 'exited', Date.now(), 0, outBlob.hash);
+
+    const detailRes = await fetch(`${url}/sessions/${sid}/jobs/job_out`);
+    assert.equal(detailRes.status, 200);
+    const detail = (await detailRes.json()) as { job: { jobId: string; status: string; outputBlob: string } };
+    assert.equal(detail.job.jobId, 'job_out');
+    assert.equal(detail.job.status, 'exited');
+    assert.equal(detail.job.outputBlob, outBlob.hash);
+
+    const missingJobRes = await fetch(`${url}/sessions/${sid}/jobs/no_such_job`);
+    assert.equal(missingJobRes.status, 404);
+
+    const sliceRes = await fetch(`${url}/sessions/${sid}/jobs/job_out/output?offset=4&limit=6`);
+    assert.equal(sliceRes.status, 200);
+    const slice = (await sliceRes.json()) as {
+      available: boolean;
+      live: boolean;
+      content: string;
+      offset: number;
+      nextOffset: number;
+      totalBytes: number;
+      truncated: boolean;
+      eof: boolean;
+    };
+    assert.equal(slice.available, true);
+    assert.equal(slice.live, false);
+    assert.equal(slice.content, '456789');
+    assert.equal(slice.offset, 4);
+    assert.equal(slice.nextOffset, 10);
+    assert.equal(slice.totalBytes, 16);
+    assert.equal(slice.truncated, true);
+    assert.equal(slice.eof, false);
+
+    const badOffset = await fetch(`${url}/sessions/${sid}/jobs/job_out/output?offset=-1`);
+    assert.equal(badOffset.status, 400);
+    const badLimit = await fetch(`${url}/sessions/${sid}/jobs/job_out/output?limit=0`);
+    assert.equal(badLimit.status, 400);
+
+    const emptyOut = (await (await fetch(`${url}/sessions/${sid}/jobs/job_null_pgid/output`)).json()) as {
+      available: boolean;
+      content: string;
+      eof: boolean;
+    };
+    assert.equal(emptyOut.available, false);
+    assert.equal(emptyOut.content, '');
+    assert.equal(emptyOut.eof, true);
+
     // Fixtures export / import
     const exported = (await (await fetch(`${url}/fixtures`)).json()) as { version: number; clock: number[] };
     assert.equal(exported.version, 1);
@@ -111,5 +176,6 @@ test('HTTP snapshot GC, job list/kill, and fixture export/import endpoints work 
   } finally {
     await http.close();
     store.close();
+    rmSync(blobDir, { recursive: true, force: true });
   }
 });

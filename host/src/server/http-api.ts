@@ -594,6 +594,97 @@ export class HostHttpServer {
         sendJson(res, 200, { jobs: this.store.listJobs(sessionId) });
         return;
       }
+      if (segments.length === 4 && segments[2] === 'jobs' && method === 'GET') {
+        requireSession();
+        const jobId = segments[3] ?? '';
+        const job = this.store.getJob(jobId);
+        if (job === undefined || job.sessionId !== sessionId) {
+          throw new HttpError(404, 'JOB_NOT_FOUND', `unknown job: ${jobId}`);
+        }
+        sendJson(res, 200, { job });
+        return;
+      }
+      if (segments.length === 5 && segments[2] === 'jobs' && segments[4] === 'output' && method === 'GET') {
+        requireSession();
+        const jobId = segments[3] ?? '';
+        const job = this.store.getJob(jobId);
+        if (job === undefined || job.sessionId !== sessionId) {
+          throw new HttpError(404, 'JOB_NOT_FOUND', `unknown job: ${jobId}`);
+        }
+        const offsetRaw = url.searchParams.get('offset');
+        const limitRaw = url.searchParams.get('limit');
+        let offset = 0;
+        let limit = 65_536;
+        if (offsetRaw !== null) {
+          const parsed = Number(offsetRaw);
+          if (!Number.isInteger(parsed) || parsed < 0) {
+            throw new HttpError(400, 'INVALID_OFFSET', 'offset must be a non-negative integer');
+          }
+          offset = parsed;
+        }
+        if (limitRaw !== null) {
+          const parsed = Number(limitRaw);
+          if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1_048_576) {
+            throw new HttpError(400, 'INVALID_LIMIT', 'limit must be an integer between 1 and 1048576');
+          }
+          limit = parsed;
+        }
+        const liveMgr = this.sessionManager?.get(sessionId)?.server.getJobManager();
+        if (job.status === 'running') {
+          const liveSlice = liveMgr?.peekOutput(jobId, offset, limit);
+          if (liveSlice !== undefined) {
+            sendJson(res, 200, {
+              jobId,
+              status: job.status,
+              live: true,
+              available: true,
+              ...liveSlice,
+            });
+            return;
+          }
+        }
+        const blobHash = job.outputBlob;
+        const candidateStore =
+          blobHash !== null && liveMgr?.blobs.has(blobHash)
+            ? liveMgr.blobs
+            : blobHash !== null && this.blobStore.has(blobHash)
+              ? this.blobStore
+              : undefined;
+        if (blobHash === null || candidateStore === undefined) {
+          sendJson(res, 200, {
+            jobId,
+            status: job.status,
+            live: false,
+            available: false,
+            content: '',
+            offset: 0,
+            nextOffset: 0,
+            totalBytes: 0,
+            truncated: false,
+            eof: job.status !== 'running',
+            ...(blobHash !== null ? { outputBlob: blobHash } : {}),
+          });
+          return;
+        }
+        const buf = candidateStore.get(blobHash);
+        const totalBytes = buf.length;
+        const start = Math.min(offset, totalBytes);
+        const end = Math.min(start + limit, totalBytes);
+        sendJson(res, 200, {
+          jobId,
+          status: job.status,
+          live: false,
+          available: true,
+          outputBlob: blobHash,
+          content: buf.subarray(start, end).toString('utf8'),
+          offset: start,
+          nextOffset: end,
+          totalBytes,
+          truncated: end < totalBytes,
+          eof: end >= totalBytes,
+        });
+        return;
+      }
       if (segments.length === 5 && segments[2] === 'jobs' && segments[4] === 'kill' && method === 'POST') {
         requireSession();
         const jobId = segments[3] ?? '';

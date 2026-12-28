@@ -365,3 +365,60 @@ test('JobManager.finalize does not emit a dangling outputBlob when insertBlob fa
   assert.match(exited?.data.message ?? '', /SQLITE_FULL/);
   store.close();
 });
+
+test('JobManager.peekOutput returns ranged slices from live job buffer', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { JobManager } = await import('../src/jobs/job-manager.ts');
+  const store = new EventStore(':memory:');
+  const sid = 'ses_job_peek' as SessionId;
+  store.openSession(sid, ['/tmp']);
+  const manager = new JobManager({ store });
+  const stdout = new EventEmitter();
+  const stderr = new EventEmitter();
+  const fakeChild = Object.assign(new EventEmitter(), {
+    pid: 999_993,
+    stdout,
+    stderr,
+    kill: () => true,
+  }) as any;
+  const started = manager.startShellJob({
+    sessionId: sid,
+    kind: 'shell',
+    command: 'stream',
+    workdir: '/tmp',
+    child: fakeChild,
+    pgid: 999_993,
+    timeoutMs: 10_000,
+  });
+  assert.equal(started.ok, true);
+  if (!started.ok) return;
+
+  stdout.emit('data', Buffer.from('hello '));
+  stderr.emit('data', Buffer.from('world!'));
+
+  const first = manager.peekOutput(started.jobId, 0, 5);
+  assert.deepEqual(first, {
+    content: 'hello',
+    offset: 0,
+    nextOffset: 5,
+    totalBytes: 12,
+    truncated: false,
+    eof: false,
+  });
+  const second = manager.peekOutput(started.jobId, 5, 100);
+  assert.deepEqual(second, {
+    content: ' world!',
+    offset: 5,
+    nextOffset: 12,
+    totalBytes: 12,
+    truncated: false,
+    eof: false,
+  });
+  const beyond = manager.peekOutput(started.jobId, 999, 10);
+  assert.equal(beyond?.content, '');
+  assert.equal(beyond?.offset, 12);
+
+  manager.killJob(started.jobId, 'test_done');
+  assert.equal(manager.peekOutput(started.jobId), undefined);
+  store.close();
+});

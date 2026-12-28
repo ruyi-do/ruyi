@@ -1,13 +1,13 @@
 {
   "harness": "ruyi",
   "version": "0.1.0",
-  "commit": "1ba6964",
-  "model": "deepseek-chat",
-  "apiProfileVersion": "0-unverified",
+  "commit": "f2e6cde",
+  "model": "deepseek-flash",
+  "apiProfileVersion": "1-verified",
   "permissionPreset": "build",
   "approvalPolicy": "ask",
   "priceTableVersion": "2026-01-deepseek-v1",
   "liveRunsPerTask": 5,
   "replayRunsPerTask": 1,
-  "status": "locked-template-awaiting-live-G2"
+  "status": "g2-verified-awaiting-full-eval-calibration"
 }

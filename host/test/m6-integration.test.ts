@@ -25,6 +25,8 @@ test('HTTP M6 endpoints, OpenAPI, fork, mode, metrics, OTel, and dual-client SSE
     const spec = (await specRes.json()) as { openapi: string; paths: Record<string, unknown> };
     assert.equal(spec.openapi, '3.1.0');
     assert.ok('/sessions/{id}/metrics' in spec.paths);
+    assert.ok('/sessions/{id}/jobs/{jobId}' in spec.paths);
+    assert.ok('/sessions/{id}/jobs/{jobId}/output' in spec.paths);
 
     const client = new RuyiWebIdeClient(url);
     const created = await client.createSession({ sessionId: 'ses_m6' });
@@ -80,6 +82,28 @@ test('HTTP M6 endpoints, OpenAPI, fork, mode, metrics, OTel, and dual-client SSE
     const mcpRes = await fetch(`${url}/sessions/${sid}/mcp`);
     assert.equal(mcpRes.status, 200);
 
+    // Web/IDE SDK job & question helpers
+    const questionsRes = await client.listQuestions(sid);
+    assert.deepEqual(questionsRes.questions, []);
+    store.insertJob({
+      jobId: 'job_sdk',
+      sessionId: sid,
+      callId: 'c_sdk',
+      kind: 'shell',
+      pid: 111111,
+      pgid: 111111,
+      status: 'running',
+      startedAt: Date.now(),
+    });
+    const jobsList = await client.listJobs(sid);
+    assert.equal(jobsList.jobs.length, 1);
+    const jobDetail = await client.getJob(sid, 'job_sdk');
+    assert.equal(jobDetail.job['jobId'], 'job_sdk');
+    const jobOutput = await client.getJobOutput(sid, 'job_sdk', { offset: 0, limit: 64 });
+    assert.equal(jobOutput.available, false);
+    const jobKill = await client.killJob(sid, 'job_sdk');
+    assert.equal(jobKill.ok, true);
+
     // Headless CLI runHeadless over HTTP + SSE
     const out: string[] = [];
     const err: string[] = [];
@@ -115,6 +139,15 @@ test('parseCliArgs rejects invalid --timeout-ms and accepts --token', () => {
   const parsed = parseCliArgs(['headless', 'hi', '--token', 'tok_123', '--timeout-ms', '5000']) as { token?: string; timeoutMs: number };
   assert.equal(parsed.token, 'tok_123');
   assert.equal(parsed.timeoutMs, 5000);
+
+  assert.throws(() => parseCliArgs(['job-output', '--offset', '-1']), /--offset/);
+  assert.throws(() => parseCliArgs(['job-output', '--limit', '0']), /--limit/);
+  const jobArgs = parseCliArgs(['job-output', '--session-id', 'ses_1', '--job-id', 'job_1', '--offset', '8', '--limit', '32', '--token', 't']);
+  assert.equal(jobArgs.sessionId, 'ses_1');
+  assert.equal(jobArgs.jobId, 'job_1');
+  assert.equal(jobArgs.offset, 8);
+  assert.equal(jobArgs.limit, 32);
+  assert.equal(jobArgs.token, 't');
 });
 
 test('RuyiWebIdeClient.subscribe parses CRLF SSE frames and flushes trailing frame on EOF', async () => {

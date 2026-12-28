@@ -42,6 +42,15 @@ export interface JobStatusRecord {
   status: 'running' | 'exited' | 'killed';
 }
 
+export interface JobOutputSlice {
+  content: string;
+  offset: number;
+  nextOffset: number;
+  totalBytes: number;
+  truncated: boolean;
+  eof: boolean;
+}
+
 interface ActiveJob {
   jobId: string;
   sessionId: SessionId;
@@ -104,6 +113,30 @@ export class JobManager {
       pgid: job.pgid,
       startedAt: job.startedAt,
       status: 'running',
+    };
+  }
+
+  /**
+   * Read a byte slice from a live running job's in-memory capture buffer.
+   * Returns `undefined` when the job is not currently active in this manager.
+   */
+  peekOutput(jobId: string, offset = 0, limit = 65_536): JobOutputSlice | undefined {
+    const job = this.active.get(jobId);
+    if (job === undefined) return undefined;
+    const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
+    const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), 1_048_576)) : 65_536;
+    const combined = Buffer.concat(job.chunks);
+    const totalBytes = combined.length;
+    const start = Math.min(safeOffset, totalBytes);
+    const end = Math.min(start + safeLimit, totalBytes);
+    const slice = combined.subarray(start, end);
+    return {
+      content: slice.toString('utf8'),
+      offset: start,
+      nextOffset: end,
+      totalBytes,
+      truncated: job.truncated,
+      eof: end >= totalBytes && job.closed,
     };
   }
 

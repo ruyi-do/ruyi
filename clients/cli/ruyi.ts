@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
  * Stateless headless CLI client over the host HTTP + SSE API (§8.1).
  * Usage:
  *   node clients/cli/ruyi.ts headless "task" [--url http://127.0.0.1:8787] [--json] [--session-id ID] [--permission-mode build|plan] [--approval-policy ask|never]
- *   node clients/cli/ruyi.ts sessions [--url ...]
- *   node clients/cli/ruyi.ts metrics --session-id ID [--format json|jsonl|otel] [--url ...]
+ *   node clients/cli/ruyi.ts sessions [--url ...] [--token TOKEN]
+ *   node clients/cli/ruyi.ts metrics --session-id ID [--format json|jsonl|otel] [--url ...] [--token TOKEN]
+ *   node clients/cli/ruyi.ts jobs --session-id ID [--url ...] [--token TOKEN]
+ *   node clients/cli/ruyi.ts job-output --session-id ID --job-id JID [--offset N] [--limit N] [--url ...] [--token TOKEN]
+ *   node clients/cli/ruyi.ts job-kill --session-id ID --job-id JID [--url ...] [--token TOKEN]
  */
 
 export interface CliArgs {
@@ -15,6 +18,9 @@ export interface CliArgs {
   url: string;
   token?: string;
   sessionId?: string;
+  jobId?: string;
+  offset?: number;
+  limit?: number;
   json: boolean;
   permissionMode?: 'build' | 'plan';
   approvalPolicy?: 'ask' | 'never';
@@ -45,6 +51,22 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
       result.token = argv[++i] as string;
     } else if (arg === '--session-id' && argv[i + 1]) {
       result.sessionId = argv[++i] as string;
+    } else if (arg === '--job-id' && argv[i + 1]) {
+      result.jobId = argv[++i] as string;
+    } else if (arg === '--offset' && argv[i + 1]) {
+      const raw = argv[++i] as string;
+      const offset = Number(raw);
+      if (!Number.isInteger(offset) || offset < 0) {
+        throw new Error(`invalid --offset: ${raw} (must be a non-negative integer)`);
+      }
+      result.offset = offset;
+    } else if (arg === '--limit' && argv[i + 1]) {
+      const raw = argv[++i] as string;
+      const limit = Number(raw);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1_048_576) {
+        throw new Error(`invalid --limit: ${raw} (must be an integer between 1 and 1048576)`);
+      }
+      result.limit = limit;
     } else if (arg === '--permission-mode' && argv[i + 1]) {
       const value = argv[++i] as string;
       if (value !== 'build' && value !== 'plan') throw new Error(`invalid --permission-mode: ${value}`);
@@ -217,12 +239,13 @@ export async function runHeadless(
 async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2));
   const base = args.url.replace(/\/+$/, '');
+  const authHeaders: Record<string, string> = args.token ? { authorization: `Bearer ${args.token}` } : {};
   if (args.command === 'headless') {
     process.exitCode = await runHeadless(args);
     return;
   }
   if (args.command === 'sessions') {
-    const data = await httpJson(`${base}/sessions`);
+    const data = await httpJson(`${base}/sessions`, { headers: authHeaders });
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
     return;
   }
@@ -234,16 +257,47 @@ async function main(): Promise<void> {
         : args.format === 'otel'
           ? `/sessions/${encodeURIComponent(args.sessionId)}/export/otel`
           : `/sessions/${encodeURIComponent(args.sessionId)}/metrics`;
-    const res = await fetch(`${base}${path}`);
+    const res = await fetch(`${base}${path}`, { headers: authHeaders });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
     process.stdout.write(`${await res.text()}\n`);
     return;
   }
+  if (args.command === 'jobs') {
+    if (!args.sessionId) throw new Error('--session-id is required');
+    const data = await httpJson(`${base}/sessions/${encodeURIComponent(args.sessionId)}/jobs`, { headers: authHeaders });
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
+  if (args.command === 'job-output') {
+    if (!args.sessionId) throw new Error('--session-id is required');
+    if (!args.jobId) throw new Error('--job-id is required');
+    const qs = new URLSearchParams();
+    if (args.offset !== undefined) qs.set('offset', String(args.offset));
+    if (args.limit !== undefined) qs.set('limit', String(args.limit));
+    const query = qs.toString();
+    const path = `/sessions/${encodeURIComponent(args.sessionId)}/jobs/${encodeURIComponent(args.jobId)}/output${query ? `?${query}` : ''}`;
+    const data = (await httpJson(`${base}${path}`, { headers: authHeaders })) as { content?: string };
+    process.stdout.write(args.json ? `${JSON.stringify(data, null, 2)}\n` : `${data.content ?? ''}`);
+    return;
+  }
+  if (args.command === 'job-kill') {
+    if (!args.sessionId) throw new Error('--session-id is required');
+    if (!args.jobId) throw new Error('--job-id is required');
+    const data = await httpJson(
+      `${base}/sessions/${encodeURIComponent(args.sessionId)}/jobs/${encodeURIComponent(args.jobId)}/kill`,
+      { method: 'POST', headers: authHeaders },
+    );
+    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    return;
+  }
   process.stderr.write(
     'usage:\n' +
-      '  ruyi headless "task" [--url URL] [--session-id ID] [--json] [--permission-mode build|plan] [--approval-policy ask|never] [--delivery steer|queue]\n' +
-      '  ruyi sessions [--url URL]\n' +
-      '  ruyi metrics --session-id ID [--format json|jsonl|otel] [--url URL]\n',
+      '  ruyi headless "task" [--url URL] [--token TOKEN] [--session-id ID] [--json] [--permission-mode build|plan] [--approval-policy ask|never] [--delivery steer|queue]\n' +
+      '  ruyi sessions [--url URL] [--token TOKEN]\n' +
+      '  ruyi metrics --session-id ID [--format json|jsonl|otel] [--url URL] [--token TOKEN]\n' +
+      '  ruyi jobs --session-id ID [--url URL] [--token TOKEN]\n' +
+      '  ruyi job-output --session-id ID --job-id JID [--offset N] [--limit N] [--json] [--url URL] [--token TOKEN]\n' +
+      '  ruyi job-kill --session-id ID --job-id JID [--url URL] [--token TOKEN]\n',
   );
   process.exitCode = args.command === 'help' ? 0 : 2;
 }
