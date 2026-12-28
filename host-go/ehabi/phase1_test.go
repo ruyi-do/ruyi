@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -358,5 +359,55 @@ func TestEhabiDryRunAndReplayFsReadMcpAndLsp(t *testing.T) {
 	miss := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":9,"method":"mcp.call","params":{"name":"unrecorded"}}`))
 	if miss.Result.(map[string]any)["ok"] != false || miss.Result.(map[string]any)["error"].(map[string]string)["code"] != "REPLAY_MISMATCH" {
 		t.Fatalf("expected REPLAY_MISMATCH, got %+v", miss.Result)
+	}
+}
+
+func TestRecoverSessionReconcilesRunningJobs(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.OpenSession("ses_rj", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+	if _, err := store.Append("ses_rj", []eventstore.EventInput{{Type: "job/started", Data: map[string]any{"jobId": "job_stale", "callId": "c1", "kind": "shell"}}}); err != nil {
+		t.Fatalf("append started: %v", err)
+	}
+	if err := store.InsertJob(eventstore.JobRecord{
+		JobID: "job_stale", SessionID: "ses_rj", CallID: "c1", Kind: "shell", PGID: 990500, Status: "running", StartedAt: 1,
+	}); err != nil {
+		t.Fatalf("insert job: %v", err)
+	}
+	rep, err := RecoverSession(store, "ses_rj")
+	if err != nil {
+		t.Fatalf("RecoverSession failed: %v", err)
+	}
+	if len(rep.JobsReconciled) != 1 || rep.JobsReconciled[0] != "job_stale" {
+		t.Fatalf("expected job_stale reconciled, got %+v", rep.JobsReconciled)
+	}
+	rec, ok, err := store.GetJob("ses_rj", "job_stale")
+	if err != nil || !ok || rec.Status != "unknown" || rec.EndedAt == nil {
+		t.Fatalf("expected job row marked unknown, got %+v ok=%v err=%v", rec, ok, err)
+	}
+	evs, _ := store.ReadAfter("ses_rj", -1)
+	last := evs[len(evs)-2] // job/exited precedes the queued notice input/admitted event
+	if last.Type != "job/exited" || !strings.Contains(string(last.Data), `"reason":"host_restart"`) {
+		t.Fatalf("expected job/exited host_restart event, got %+v", evs)
+	}
+	inputs, _ := store.ListInputs("ses_rj", "")
+	foundNotice := false
+	for _, in := range inputs {
+		if in.Kind == "system" && strings.Contains(string(in.Content), "background job(s) marked unknown") {
+			foundNotice = true
+		}
+	}
+	if !foundNotice {
+		t.Fatalf("expected recovery notice mentioning jobs, got %+v", inputs)
+	}
+	// Idempotent re-run must not reconcile again or append another job/exited.
+	rep2, err := RecoverSession(store, "ses_rj")
+	if err != nil || len(rep2.JobsReconciled) != 0 {
+		t.Fatalf("expected idempotent recovery, got %+v err=%v", rep2, err)
 	}
 }

@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"syscall"
+	"time"
 
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/executil"
 )
 
 type RecoveryOutcome struct {
@@ -24,6 +27,7 @@ type RecoveryReport struct {
 	ClosedTurn      *int              `json:"closedTurn,omitempty"`
 	Outcomes        []RecoveryOutcome `json:"outcomes"`
 	ApprovalsClosed []string          `json:"approvalsClosed"`
+	JobsReconciled  []string          `json:"jobsReconciled"`
 	EventsAppended  []int             `json:"eventsAppended"`
 	NoticeInputID   string            `json:"noticeInputId,omitempty"`
 }
@@ -131,6 +135,7 @@ func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, 
 		SessionID:       sessionID,
 		Outcomes:        []RecoveryOutcome{},
 		ApprovalsClosed: []string{},
+		JobsReconciled:  []string{},
 		EventsAppended:  []int{},
 	}
 	if store == nil || sessionID == "" {
@@ -199,8 +204,8 @@ func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, 
 		status, reason := reconcileEffect(it.data, snapshotIDs)
 		kind, _ := it.data["kind"].(string)
 		outData := map[string]any{
-			"effectId": it.effectID,
-			"status":   status,
+			"effectId":   it.effectID,
+			"status":     status,
 			"reconciled": true,
 		}
 		if reason != "" {
@@ -232,6 +237,29 @@ func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, 
 			Data: map[string]any{"turn": openTurn, "reason": "interrupted"},
 		})
 	}
+	// Background jobs left 'running' across a host restart belong to dead processes:
+	// mark them unknown, terminate leftover process groups, and notify via a job/exited event.
+	if jobRows, jErr := store.ListJobs(sessionID); jErr == nil {
+		nowMs := time.Now().UnixMilli()
+		for _, row := range jobRows {
+			if row.Status != "running" {
+				continue
+			}
+			if executil.SafePGID(row.PGID) {
+				executil.KillGroup(row.PGID, syscall.SIGTERM)
+			}
+			blobHash := ""
+			if row.OutputBlob != nil {
+				blobHash = *row.OutputBlob
+			}
+			_ = store.FinishJob(sessionID, row.JobID, "unknown", nowMs, nil, blobHash)
+			toAppend = append(toAppend, eventstore.EventInput{
+				Type: "job/exited",
+				Data: map[string]any{"jobId": row.JobID, "reason": "host_restart"},
+			})
+			report.JobsReconciled = append(report.JobsReconciled, row.JobID)
+		}
+	}
 	if len(toAppend) == 0 {
 		return report, nil
 	}
@@ -244,8 +272,8 @@ func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, 
 		report.EventsAppended = append(report.EventsAppended, ev.Seq)
 	}
 
-	noticeText := fmt.Sprintf("Session recovered after interruption: %d effect(s) reconciled, %d approval(s) cancelled",
-		len(report.Outcomes), len(report.ApprovalsClosed))
+	noticeText := fmt.Sprintf("Session recovered after interruption: %d effect(s) reconciled, %d approval(s) cancelled, %d background job(s) marked unknown",
+		len(report.Outcomes), len(report.ApprovalsClosed), len(report.JobsReconciled))
 	if report.ClosedTurn != nil {
 		noticeText += fmt.Sprintf(", turn %d closed as interrupted", *report.ClosedTurn)
 	}
