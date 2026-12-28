@@ -10,7 +10,7 @@
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
   4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 57 host-go + 17 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 59 host-go + 17 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -23,7 +23,6 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-121] [L3]` `host-go/jobs`, `ehabi/tools.go` | job output never persisted to BlobStore; output API loses killed/restarted output | persist output blobs + persisted read fallback; tests | 高
 - `[EV-122] [L2]` `host-go/ehabi/recovery.go` | recovery ignores running jobs (no job/exited host_restart, pgid cleanup, notice) | reconcile job table, append outcome+notice idempotently; tests | 高
 - `[EV-123] [L2]` `host-go/httpapi/server.go`, `ehabi` | revert stage/commit only writes rows/events, never restores shadow-git files or redo snapshot | implement stage/commit restore + tests | 高
 - `[EV-124] [L2]` `host-go/httpapi/server.go`, `clients/tui`, `clients/web-ide` | revert cancel no redo restore; clients send targetSeq without snapshotId | cancel redo restore + tolerate targetSeq-only stage | 高
@@ -35,6 +34,7 @@
 - `[EV-130] [L6]` `host-go/ehabi`, `kernel` | `/model <provider/model>` route policy not honored end-to-end | decide route contract (host fold + kernel model selection) or return clear unsupported error; tests | 高
 
 ## Done
+- `[EV-121]` `host-go/jobs/jobs.go`, `eventstore/store.go`, `ehabi/job_hooks.go`, `httpapi/server.go` + tests | host-go race tests PASS | round-21
 - `[EV-120]` `host-go/jobs/jobs.go`, `eventstore/store.go`, `ehabi/job_hooks.go`, wires/tests | host-go race tests PASS | round-20
 - `[EV-119]` `host-go/eventstore/store.go`, `store_test.go` | host-go race tests PASS | round-19
 - `[EV-118]` `clients/tui/{model,client,main}.go`, `model_test.go` | tui tests PASS | round-18

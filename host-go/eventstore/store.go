@@ -878,3 +878,54 @@ func (s *Store) ListJobs(sessionID string) ([]JobRecord, error) {
 	}
 	return out, rows.Err()
 }
+
+func (s *Store) RecordBlobRef(sessionID string, seq int, hash string, size int64, kind string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(
+		`INSERT OR IGNORE INTO blob (hash, size, kind, created_at) VALUES (?, ?, ?, ?)`,
+		hash, size, kind, time.Now().UnixMilli(),
+	); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(
+		`INSERT OR IGNORE INTO blob_ref (hash, session_id, seq) VALUES (?, ?, ?)`,
+		hash, sessionID, seq,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) GetJob(sessionID, jobID string) (JobRecord, bool, error) {
+	var r JobRecord
+	var ended sql.NullInt64
+	var exitCode sql.NullInt64
+	var output sql.NullString
+	err := s.db.QueryRow(
+		`SELECT job_id, session_id, call_id, kind, pgid, status, started_at, ended_at, exit_code, output_blob FROM job WHERE session_id = ? AND job_id = ?`,
+		sessionID, jobID,
+	).Scan(&r.JobID, &r.SessionID, &r.CallID, &r.Kind, &r.PGID, &r.Status, &r.StartedAt, &ended, &exitCode, &output)
+	if errors.Is(err, sql.ErrNoRows) {
+		return JobRecord{}, false, nil
+	}
+	if err != nil {
+		return JobRecord{}, false, err
+	}
+	if ended.Valid {
+		v := ended.Int64
+		r.EndedAt = &v
+	}
+	if exitCode.Valid {
+		v := int(exitCode.Int64)
+		r.ExitCode = &v
+	}
+	if output.Valid {
+		v := output.String
+		r.OutputBlob = &v
+	}
+	return r, true, nil
+}

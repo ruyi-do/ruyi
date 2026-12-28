@@ -747,3 +747,59 @@ func TestServerJobLifecyclePersistedToLogAndTable(t *testing.T) {
 		t.Fatalf("expected job/exited event, got %+v", last)
 	}
 }
+
+func TestServerJobOutputPersistedBlobFallback(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	blobs := blob.New(t.TempDir())
+	if _, err := store.OpenSession("ses_jblob", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+	jm := jobs.NewManager()
+	srv := New(Options{Store: store, Blobs: blobs, Jobs: jm, DefaultRoots: []string{"/tmp"}})
+	j, err := jm.Register("job_blob_1", "ses_jblob", "shell", 990400, nil)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	j.AppendOutput([]byte("persisted output"), 1024)
+	jm.MarkDone("job_blob_1", 0)
+
+	evs, _ := store.ReadAfter("ses_jblob", -1)
+	last := evs[len(evs)-1]
+	if last.Type != "job/exited" || !strings.Contains(string(last.Data), `"outputBlob":"`) {
+		t.Fatalf("expected job/exited with outputBlob, got %+v", last)
+	}
+	rec, ok, err := store.GetJob("ses_jblob", "job_blob_1")
+	if err != nil || !ok || rec.OutputBlob == nil || !blobs.Has(*rec.OutputBlob) {
+		t.Fatalf("expected persisted blob on job row, got %+v ok=%v err=%v", rec, ok, err)
+	}
+	refs, _ := store.ReferencedBlobHashes()
+	if !refs[*rec.OutputBlob] {
+		t.Fatal("expected blob_ref recorded for job output")
+	}
+
+	// Simulated host restart: fresh in-memory jobs manager still serves persisted output.
+	jm2 := jobs.NewManager()
+	srv2 := New(Options{Store: store, Blobs: blobs, Jobs: jm2, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv2.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_jblob/jobs/job_blob_1/output?offset=0&limit=4", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("persisted output failed: %d %s", w.Code, w.Body.String())
+	}
+	var slice jobs.OutputSlice
+	if err := json.Unmarshal(w.Body.Bytes(), &slice); err != nil {
+		t.Fatalf("decode output slice: %v", err)
+	}
+	if slice.Content != "pers" || slice.TotalBytes != 16 || slice.EOF || slice.NextOffset != 4 {
+		t.Fatalf("unexpected persisted output slice: %+v", slice)
+	}
+	// Full read hits EOF.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_jblob/jobs/job_blob_1/output?offset=0&limit=1024", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "persisted output") {
+		t.Fatalf("live job output failed: %d %s", w.Code, w.Body.String())
+	}
+}

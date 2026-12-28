@@ -3,12 +3,13 @@ package ehabi
 import (
 	"time"
 
+	"ruyi.local/host/blob"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
 )
 
-// AttachJobHooks persists background job lifecycle transitions into the append-only log and job table.
-func AttachJobHooks(store *eventstore.Store, m *jobs.Manager) {
+// AttachJobHooks persists background job lifecycle transitions and final output blobs.
+func AttachJobHooks(store *eventstore.Store, m *jobs.Manager, blobs *blob.Store) {
 	if store == nil || m == nil {
 		return
 	}
@@ -27,22 +28,42 @@ func AttachJobHooks(store *eventstore.Store, m *jobs.Manager) {
 				Type: "job/started",
 				Data: map[string]any{"jobId": sum.JobID, "callId": sum.CallID, "kind": sum.Kind},
 			}})
-		case jobs.LifecycleExited:
-			_ = store.FinishJob(sum.SessionID, sum.JobID, sum.Status, endedAt, sum.ExitCode, "")
-			data := map[string]any{"jobId": sum.JobID}
-			if sum.ExitCode != nil {
-				data["exitCode"] = *sum.ExitCode
+		case jobs.LifecycleExited, jobs.LifecycleKilled:
+			status := sum.Status
+			outputBlob := ""
+			var outBytes []byte
+			if blobs != nil {
+				outBytes = m.OutputBytes(sum.JobID)
+				if len(outBytes) > 0 {
+					if rec, err := blobs.Put(outBytes, "job-output"); err == nil {
+						outputBlob = rec.Hash
+						m.SetOutputBlob(sum.JobID, outputBlob)
+					}
+				}
 			}
-			if sum.Status == "timed-out" {
-				data["reason"] = "timeout"
+			_ = store.FinishJob(sum.SessionID, sum.JobID, status, endedAt, sum.ExitCode, outputBlob)
+			var data map[string]any
+			eventType := "job/exited"
+			if evt == jobs.LifecycleKilled {
+				status = "killed"
+				eventType = "job/killed"
+				data = map[string]any{"jobId": sum.JobID, "reason": "killed"}
+			} else {
+				data = map[string]any{"jobId": sum.JobID}
+				if sum.ExitCode != nil {
+					data["exitCode"] = *sum.ExitCode
+				}
+				if status == "timed-out" {
+					data["reason"] = "timeout"
+				}
 			}
-			_, _ = store.Append(sum.SessionID, []eventstore.EventInput{{Type: "job/exited", Data: data}})
-		case jobs.LifecycleKilled:
-			_ = store.FinishJob(sum.SessionID, sum.JobID, "killed", endedAt, nil, "")
-			_, _ = store.Append(sum.SessionID, []eventstore.EventInput{{
-				Type: "job/killed",
-				Data: map[string]any{"jobId": sum.JobID, "reason": "killed"},
-			}})
+			if outputBlob != "" {
+				data["outputBlob"] = outputBlob
+			}
+			appended, err := store.Append(sum.SessionID, []eventstore.EventInput{{Type: eventType, Data: data}})
+			if err == nil && outputBlob != "" && len(appended) > 0 {
+				_ = store.RecordBlobRef(sum.SessionID, appended[0].Seq, outputBlob, int64(len(outBytes)), "job-output")
+			}
 		}
 	})
 }

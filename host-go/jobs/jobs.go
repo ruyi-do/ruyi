@@ -52,34 +52,36 @@ type OutputSlice struct {
 }
 
 type JobSummary struct {
-	JobID     string `json:"jobId"`
-	SessionID string `json:"sessionId"`
-	CallID    string `json:"callId,omitempty"`
-	Kind      string `json:"kind"`
-	PGID      int    `json:"pgid"`
-	Status    string `json:"status"`
-	StartedAt int64  `json:"startedAt"`
-	EndedAt   *int64 `json:"endedAt,omitempty"`
-	ExitCode  *int   `json:"exitCode,omitempty"`
+	JobID      string `json:"jobId"`
+	SessionID  string `json:"sessionId"`
+	CallID     string `json:"callId,omitempty"`
+	Kind       string `json:"kind"`
+	PGID       int    `json:"pgid"`
+	Status     string `json:"status"`
+	StartedAt  int64  `json:"startedAt"`
+	EndedAt    *int64 `json:"endedAt,omitempty"`
+	ExitCode   *int   `json:"exitCode,omitempty"`
+	OutputBlob string `json:"outputBlob,omitempty"`
 }
 
 type ActiveJob struct {
-	ID        string
-	SessionID string
-	CallID    string
-	Kind      string
-	PGID      int
-	StartedAt int64
-	mu        sync.Mutex
-	writeMu   sync.Mutex
-	buf       bytes.Buffer
-	stdin     io.WriteCloser
-	truncated bool
-	closed    bool
-	endedAt   *int64
-	exitCode  *int
-	status    string
-	killTimer *time.Timer
+	ID         string
+	SessionID  string
+	CallID     string
+	Kind       string
+	PGID       int
+	StartedAt  int64
+	mu         sync.Mutex
+	writeMu    sync.Mutex
+	buf        bytes.Buffer
+	stdin      io.WriteCloser
+	truncated  bool
+	closed     bool
+	endedAt    *int64
+	exitCode   *int
+	status     string
+	killTimer  *time.Timer
+	outputBlob string
 }
 
 func (j *ActiveJob) SetCallID(callID string) {
@@ -98,15 +100,16 @@ func (j *ActiveJob) summaryLocked() JobSummary {
 		}
 	}
 	return JobSummary{
-		JobID:     j.ID,
-		SessionID: j.SessionID,
-		CallID:    j.CallID,
-		Kind:      j.Kind,
-		PGID:      j.PGID,
-		Status:    status,
-		StartedAt: j.StartedAt,
-		EndedAt:   j.endedAt,
-		ExitCode:  j.exitCode,
+		JobID:      j.ID,
+		SessionID:  j.SessionID,
+		CallID:     j.CallID,
+		Kind:       j.Kind,
+		PGID:       j.PGID,
+		Status:     status,
+		StartedAt:  j.StartedAt,
+		EndedAt:    j.endedAt,
+		ExitCode:   j.exitCode,
+		OutputBlob: j.outputBlob,
 	}
 }
 
@@ -204,6 +207,32 @@ func (j *ActiveJob) AppendOutput(p []byte, maxBytes int) {
 		return
 	}
 	j.buf.Write(p)
+}
+
+// OutputBytes returns a copy of the retained in-memory output for jobID.
+func (m *Manager) OutputBytes(jobID string) []byte {
+	m.mu.Lock()
+	j, ok := m.active[jobID]
+	m.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]byte(nil), j.buf.Bytes()...)
+}
+
+// SetOutputBlob associates a persisted blob hash with the in-memory job summary.
+func (m *Manager) SetOutputBlob(jobID, hash string) {
+	m.mu.Lock()
+	j, ok := m.active[jobID]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	j.mu.Lock()
+	j.outputBlob = hash
+	j.mu.Unlock()
 }
 
 func (m *Manager) PeekOutput(jobID string, offset, limit int) (OutputSlice, bool) {

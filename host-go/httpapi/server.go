@@ -59,7 +59,7 @@ func New(opts Options) *Server {
 		mux:          http.NewServeMux(),
 	}
 	if s.store != nil && s.jobs != nil {
-		ehabi.AttachJobHooks(s.store, s.jobs)
+		ehabi.AttachJobHooks(s.store, s.jobs, s.blobs)
 	}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
@@ -1177,15 +1177,7 @@ func (s *Server) handleJobOutput(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.jobs == nil {
-		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "background jobs not configured")
-		return
-	}
 	jobID := r.PathValue("jobId")
-	if _, exists := s.jobs.Get(ses.SessionID, jobID); !exists {
-		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "unknown job")
-		return
-	}
 	offset := 0
 	if raw := r.URL.Query().Get("offset"); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
@@ -1198,12 +1190,47 @@ func (s *Server) handleJobOutput(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	slice, found := s.jobs.PeekOutput(jobID, offset, limit)
-	if !found {
-		writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "unknown job")
-		return
+	if limit > 1048576 {
+		limit = 1048576
 	}
-	writeJSON(w, http.StatusOK, slice)
+	if s.jobs != nil {
+		if slice, found := s.jobs.PeekOutput(jobID, offset, limit); found {
+			writeJSON(w, http.StatusOK, slice)
+			return
+		}
+	}
+	// Fallback to persisted job output blob (evicted in-memory job or host restart).
+	if s.store != nil && s.blobs != nil {
+		rec, exists, err := s.store.GetJob(ses.SessionID, jobID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		if exists && rec.OutputBlob != nil && *rec.OutputBlob != "" {
+			data, bErr := s.blobs.Get(*rec.OutputBlob)
+			if bErr != nil {
+				writeError(w, http.StatusNotFound, "BLOB_NOT_FOUND", "persisted job output unavailable")
+				return
+			}
+			total := len(data)
+			if offset > total {
+				offset = total
+			}
+			end := offset + limit
+			if end > total {
+				end = total
+			}
+			writeJSON(w, http.StatusOK, jobs.OutputSlice{
+				Content:    string(data[offset:end]),
+				Offset:     offset,
+				NextOffset: end,
+				TotalBytes: total,
+				EOF:        end >= total,
+			})
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "JOB_NOT_FOUND", "unknown job")
 }
 
 func (s *Server) handleJobInput(w http.ResponseWriter, r *http.Request) {
