@@ -117,21 +117,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify Blood toolchain availability
-        id: blood
+      - name: Install Blood v0.0.25 if missing
         run: |
-          if command -v "$BLOOD_BIN" >/dev/null 2>&1 || [ -x "$BLOOD_BIN" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-            "$BLOOD_BIN" --version | head -1
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Blood compiler not found on runner; set repository variable BLOOD_BIN or pre-install Blood 0.0.25."
+          if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
+            bash scripts/install-blood.sh
           fi
 
       - name: Run Blood check and unit tests
-        if: steps.blood.outputs.available == 'true'
         run: pnpm kernel:test
 
       - name: Build Blood kernel and run integration suites
-        if: steps.blood.outputs.available == 'true'
         run: pnpm kernel:integration
