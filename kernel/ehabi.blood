@@ -1,0 +1,134 @@
+namespace ruyi_kernel
+
+// Minimal Blood EHABI client over stdio NDJSON (§1.3). The handshake and
+// log.append path are enough for the kernel process vertical slice; streaming
+// llm.call and cancel routing build on the same framing next.
+
+@derive(std.Json)
+struct InitializeResult {
+    ok: bool
+    protocolVersion: str
+    hostVersion: str
+    sessionGrantId: str
+    workspaceRoots: Vec<str>
+    policyDigest: str
+}
+
+@derive(std.Json)
+struct InitializeResponse {
+    jsonrpc: str
+    id: u64
+    result: InitializeResult
+}
+
+@derive(std.Json)
+struct AppendResult {
+    seqs: Vec<u64>
+}
+
+@derive(std.Json)
+struct AppendResponse {
+    jsonrpc: str
+    id: u64
+    result: AppendResult
+}
+
+fn read_line(mut pending: std.bytes.Bytes) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    let searching = true
+    while searching {
+        let nl = std.bytes.find_byte(pending.view_of(), 0, pending.len(), 10)
+        if nl < pending.len() {
+            let line = std.bytes.Bytes.new()
+            line.push_bytes(pending.view_range(0, nl))
+            pending.consume(nl + 1)
+            return .Some(line)
+        }
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut chunk) ?? 0
+        if n == 0 {
+            searching = false
+        } else {
+            pending.push_bytes(chunk.view_of())
+        }
+    }
+    .None
+}
+
+fn write_line(line: str) -> bool needs { std.sys.Stdio } {
+    let text = "${line}\n"
+    try {
+        std.sys.Stdio.write_out(text)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+fn decode_line<T: std.Json>(line: std.bytes.Bytes) -> Option<T> {
+    try {
+        .Some(std.json.decode_bytes<T>(line.view_of())?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+/// Runs initialize + log.append [turn/start, turn/end] against the host on
+/// stdin/stdout. Returns 0 on success; diagnostics go to stderr only.
+pub fn ehabi_selftest(session_id: str) -> u8 needs { std.sys.Stdio } {
+    let pending = std.bytes.Bytes.new()
+    let init_line = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ehabi.initialize\",\"params\":{\"protocolVersion\":\"1\",\"kernelVersion\":\"0.0.1\",\"sessionId\":\"${session_id}\",\"capabilities\":[\"ndjson\"]}}"
+    if !write_line(init_line) {
+        std.sys.Stdio.eprintln("ehabi-selftest: cannot write initialize request")
+        return 1
+    }
+    let init_bytes = match read_line(mut pending) {
+        .Some(line) => line,
+        .None => {
+            std.sys.Stdio.eprintln("ehabi-selftest: host closed stdout during initialize")
+            return 1
+        }
+    }
+    let init: InitializeResponse = match decode_line<InitializeResponse>(init_bytes) {
+        .Some(response) => response,
+        .None => {
+            std.sys.Stdio.eprintln("ehabi-selftest: initialize rejected or malformed response")
+            return 1
+        }
+    }
+    if init.id != 1 || !init.result.ok || init.result.protocolVersion != "1" {
+        std.sys.Stdio.eprintln("ehabi-selftest: initialize response invalid")
+        return 1
+    }
+
+    let append_line = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"log.append\",\"params\":{\"barrier\":true,\"events\":[{\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}}]}}"
+    if !write_line(append_line) {
+        std.sys.Stdio.eprintln("ehabi-selftest: cannot write log.append request")
+        return 1
+    }
+    let append_bytes = match read_line(mut pending) {
+        .Some(line) => line,
+        .None => {
+            std.sys.Stdio.eprintln("ehabi-selftest: host closed stdout during log.append")
+            return 1
+        }
+    }
+    let appended: AppendResponse = match decode_line<AppendResponse>(append_bytes) {
+        .Some(response) => response,
+        .None => {
+            std.sys.Stdio.eprintln("ehabi-selftest: log.append rejected or malformed response")
+            return 1
+        }
+    }
+    if appended.id != 2 || appended.result.seqs.len() != 2 {
+        std.sys.Stdio.eprintln("ehabi-selftest: unexpected log.append seqs")
+        return 1
+    }
+    let first = appended.result.seqs.get(0) ?? 99
+    let second = appended.result.seqs.get(1) ?? 99
+    if second != first + 1 {
+        std.sys.Stdio.eprintln("ehabi-selftest: seq numbers are not contiguous")
+        return 1
+    }
+    std.sys.Stdio.eprintln("ehabi-selftest ok grant=${init.result.sessionGrantId} seqs=$first,$second")
+    0
+}

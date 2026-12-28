@@ -1,0 +1,101 @@
+namespace ruyi_kernel
+
+fn fold_rejected(ops: Vec<SurfaceOp>) -> bool {
+    try {
+        let _ = fold_surface(ops)?
+        false
+    } catch {
+        ruyi_kernel.FoldError { .. } => true
+    }
+}
+
+test "surface replace shadows ranges and keeps surrounding nodes" {
+    let ops = Vec.new<SurfaceOp>()
+    ops.push(SurfaceOp.Append)
+    ops.push(SurfaceOp.Append)
+    ops.push(SurfaceOp.Append)
+    let before = fold_surface(ops)?
+    assert before.len() == 3
+    assert (before.get(0) ?? 9) == 0
+    assert (before.get(1) ?? 9) == 1
+    assert (before.get(2) ?? 9) == 2
+
+    ops.push(SurfaceOp.Replace { start_seq: 0, end_seq: 1 })
+    let mid = fold_surface(ops)?
+    assert mid.len() == 2
+    assert (mid.get(0) ?? 9) == 3
+    assert (mid.get(1) ?? 9) == 2
+
+    ops.push(SurfaceOp.Append)
+    ops.push(SurfaceOp.Replace { start_seq: 2, end_seq: 2 })
+    let after = fold_surface(ops)?
+    assert after.len() == 3
+    assert (after.get(0) ?? 9) == 3
+    assert (after.get(1) ?? 9) == 5
+    assert (after.get(2) ?? 9) == 4
+
+    ops.push(SurfaceOp.Replace { start_seq: 5, end_seq: 4 })
+    let replaced = fold_surface(ops)?
+    assert replaced.len() == 2
+    assert (replaced.get(0) ?? 9) == 3
+    assert (replaced.get(1) ?? 9) == 6
+}
+
+test "invalid replace ranges are rejected" {
+    let unknown = Vec.new<SurfaceOp>()
+    unknown.push(SurfaceOp.Append)
+    unknown.push(SurfaceOp.Replace { start_seq: 1, end_seq: 1 })
+    assert fold_rejected(unknown)
+
+    let reversed = Vec.new<SurfaceOp>()
+    reversed.push(SurfaceOp.Append)
+    reversed.push(SurfaceOp.Append)
+    reversed.push(SurfaceOp.Replace { start_seq: 1, end_seq: 0 })
+    assert fold_rejected(reversed)
+
+    let empty = Vec.new<SurfaceOp>()
+    empty.push(SurfaceOp.Replace { start_seq: 0, end_seq: 0 })
+    assert fold_rejected(empty)
+}
+
+@derive(std.Json)
+struct RequestHashCaseJson {
+    name: str
+    payload: std.json.Value
+    requestHash: str
+}
+
+@derive(std.Json)
+struct RequestHashVectorsJson {
+    version: str
+    description: str
+    cases: Vec<RequestHashCaseJson>
+}
+
+test "requestHash matches shared golden vectors" {
+    provide { std.sys.Host } {
+        let path = std.sys.Env.var("RUYI_REQUEST_HASH_VECTORS") ?? "../protocol/events/canonical/request-hash-vectors.json"
+        let text = std.sys.Fs.read_text(path)?
+        let vectors = std.json.decode_bytes<RequestHashVectorsJson>(std.bytes.of_str(text))?
+        assert vectors.version == "0"
+        assert vectors.cases.len() >= 3
+        let failures = Vec.new<str>()
+        for case in move vectors.cases {
+            let name = case.name.clone()
+            let expected = case.requestHash.clone()
+            match request_hash_hex(case.payload) {
+                .Some(actual) => {
+                    if actual != expected {
+                        failures.push("${name}: expected ${expected}, got ${actual}")
+                    }
+                }
+                .None => failures.push("${name}: request_hash_hex returned None")
+            }
+        }
+        if failures.len() > 0 {
+            for item in move failures {
+                std.test.fail_msg(item)
+            }
+        }
+    }
+}

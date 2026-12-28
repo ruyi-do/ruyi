@@ -1,0 +1,260 @@
+namespace ruyi_kernel
+
+// canonicalJson (§1.8) shared with protocol/src/canonical.ts: UTF-16 code unit
+// key order, RFC 8785 subset, ES6 number formatting, output UTF-8.
+
+const HEX: str = "0123456789abcdef"
+
+pub fn sha256_hex_text(text: str) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str(text))
+    let out = std.bytes.Bytes.new()
+    for byte in digest {
+        out.push_byte(HEX.byte((byte / 16u8).to_u64()))
+        out.push_byte(HEX.byte((byte % 16u8).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+fn is_digit(byte: u8) -> bool {
+    byte >= 48u8 && byte <= 57u8
+}
+
+fn parse_exponent(text: str) -> i64 {
+    let body = if text.starts_with("+") {
+        text[1..]
+    } else {
+        text
+    }
+    try {
+        std.num.parse_i64(body)?
+    } catch {
+        std.Malformed { .. } => 0
+        std.Overflow { .. } => 0
+    }
+}
+
+/// ECMAScript JSON.stringify number formatting from Blood's shortest-roundtrip
+/// scientific form: fixed for 1e-6 <= |x| < 1e21, exponential otherwise.
+fn canonical_number(raw: str) -> Option<str> {
+    let x = try {
+        std.num.parse_f64(raw)?
+    } catch {
+        std.Malformed { .. } => return .None
+    }
+    if x == 0.0 {
+        return .Some("0")
+    }
+    let negative = x < 0.0
+    let magnitude = if negative { 0.0 - x } else { x }
+    let text = std.json.encode<f64>(magnitude)
+    let epos = text.find("e") ?? text.len()
+    let mantissa = text[0..epos].clone()
+    let exponent: i64 = if epos < text.len() {
+        parse_exponent(text[epos + 1..])
+    } else {
+        0
+    }
+
+    let digits = std.bytes.Bytes.new()
+    let seen_dot = false
+    let int_count: i64 = 0
+    let i: u64 = 0
+    while i < mantissa.len() {
+        let byte = mantissa.byte(i)
+        if byte == 46u8 {
+            seen_dot = true
+        } else if is_digit(byte) {
+            digits.push_byte(byte)
+            if !seen_dot {
+                int_count = int_count + 1
+            }
+        }
+        i = i + 1
+    }
+
+    let raw_digits = digits.to_str() ?? return .None
+    let start: u64 = 0
+    while start < raw_digits.len() && raw_digits.byte(start) == 48u8 {
+        start = start + 1
+    }
+    if start == raw_digits.len() {
+        return .Some("0")
+    }
+    let end: u64 = raw_digits.len()
+    let trimming = true
+    while trimming && end > start + 1 && raw_digits.byte(end - 1) == 48u8 {
+        end = end - 1
+    }
+    let trimmed = raw_digits[start..end]
+    let point_pos: i64 = int_count + exponent - start.to_i64()
+
+    let out = std.bytes.Bytes.new()
+    if negative {
+        out.push_byte(45u8)
+    }
+    let e: i64 = point_pos - 1
+    if e >= -6 && e <= 20 {
+        if point_pos <= 0 {
+            out.push_str("0.")
+            let zeros: i64 = 0 - point_pos
+            let z: i64 = 0
+            while z < zeros {
+                out.push_byte(48u8)
+                z = z + 1
+            }
+            out.push_str(trimmed)
+        } else if point_pos >= trimmed.len().to_i64() {
+            out.push_str(trimmed)
+            let zeros = point_pos - trimmed.len().to_i64()
+            let z: i64 = 0
+            while z < zeros {
+                out.push_byte(48u8)
+                z = z + 1
+            }
+        } else {
+            let cut = point_pos.to_u64()
+            out.push_str(trimmed[0..cut])
+            out.push_byte(46u8)
+            out.push_str(trimmed[cut..])
+        }
+    } else {
+        out.push_str(trimmed[0..1])
+        if trimmed.len() > 1 {
+            out.push_byte(46u8)
+            out.push_str(trimmed[1..])
+        }
+        out.push_byte(101u8)
+        if e >= 0 {
+            out.push_byte(43u8)
+            out.push_i64(e)
+        } else {
+            out.push_byte(45u8)
+            out.push_i64(0 - e)
+        }
+    }
+    let result = out.to_str() ?? return .None
+    .Some(result)
+}
+
+fn utf16_units(text: str) -> Vec<u64> {
+    let units = Vec.new<u64>()
+    for ch in text.chars() {
+        let cp = ch.to_u64()
+        if cp <= 0xFFFFu64 {
+            units.push(cp)
+        } else {
+            let v = cp - 0x10000u64
+            units.push(0xD800u64 + (v >> 10u64))
+            units.push(0xDC00u64 + (v & 0x3FFu64))
+        }
+    }
+    units
+}
+
+fn utf16_cmp(a: str, b: str) -> std.Ordering {
+    let ua = utf16_units(a)
+    let ub = utf16_units(b)
+    let n = if ua.len() < ub.len() { ua.len() } else { ub.len() }
+    let i: u64 = 0
+    while i < n {
+        let x = ua.get(i) ?? 0
+        let y = ub.get(i) ?? 0
+        if x < y {
+            return std.Ordering.Less
+        }
+        if x > y {
+            return std.Ordering.Greater
+        }
+        i = i + 1
+    }
+    if ua.len() < ub.len() {
+        std.Ordering.Less
+    } else if ua.len() > ub.len() {
+        std.Ordering.Greater
+    } else {
+        std.Ordering.Equal
+    }
+}
+
+fn emit_value(mut out: std.bytes.Bytes, value: std.json.Value) -> Option<()> {
+    match value {
+        std.json.Value.Null => {
+            out.push_str("null")
+            .Some(())
+        }
+        std.json.Value.Bool { value } => {
+            out.push_str(if value { "true" } else { "false" })
+            .Some(())
+        }
+        std.json.Value.Number { value } => {
+            let text = canonical_number(value.text)?
+            out.push_str(text)
+            .Some(())
+        }
+        std.json.Value.Str { value } => {
+            out.push_str(std.json.encode<str>(value))
+            .Some(())
+        }
+        std.json.Value.List { items } => {
+            out.push_str("[")
+            let slice = items.view_of()
+            let i: u64 = 0
+            while i < slice.len() {
+                if i > 0 {
+                    out.push_byte(44u8)
+                }
+                emit_value(mut out, slice[i])?
+                i = i + 1
+            }
+            out.push_str("]")
+            .Some(())
+        }
+        std.json.Value.Object { keys, values } => {
+            let n = keys.len()
+            let order = Vec.new<u64>()
+            let i: u64 = 0
+            while i < n {
+                order.push(i)
+                i = i + 1
+            }
+            let ks = keys.view_of()
+            let vs = values.view_of()
+            order.sort_by { a, b => utf16_cmp(ks[a], ks[b]) }
+            out.push_str("{")
+            let k: u64 = 0
+            while k < order.len() {
+                let idx = order.get(k) ?? 0
+                if k > 0 {
+                    out.push_byte(44u8)
+                }
+                out.push_str(std.json.encode<str>(ks[idx]))
+                out.push_byte(58u8)
+                emit_value(mut out, vs[idx])?
+                k = k + 1
+            }
+            out.push_str("}")
+            .Some(())
+        }
+    }
+}
+
+pub fn canonical_json_bytes(value: std.json.Value) -> Option<str> {
+    let out = std.bytes.Bytes.new()
+    emit_value(mut out, value)?
+    .Some(out.to_str() ?? "")
+}
+
+pub fn canonical_json_text(text: str) -> Option<str> {
+    let value = try {
+        std.json.decode_value_bytes(std.bytes.of_str(text), 512)?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    let result = canonical_json_bytes(value)?
+    .Some(result)
+}
+
+pub fn canonical_digest_hex(value: std.json.Value) -> Option<str> {
+    let text = canonical_json_bytes(value)?
+    .Some(sha256_hex_text(text))
+}

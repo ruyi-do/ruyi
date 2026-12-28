@@ -5,7 +5,8 @@
     {
       "name": "empty_object",
       "input": {},
-      "canonical": "{}"
+      "canonical": "{}",
+      "digest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
     },
     {
       "name": "key_sort",
@@ -17,7 +18,8 @@
           "y": null
         }
       },
-      "canonical": "{\"a\":2,\"b\":1,\"c\":{\"y\":null,\"z\":true}}"
+      "canonical": "{\"a\":2,\"b\":1,\"c\":{\"y\":null,\"z\":true}}",
+      "digest": "e238c7551aeab3a4d63763242b13268386f4975976255faf6cd722430bbe8800"
     },
     {
       "name": "nested_arrays",
@@ -32,7 +34,8 @@
         ],
         "empty": []
       },
-      "canonical": "{\"arr\":[3,2,1,{\"k\":\"v\"}],\"empty\":[]}"
+      "canonical": "{\"arr\":[3,2,1,{\"k\":\"v\"}],\"empty\":[]}",
+      "digest": "4774d1499019728a6047471584431fd61214e3cfed8775ac6fc3b4cb96bfef0b"
     },
     {
       "name": "numbers",
@@ -43,7 +46,23 @@
         "small": 1e-7,
         "int": 42
       },
-      "canonical": "{\"big\":1e+21,\"float\":0.1,\"int\":42,\"neg\":0,\"small\":1e-7}"
+      "canonical": "{\"big\":1e+21,\"float\":0.1,\"int\":42,\"neg\":0,\"small\":1e-7}",
+      "digest": "f2748a9631fee18e9aa0a4ea3ff50d30eae3cd1451e422b2f9cabb7ca1fef76c"
+    },
+    {
+      "name": "numbers_es6_boundaries",
+      "input": {
+        "e20": 100000000000000000000,
+        "em6": 0.000001,
+        "boundary": 123456789012345680000,
+        "six": 0.000001234,
+        "neg": -123.5,
+        "precision": 0.30000000000000004,
+        "max": 1.7976931348623157e+308,
+        "min": 5e-324
+      },
+      "canonical": "{\"boundary\":123456789012345680000,\"e20\":100000000000000000000,\"em6\":0.000001,\"max\":1.7976931348623157e+308,\"min\":5e-324,\"neg\":-123.5,\"precision\":0.30000000000000004,\"six\":0.000001234}",
+      "digest": "97edf8b83da58b3850e42bc3a65db99c3b3542d44c5f6a63dc300d8f55e40179"
     },
     {
       "name": "utf16_key_order",
@@ -53,7 +72,8 @@
         "a": "ascii",
         "é": "accent"
       },
-      "canonical": "{\"a\":\"ascii\",\"é\":\"accent\",\"😀\":\"astral\",\"\":\"bmp-private\"}"
+      "canonical": "{\"a\":\"ascii\",\"é\":\"accent\",\"😀\":\"astral\",\"\":\"bmp-private\"}",
+      "digest": "2c7d30f38d3a71cc072230afd4a73ba03dd469dbaeefdfa2674540d894bb914c"
     },
     {
       "name": "string_escapes",
@@ -63,9 +83,10 @@
         "backslash": "\\",
         "newline": "\n",
         "tab": "\t",
-        "lone": "\ud800"
+        "emoji": "😀"
       },
-      "canonical": "{\"backslash\":\"\\\\\",\"ctrl\":\"\\u0001\",\"lone\":\"\\ud800\",\"newline\":\"\\n\",\"quote\":\"\\\"\",\"tab\":\"\\t\"}"
+      "canonical": "{\"backslash\":\"\\\\\",\"ctrl\":\"\\u0001\",\"emoji\":\"😀\",\"newline\":\"\\n\",\"quote\":\"\\\"\",\"tab\":\"\\t\"}",
+      "digest": "af89b1386467374d61e0bb3fa909a9712d508a37975ecfb5dbcfe3d16842e5fc"
     },
     {
       "name": "booleans_null",
@@ -74,7 +95,8 @@
         "f": false,
         "n": null
       },
-      "canonical": "{\"f\":false,\"n\":null,\"t\":true}"
+      "canonical": "{\"f\":false,\"n\":null,\"t\":true}",
+      "digest": "22e00dc2f7b01420f940fbdbfbdf34fa0667cc6500186495023ba37722cbd05e"
     },
     {
       "name": "typescript_digest",
@@ -95,7 +117,8 @@
           }
         ]
       },
-      "canonical": "{\"header\":{\"effort\":\"high\",\"model\":\"deepseek-chat\"},\"messages\":[{\"content\":[{\"text\":\"hi\",\"type\":\"text\"}],\"role\":\"user\"}]}"
+      "canonical": "{\"header\":{\"effort\":\"high\",\"model\":\"deepseek-chat\"},\"messages\":[{\"content\":[{\"text\":\"hi\",\"type\":\"text\"}],\"role\":\"user\"}]}",
+      "digest": "7f754787128f686f823599ad0018e2075ca3abccd19c853ab1d62241865916f5"
     }
   ]
 }

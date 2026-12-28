@@ -1,0 +1,240 @@
+{
+  "version": "0",
+  "description": "requestHash golden vectors (§1.8, §2.2)",
+  "cases": [
+    {
+      "name": "base",
+      "payload": {
+        "adapterVersion": "deepseek-adapter/0.0.1",
+        "projectionVersion": "0",
+        "header": {
+          "config": {
+            "provider": "deepseek",
+            "model": "deepseek-chat",
+            "thinkingMode": "auto",
+            "effort": "high"
+          },
+          "tools": [
+            {
+              "name": "read",
+              "description": "Read a file",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            },
+            {
+              "name": "edit",
+              "description": "Edit a file",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "oldString": {
+                    "type": "string"
+                  },
+                  "newString": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "oldString",
+                  "newString"
+                ]
+              }
+            }
+          ]
+        },
+        "messages": [
+          {
+            "id": "m1",
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "text": "You are ruyi."
+              }
+            ]
+          },
+          {
+            "id": "m2",
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Fix the failing test."
+              }
+            ]
+          }
+        ]
+      },
+      "requestHash": "a16b23696ab72a5f262f0ff8008af2cbe91f7f3c458c4e470e7987b7575ff378"
+    },
+    {
+      "name": "tools_reordered",
+      "payload": {
+        "adapterVersion": "deepseek-adapter/0.0.1",
+        "projectionVersion": "0",
+        "header": {
+          "config": {
+            "provider": "deepseek",
+            "model": "deepseek-chat",
+            "thinkingMode": "auto",
+            "effort": "high"
+          },
+          "tools": [
+            {
+              "name": "edit",
+              "description": "Edit a file",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "oldString": {
+                    "type": "string"
+                  },
+                  "newString": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "oldString",
+                  "newString"
+                ]
+              }
+            },
+            {
+              "name": "read",
+              "description": "Read a file",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          ]
+        },
+        "messages": [
+          {
+            "id": "m1",
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "text": "You are ruyi."
+              }
+            ]
+          },
+          {
+            "id": "m2",
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Fix the failing test."
+              }
+            ]
+          }
+        ]
+      },
+      "requestHash": "d421f69512cb0b6292f95f4a74b37454ffcf0f950e1ff0de84caaaae32f84e1d"
+    },
+    {
+      "name": "projection_version_bumped",
+      "payload": {
+        "adapterVersion": "deepseek-adapter/0.0.1",
+        "projectionVersion": "1",
+        "header": {
+          "config": {
+            "provider": "deepseek",
+            "model": "deepseek-chat",
+            "thinkingMode": "auto",
+            "effort": "high"
+          },
+          "tools": [
+            {
+              "name": "read",
+              "description": "Read a file",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            },
+            {
+              "name": "edit",
+              "description": "Edit a file",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "oldString": {
+                    "type": "string"
+                  },
+                  "newString": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "oldString",
+                  "newString"
+                ]
+              }
+            }
+          ]
+        },
+        "messages": [
+          {
+            "id": "m1",
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "text": "You are ruyi."
+              }
+            ]
+          },
+          {
+            "id": "m2",
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Fix the failing test."
+              }
+            ]
+          }
+        ]
+      },
+      "requestHash": "3c6ec9f9d1eed39c10d85057b26e6d13947723354ce9008f06ef2bf131f1b79c"
+    }
+  ]
+}

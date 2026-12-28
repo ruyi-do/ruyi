@@ -243,7 +243,7 @@ interface EffectIntentRecovery {           // 仅需要对账的 Effect 填写
 ```
 
 - **ID 生成方**：`sessionId`、`inputId`、`approvalId`、`jobId`、`ruleId` 由宿主生成 ULID；`effectId` 由内核生成 ULID；`callId` 由供应商给出，`(turn, step, callId)` 在会话内唯一，同一 assistant message 内出现重复 `callId` 视为协议错误；`turn`、`step` 由内核维护，`turn ≥ 1`，`step` 在每个 turn 内从 1 递增。
-- **canonicalJson**：内核与宿主共用的字节级规范（RFC 8785 JCS 子集）：对象键按 UTF-16 码元排序；无多余空白；数字取最短可往返形式，拒绝 NaN/Infinity；字符串不做 Unicode 归一化，按原码点 UTF-8 编码；禁止 `undefined`。`protocol/events/canonical/` 保存黄金向量。`requestHash = sha256(canonicalJson({header, messages, adapterVersion, projectionVersion}))`。
+- **canonicalJson**：内核与宿主共用的字节级规范（RFC 8785 JCS 子集）：对象键按 UTF-16 码元排序；无多余空白；数字取最短可往返形式，拒绝 NaN/Infinity；字符串不做 Unicode 归一化，按原码点 UTF-8 编码，拒绝孤立代理项（lone surrogates）；禁止 `undefined`。`protocol/events/canonical/` 保存黄金向量。`requestHash = sha256(canonicalJson({header, messages, adapterVersion, projectionVersion}))`。
 - **错误码分层**：JSON-RPC 传输错误（`-32xxx`）；EHABI 领域错误 `CAPABILITY_DENIED`、`CAPABILITY_UNKNOWN`、`PROTOCOL_VIOLATION`、`REPLAY_MISMATCH`、`TIMEOUT`、`STALE_READ`、`JOB_LIMIT`、`MCP_UNAVAILABLE`；`LlmFailure.code`（§4.1）；工具结果 `ToolOutcomeClass`（§3.5）与工具码（`NOT_UNIQUE_MATCH`、`STALE_READ`、`NOT_FOUND` 等）。新增错误码必须先登记到 `protocol/` 错误目录并附触发测试。
 
 ---

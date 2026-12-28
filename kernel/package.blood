@@ -1,4 +1,5 @@
 Package {
     name: "ruyi_kernel"
     version: "0.1.0"
+    entry: "ruyi_kernel.main"
 }

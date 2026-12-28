@@ -1,0 +1,5 @@
+data: {"id":"cmpl-3","model":"deepseek-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"partial "}}]}
+
+data: {"id":"cmpl-3","model":"deepseek-chat","choices":[{"index":0,"delta":{"content":"answer"}}]}
+
+data: {"id":"cmpl-3","model":"deepseek-chat","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}

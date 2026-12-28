@@ -38,6 +38,13 @@ test('canonicalJson serializes -0 as 0 and rejects non-finite numbers', () => {
   assert.throws(() => canonicalJson(Number.NEGATIVE_INFINITY), CanonicalJsonError);
 });
 
+test('canonicalJson rejects lone surrogates in strings and keys', () => {
+  assert.throws(() => canonicalJson('\ud800'), /lone surrogates/);
+  assert.throws(() => canonicalJson({ a: 'x\udfffy' }), /lone surrogates/);
+  assert.throws(() => canonicalJson({ '\ud800': 1 }), /lone surrogates/);
+  assert.equal(canonicalJson('\ud83d\ude00'), '"😀"');
+});
+
 test('canonicalJson rejects values that are not JSON', () => {
   assert.throws(() => canonicalJson(undefined), CanonicalJsonError);
   assert.throws(() => canonicalJson({ a: undefined }), CanonicalJsonError);

@@ -1,0 +1,68 @@
+namespace ruyi_kernel
+
+// Surface projection helpers (§2.2). The kernel folds surface ops in log order
+// to obtain the ordered model-visible node sequence; `Replace` must cover a
+// contiguous span of nodes currently on the surface.
+
+@derive(Copy, Eq, Show)
+pub enum SurfaceOp {
+    Append,
+    Replace { start_seq: u64, end_seq: u64 },
+}
+
+pub struct FoldError {
+    pub detail: str,
+}
+
+pub fn fold_surface(ops: Vec<SurfaceOp>) -> Vec<u64> fails { FoldError } {
+    let nodes = Vec.new<u64>()
+    let seq: u64 = 0
+    for op in ops {
+        match op {
+            SurfaceOp.Append => nodes.push(seq),
+            SurfaceOp.Replace { start_seq, end_seq } => {
+                let start_idx: Option<u64> = .None
+                let end_idx: Option<u64> = .None
+                let i: u64 = 0
+                while i < nodes.len() {
+                    let node = nodes.get(i) ?? 0
+                    if node == start_seq {
+                        start_idx = .Some(i)
+                    }
+                    if node == end_seq {
+                        end_idx = .Some(i)
+                    }
+                    i = i + 1
+                }
+                match (start_idx, end_idx) {
+                    (.Some(s), .Some(e)) if s <= e => {
+                        let next = Vec.new<u64>()
+                        let j: u64 = 0
+                        while j < s {
+                            next.push(nodes.get(j) ?? 0)
+                            j = j + 1
+                        }
+                        next.push(seq)
+                        let k = e + 1
+                        while k < nodes.len() {
+                            next.push(nodes.get(k) ?? 0)
+                            k = k + 1
+                        }
+                        nodes.clear()
+                        for item in next {
+                            nodes.push(item)
+                        }
+                    }
+                    _ => fail ruyi_kernel.FoldError { detail: "replace range is not contiguous on current surface" }
+                }
+            }
+        }
+        seq = seq + 1
+    }
+    nodes
+}
+
+/// requestHash (§1.8): sha256 over canonicalJson({header, messages, adapterVersion, projectionVersion}).
+pub fn request_hash_hex(value: std.json.Value) -> Option<str> {
+    canonical_digest_hex(value)
+}

@@ -18,8 +18,9 @@ DeepSeek-native, effect-driven coding agent runtime. The working specification i
 
 - Specification v3 is committed.
 - P0 feasibility probes are in `probe/` and their evidence lands in `docs/gates/G1.md`. macOS arm64 probes pass with Blood 0.0.25 (8/8); Linux probes are pending a Linux runner. Gate decision: `docs/adr/0001-p0-gate-partial.md`.
-- M0 contract freeze is in progress: `protocol/` holds the first shared data types, event catalog, `canonicalJson`, fixtures and shared effect/permission vectors; `host/` holds the EHABI framing, `ehabi.initialize` handshake, `log.append` wired to the SQLite append-only event store (`pnpm test`: 12 protocol tests, 22 host tests).
-- M1 has started on macOS arm64: `kernel/policy.blood` (permission precedence), `kernel/loop.blood` (AgentLoop T1–T21 transitions, soft 24 / hard 64 step budgets, exhaustive invariant exploration), and `kernel/effects.blood` (closed effect vocabulary, capability tokens, recovery disposition) pass 20 Blood tests (`pnpm kernel:test` with `BLOOD_BIN`), including shared golden vectors. Projection/requestHash, the EHABI client, and three-mode handlers are next.
+- M0 contract freeze is in progress: `protocol/` holds the shared data types, event catalog, `canonicalJson` + requestHash vectors, DeepSeek profile and shared effect/permission vectors; `host/` holds EHABI framing, `ehabi.initialize`, `log.append` wired to the append-only SQLite EventStore, and the DeepSeek adapter core (`pnpm test`: 15 protocol tests, 36 host tests) covering the SSE decoder, block assembler, error classification and HTTP adapter with fixtures.
+- M1 on macOS arm64: `kernel/` has the permission engine, AgentLoop state machine, effect contracts, `canonicalJson`/`requestHash` parity, surface fold, and a Blood EHABI client (`ehabi.initialize` + `log.append`). `pnpm kernel:test` runs 26 Blood tests including shared golden vectors and exhaustive state exploration. `pnpm kernel:build && pnpm kernel:ehabi-test` proves the Blood kernel process talks to the host EhabiServer and appends `turn/start` + `turn/end` (seqs 0,1) to the EventStore.
+- Next: kernel runtime driving `AgentLoop` over EHABI (`llm.call` streaming, tool effects, journal), then host HTTP/SSE API, tools/sandbox/snapshots, compaction.
 - Adapter, tools, sandbox, snapshots, jobs, MCP, and clients are not implemented yet.
 
 ## Commands
@@ -30,6 +31,7 @@ pnpm typecheck
 pnpm test
 pnpm p0           # runs P0 probes; set BLOOD_BIN=/path/to/blood if blood is not on PATH
 pnpm kernel:test  # Blood check + tests for kernel/ (same BLOOD_BIN)
+pnpm kernel:build && pnpm kernel:ehabi-test  # Blood kernel process ↔ host EHABI ↔ EventStore slice
 ```
 
 Node 24 runs the `.ts` sources directly (type stripping). `pnpm typecheck` runs `tsc --noEmit`.

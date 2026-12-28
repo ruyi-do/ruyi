@@ -10,7 +10,9 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "p0": "bash probe/run-p0.sh",
-    "kernel:test": "cd kernel && ${BLOOD_BIN:-blood} check . && ${BLOOD_BIN:-blood} test ."
+    "kernel:test": "cd kernel && ${BLOOD_BIN:-blood} check . && ${BLOOD_BIN:-blood} test .",
+    "kernel:build": "cd kernel && ${BLOOD_BIN:-blood} build . -o ../.probe-out/ruyi_kernel",
+    "kernel:ehabi-test": "node probe/node/kernel-ehabi-integration.mjs .probe-out/ruyi_kernel"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

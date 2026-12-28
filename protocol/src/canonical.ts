@@ -17,6 +17,21 @@ export class CanonicalJsonError extends Error {
 
 const MAX_DEPTH = 512;
 
+function assertWellFormedUnicode(text: string): void {
+  for (let i = 0; i < text.length; i += 1) {
+    const unit = text.charCodeAt(i);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        throw new CanonicalJsonError('lone surrogates are not canonical JSON');
+      }
+      i += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      throw new CanonicalJsonError('lone surrogates are not canonical JSON');
+    }
+  }
+}
+
 function serialize(value: unknown, depth: number, ancestors: Set<object>): string {
   if (depth > MAX_DEPTH) {
     throw new CanonicalJsonError(`maximum depth ${MAX_DEPTH} exceeded`);
@@ -32,6 +47,7 @@ function serialize(value: unknown, depth: number, ancestors: Set<object>): strin
       // ES6 shortest round-trip form; -0 serializes as "0".
       return JSON.stringify(value);
     case 'string':
+      assertWellFormedUnicode(value);
       return JSON.stringify(value);
     case 'object': {
       if (Array.isArray(value)) {
@@ -66,6 +82,7 @@ function serialize(value: unknown, depth: number, ancestors: Set<object>): strin
           if (item === undefined) {
             throw new CanonicalJsonError(`undefined value for key ${JSON.stringify(key)}`);
           }
+          assertWellFormedUnicode(key);
           parts.push(`${JSON.stringify(key)}:${serialize(item, depth + 1, ancestors)}`);
         }
         return `{${parts.join(',')}}`;
@@ -89,4 +106,9 @@ export function sha256Hex(text: string): string {
 
 export function canonicalDigest(value: unknown): string {
   return sha256Hex(canonicalJson(value));
+}
+
+/** §1.8 requestHash: sha256 over canonicalJson({header, messages, adapterVersion, projectionVersion}). */
+export function requestHash(payload: unknown): string {
+  return canonicalDigest(payload);
 }
