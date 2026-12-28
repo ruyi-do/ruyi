@@ -187,15 +187,17 @@ ls -l bin</code></pre>
           <div class="step-card">
             <div class="step-head"><span class="step-num">STEP 2</span><h3>配置模型 API Key</h3></div>
             <p>以 DeepSeek 为例（默认模型为 <code>deepseek/deepseek-flash</code>），任选一种认证方式：</p>
-            <div class="code-block">
-              <div class="code-title">方式 A：写入本地凭证文件（权限自动设为 0600）</div>
+            <div class="code-grid-2">
+              <div class="code-block">
+                <div class="code-title">方式 A · 写入 auth.json（0600）</div>
 <pre><code>ruyi auth login deepseek
-# 也可以用非交互参数（注意命令可能留在 shell 历史中）：
+# 也可非交互传入（注意 shell 历史）：
 # ruyi auth login deepseek --key sk-xxxxxxxx</code></pre>
-            </div>
-            <div class="code-block">
-              <div class="code-title">方式 B：使用环境变量（优先级高于 auth.json）</div>
+              </div>
+              <div class="code-block">
+                <div class="code-title">方式 B · 环境变量（优先于 auth.json）</div>
 <pre><code>export DEEPSEEK_API_KEY="sk-xxxxxxxx"</code></pre>
+              </div>
             </div>
             <p>
               验证凭证状态：<code>ruyi auth list</code>。凭证保存在
@@ -287,54 +289,63 @@ export PATH="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin:$PATH"</code></pre>
           </p>
         </div>
 
-        <h3 id="install-source">方式二：从源码构建（开发者与完整内核）</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>工具链</th><th>版本要求</th><th>用途</th></tr></thead>
-            <tbody>
-              <tr><td>Go</td><td>宿主需 <strong>1.26</strong>（<code>host-go/go.mod</code>）；客户端需 <strong>1.24+</strong></td><td>编译 <code>ruyi-host</code>、<code>ruyi</code> / <code>ruyi-tui</code></td></tr>
-              <tr><td>Node.js + pnpm</td><td>Node.js <strong>24+</strong>，pnpm（仓库指定 <code>pnpm@12.16.1</code>）</td><td>契约测试、内核构建脚本与打包</td></tr>
-              <tr><td>Blood 编译器</td><td><strong>0.0.25</strong>（仓库提供固定 SHA-256 的安装脚本）</td><td>编译确定性内核 <code>kernel/</code></td></tr>
-            </tbody>
-          </table>
-        </div>
+        <details class="fold-card" id="install-source">
+          <summary>方式二：从源码构建 <span class="fold-summary-hint">开发者 · 含 Blood 内核</span></summary>
+          <div class="fold-body">
+                    <div class="table-wrap">
+                      <table>
+                        <thead><tr><th>工具链</th><th>版本要求</th><th>用途</th></tr></thead>
+                        <tbody>
+                          <tr><td>Go</td><td>宿主需 <strong>1.26</strong>（<code>host-go/go.mod</code>）；客户端需 <strong>1.24+</strong></td><td>编译 <code>ruyi-host</code>、<code>ruyi</code> / <code>ruyi-tui</code></td></tr>
+                          <tr><td>Node.js + pnpm</td><td>Node.js <strong>24+</strong>，pnpm（仓库指定 <code>pnpm@12.16.1</code>）</td><td>契约测试、内核构建脚本与打包</td></tr>
+                          <tr><td>Blood 编译器</td><td><strong>0.0.25</strong>（仓库提供固定 SHA-256 的安装脚本）</td><td>编译确定性内核 <code>kernel/</code></td></tr>
+                        </tbody>
+                      </table>
+                    </div>
 
-        <div class="code-block">
-          <div class="code-title">在仓库根目录执行</div>
-<pre><code># 1. 安装并启用 Blood 0.0.25（支持 Darwin-arm64 / Linux-x86_64 / Linux-aarch64）
-bash scripts/install-blood.sh
-export PATH="$HOME/.blood/bin:$PATH"
+                    <div class="code-block">
+                      <div class="code-title">在仓库根目录执行</div>
+            <pre><code># 1. 安装并启用 Blood 0.0.25（支持 Darwin-arm64 / Linux-x86_64 / Linux-aarch64）
+            bash scripts/install-blood.sh
+            export PATH="$HOME/.blood/bin:$PATH"
 
-# 2. 安装依赖并编译 Blood 内核 -> .probe-out/ruyi_kernel
-corepack enable
-pnpm install --frozen-lockfile
-pnpm kernel:test
-pnpm kernel:build
+            # 2. 安装依赖并编译 Blood 内核 -> .probe-out/ruyi_kernel
+            corepack enable
+            pnpm install --frozen-lockfile
+            pnpm kernel:test
+            pnpm kernel:build
 
-# 3. 编译 Go 宿主 -> .probe-out/ruyi-host（纯 Go SQLite，CGO_ENABLED=0）
-(cd host-go &amp;&amp; CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host)
+            # 3. 编译 Go 宿主 -> .probe-out/ruyi-host（纯 Go SQLite，CGO_ENABLED=0）
+            (cd host-go &amp;&amp; CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host)
 
-# 4. 编译统一 CLI + TUI -> .probe-out/ruyi（ruyi-tui 同源）
-(cd clients/tui &amp;&amp; CGO_ENABLED=0 go build -trimpath -o ../../.probe-out/ruyi .)
-cp .probe-out/ruyi .probe-out/ruyi-tui</code></pre>
-        </div>
+            # 4. 编译统一 CLI + TUI -> .probe-out/ruyi（ruyi-tui 同源）
+            (cd clients/tui &amp;&amp; CGO_ENABLED=0 go build -trimpath -o ../../.probe-out/ruyi .)
+            cp .probe-out/ruyi .probe-out/ruyi-tui</code></pre>
+                    </div>
+          </div>
+        </details>
 
-        <h3>关于 npm 包 <code>@ruyido/ruyi</code></h3>
-        <p>
-          npm 包 <code>@ruyido/ruyi</code> 是一个约 65 行的 <strong>Node.js 薄启动器</strong>（要求 Node ≥ 24），它本身不包含原生 Go 二进制，
-          而是按顺序查找并 <code>exec</code> 原生 <code>ruyi</code>：
-          <code>RUYI_BIN</code> / <code>RUYI_TUI_BIN</code> 环境变量 → 包内/仓库 <code>.probe-out/ruyi</code> → <code>PATH</code> 中的 <code>ruyi</code>。
-        </p>
-        <div class="code-block">
-          <div class="code-title">使用 npm 薄启动器时指定原生二进制</div>
-<pre><code>npm install -g @ruyido/ruyi
-export RUYI_BIN="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin/ruyi"
-ruyi --version</code></pre>
-        </div>
-        <p>
-          自更新命令 <code>ruyi update</code>（别名 <code>ruyi upgrade</code>）查询并执行的是
-          <code>npm install -g @ruyido/ruyi@&lt;version&gt;</code>，它更新的是 npm 包；原生 Go 二进制升级仍需更新 Release 压缩包或重新编译。
-        </p>
+        <details class="fold-card">
+          <summary>关于 npm 包 <code>@ruyido/ruyi</code> <span class="fold-summary-hint">Node 薄启动器</span></summary>
+          <div class="fold-body">
+                    <p>
+                      npm 包 <code>@ruyido/ruyi</code> 是一个约 65 行的 <strong>Node.js 薄启动器</strong>（要求 Node ≥ 24），它本身不包含原生 Go 二进制，
+                      而是按顺序查找并 <code>exec</code> 原生 <code>ruyi</code>：
+                      <code>RUYI_BIN</code> / <code>RUYI_TUI_BIN</code> 环境变量 → 包内/仓库 <code>.probe-out/ruyi</code> → <code>PATH</code> 中的 <code>ruyi</code>。
+                    </p>
+                    <div class="code-block">
+                      <div class="code-title">使用 npm 薄启动器时指定原生二进制</div>
+            <pre><code>npm install -g @ruyido/ruyi
+            export RUYI_BIN="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin/ruyi"
+            ruyi --version</code></pre>
+                    </div>
+                    <p>
+                      自更新命令 <code>ruyi update</code>（别名 <code>ruyi upgrade</code>）查询并执行的是
+                      <code>npm install -g @ruyido/ruyi@&lt;version&gt;</code>，它更新的是 npm 包；原生 Go 二进制升级仍需更新 Release 压缩包或重新编译。
+                    </p>
+          </div>
+        </details>
+
       </section>
 
       <!-- 认证与模型 -->
@@ -491,30 +502,49 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
         </div>
 
         <h3>斜杠命令速查</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>命令</th><th>作用</th></tr></thead>
-            <tbody>
-              <tr><td><code>/help</code></td><td>显示或切换底部命令速查面板</td></tr>
-              <tr><td><code>/mode</code>、<code>/mode build|plan</code></td><td>不带参数时在 <code>build</code> 与 <code>plan</code> 间切换；带参数直接设置</td></tr>
-              <tr><td><code>/models</code>、<code>/model &lt;provider/model&gt;</code></td><td>切换模型列表面板 / 设置当前会话模型路由（<code>/model</code> 无参数也打开列表）</td></tr>
-              <tr><td><code>/queue &lt;text&gt;</code></td><td>将提示词排入队列（下一轮边界处理）</td></tr>
-              <tr><td><code>/sessions</code></td><td>显示/隐藏会话列表（再次输入关闭面板）</td></tr>
-              <tr><td><code>/switch &lt;sessionId&gt;</code></td><td>切换到另一个已有会话并重新订阅 SSE 事件</td></tr>
-              <tr><td><code>/fork [childId]</code></td><td>分叉当前会话；成功后可用提示的 <code>/switch &lt;childId&gt;</code> 进入子会话</td></tr>
-              <tr><td><code>/compact</code></td><td>触发上下文压缩</td></tr>
-              <tr><td><code>/interrupt</code>（或 <code>/stop</code>）</td><td>取消当前会话待处理的已接收输入</td></tr>
-              <tr><td><code>/jobs</code>、<code>/output &lt;jobId&gt;</code></td><td>显示/隐藏后台任务面板 / 查看指定任务最近输出</td></tr>
-              <tr><td><code>/input &lt;jobId&gt; &lt;text&gt;</code></td><td>向后台任务 stdin 发送一行文本（自动补换行）</td></tr>
-              <tr><td><code>/kill &lt;jobId&gt;</code></td><td>终止指定后台任务</td></tr>
-              <tr><td><code>/rules</code>、<code>/unrule &lt;ruleId&gt;</code></td><td>显示/隐藏已保存规则 / 移除指定规则</td></tr>
-              <tr><td><code>/answer &lt;text&gt;</code></td><td>回答最早一条待处理的模型提问</td></tr>
-              <tr><td><code>/undo</code>、<code>/redo</code></td><td>暂存回滚到最近一个 pre 快照 / 取消已暂存的回滚</td></tr>
-              <tr><td><code>/commit-revert</code></td><td>提交（正式应用）已暂存的快照回滚</td></tr>
-              <tr><td><code>/clear</code></td><td>清空当前 TUI 视图卡片（<strong>不会删除</strong> SQLite 事件日志）</td></tr>
-              <tr><td><code>/quit</code>、<code>/exit</code></td><td>退出 TUI 客户端（不影响后台宿主守护进程）</td></tr>
-            </tbody>
-          </table>
+        <div class="tui-groups">
+          <div class="tui-group">
+            <h3>会话与输入</h3>
+            <ul>
+              <li><code>/help</code><span>显示或切换底部命令速查面板</span></li>
+              <li><code>/mode [build|plan]</code><span>不带参数切换模式；带参数直接设置</span></li>
+              <li><code>/queue &lt;text&gt;</code><span>把提示词排到下一轮边界执行</span></li>
+              <li><code>/sessions</code><span>显示或隐藏会话列表</span></li>
+              <li><code>/switch &lt;sessionId&gt;</code><span>切换到已有会话并重新订阅 SSE</span></li>
+              <li><code>/fork [childId]</code><span>分叉当前会话，随后可 <code>/switch</code> 进入</span></li>
+              <li><code>/clear</code><span>清空 TUI 视图卡片（不影响事件日志）</span></li>
+              <li><code>/quit</code> · <code>/exit</code><span>退出 TUI 客户端，不停止宿主</span></li>
+            </ul>
+          </div>
+          <div class="tui-group">
+            <h3>模型、模式与审批</h3>
+            <ul>
+              <li><code>/models</code><span>显示或隐藏可用模型列表</span></li>
+              <li><code>/model &lt;provider/model&gt;</code><span>设置当前会话模型路由；无参数打开列表</span></li>
+              <li><code>/answer &lt;text&gt;</code><span>回答最早一条待处理的模型提问</span></li>
+              <li><code>/interrupt</code> · <code>/stop</code><span>取消当前会话待处理的已接收输入</span></li>
+              <li><code>/compact</code><span>触发上下文压缩</span></li>
+            </ul>
+          </div>
+          <div class="tui-group">
+            <h3>后台任务与规则</h3>
+            <ul>
+              <li><code>/jobs</code><span>显示或隐藏后台任务面板</span></li>
+              <li><code>/output &lt;jobId&gt;</code><span>查看指定任务最近输出片段</span></li>
+              <li><code>/input &lt;jobId&gt; &lt;text&gt;</code><span>向任务 stdin 发送一行文本</span></li>
+              <li><code>/kill &lt;jobId&gt;</code><span>终止指定后台任务</span></li>
+              <li><code>/rules</code><span>显示或隐藏已保存的权限规则</span></li>
+              <li><code>/unrule &lt;ruleId&gt;</code><span>移除指定已保存规则</span></li>
+            </ul>
+          </div>
+          <div class="tui-group">
+            <h3>快照与回滚</h3>
+            <ul>
+              <li><code>/undo</code><span>暂存回滚到最近一个 pre 快照</span></li>
+              <li><code>/redo</code><span>取消已暂存的回滚（恢复 redo 快照）</span></li>
+              <li><code>/commit-revert</code><span>提交（正式应用）已暂存的回滚</span></li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -546,18 +576,32 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
         </div>
 
         <h3>多层安全防线</h3>
-        <ul>
-          <li><strong>硬边界不可放宽</strong>：工作区路径约束（realpath 防符号链接/路径穿越）、敏感目录拒绝、裸 <code>shell *</code> 全放行拒绝等硬保护永远优先于用户保存的规则。</li>
-          <li><strong>单次 Capability Token</strong>：内核发出的每个副作用意图（文件写入、Shell 执行、MCP 调用等）都绑定 session、effect、op、resource、policyDigest 与过期时间，消费一次即失效。</li>
-          <li><strong><code>savedRule</code> 模式匹配</strong>：审批时选「总是允许」（TUI 中输入 <code>a</code> 回车）会把建议的 <code>action + resource</code> 通配模式（<code>*</code> 匹配任意字符、<code>?</code> 匹配单个字符）持久化到会话策略，可将后续匹配的 <code>ask</code> 升级为 <code>allow</code>（但不能推翻 <code>deny</code>）。可用 <code>/rules</code> 查看、<code>/unrule &lt;ruleId&gt;</code> 撤销。</li>
-          <li><strong>OS 沙箱执行 Shell</strong>：macOS 使用 Seatbelt（<code>/usr/bin/sandbox-exec</code>），Linux 使用 Bubblewrap（<code>bwrap</code>），并清洗子进程环境变量白名单、限制输出体积与安全终止进程组。</li>
-          <li><strong>宿主 HTTP 安全</strong>：可选 Bearer Token 常量时间比较；拒绝非 loopback 来源的浏览器跨域请求（<code>Origin</code> 主机必须是 <code>127.0.0.1</code>、<code>localhost</code> 或 <code>::1</code>，否则返回 <code>403 ORIGIN_DENIED</code>）。</li>
-        </ul>
-
-        <p>
-          另外，<code>fs.patch</code>（工作区补丁工具）默认关闭，只有启动 <code>ruyi-host</code> 时显式加上
-          <code>--enable-patch</code> 才会开放该效应工具；补丁同样受工作区边界约束并保证全成或全败。
-        </p>
+        <div class="safety-grid">
+          <div class="safety-card">
+            <h3>硬边界不可放宽</h3>
+            <p>工作区路径强制 realpath 约束，拒绝符号链接/路径穿越与敏感目录；裸 <code>shell *</code> 全放行规则被硬拒绝。硬保护永远优先于用户保存的规则。</p>
+          </div>
+          <div class="safety-card">
+            <h3>单次 Capability Token</h3>
+            <p>内核发出的每个副作用意图（文件写入、Shell 执行、MCP 调用等）都绑定 session、effect、op、resource、policyDigest 与过期时间，消费一次即失效。</p>
+          </div>
+          <div class="safety-card">
+            <h3>审批与 savedRule</h3>
+            <p>审批时选「总是允许」（TUI 输入 <code>a</code> 回车）会把建议的 <code>action + resource</code> 通配模式持久化到会话策略，可将后续匹配的 <code>ask</code> 升级为 <code>allow</code>，但不能推翻 <code>deny</code>。用 <code>/rules</code> 查看、<code>/unrule &lt;ruleId&gt;</code> 撤销。</p>
+          </div>
+          <div class="safety-card">
+            <h3>OS 沙箱执行 Shell</h3>
+            <p>macOS 使用 Seatbelt（<code>/usr/bin/sandbox-exec</code>），Linux 使用 Bubblewrap（<code>bwrap</code>）；清洗子进程环境变量白名单、限制输出体积并安全终止进程组。</p>
+          </div>
+          <div class="safety-card">
+            <h3>宿主 HTTP 安全</h3>
+            <p>可选 Bearer Token 常量时间比较；拒绝非 loopback 来源的浏览器跨域请求（<code>Origin</code> 主机必须是 <code>127.0.0.1</code>、<code>localhost</code> 或 <code>::1</code>，否则返回 <code>403 ORIGIN_DENIED</code>）。</p>
+          </div>
+          <div class="safety-card">
+            <h3><code>fs.patch</code> 补丁工具</h3>
+            <p>默认关闭，只有启动 <code>ruyi-host</code> 时显式加 <code>--enable-patch</code> 才开放；补丁同样受工作区边界约束并保证全成或全败。</p>
+          </div>
+        </div>
       </section>
 
       <!-- 会话与回滚 -->
