@@ -68,6 +68,8 @@ export interface EhabiInitializeResult {
   preset?: string;
   /** Context window size used by the host token meter (kernel triggers compaction at 75%). */
   contextWindow?: number;
+  /** True when the host/adapter capability enables the workspace `patch` tool. */
+  patchEnabled?: boolean;
 }
 
 export interface EhabiCompactSummaryResult {

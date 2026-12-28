@@ -1,7 +1,7 @@
 // Integration check for ClockNow journaling, T8/T16 bounded retry/repair/continuation,
 // and mid-turn steer boundary delivery over the real Blood kernel binary.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -18,7 +18,7 @@ import {
 
 const kernelPath = process.argv[2] ?? '.probe-out/ruyi_kernel';
 
-async function runSingleTurn(sessionId, workspaceRoot, chatAdapter) {
+async function runSingleTurn(sessionId, workspaceRoot, chatAdapter, extraOptions = {}) {
   const store = new EventStore(':memory:');
   const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-t8-snap-'));
   let child;
@@ -32,6 +32,7 @@ async function runSingleTurn(sessionId, workspaceRoot, chatAdapter) {
     sendNotification: (note) => {
       if (child && !child.stdin.destroyed && child.stdin.writable) child.stdin.write(encodeFrame(note));
     },
+    ...extraOptions,
   });
   child = spawn(kernelPath, ['runtime', sessionId, 'Test prompt', 'deepseek-chat'], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -265,6 +266,50 @@ try {
     qStore.close();
   }
 
+  // 6. Model-callable `patch` tool gated by `patchEnabled`
+  const retryHeader = retryRun.events.find((e) => e.type === 'request/header');
+  assert.equal(
+    retryHeader?.data.header?.tools?.some((t) => t.name === 'patch'),
+    false,
+    'patch tool must not be advertised when patchEnabled is false',
+  );
+  const patchTarget = join(root, 'patchme.txt');
+  writeFileSync(patchTarget, 'alpha\nbeta\ngamma\n', 'utf8');
+  let patchStep = 0;
+  const patchRun = await runSingleTurn(
+    'ses_patch',
+    root,
+    {
+      async *stream() {
+        patchStep += 1;
+        if (patchStep === 1) {
+          yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+          yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_pr', name: 'read', argumentsRaw: JSON.stringify({ path: 'patchme.txt' }) } };
+          yield { type: 'finish', reason: 'tool_calls' };
+        } else if (patchStep === 2) {
+          const patch = '--- a/patchme.txt\n+++ b/patchme.txt\n@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma';
+          yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+          yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_pp', name: 'patch', argumentsRaw: JSON.stringify({ patch }) } };
+          yield { type: 'finish', reason: 'tool_calls' };
+        } else {
+          yield { type: 'block-start', index: 0, blockType: 'text' };
+          yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Patched successfully.' } };
+          yield { type: 'finish', reason: 'stop' };
+        }
+      },
+    },
+    { patchEnabled: true },
+  );
+  assert.equal(patchRun.exitCode, 0, patchRun.stderr);
+  assert.equal(
+    patchRun.events.find((e) => e.type === 'request/header')?.data.header?.tools?.some((t) => t.name === 'patch'),
+    true,
+  );
+  const patchResult = patchRun.events.find((e) => e.type === 'tool/result' && e.data.callId === 'call_pp');
+  assert.equal(patchResult?.data.isError ?? false, false);
+  assert.match(patchResult?.data.message?.content?.[0]?.text ?? '', /patched 1 file/);
+  assert.equal(readFileSync(patchTarget, 'utf8'), 'alpha\nBETA\ngamma\n');
+
   console.log(JSON.stringify({
     ok: true,
     retryCalls,
@@ -272,6 +317,7 @@ try {
     truncSteps: truncRun.events.filter((e) => e.type === 'step/start').length,
     midTurnSteerDeliveredInSingleTurn: true,
     questionToolRoundTrip: true,
+    patchToolRoundTrip: true,
   }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });

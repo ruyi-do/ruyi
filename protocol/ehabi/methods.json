@@ -20,7 +20,7 @@
   "methods": {
     "ehabi.initialize": {
       "params": { "protocolVersion": "string", "kernelVersion": "string", "sessionId": "SessionId", "capabilities": "string[]" },
-      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?" }
+      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?" }
     },
     "log.append": {
       "params": { "sessionId": "SessionId", "events": "EventInput[]" },
@@ -46,6 +46,10 @@
     "fs.edit": {
       "params": { "path": "string", "oldString": "string", "newString": "string", "replaceAll": "boolean?", "token": "CapabilityToken" },
       "result": { "ok": "boolean", "path": "string?", "replacements": "number?", "contentHash": "string?", "error": "EhabiOpError?" }
+    },
+    "fs.patch": {
+      "params": { "patch": "string", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "files": "{path,beforeHash,afterHash,hunks}[]?", "simulated": "boolean?", "error": "EhabiOpError?" }
     },
     "shell.exec": {
       "params": { "command": "string", "workdir": "string?", "timeoutMs": "number?", "background": "boolean?", "pty": "boolean?", "token": "CapabilityToken" },

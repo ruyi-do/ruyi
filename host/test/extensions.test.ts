@@ -153,3 +153,177 @@ test('validateAttachment enforces adapter capability flags and MIME rules', () =
   assert.equal(badBase64.ok, false);
   assert.equal(badBase64.code, 'INVALID_ATTACHMENT');
 });
+
+test('EHABI fs.patch gates patchEnabled, capability token, fresh read, dry-run, and replay', async () => {
+  const { realpathSync } = await import('node:fs');
+  const { randomUUID } = await import('node:crypto');
+  const { EhabiServer } = await import('../src/ehabi/server.ts');
+  const { EventStore } = await import('../src/session/event-store.ts');
+  const { sha256Text } = await import('../src/exec/workspace.ts');
+  const { FixtureStore } = await import('../src/ehabi/fixtures.ts');
+
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-ehabi-patch-'));
+  const root = realpathSync(dir);
+  const filePath = join(root, 'a.txt');
+  writeFileSync(filePath, 'one\ntwo\nthree\n', 'utf8');
+  const patchText = [
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -1,3 +1,3 @@',
+    ' one',
+    '-two',
+    '+TWO',
+    ' three',
+  ].join('\n');
+
+  const makeToken = (sessionId: string, op: string, resource: string, write: boolean, preset = 'build') => {
+    const now = Date.now();
+    return {
+      capId: `cap_${randomUUID()}`,
+      sessionId,
+      turn: 1,
+      step: 1,
+      callId: 'call_p',
+      effectKind: write ? 'FsWrite' : 'FsRead',
+      ops: [op],
+      resources: [resource],
+      write,
+      preset,
+      policyDigest: 'digest-p',
+      issuedAt: now,
+      expiresAt: now + 60_000,
+    };
+  };
+
+  try {
+    // 1. Disabled by default
+    const disabledServer = new EhabiServer({ workspaceRoots: [root], policyDigestFor: () => 'digest-p' });
+    const initDisabled = (await disabledServer.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ehabi.initialize',
+      params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId: 'ses_p0', capabilities: ['ndjson'] },
+    })) as any;
+    assert.equal(initDisabled.result.patchEnabled, undefined);
+    const denied = (await disabledServer.handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'fs.patch',
+      params: { patch: patchText, token: makeToken('ses_p0', 'patch', sha256Text(patchText), true) },
+    })) as any;
+    assert.equal(denied.result.ok, false);
+    assert.equal(denied.result.error.code, 'CAPABILITY_DENIED');
+
+    // 2. Enabled: STALE_READ before read, plan preset blocked, real apply after read
+    const fixtures = new FixtureStore();
+    const store = new EventStore(':memory:');
+    const server = new EhabiServer({
+      workspaceRoots: [root],
+      eventStore: store,
+      policyDigestFor: () => 'digest-p',
+      patchEnabled: true,
+      fixtures,
+    });
+    const init = (await server.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ehabi.initialize',
+      params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId: 'ses_p1', capabilities: ['ndjson'] },
+    })) as any;
+    assert.equal(init.result.patchEnabled, true);
+
+    const stale = (await server.handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'fs.patch',
+      params: { patch: patchText, token: makeToken('ses_p1', 'patch', sha256Text(patchText), true) },
+    })) as any;
+    assert.equal(stale.result.ok, false);
+    assert.equal(stale.result.error.code, 'STALE_READ');
+
+    const planDenied = (await server.handle({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'fs.patch',
+      params: { patch: patchText, token: makeToken('ses_p1', 'patch', sha256Text(patchText), true, 'plan') },
+    })) as any;
+    assert.equal(planDenied.result.ok, false);
+    assert.equal(planDenied.result.error.code, 'CAPABILITY_DENIED');
+
+    const readRes = (await server.handle({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'fs.read',
+      params: { path: filePath, callId: 'call_r', token: makeToken('ses_p1', 'read', filePath, false) },
+    })) as any;
+    assert.equal(readRes.result.ok, true);
+
+    // Dry-run does not mutate disk
+    const dryServer = new EhabiServer({
+      workspaceRoots: [root],
+      eventStore: store,
+      policyDigestFor: () => 'digest-p',
+      patchEnabled: true,
+      mode: 'dry-run',
+    });
+    await dryServer.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ehabi.initialize',
+      params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId: 'ses_p1', capabilities: ['ndjson'] },
+    });
+    const dryRes = (await dryServer.handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'fs.patch',
+      params: { patch: patchText, token: makeToken('ses_p1', 'patch', sha256Text(patchText), true) },
+    })) as any;
+    assert.equal(dryRes.result.ok, true);
+    assert.equal(dryRes.result.simulated, true);
+    assert.equal(readFileSync(filePath, 'utf8'), 'one\ntwo\nthree\n');
+
+    // Real apply mutates disk and records fixture
+    const realRes = (await server.handle({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'fs.patch',
+      params: { patch: patchText, token: makeToken('ses_p1', 'patch', sha256Text(patchText), true) },
+    })) as any;
+    assert.equal(realRes.result.ok, true);
+    assert.equal(realRes.result.files.length, 1);
+    assert.equal(readFileSync(filePath, 'utf8'), 'one\nTWO\nthree\n');
+
+    // Replay returns recorded outcome without touching disk
+    writeFileSync(filePath, 'untouched\n', 'utf8');
+    const replayServer = new EhabiServer({
+      workspaceRoots: [root],
+      eventStore: store,
+      policyDigestFor: () => 'digest-p',
+      patchEnabled: true,
+      mode: 'replay',
+      fixtures,
+    });
+    await replayServer.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ehabi.initialize',
+      params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId: 'ses_p1', capabilities: ['ndjson'] },
+    });
+    const replayRes = (await replayServer.handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'fs.patch',
+      params: { patch: patchText, token: makeToken('ses_p1', 'patch', sha256Text(patchText), true) },
+    })) as any;
+    assert.equal(replayRes.result.ok, true);
+    assert.equal(readFileSync(filePath, 'utf8'), 'untouched\n');
+
+    server.close();
+    dryServer.close();
+    replayServer.close();
+    disabledServer.close();
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -41,6 +41,11 @@ struct QuestionArgs {
     options: Option<Vec<str>>
 }
 
+@derive(std.Json)
+struct PatchArgs {
+    patch: str
+}
+
 fn question_options_json(options: Option<Vec<str>>) -> str {
     match options {
         .Some(list) => {
@@ -432,7 +437,7 @@ fn step_snapshot(session_id: str, workspace_root: str, policy_preset: str, polic
     .Some(())
 }
 
-fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -466,7 +471,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
     next_id = next_id + 1;
 
     let config_json = "{\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"thinkingMode\":\"auto\"}"
-    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}]"
+    let patch_tool_json = if patch_enabled { ",{\"name\":\"patch\",\"description\":\"Apply a unified diff patch atomically inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"patch\":{\"type\":\"string\"}},\"required\":[\"patch\"]}}" } else { "" }
+    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"0-unverified\"}"
     let user_msg_json = "{\"id\":\"msg_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${prompt_esc}\"}],\"source\":{\"kind\":\"user\"}}"
     let system_msg_json = "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
@@ -1111,6 +1117,85 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
                                 failure_code = "INVALID_ARGS"
                             }
                         }
+                    } else if tool_name == "patch" {
+                        if !patch_enabled {
+                            let text = "CAPABILITY_DENIED: patch tool is disabled"
+                            let result_history = tool_result_history(call_id, text)
+                            let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "CAPABILITY_DENIED"), next_id, mut pending)?
+                            next_id = next_id + 1
+                            entry_jsons.push(result_history.clone())
+                            entry_seqs.push(result_seq)
+                            entry_kinds.push("tool".clone())
+                            history_json = "${history_json},${result_history}"
+                            call_failed = true
+                            failure_code = "CAPABILITY_DENIED"
+                        } else {
+                            match decode_args<PatchArgs>(arguments_raw) {
+                                .Some(pargs) => {
+                                    eff_counter = eff_counter + 1
+                                    let tool_eff = "eff_fs_${eff_counter}"
+                                    let patch_hash = sha256_hex_text(pargs.patch.clone())
+                                    let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "patch", patch_hash.clone(), true, policy_preset, policy_digest, now_ms)
+                                    let args_hash = sha256_hex_text(arguments_raw)
+                                    let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let patch_id = next_id
+                                    next_id = next_id + 1
+                                    let pres = fs_patch(pargs.patch, token, patch_id, mut pending)?
+                                    if pres.ok {
+                                        let count = match pres.files {
+                                            .Some(list) => list.len()
+                                            .None => 0
+                                        }
+                                        let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        let simulated = pres.simulated ?? false
+                                        let text = if simulated { "simulated patch (${count} file(s)); no files were modified" } else { "patched ${count} file(s)" }
+                                        let result_history = tool_result_history(call_id, text)
+                                        let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        entry_jsons.push(result_history.clone())
+                                        entry_seqs.push(result_seq)
+                                        entry_kinds.push("tool".clone())
+                                        history_json = "${history_json},${result_history}"
+                                        step_progress = true
+                                    } else {
+                                        let code = match pres.error {
+                                            .Some(err) => err.code.clone(),
+                                            .None => "PATCH_FAILED"
+                                        }
+                                        let message = match pres.error {
+                                            .Some(err) => err.message.clone(),
+                                            .None => "patch failed"
+                                        }
+                                        let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        let text = "${code}: ${message}"
+                                        let result_history = tool_result_history(call_id, text)
+                                        let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        entry_jsons.push(result_history.clone())
+                                        entry_seqs.push(result_seq)
+                                        entry_kinds.push("tool".clone())
+                                        history_json = "${history_json},${result_history}"
+                                        call_failed = true
+                                        failure_code = code.clone()
+                                    }
+                                }
+                                .None => {
+                                    let text = "patch requires a string patch"
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = "INVALID_ARGS"
+                                }
+                            }
+                        }
                     } else if tool_name == "question" {
                         match decode_args<QuestionArgs>(arguments_raw) {
                             .Some(qargs) => {
@@ -1332,7 +1417,8 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let eff_counter: u64 = 0
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
-    run_turn(session_id, model_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    let patch_enabled = init.result.patchEnabled ?? false
+    run_turn(session_id, model_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -1347,6 +1433,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let turn: u64 = 0
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
+    let patch_enabled = init.result.patchEnabled ?? false
     let running = true
     while running {
         let claim = inbox_claim("idle", 5000, next_id, mut pending)?
@@ -1373,7 +1460,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                     }
                     .None => input.delivery.clone()
                 }
-                let _ = run_turn(session_id, model_esc, workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                let _ = run_turn(session_id, model_esc, workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

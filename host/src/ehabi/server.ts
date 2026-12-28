@@ -47,6 +47,7 @@ import { ShadowGitSnapshots } from '../snapshot/shadow-git.ts';
 import { JobManager } from '../jobs/job-manager.ts';
 import { BlobStore } from '../blob/blob-store.ts';
 import { maybeSpillOutput } from '../context/spill.ts';
+import { applyWorkspacePatch, parseUnifiedPatch } from '../extensions/patch.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
 
 export const HOST_VERSION = '0.1.0';
@@ -93,6 +94,8 @@ export interface EhabiServerOptions {
   spillMaxBytes?: number;
   maxJobsPerSession?: number;
   jobMaxOutputBytes?: number;
+  /** Enables the EHABI `fs.patch` tool when adapter capability allows patch (default false). */
+  patchEnabled?: boolean;
 }
 
 export type ApprovalRespondResult =
@@ -233,6 +236,7 @@ export class EhabiServer {
   private readonly blobStore: BlobStore;
   private readonly spillMaxLines?: number;
   private readonly spillMaxBytes?: number;
+  private readonly patchEnabled: boolean;
   private readonly jobs?: JobManager;
   private readonly contextWindowTokens: number;
   private readonly compactionThresholdRatio: number;
@@ -286,6 +290,7 @@ export class EhabiServer {
     this.compactionThresholdRatio = options.compactionThresholdRatio ?? DEFAULT_COMPACTION_THRESHOLD_RATIO;
     this.spillMaxLines = options.spillMaxLines;
     this.spillMaxBytes = options.spillMaxBytes;
+    this.patchEnabled = options.patchEnabled === true;
     this.blobStore =
       options.jobs?.blobs ??
       options.blobStore ??
@@ -527,6 +532,11 @@ export class EhabiServer {
 
     if (request.method === 'fs.edit') {
       const result = await this.handleFsEdit(request.params);
+      return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
+    }
+
+    if (request.method === 'fs.patch') {
+      const result = await this.handleFsPatch(request.params);
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
@@ -1491,6 +1501,92 @@ export class EhabiServer {
     return result;
   }
 
+  private async handleFsPatch(params: unknown): Promise<unknown> {
+    const key = effectFixtureKey('fs.patch', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(key);
+      return (
+        recorded ?? {
+          ok: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded fs.patch outcome for this request' },
+        }
+      );
+    }
+    if (!this.patchEnabled) {
+      const result = {
+        ok: false,
+        error: {
+          code: 'CAPABILITY_DENIED',
+          message: 'patch tool is disabled unless adapter capability enables patch',
+        },
+      };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    if (!isRecord(params) || typeof params['patch'] !== 'string' || params['patch'].length === 0) {
+      const result = { ok: false, error: { code: 'INVALID_PATCH', message: 'fs.patch requires a non-empty patch string' } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const patchText = params['patch'];
+    const sessionId = this.state.sessionId ?? '';
+    const tokenCheck = this.tools.capabilityVerifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'FsWrite',
+        op: 'patch',
+        resource: sha256Text(patchText),
+        write: true,
+        policyDigest: this.currentPolicyDigest(),
+      },
+      params['token'],
+    );
+    if (!tokenCheck.ok) {
+      const result = { ok: false, error: { code: tokenCheck.code, message: tokenCheck.message } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    let parsed: ReturnType<typeof parseUnifiedPatch>;
+    try {
+      parsed = parseUnifiedPatch(patchText);
+    } catch (error) {
+      const result = { ok: false, error: { code: 'INVALID_PATCH', message: (error as Error).message } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    if (parsed.length === 0) {
+      const result = { ok: false, error: { code: 'INVALID_PATCH', message: 'patch contains no file entries' } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    for (const file of parsed) {
+      const fresh = await this.verifyFreshReadForEdit(file.path);
+      if (!fresh.ok) {
+        const result = { ok: false, error: fresh.error };
+        this.fixtures.recordEffect(key, result);
+        return result;
+      }
+    }
+    if (this.mode === 'dry-run') {
+      const result = {
+        ok: true,
+        simulated: true,
+        files: parsed.map((file) => ({ path: file.path, beforeHash: '', afterHash: '', hunks: file.hunks.length })),
+      };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    try {
+      const result = await applyWorkspacePatch(this.workspaceRoots, patchText, { patchEnabled: true });
+      this.fixtures.recordEffect(key, result);
+      return result;
+    } catch (error) {
+      const result = { ok: false, error: { code: 'IO_ERROR', message: (error as Error).message } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+  }
+
   private async handleShellExec(params: unknown): Promise<unknown> {
     const key = effectFixtureKey('shell.exec', params);
     if (this.mode === 'replay') {
@@ -1862,6 +1958,7 @@ export class EhabiServer {
       savedRules: savedRulesOf(folded),
       preset: folded.preset,
       contextWindow: this.contextWindowTokens,
+      ...(this.patchEnabled ? { patchEnabled: true } : {}),
     };
     return {
       jsonrpc: '2.0',

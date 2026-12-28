@@ -27,6 +27,7 @@ pub struct InitializeResult {
     pub savedRules: Option<Vec<SavedRuleJson>>
     pub preset: Option<str>
     pub contextWindow: Option<u64>
+    pub patchEnabled: Option<bool>
 }
 
 @derive(std.Json)
@@ -233,6 +234,29 @@ struct EditResponse {
     jsonrpc: str
     id: u64
     result: EditResultJson
+}
+
+@derive(std.Json)
+pub struct PatchFileJson {
+    pub path: str
+    pub beforeHash: str
+    pub afterHash: str
+    pub hunks: u64
+}
+
+@derive(std.Json)
+pub struct PatchResultJson {
+    pub ok: bool
+    pub files: Option<Vec<PatchFileJson>>
+    pub error: Option<ReadErrorJson>
+    pub simulated: Option<bool>
+}
+
+@derive(std.Json)
+struct PatchResponse {
+    jsonrpc: str
+    id: u64
+    result: PatchResultJson
 }
 
 @derive(std.Json)
@@ -548,6 +572,18 @@ pub fn fs_edit(path: str, old_string: str, new_string: str, replace_all: bool, t
     let params = "{\"path\":\"${escaped_path}\",\"oldString\":\"${escaped_old}\",\"newString\":\"${escaped_new}\",\"replaceAll\":${replace_text},\"token\":${token_json}}"
     let line = rpc_request("fs.edit", params, id, mut pending)?
     let response: EditResponse = decode_line<EditResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn fs_patch(patch_text: str, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<PatchResultJson> needs { std.sys.Stdio } {
+    let escaped_patch = json_escape(patch_text)
+    let params = "{\"patch\":\"${escaped_patch}\",\"token\":${token_json}}"
+    let line = rpc_request("fs.patch", params, id, mut pending)?
+    let response: PatchResponse = decode_line<PatchResponse>(line)?
     if response.id != id {
         .None
     } else {
