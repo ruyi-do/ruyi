@@ -1,0 +1,282 @@
+package ehabi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"ruyi.local/host/capability"
+	"ruyi.local/host/executil"
+	"ruyi.local/host/jobs"
+	"ruyi.local/host/workspace"
+)
+
+func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	var p struct {
+		Path  string            `json:"path"`
+		Token *capability.Token `json:"token"`
+	}
+	if err := json.Unmarshal(rawParams, &p); err != nil || p.Path == "" {
+		return errResp(id, -32602, "fs.read requires path", nil)
+	}
+	resolved, err := workspace.ResolvePath(s.roots, p.Path, false)
+	if err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "PATH_DENIED", "message": err.Error()}})
+	}
+	digest, _, _, _ := s.foldedPolicy(sessionID)
+	if err := s.verifier.VerifyAndConsume(capability.Expectation{
+		SessionID: sessionID, EffectKind: "FsRead", Op: "read", Resource: resolved, Write: false, PolicyDigest: digest,
+	}, p.Token); err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
+	}
+	return okResp(id, map[string]any{"ok": true, "path": resolved, "content": string(data), "size": len(data)})
+}
+
+func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	var p struct {
+		Path    string            `json:"path"`
+		Content string            `json:"content"`
+		Token   *capability.Token `json:"token"`
+	}
+	if err := json.Unmarshal(rawParams, &p); err != nil || p.Path == "" {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "INVALID_ARGS", "message": "fs.write requires path and content"}})
+	}
+	resolved, err := workspace.ResolvePath(s.roots, p.Path, true)
+	if err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "PATH_DENIED", "message": err.Error()}})
+	}
+	digest, _, _, _ := s.foldedPolicy(sessionID)
+	if err := s.verifier.VerifyAndConsume(capability.Expectation{
+		SessionID: sessionID, EffectKind: "FsWrite", Op: "write", Resource: resolved, Write: true, PolicyDigest: digest,
+	}, p.Token); err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+	}
+	if err := workspace.AtomicWrite(resolved, []byte(p.Content), 0o644); err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
+	}
+	return okResp(id, map[string]any{
+		"ok":          true,
+		"path":        resolved,
+		"size":        len(p.Content),
+		"contentHash": workspace.SHA256Text(p.Content),
+	})
+}
+
+func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	var p struct {
+		Path       string            `json:"path"`
+		OldString  string            `json:"oldString"`
+		NewString  string            `json:"newString"`
+		ReplaceAll bool              `json:"replaceAll"`
+		Token      *capability.Token `json:"token"`
+	}
+	if err := json.Unmarshal(rawParams, &p); err != nil || p.Path == "" || p.OldString == "" {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "INVALID_ARGS", "message": "fs.edit requires path and oldString"}})
+	}
+	resolved, err := workspace.ResolvePath(s.roots, p.Path, false)
+	if err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "PATH_DENIED", "message": err.Error()}})
+	}
+	digest, _, _, _ := s.foldedPolicy(sessionID)
+	if err := s.verifier.VerifyAndConsume(capability.Expectation{
+		SessionID: sessionID, EffectKind: "FsWrite", Op: "edit", Resource: resolved, Write: true, PolicyDigest: digest,
+	}, p.Token); err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+	}
+	origBytes, err := os.ReadFile(resolved)
+	if err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
+	}
+	orig := string(origBytes)
+	count := strings.Count(orig, p.OldString)
+	if count == 0 {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "EDIT_NOT_FOUND", "message": "oldString not found in file"}})
+	}
+	if count > 1 && !p.ReplaceAll {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "EDIT_AMBIGUOUS", "message": "oldString matched multiple locations"}})
+	}
+	next := strings.Replace(orig, p.OldString, p.NewString, 1)
+	replacements := 1
+	if p.ReplaceAll {
+		next = strings.ReplaceAll(orig, p.OldString, p.NewString)
+		replacements = count
+	}
+	if err := workspace.AtomicWrite(resolved, []byte(next), 0o644); err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
+	}
+	return okResp(id, map[string]any{
+		"ok":           true,
+		"path":         resolved,
+		"size":         len(next),
+		"replacements": replacements,
+		"contentHash":  workspace.SHA256Text(next),
+	})
+}
+
+func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	var p struct {
+		Command    string            `json:"command"`
+		Workdir    string            `json:"workdir"`
+		TimeoutMs  int               `json:"timeoutMs"`
+		Background bool              `json:"background"`
+		CallID     string            `json:"callId"`
+		EffectID   string            `json:"effectId"`
+		Token      *capability.Token `json:"token"`
+	}
+	if err := json.Unmarshal(rawParams, &p); err != nil || p.Command == "" {
+		return okResp(id, map[string]any{"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "", "truncated": false})
+	}
+	digest, _, _, _ := s.foldedPolicy(sessionID)
+	if err := s.verifier.VerifyAndConsume(capability.Expectation{
+		SessionID: sessionID, EffectKind: "ShellExec", Op: "exec", Resource: p.Command, Write: true, PolicyDigest: digest,
+	}, p.Token); err != nil {
+		return okResp(id, map[string]any{
+			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+			"error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()},
+		})
+	}
+	workdir := s.roots[0]
+	if p.Workdir != "" {
+		if resolved, err := workspace.ResolvePath(s.roots, p.Workdir, false); err == nil {
+			workdir = resolved
+		}
+	}
+	if p.Background {
+		if s.jobs == nil || sessionID == "" {
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "background jobs unavailable", "truncated": false,
+				"error": map[string]string{"code": "BACKGROUND_UNAVAILABLE", "message": "background jobs manager is not configured"},
+			})
+		}
+		if s.jobs.ActiveCount(sessionID) >= jobs.MaxJobsPerSession {
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": "job limit exceeded", "truncated": false,
+				"error": map[string]string{"code": "JOB_LIMIT", "message": fmt.Sprintf("session already has %d active background jobs", jobs.MaxJobsPerSession)},
+			})
+		}
+		shellHome, err := os.MkdirTemp("", "ruyi-go-job-home-*")
+		if err != nil {
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
+			})
+		}
+		timeout := time.Duration(p.TimeoutMs) * time.Millisecond
+		if timeout <= 0 {
+			timeout = 30 * time.Minute
+		}
+		jobCtx, cancelJob := context.WithTimeout(context.Background(), timeout)
+		cmd, err := executil.BuildSandboxCmd(jobCtx, s.roots, workdir, p.Command, shellHome)
+		if err != nil {
+			cancelJob()
+			_ = os.RemoveAll(shellHome)
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
+			})
+		}
+		stdinPipe, _ := cmd.StdinPipe()
+		stdoutPipe, _ := cmd.StdoutPipe()
+		stderrPipe, _ := cmd.StderrPipe()
+		if err := cmd.Start(); err != nil {
+			cancelJob()
+			_ = os.RemoveAll(shellHome)
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "SPAWN_FAILED", "message": err.Error()},
+			})
+		}
+		jobID := randomBrokerID("job")
+		job, err := s.jobs.Register(jobID, sessionID, "shell", cmd.Process.Pid, stdinPipe)
+		if err != nil {
+			executil.KillGroup(cmd.Process.Pid, syscall.SIGKILL)
+			_ = cmd.Wait()
+			cancelJob()
+			_ = os.RemoveAll(shellHome)
+			return okResp(id, map[string]any{
+				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+				"error": map[string]string{"code": "JOB_LIMIT", "message": err.Error()},
+			})
+		}
+		if p.CallID != "" {
+			job.SetCallID(p.CallID)
+		}
+		go func() {
+			defer cancelJob()
+			defer os.RemoveAll(shellHome)
+			var pipeWg sync.WaitGroup
+			drain := func(r io.Reader) {
+				defer pipeWg.Done()
+				if r == nil {
+					return
+				}
+				buf := make([]byte, 8192)
+				for {
+					n, rErr := r.Read(buf)
+					if n > 0 {
+						job.AppendOutput(buf[:n], jobs.MaxOutputBytes)
+					}
+					if rErr != nil {
+						return
+					}
+				}
+			}
+			pipeWg.Add(2)
+			go drain(stdoutPipe)
+			go drain(stderrPipe)
+			waitErr := cmd.Wait()
+			if jobCtx.Err() == context.DeadlineExceeded && cmd.Process != nil {
+				executil.KillGroup(cmd.Process.Pid, syscall.SIGKILL)
+			}
+			pipeWg.Wait()
+			exitCode := 0
+			if waitErr != nil {
+				if ee, ok := waitErr.(*exec.ExitError); ok {
+					exitCode = ee.ExitCode()
+				} else {
+					exitCode = -1
+				}
+			}
+			if jobCtx.Err() == context.DeadlineExceeded {
+				s.jobs.MarkTimedOut(jobID, exitCode)
+			} else {
+				s.jobs.MarkDone(jobID, exitCode)
+			}
+		}()
+		return okResp(id, map[string]any{
+			"ok":        true,
+			"exitCode":  0,
+			"timedOut":  false,
+			"stdout":    "started background job " + jobID,
+			"stderr":    "",
+			"truncated": false,
+			"jobId":     jobID,
+		})
+	}
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
+
+	timeout := time.Duration(p.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 120 * time.Second
+	}
+	res, err := executil.RunSandboxed(callCtx, s.roots, workdir, p.Command, timeout, executil.DefaultMaxOutput)
+	if err != nil {
+		return okResp(id, map[string]any{
+			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+			"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
+		})
+	}
+	return okResp(id, res)
+}
