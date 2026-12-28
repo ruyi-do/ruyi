@@ -1546,6 +1546,10 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
                                 entry_seqs.push(msg_seq)
                                 entry_kinds.push("user".clone())
                                 history_json = "${history_json},${steer_json}"
+                                // Steer batch grants a fresh soft anti-loop allowance (hard step budget stays enforced).
+                                consecutive_same_calls = 0
+                                last_call_sig = ""
+                                no_progress_steps = 0
                             }
                             .None => {}
                         }
