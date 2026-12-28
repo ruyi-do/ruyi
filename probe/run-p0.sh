@@ -134,8 +134,8 @@ fi
 # ---- TypeScript framing probe (host implementation) ------------------------
 node probe/node/framing-probe.mjs > "$RAW/probe-framing.json" 2>&1
 RC=$?
-if [ "$RC" -eq 0 ] && grep -q '"exact16MiB":true' "$RAW/probe-framing.json" \
-  && grep -q '"oversizeRejected":true' "$RAW/probe-framing.json"; then
+if [ "$RC" -eq 0 ] && grep -Eq '"exact16MiB": *true' "$RAW/probe-framing.json" \
+  && grep -Eq '"oversizeRejected": *true' "$RAW/probe-framing.json"; then
   record "NDJSON framing (TypeScript host)" "PASS" "$(cat "$RAW/probe-framing.json")"
 else
   record "NDJSON framing (TypeScript host)" "FAIL" "exit=$RC $(head -c 200 "$RAW/probe-framing.json")"

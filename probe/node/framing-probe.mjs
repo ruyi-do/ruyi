@@ -61,12 +61,31 @@ try {
   rejectedTrailing = true;
 }
 
+const overhead = Buffer.byteLength(JSON.stringify({ pad: '' }), 'utf8');
+const exactFrame = Buffer.from(`${JSON.stringify({ pad: 'x'.repeat(MAX_FRAME_BYTES - overhead) })}\n`, 'utf8');
+let exact16MiB = false;
+try {
+  const exactOut = new NdjsonDecoder().push(exactFrame);
+  exact16MiB = exactOut.length === 1 && exactOut[0].pad.length === MAX_FRAME_BYTES - overhead;
+} catch {
+  exact16MiB = false;
+}
+const oversizeFrame = Buffer.from(`${JSON.stringify({ pad: 'x'.repeat(MAX_FRAME_BYTES - overhead + 1) })}\n`, 'utf8');
+let oversizeRejected = false;
+try {
+  new NdjsonDecoder().push(oversizeFrame);
+} catch {
+  oversizeRejected = true;
+}
+
 const ok =
   out.length === 2 &&
   out[0].id === 1 &&
   out[1].result.text === '你好世界 🚀\nline2' &&
+  exact16MiB &&
+  oversizeRejected &&
   rejectedInvalid &&
   rejectedTrailing;
 
-console.log(JSON.stringify({ ok, frames: out.length, rejectedInvalid, rejectedTrailing }, null, 2));
+console.log(JSON.stringify({ ok, frames: out.length, exact16MiB, oversizeRejected, rejectedInvalid, rejectedTrailing }, null, 2));
 process.exit(ok ? 0 : 1);
