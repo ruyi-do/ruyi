@@ -1,32 +1,54 @@
-# Kernel (Blood)
+# Kernel (`kernel/` — Blood `0.0.25`)
 
-Status: M1 in progress on macOS arm64. G1's local gate is satisfied by the macOS P0 probes; Linux probes remain a release-blocking CI item (ADR 0002).
+确定性、无副作用的编码 Agent 内核。通过 stdio NDJSON EHABI v1 与宿主（`host-go/` 或 `host/`）通信，所有 OS/网络/磁盘副作用均经单次 Capability Token 授权并由宿主执行。
 
-Implemented:
+## AgentLoop 状态机
 
-- `policy.blood`: permission precedence engine (hard guards, ordered rules with last-match-wins, saved project rules that only upgrade ask to allow, hard policies that only deny, multi-resource aggregation) and codepoint-based `*`/`?` wildcard matching.
-- `loop.blood`: pure AgentLoop state machine with phases Idle, Claim, Assemble, Think, Act, Settle, Compact, Recover, Finish; transitions T1–T21 incl. truncation continuation, reasoning-repair new series, compaction, cancellation, finalize; soft step allowance 24 reset on promotion and hard per-turn cap 64.
-- `effects.blood`: closed EffectKind vocabulary (7 capability + 5 meta), token issuance only for capability effects, token checks (used, expired, kind, write escalation), single-use consume, approval gate (`allowed-once` only), and recovery disposition per error code.
-- `antiloop.blood`: deterministic call/failure signatures (`sha256` of tool+args+code), hard thresholds (repeat call 2, repeated failure 3, no progress 6), and signature counting helpers.
-- `canonical.blood`: `canonicalJson` parity with the TypeScript implementation (UTF-16 key sort, ES6 number formatting, string escaping, `json_escape`), `sha256_hex_text`, `canonical_digest_hex`; matches all shared vectors plus digests.
-- `projection.blood`: surface op fold (`Append` / `Replace` with contiguous-range validation) and `request_hash_hex`; matches shared request-hash vectors.
-- `ehabi.blood` + `main.blood`: NDJSON EHABI client (`ehabi.initialize`, `log.append`, typed `llm.call` skipping `$/stream` notifications, `fs.read`, `fs.write`, `fs.edit`, `shell.exec`, `clock.now`, `inbox.claim`, `permission.ask`, `question.ask`, `policy.get`, `snapshot.create`, `snapshot.restore` with Snapshot capability tokens), plus `ehabi-selftest`, `runtime`, and long-lived `serve` entry modes.
-- `runtime.blood`: renders optional `simulated` flags from write/edit/shell results (prefixing `simulated` / dry-run preview text) while staying mode-agnostic. It drives `AgentLoop` over EHABI for one turn: T1 turn/start, T3 user/message + step/start, T5 request/header snapshot + request/dispatch + requestHash, `effect/intent` → streaming `llm.call` → `effect/outcome` → assistant/message, ThinkToolCalls → Act, tool dispatch for `read` (`fs.read`), `write` (`fs.write`), `edit` (`fs.edit`), `shell` (`shell.exec`, including `background:true`/`pty:true` which return `{jobId}` and render `started background job <id>`) with one-time capability tokens, `tool/result` + `effect/outcome`, Settle/ToolResultsOweRequest → next step, stop → ThinkTextOnly/SettleFinish/Finalize → turn/end; error/cancel → assistant/attempt + RecoverAbort → turn/end(error). Before running an unsaved shell command it calls `permission.ask` (suggesting a safe `<token> *` prefix for simple commands); only `allowed-once` proceeds, and an accepted `savedRule` is remembered in-process for later turns while the approval response's updated `policyDigest` is adopted for subsequent capability tokens. Denied/cancelled approvals return `PERMISSION_DENIED`/`PERMISSION_CANCELLED` as an error tool result with no capability token issued. In `serve` mode, saved rules + digest are seeded from `ehabi.initialize` and refreshed via `policy.get` at each turn's safe boundary before the next claim runs, so a restarted kernel reloads host-folded rules. The read tool signs an FsRead capability token and sends `callId`, so the host appends an `fs/observed` event used for read-before-edit freshness; internal pre-reads used to compute FsWrite recovery hashes also pass FsRead tokens but omit `callId` (no `fs/observed`). `edit` before a fresh read returns `STALE_READ`. At the start of each step, runtime estimates context pressure (history+tools chars/4) against `contextWindow` from initialize and, at 75% with compactable older assistant/tool nodes, transitions `Assemble -> Compact -> CompactDone`: it calls host `compact.summarize`, logs `compaction/summary` with `surfaceOp.replace`, `replacedSeqs`/`sourceEventSeqs` and `strategy`, rebuilds model history with the summary node, and writes a new-series `request/header {reason:'series', startsSeries:true}` plus incremented `seriesId`. Anti-loop: consecutive identical calls trip L1 on the third (blocked with `LOOP_TRIPPED` + policy notice), accumulated identical failures (3) and no-progress steps (6) trip L2 via `question.ask` (notice + abort handling), and step-budget exhaustion logs `loop/tripped{rule:'step_budget', action:'L3'}` with turn/end `budget`. Each step logs a `Snapshot` capability effect before the model call (`phase:'pre'`) and after the step settles (`phase:'post'`), calls `snapshot.create`, and journals intent/outcome; snapshot failures log an error outcome and the turn continues (best-effort). FsWrite intents (write and edit) include `recovery.files[]` with `beforeHash` (from a read-only pre-read) and `afterHash` (content hash for write, predicted replacement hash for edit) so host crash reconciliation can classify `ok`/`not_applied`/`unknown`. The runtime calls `clock.now` once to mint token timestamps + 60s TTL and resolves relative paths against the workspace root from `initialize`.
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Claim: inbox.claim (turn boundary)
+    Claim --> Assemble: input/promoted
+    Assemble --> Compact: context ≥ 75%
+    Compact --> Assemble: compaction/summary (new series)
+    Assemble --> Think: request/header + llm.call
+    Think --> Act: tool_calls
+    Think --> Settle: stop (text only)
+    Think --> Recover: error / abort / length
+    Act --> Settle: tool/result (pre/post snapshot)
+    Settle --> Assemble: ToolResultsOweRequest / steer
+    Settle --> Finish: Finalize
+    Recover --> Assemble: retry / reasoning-repair (≤ 2)
+    Recover --> Finish: terminal error / budget / cancel
+    Finish --> Idle: turn/end
+```
 
-Tests (`pnpm kernel:test`, Blood 0.0.25): 29 passing — policy 3, loop 13, effects 4, canonical 3, projection 3, antiloop 3.
+## 模块清单
 
-Integration evidence (build with `pnpm kernel:build`):
-- `pnpm kernel:ehabi-test`: Blood kernel process ↔ host `EhabiServer` ↔ SQLite EventStore (initialize + log.append seqs 0,1).
-- `pnpm kernel:runtime-test`: 33-event success turn (4 `snapshot/created` events for step 1/2 pre/post, 1 `fs/observed` event for the read tool, 2 `llm.call` with 16 `$/stream` notifications, 7 paired effects incl. Snapshot, read tool result `hello from a.txt`, 2 distinct requestHashes, turn/end completed) and a cancel scenario (host `$/cancelRequest` aborts in-flight `eff_llm_2` after its pre snapshot → finishReason aborted → kernel logs error outcome, assistant/attempt ABORTED, turn/end error).
-- `pnpm kernel:http-test`: HTTP API (`POST /sessions`) spawns a Blood kernel child via `SessionManager`; prompt admission wakes `inbox.claim`; kernel logs `turn/start` + `user/message(inputId)` (append promotes the inbox row), streams SSE events to `turn/end`, then serves a second queued prompt as turn 2; `http.close()` terminates the kernel (`SIGTERM`).
-- `pnpm kernel:tools-test`: 66-event turn exercising `write`, a stale `edit` rejected with `STALE_READ` before any read, `read`, a successful `edit`, `shell` (in-workspace append + sandbox-escape attempt, both auto-approved via `permission.ask`), a second `read`, and a path-escape `write` rejected with `PATH_DENIED`; 14 effects journaled (4 `Snapshot` pre/post + `LLMCall, FsWrite, FsWrite(STALE_READ), FsRead, FsWrite, ShellExec, ShellExec, FsRead, FsWrite(PATH_DENIED), LLMCall`), 2 `fs/observed` events (hashes for `hello tools\n` and `HELLO tools\nshell-appended`), 2 audited approval pairs, unique capability tokens bound to concrete resources, final file `HELLO tools\nshell-appended`, no outside files created; EHABI `snapshot.restore` to pre-step snapshot deletes `notes.txt` and restoring the post-step snapshot brings back the final content.
-- `pnpm kernel:modes-test`: runs the same Blood kernel binary in three HTTP sessions sharing a fixture store: Real writes/shells and records 3 LLM fixtures + effects + clock; DryRun makes 3 real LLM calls but simulates write/shell (no files, tool results show `simulated write` and `[dry-run] would run`, events `mode=dry-run` / `outcome=simulated`, approval `would_ask` auto-answered); Replay uses the Real fixtures (adapter call count 0, files absent, recorded tool results equal Real's, events `mode=replay` / `outcome=replayed`, approval ID reused); a changed prompt in Replay ends the turn with error and `effect/outcome.error.code=REPLAY_MISMATCH` / `assistant/attempt.failure.code=REPLAY_MISMATCH`.
-- `pnpm kernel:recovery-test`: real kernel SIGKILL crash windows replayed through HTTP: (1) kernel killed while a write is blocked before host execution → `POST /resume` recovery closes turn 1 `interrupted`, reconciles the FsWrite outcome `not_applied` from `beforeHash`, queues one system recovery notice that becomes turn 2 (input promoted) and does not re-dispatch the write; (2) kernel killed after host wrote the file but before outcome → recovery reconciles `ok` from `afterHash`, file stays `applied`, notice turn completes; (3) kernel killed while `approval/asked` is pending → recovery appends `approval/decided{cancelled}`, closes turn 1 `interrupted`, zero `ShellExec` effects and no new adapter call.
-- `pnpm kernel:jobs-test`: live HTTP session via `SessionManager` with temp blob/snapshot roots; scripted model calls `shell` with `background:true` (`printf bg-out; printf bg-err >&2`), approval answered, tool result `started background job job_…`; job exits code 0, output blob contains stdout+stderr, `job` table row updated; host queues a `kind:system, source.kind:job-notice` input which the long-lived kernel claims as turn 2 (`turnStarts [1,2]`), logs `user/message(source.kind='job-notice')`, and finishes with 3 adapter calls.
-- `pnpm kernel:compaction-test`: context-pressure compaction with a scripted summary model (`compaction/summary` model strategy, replacedSeqs/sourceEventSeqs + replace range, second header `reason:'series'` startsSeries, seriesIds `s1,s1,s2`, post-compaction messages `[system,user,summary,assistant,tool-result]`); repeated identical calls (first two ok, third `LOOP_TRIPPED`, L1 `loop/tripped`, policy notice, only 2 FsRead effects); repeated failure L2 (3 identical NOT_FOUND across alternating calls, AskUser answered `Change approach`, notice, turn completes); no-progress L2 (6 failing distinct reads, AskUser answered `Continue`, step 7 finishes); step budget L3 (24 unique writes, `loop/tripped step_budget L3`, turn/end `budget`, 24 files).
-- `pnpm kernel:approval-test`: live HTTP session driven by the spawned Blood kernel. Turn 1: first shell asks approval (suggested rule `printf *`), a mismatched savedRule is rejected 400, allow+savedRule logs `approval/asked → approval/decided → permission/rule-added` and reuses the rule for the second shell with no second prompt; `GET /policy` reports the updated folded digest and saved rule. Turn 2: denied shell logs ask/decided rejected, issues zero `ShellExec` effects, and feeds `PERMISSION_DENIED` back to the model. `question.ask` is answered through `GET /questions` + `POST /questions/:id/answer` with asked/answered events persisted. Restart: the kernel is stopped and `POST /sessions/:id/resume` restarts it on the persisted log; `GET /policy` returns the same digest/saved rule, and turn 3 reuses `printf *` with zero approval prompts and one accepted `ShellExec` effect.
+| 文件 | 职责 | 配套测试 |
+| :--- | :--- | :--- |
+| `loop.blood` | `AgentLoop` 纯状态机（T1–T21 转换、软步数 24 / 硬上限 64） | `loop_tests.blood` |
+| `policy.blood` | 权限优先级引擎（硬规则 / 有序规则 / `savedRule` / `*`/`?` 通配匹配） | `policy_tests.blood` |
+| `policy_fold.blood` | `policy/set` + `permission/rule-added|removed` 策略快照折叠 | `policy_fold_tests.blood` |
+| `effects.blood` | 封闭 `EffectKind` 词表（7 capability + 5 meta）、单次 token 签发/核验/消费 | `effects_tests.blood` |
+| `antiloop.blood` | 调用/失败签名（L1 重复调用 2、L2 重复失败 3 / 无进展 6、L3 步数预算） | `antiloop_tests.blood` |
+| `canonical.blood` | 与 TS 对齐的 `canonicalJson`、`sha256_hex_text`、`canonical_digest_hex` | `canonical_tests.blood` |
+| `projection.blood` | Surface op 折叠（`Append`/`Replace`）与 `request_hash_hex` | `projection_tests.blood` |
+| `compaction.blood` | 上下文压力计量与压缩区间不变量 | `compaction_tests.blood` |
+| `revert.blood` | Undo/Redo revert 区间投影与隐藏范围计算 | `revert_tests.blood` |
+| `recovery.blood` | 崩溃恢复全枚举裁决矩阵（与 TS `recovery.ts` 对齐） | `recovery_tests.blood` |
+| `ehabi.blood` | EHABI v1 NDJSON 客户端（19 个 `rpc_request` 方法） | — |
+| `runtime.blood` | 驱动单轮与长驻 `serve` 会话循环（工具调度、审批、快照、压缩、反死循环） | 集成套件 |
+| `main.blood` / `package.blood` | 入口（`ehabi-selftest`、`runtime`、`serve`）与包清单 | — |
 
-Planned (§3, §10):
+## 验证命令
 
-- Kernel runtime: full request assembly from the persisted log/projection (reload history on restart), T8/T16 truncation continuation, token/time/retry budgets, steer-batch soft allowance reset, `question.ask` tool integration, tool-output blob/spill externalization
-- Fixture file export/import CLI/HTTP endpoints and full policy-precedence preview in DryRun
+```sh
+pnpm kernel:test          # Blood check + 40 项单元测试
+pnpm kernel:build         # 编译 .probe-out/ruyi_kernel
+pnpm kernel:ehabi-test    # kernel ↔ host EHABI ↔ EventStore
+pnpm kernel:runtime-test  # 完整单轮 AgentLoop (含 $/cancelRequest)
+pnpm kernel:integration   # 全量端到端集成切片 (tools/http/approval/modes/recovery/jobs/compaction/t8)
+```
+
+> Go 宿主侧对应验证：`cd host-go && go test -v -race ./ehabi -run TestRunRealBloodKernelEhabiSelftest`

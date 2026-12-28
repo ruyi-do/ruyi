@@ -12,11 +12,11 @@ Go 1.26 host runtime (`CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `l
 | `provider` | OpenCode-style `provider/model` registry, 8 built-in OpenAI-compatible presets, `ruyi.json`/`auth.json`/`{env:VAR}`, secret-free discovery |
 | `adapter` | Streaming `/chat/completions` SSE client (`deepseek-object` vs `none` thinking format, `authOptional`, `tools` forwarding, indexed streaming `toolCalls` assembly + clean EOF flush) |
 | `executil` | Seatbelt (macOS) / `bwrap` (Linux) sandboxed shell, env allowlist scrubbing, output cap, safe `pgid` kill guard |
-| `jobs` | Background job manager wired into `shell.exec` and `/sessions/{id}/jobs` (4-job cap, 16 MiB output cap, live `PeekOutput`, 64 KiB `WriteInput`, TERM kill, `KillSession`) |
+| `jobs` | Background job manager wired into `shell.exec` and `/sessions/{id}/jobs` (4-job cap, 16 MiB output cap, live `PeekOutput`, 64 KiB `WriteInput`, timeout `SIGKILL` / `timed-out`, FIFO eviction of exited jobs beyond 32/session, `KillSession`) |
 | `lsp` | `Content-Length` framed stdio decoder/encoder and stdio LSP client wired into `lsp.query` |
 | `snapshot` | Bare shadow-git repo with persistent index, dangling-symlink deletion, pre-`MkdirAll` ancestor confinement, dir replacement |
-| `ehabi` | EHABI v1 NDJSON server (18/20 methods: `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `permission.ask`, `question.ask`, `snapshot.create`, `snapshot.restore`, `compact.summarize`, `fs.read`/`fs.write`/`fs.edit`/`fs.patch`, `lsp.query`, sandboxed/background `shell.exec`, streaming `llm.call` with `toolCalls`, `$/cancelRequest`) + canonical RFC 8785 `FoldPolicy` + concurrent `RunKernel` |
-| `httpapi` | `net/http` + SSE server with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`/events`, `/prompt`, `/inputs`, `/policy`, `/approvals`, `/questions`, `/snapshots`, `/jobs`, `/archive`, `/stream`) |
+| `ehabi` | EHABI v1 NDJSON server (18/20 methods: `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `permission.ask`, `question.ask`, `snapshot.create`, `snapshot.restore`, `compact.summarize`, `fs.read`/`fs.write`/`fs.edit`/`fs.patch`, `lsp.query`, sandboxed/background `shell.exec` with timeout, streaming `llm.call` with `toolCalls`, `$/cancelRequest`) + RFC 8785 no-HTML-escape `FoldPolicy` + concurrent `RunKernel` |
+| `httpapi` | `net/http` + SSE server (24 routes) with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers`, `/models`, `/blobs`, `/sessions` (`/events`, `/prompt`, `/inputs`, `/policy`, `/approvals`, `/questions`, `/snapshots`, `/jobs`, `/archive`, `/stream`) |
 | `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`, `--snapshots`, `--kernel`, `--enable-patch`) with graceful `SIGINT`/`SIGTERM` shutdown and smoke test |
 
 ## Verify

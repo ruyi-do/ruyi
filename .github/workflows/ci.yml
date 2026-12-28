@@ -47,8 +47,8 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Run protocol, host, and invariant tests
-        run: pnpm test && node --test tests/invariants/invariants.test.ts
+      - name: Run protocol, host, invariant, and architecture tests
+        run: pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
 
   tui:
     name: Go TUI (${{ matrix.os }})

@@ -1,4 +1,4 @@
-# ruyi
+# ruyi（如意）
 
 A DeepSeek-native, effect-driven coding agent runtime.
 
