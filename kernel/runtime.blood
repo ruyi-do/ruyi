@@ -87,6 +87,51 @@ fn shell_suggestion(command: str) -> Option<str> {
     .Some("{\"action\":\"shell\",\"resource\":\"${json_escape(pattern)}\"}")
 }
 
+fn replace_once_text(text: str, old: str, new: str) -> Option<str> {
+    if old.len() == 0 {
+        return .None
+    }
+    let first = text.find(old) ?? return .None
+    let after_first = first + old.len()
+    let tail = text[after_first..]
+    let found_again = tail.find(old) ?? tail.len()
+    if found_again < tail.len() {
+        return .None
+    }
+    let head = text[0..first]
+    .Some("${head}${new}${tail}")
+}
+
+fn replace_all_text(text: str, old: str, new: str) -> Option<str> {
+    if old.len() == 0 {
+        return .None
+    }
+    let initial = text.find(old) ?? text.len()
+    if initial >= text.len() {
+        return .None
+    }
+    let out = ""
+    let rest = text.clone()
+    let guard: u64 = 0
+    let searching = true
+    while searching && guard < 100000 {
+        let idx = rest.find(old) ?? rest.len()
+        if idx >= rest.len() {
+            searching = false
+        } else {
+            out = "${out}${rest[0..idx]}${new}"
+            rest = rest[idx + old.len()..].clone()
+            guard = guard + 1
+        }
+    }
+    .Some("${out}${rest}")
+}
+
+fn recovery_files_json(path: str, before_hash: str, after_hash: str) -> str {
+    let path_esc = json_escape(path)
+    "{\"files\":[{\"path\":\"${path_esc}\",\"beforeHash\":\"${before_hash}\",\"afterHash\":\"${after_hash}\"}]}"
+}
+
 fn advance(state: LoopState, signal: Signal) -> Option<StepResult> {
     try {
         .Some(step(state, signal)?)
@@ -186,6 +231,11 @@ fn ev_effect_intent_fsread(effect_id: str, call_id_escaped: str, args_hash: str,
 fn ev_effect_intent_with_token(effect_id: str, kind: str, call_id: str, args_hash: str, token: str) -> str {
     let call_esc = json_escape(call_id)
     "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"${kind}\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"mode\":\"real\"}}"
+}
+
+fn ev_effect_intent_with_token_recovery(effect_id: str, kind: str, call_id: str, args_hash: str, token: str, recovery_json: str) -> str {
+    let call_esc = json_escape(call_id)
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"${kind}\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"recovery\":${recovery_json},\"mode\":\"real\"}}"
 }
 
 fn ev_effect_outcome_ok(effect_id: str) -> str {
@@ -393,7 +443,21 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 let tool_eff = "eff_fs_${eff_counter}"
                                 let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "write", resolved, true, policy_digest, now_ms)
                                 let args_hash = sha256_hex_text(arguments_raw)
-                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token), next_id, mut pending)?
+                                let before_id = next_id
+                                next_id = next_id + 1
+                                let before_read = fs_read(resolved.clone(), before_id, mut pending)?
+                                let before_hash = if before_read.ok {
+                                    let before_content = match before_read.content {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                    sha256_hex_text(before_content)
+                                } else {
+                                    ""
+                                }
+                                let after_hash = sha256_hex_text(args.content.clone())
+                                let recovery_json = recovery_files_json(resolved.clone(), before_hash, after_hash)
+                                let _ = log_ok(ev_effect_intent_with_token_recovery(tool_eff, "FsWrite", call_id, args_hash, token, recovery_json), next_id, mut pending)?
                                 next_id = next_id + 1
                                 let write_id = next_id
                                 next_id = next_id + 1
@@ -447,7 +511,33 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, mut policy_dig
                                 let tool_eff = "eff_fs_${eff_counter}"
                                 let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "edit", resolved, true, policy_digest, now_ms)
                                 let args_hash = sha256_hex_text(arguments_raw)
-                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token), next_id, mut pending)?
+                                let before_id = next_id
+                                next_id = next_id + 1
+                                let before_read = fs_read(resolved.clone(), before_id, mut pending)?
+                                let before_content = if before_read.ok {
+                                    match before_read.content {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                } else {
+                                    ""
+                                }
+                                let before_hash = if before_read.ok { sha256_hex_text(before_content.clone()) } else { "" }
+                                let next_text: Option<str> = if before_read.ok {
+                                    if replace_all {
+                                        replace_all_text(before_content.clone(), args.oldString.clone(), args.newString.clone())
+                                    } else {
+                                        replace_once_text(before_content.clone(), args.oldString.clone(), args.newString.clone())
+                                    }
+                                } else {
+                                    .None
+                                }
+                                let after_hash = match next_text {
+                                    .Some(value) => sha256_hex_text(value)
+                                    .None => "unresolved"
+                                }
+                                let recovery_json = recovery_files_json(resolved.clone(), before_hash, after_hash)
+                                let _ = log_ok(ev_effect_intent_with_token_recovery(tool_eff, "FsWrite", call_id, args_hash, token, recovery_json), next_id, mut pending)?
                                 next_id = next_id + 1
                                 let edit_id = next_id
                                 next_id = next_id + 1

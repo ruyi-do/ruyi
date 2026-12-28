@@ -15,6 +15,8 @@ import {
 } from '../../../protocol/src/policy.ts';
 import type { PolicySnapshot } from '../../../protocol/src/policy.ts';
 import type { EventStore } from '../session/event-store.ts';
+import { recoverSession } from '../session/recovery.ts';
+import type { RecoveryReport } from '../session/recovery.ts';
 import { EHABI_PROTOCOL_VERSION, JSON_RPC_ERRORS } from '../../../protocol/src/ehabi.ts';
 import type {
   EhabiApprovalResult,
@@ -203,6 +205,7 @@ export class EhabiServer {
   readonly state: EhabiHandshakeState = { initialized: false };
   readonly cancelRequests: { effectId: string; reason?: string }[] = [];
   readonly mode: EffectMode;
+  lastRecovery: RecoveryReport | null = null;
   private readonly fixtures: FixtureStore;
   private readonly hostVersion: string;
   private readonly workspaceRoots: string[];
@@ -466,23 +469,31 @@ export class EhabiServer {
     return reply(failure(id, JSON_RPC_ERRORS.methodNotFound, `unknown method: ${request.method}`));
   }
 
-  close(): void {
-    for (const entry of [...this.pendingApprovals.values()]) {
-      this.pendingApprovals.delete(entry.approvalId);
-      this.resolvedApprovals.add(entry.approvalId);
-      try {
-        this.eventStore?.append(this.state.sessionId as SessionId, [
-          { type: 'approval/decided', data: { approvalId: entry.approvalId as never, outcome: 'cancelled' } },
-        ]);
-      } catch {
-        // fail closed even if the audit append fails during shutdown
+  close(options: { cancelPending?: boolean; abortActive?: boolean } = {}): void {
+    if (options.abortActive === true) {
+      for (const controller of this.activeCalls.values()) {
+        controller.abort(new Error('server detached'));
       }
-      entry.resolve({ approvalId: entry.approvalId, outcome: 'cancelled' });
+      this.activeCalls.clear();
     }
-    for (const entry of [...this.pendingQuestions.values()]) {
-      this.pendingQuestions.delete(entry.questionId);
-      this.resolvedQuestions.add(entry.questionId);
-      entry.resolve({ questionId: entry.questionId, answered: false, reason: 'cancelled' });
+    if (options.cancelPending !== false) {
+      for (const entry of [...this.pendingApprovals.values()]) {
+        this.pendingApprovals.delete(entry.approvalId);
+        this.resolvedApprovals.add(entry.approvalId);
+        try {
+          this.eventStore?.append(this.state.sessionId as SessionId, [
+            { type: 'approval/decided', data: { approvalId: entry.approvalId as never, outcome: 'cancelled' } },
+          ]);
+        } catch {
+          // fail closed even if the audit append fails during shutdown
+        }
+        entry.resolve({ approvalId: entry.approvalId, outcome: 'cancelled' });
+      }
+      for (const entry of [...this.pendingQuestions.values()]) {
+        this.pendingQuestions.delete(entry.questionId);
+        this.resolvedQuestions.add(entry.questionId);
+        entry.resolve({ questionId: entry.questionId, answered: false, reason: 'cancelled' });
+      }
     }
     this.tools.cleanup();
   }
@@ -1327,8 +1338,9 @@ export class EhabiServer {
     if (this.eventStore !== undefined) {
       try {
         this.eventStore.openSession(sessionId, this.workspaceRoots, { header: { mode: this.mode } });
+        this.lastRecovery = recoverSession(this.eventStore, sessionId);
       } catch (error) {
-        return failure(id, JSON_RPC_ERRORS.internalError, `cannot open session: ${(error as Error).message}`);
+        return failure(id, JSON_RPC_ERRORS.internalError, `cannot recover session: ${(error as Error).message}`);
       }
     }
     this.state.initialized = true;

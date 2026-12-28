@@ -635,6 +635,83 @@ export class EventStore {
     }
   }
 
+  getJob(jobId: string): {
+    jobId: string;
+    sessionId: string;
+    callId: string;
+    kind: string;
+    pid: number | null;
+    pgid: number | null;
+    status: string;
+    startedAt: number;
+    endedAt: number | null;
+    exitCode: number | null;
+    outputBlob: string | null;
+  } | undefined {
+    const row = this.db.prepare('SELECT * FROM job WHERE job_id = ?').get(jobId) as
+      | {
+          job_id: string;
+          session_id: string;
+          call_id: string;
+          kind: string;
+          pid: number | null;
+          pgid: number | null;
+          status: string;
+          started_at: number;
+          ended_at: number | null;
+          exit_code: number | null;
+          output_blob: string | null;
+        }
+      | undefined;
+    if (row === undefined) return undefined;
+    return {
+      jobId: row.job_id,
+      sessionId: row.session_id,
+      callId: row.call_id,
+      kind: row.kind,
+      pid: row.pid === null ? null : Number(row.pid),
+      pgid: row.pgid === null ? null : Number(row.pgid),
+      status: row.status,
+      startedAt: Number(row.started_at),
+      endedAt: row.ended_at === null ? null : Number(row.ended_at),
+      exitCode: row.exit_code === null ? null : Number(row.exit_code),
+      outputBlob: row.output_blob,
+    };
+  }
+
+  insertJob(params: {
+    jobId: string;
+    sessionId: SessionId;
+    callId: string;
+    kind: 'shell' | 'pty';
+    pid?: number | null;
+    pgid?: number | null;
+    status?: string;
+    startedAt?: number;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO job (job_id, session_id, call_id, kind, pid, pgid, status, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        params.jobId,
+        params.sessionId,
+        params.callId,
+        params.kind,
+        params.pid ?? null,
+        params.pgid ?? null,
+        params.status ?? 'running',
+        params.startedAt ?? Date.now(),
+      );
+  }
+
+  markJobStatus(jobId: string, status: string, endedAt: number | null = null): void {
+    this.db
+      .prepare('UPDATE job SET status = ?, ended_at = ? WHERE job_id = ?')
+      .run(status, endedAt, jobId);
+  }
+
   close(): void {
     this.db.close();
   }

@@ -24,3 +24,5 @@ export { CapabilityVerifier } from './exec/capability.ts';
 export type { AdmitInputParams, AdmitInputResult, ClaimInputResult, ClaimBoundary, InboxKind, InboxStatus, InputRecord, SessionEventListener } from './session/event-store.ts';
 export { SessionManager } from './session/session-manager.ts';
 export type { LiveSession, SessionManagerOptions } from './session/session-manager.ts';
+export { recoverSession } from './session/recovery.ts';
+export type { RecoveryReport, RecoveryOutcome, RecoveryNotice, RecoverSessionOptions } from './session/recovery.ts';

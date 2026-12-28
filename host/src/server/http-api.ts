@@ -244,12 +244,13 @@ export class HostHttpServer {
         }
         const roots =
           this.store.listSessions().find((session) => session.sessionId === sessionId)?.workspaceRoots ?? [];
+        let live;
         try {
-          await this.sessionManager.createSession(sessionId, roots);
+          live = await this.sessionManager.createSession(sessionId, roots);
         } catch (error) {
           throw new HttpError(500, 'KERNEL_START_FAILED', (error as Error).message);
         }
-        sendJson(res, 200, { sessionId, workspaceRoots: roots, resumed: true });
+        sendJson(res, 200, { sessionId, workspaceRoots: roots, resumed: true, recovery: live.recovery });
         return;
       }
       if (segments.length === 3 && segments[2] === 'policy' && method === 'GET') {

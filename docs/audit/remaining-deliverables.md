@@ -1,6 +1,6 @@
 # Remaining deliverables audit (M0–M6)
 
-Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, the write/edit/shell tool chain, the approval/question broker, host-folded policy snapshots with restart recovery, and the Real/DryRun/Replay three-mode handler bindings.
+Snapshot after implementing EHABI `inbox.claim`, the live HTTP session manager, the write/edit/shell tool chain, the approval/question broker, host-folded policy snapshots with restart recovery, the Real/DryRun/Replay three-mode handler bindings, and crash recovery/reconciliation.
 Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[ ]` not started.
 
 ## M0 — Contracts
@@ -13,13 +13,13 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 ## M1 — Kernel runtime
 
 - [x] Permission precedence engine (`policy.blood`), AgentLoop T1–T21 state machine + exhaustive exploration (`loop.blood`), effect vocabulary/token checks (`effects.blood`).
-- [x] Blood `runtime.blood`: single-turn CLI mode and `serve` mode (claim loop from durable Inbox), streaming `llm.call`, read/write/edit/shell tool dispatch with one-time capability tokens, effect intent/outcome journaling, cancel handling, and shell approval gate (`permission.ask` before executing an unsaved command, in-session saved-rule reuse, deny/cancel returns `PERMISSION_DENIED`/`PERMISSION_CANCELLED` without issuing a token).
+- [x] Blood `runtime.blood`: single-turn CLI mode and `serve` mode (claim loop from durable Inbox), streaming `llm.call`, read/write/edit/shell tool dispatch with one-time capability tokens, FsWrite `effect/intent.recovery.files[]` before/after hash metadata (pre-read + predicted replacement hash), effect intent/outcome journaling, cancel handling, and shell approval gate (`permission.ask` before executing an unsaved command, in-session saved-rule reuse, deny/cancel returns `PERMISSION_DENIED`/`PERMISSION_CANCELLED` without issuing a token).
 - [x] Policy fold + restart recovery: `protocol/src/policy.ts` folds `policy/set`, `permission/rule-added` and `permission/rule-removed` into the canonical snapshot/digest; host `ehabi.initialize` returns the folded digest + saved rules and `policy.get` refreshes them; kernel `serve` seeds saved rules from initialize and refreshes digest/rules at each turn's safe boundary; `permission.ask` responses carry the updated digest after a saved rule. No tool invokes the `question.ask` client helper yet.
 - [x] Live path: HTTP `POST /sessions` spawns a Blood kernel child via `SessionManager`; prompt admission wakes `inbox.claim`; kernel logs `turn/start` + `user/message(inputId)`; `EventStore.append` promotes the input atomically; SSE stream carries the turn to `turn/end`.
 - [x] Three-mode handler binding (Real / DryRun / Replay) at host EHABI endpoints; Blood runtime/state machine unchanged. DryRun simulates `FsWrite`/`ShellExec` with previews and no OS side effects, auto-answers `permission.ask` via folded policy (`would_allow`/`would_ask`/`would_deny`, no UI prompt), and stamps `effect/intent.mode=dry-run` + successful `effect/outcome.status=simulated`. Replay looks up raw LLM streams by recomputed `requestHash`, returns recorded effects/approvals/clock without touching OS, stamps `mode=replay` + `status=replayed`; missing/tampered fixtures return terminal `REPLAY_MISMATCH`.
 - [~] FixtureStore supports in-process export/import (`exportFile`/`fromFile`), but HTTP/CLI fixture file commands and a full policy-precedence preview for DryRun (currently preset + saved rules) are still missing.
 - [~] Request assembly rebuilds history in memory per turn; it does not yet reload projection from the persisted log, and `request/header` is re-logged per turn instead of inherited (`startsSeries` each turn).
-- [ ] Runtime wiring for T8/T16 retries/continuations (currently error/truncation paths abort the turn), ClockNow journaling (clock.now is called without intent/outcome), mid-turn steer boundary delivery, kernel restart/resume.
+- [ ] Runtime wiring for T8/T16 retries/continuations (currently error/truncation paths abort the turn), ClockNow journaling (clock.now is called without intent/outcome), mid-turn steer boundary delivery.
 
 ## M2 — Host runtime
 
@@ -30,7 +30,8 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 - [x] Approval broker: EHABI `permission.ask` (audited `approval/asked` + `approval/decided`, `savedRule` validated against the tool-suggested pattern and width limits, `permission/rule-added` appended in the same batch; `approvalPolicy: 'never'` rejects deterministically; `close()` cancels pending approvals fail-closed) and `question.ask` (audited `question/asked` + `question/answered`), exposed over HTTP (`GET approvals`, `POST approvals/:id/respond`, `GET questions`, `POST questions/:id/answer`).
 - [x] Host folds `policy/set` + `permission/rule-added|removed` into the policy snapshot and `policyDigest`; `CapabilityVerifier` rejects tokens whose digest differs from the current host-folded digest, and `permission.ask` results carry the updated digest to the kernel.
 - [~] Approval UI/client integration is still missing (HTTP endpoints exist; TUI/Web clients are not built).
-- [ ] Crash recovery/reconciliation (interrupted turn closure, unknown effect outcomes), session archive/delete/export, blob store service and GC, control inputs (`mode.set`, `compact`, `revert`) in the HTTP/inbox flow.
+- [x] Crash recovery/reconciliation (`host/src/session/recovery.ts`, run at session resume and `EhabiServer.initialize` before the kernel reaches Idle): closes open turns with `turn/end{interrupted}`; adds missing `effect/outcome` without re-dispatching (FsWrite hash reconciliation `ok`/`not_applied`/`unknown` + conflict notice, ShellExec/NetFetch/LLM/FsRead/ClockNow unknown, AskPermission/AskUser cancelled, Snapshot matched by `snapshot/created`); closes unresolved `approval/asked` with `approval/decided{cancelled}`; marks running jobs `unknown`, attempts pgid termination, appends `job/exited{host_restart}` and enqueues a system job-notice; leaves admitted inputs untouched; queues recovery notices as system inputs; idempotent on repeat runs. `SessionManager.detachSession` simulates host/kernel crash without fail-closed writes.
+- [ ] Session archive/delete/export, blob store service and GC, control inputs (`mode.set`, `compact`, `revert`) in the HTTP/inbox flow; recovery notices are queued as system inputs rather than injected as `runtime-context` mid-turn.
 
 ## M3 — DeepSeek adapter
 
@@ -44,7 +45,7 @@ Legend: `[x]` implemented and verified by tests/scripts; `[~]` partial slice; `[
 - [ ] `fs.read` capability-token gating; read-before-edit (`fs/observed` + `STALE_READ`).
 - [x] Policy digest verification against the host-folded policy snapshot for write/edit/shell capability tokens (token `policyDigest` must equal current folded digest).
 - [ ] shadow-git snapshots, `/undo` `/redo`, revert projection events.
-- [ ] Background jobs + PTY lifecycle (§5.9), LSP integration, `patch` tool, interactive TUI approval prompts.
+- [~] Recovery reconciliation for `job/*` events and the `job` table exists (unknown + pgid termination + host_restart notice), but background job/PTY execution (§5.9), LSP integration, `patch` tool and interactive TUI approval prompts are still missing.
 
 ## M5 — Context and evaluation
 

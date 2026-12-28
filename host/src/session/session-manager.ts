@@ -8,6 +8,8 @@ import type { ToolExecutor } from '../exec/tool-executor.ts';
 import { FixtureStore, parseEffectMode } from '../ehabi/fixtures.ts';
 import type { EffectMode } from '../ehabi/fixtures.ts';
 import type { EventStore } from './event-store.ts';
+import { recoverSession } from './recovery.ts';
+import type { RecoveryReport } from './recovery.ts';
 
 export interface SessionManagerOptions {
   store: EventStore;
@@ -27,6 +29,8 @@ export interface LiveSession {
   sessionId: SessionId;
   mode: EffectMode;
   workspaceRoots: string[];
+  /** Reconciliation report from resuming an existing session (null for fresh sessions). */
+  recovery: RecoveryReport | null;
   server: EhabiServer;
   child: ChildProcessWithoutNullStreams;
   errors: string[];
@@ -89,11 +93,13 @@ export class SessionManager {
     if (this.sessions.has(sessionId)) {
       throw new Error(`session is already running: ${sessionId}`);
     }
-    if (!this.store.hasSession(sessionId)) {
+    const existed = this.store.hasSession(sessionId);
+    if (!existed) {
       this.store.openSession(sessionId, workspaceRoots, {
         header: { mode: options.mode ?? this.defaultMode },
       });
     }
+    const recovery = existed ? recoverSession(this.store, sessionId) : null;
     const stored = this.store.getSession(sessionId);
     const storedHeader = stored?.header;
     const storedMode =
@@ -175,6 +181,7 @@ export class SessionManager {
       sessionId,
       mode,
       workspaceRoots: [...workspaceRoots],
+      recovery,
       server,
       child,
       errors,
@@ -204,6 +211,38 @@ export class SessionManager {
     };
     this.sessions.set(sessionId, session);
     return session;
+  }
+
+  /**
+   * Simulate a host/kernel crash for a session: SIGKILL the kernel child,
+   * discard in-memory pending approvals/active calls WITHOUT writing fail-closed
+   * events, and remove it from the live map so a later createSession resumes
+   * from the log and runs crash reconciliation.
+   */
+  async detachSession(sessionId: SessionId, options: { signal?: NodeJS.Signals } = {}): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return;
+    try {
+      session.server.close({ cancelPending: false, abortActive: true });
+    } catch {
+      // ignore server cleanup errors
+    }
+    try {
+      session.child.stdin.end();
+    } catch {
+      // stdin may already be closed
+    }
+    if (session.exitInfo() === null) {
+      try {
+        session.child.kill(options.signal ?? 'SIGKILL');
+      } catch {
+        // process may already be gone
+      }
+      for (let i = 0; i < 100 && session.exitInfo() === null; i += 1) {
+        await cleanupDelay(10);
+      }
+    }
+    this.sessions.delete(sessionId);
   }
 
   async closeAll(): Promise<void> {

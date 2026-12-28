@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ if (!binary) {
 const dir = mkdtempSync(join(tmpdir(), 'ruyi-kernel-tools-'));
 const outside = mkdtempSync(join(tmpdir(), 'ruyi-kernel-tools-outside-'));
 const root = realpathSync(dir);
+const sha = (text) => createHash('sha256').update(text).digest('hex');
 const outsideReal = realpathSync(outside);
 const notesPath = join(root, 'notes.txt');
 const escapePath = join(root, '..', 'ruyi-escape.txt');
@@ -162,6 +164,18 @@ const shellToken = intents[3].data.capability;
 assert.equal(shellToken.effectKind, 'ShellExec');
 assert.deepEqual(shellToken.resources, ['printf shell-appended >> notes.txt']);
 assert.equal(shellToken.write, true);
+
+// FsWrite intents carry recovery.files hashes so crash reconciliation can decide ok/not_applied/unknown.
+const writeRecovery = intents[1].data.recovery?.files?.[0];
+assert.equal(writeRecovery?.path, notesPath);
+assert.equal(writeRecovery?.beforeHash, '', 'new file has empty beforeHash');
+assert.equal(writeRecovery?.afterHash, sha('hello tools\n'));
+const editRecovery = intents[2].data.recovery?.files?.[0];
+assert.equal(editRecovery?.path, notesPath);
+assert.equal(editRecovery?.beforeHash, sha('hello tools\n'));
+assert.equal(editRecovery?.afterHash, sha('HELLO tools\n'));
+const shellRecovery = intents[3].data.recovery;
+assert.equal(shellRecovery, undefined, 'shell intents have no file recovery metadata');
 
 assert.equal(toolResults.length, 6);
 assert.match(toolResults[0].data.message.content[0].text, /^wrote \d+ bytes to /);
