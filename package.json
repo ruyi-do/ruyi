@@ -59,6 +59,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "p0": "bash probe/run-p0.sh",
+    "eval": "node scripts/run-eval.mjs",
     "kernel:test": "cd kernel && ${BLOOD_BIN:-blood} check . && ${BLOOD_BIN:-blood} test .",
     "kernel:build": "cd kernel && ${BLOOD_BIN:-blood} build . -o ../.probe-out/ruyi_kernel",
     "kernel:ehabi-test": "node probe/node/kernel-ehabi-integration.mjs .probe-out/ruyi_kernel",

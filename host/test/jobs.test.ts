@@ -271,7 +271,7 @@ test('JobManager.finalize handles blob put failures without crashing or leaving 
   const sid = 'ses_job_blob_fail' as SessionId;
   store.openSession(sid, ['/tmp']);
   const failingBlobStore = {
-    put() {
+    putWithStore() {
       throw new Error('ENOSPC: no space left on device');
     },
   } as any;
@@ -328,8 +328,9 @@ test('JobManager.finalize does not emit a dangling outputBlob when insertBlob fa
     throw new Error('SQLITE_FULL');
   }) as typeof origInsertBlob;
   const fakeBlobStore = {
-    put() {
-      return { hash: 'a'.repeat(64), size: 5 };
+    putWithStore(targetStore: EventStore) {
+      targetStore.insertBlob('a'.repeat(64), 5, 'job-output', Date.now());
+      return { hash: 'a'.repeat(64), size: 5, kind: 'job-output', path: '/tmp/a', deduplicated: false };
     },
   } as any;
   const manager = new JobManager({ store, blobStore: fakeBlobStore });
@@ -364,6 +365,51 @@ test('JobManager.finalize does not emit a dangling outputBlob when insertBlob fa
   assert.equal(exited?.data.outputBlob, undefined);
   assert.match(exited?.data.message ?? '', /SQLITE_FULL/);
   store.close();
+});
+
+test('JobManager.finalize enforces BlobStore sessionQuotaBytes without crashing', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { BlobStore } = await import('../src/blob/blob-store.ts');
+  const { JobManager } = await import('../src/jobs/job-manager.ts');
+  const blobDir = mkdtempSync(join(tmpdir(), 'ruyi-jobs-quota-'));
+  const store = new EventStore(':memory:');
+  const sid = 'ses_job_quota' as SessionId;
+  store.openSession(sid, ['/tmp']);
+  try {
+    const blobs = new BlobStore({ rootDir: blobDir, sessionQuotaBytes: 4 });
+    const manager = new JobManager({ store, blobStore: blobs });
+    const stdout = new EventEmitter();
+    const fakeChild = Object.assign(new EventEmitter(), {
+      pid: 999_994,
+      stdout,
+      stderr: new EventEmitter(),
+      kill: () => true,
+    }) as any;
+    const started = manager.startShellJob({
+      sessionId: sid,
+      kind: 'shell',
+      command: 'echo too-big',
+      workdir: '/tmp',
+      child: fakeChild,
+      pgid: 999_994,
+      timeoutMs: 10_000,
+    });
+    assert.equal(started.ok, true);
+    if (!started.ok) return;
+
+    stdout.emit('data', Buffer.from('0123456789'));
+    assert.doesNotThrow(() => {
+      fakeChild.emit('close', 0, null);
+    });
+    const row = store.getJob(started.jobId);
+    assert.equal(row?.status, 'exited');
+    assert.equal(row?.outputBlob, null);
+    const exited = store.readAll(sid).find((event) => event.type === 'job/exited') as any;
+    assert.match(exited?.data.message ?? '', /quota/i);
+  } finally {
+    store.close();
+    rmSync(blobDir, { recursive: true, force: true });
+  }
 });
 
 test('JobManager.peekOutput returns ranged slices from live job buffer', async () => {

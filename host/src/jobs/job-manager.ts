@@ -258,11 +258,10 @@ export class JobManager {
     this.active.delete(job.jobId);
     if (job.killed) return;
     const output = Buffer.concat(job.chunks);
-    let blob: { hash: string; size: number } | null = null;
+    let blob: { hash: string; size: number; quotaWarning?: string } | null = null;
     let blobError: string | undefined;
     try {
-      const saved = this.blobs.put(output, 'job-output');
-      this.store.insertBlob(saved.hash, saved.size, 'job-output', this.now());
+      const saved = this.blobs.putWithStore(this.store, output, 'job-output', { createdAt: this.now() });
       blob = saved;
     } catch (error) {
       blobError = error instanceof Error ? error.message : String(error);
@@ -288,7 +287,7 @@ export class JobManager {
       this.store.finishJob(job.jobId, job.timedOut ? 'failed' : 'exited', this.now(), exitCode, blob?.hash ?? null);
       const outputSummary =
         blob !== null
-          ? ` output blob sha256:${blob.hash} size=${blob.size}${job.truncated ? ' truncated' : ''}`
+          ? ` output blob sha256:${blob.hash} size=${blob.size}${job.truncated ? ' truncated' : ''}${blob.quotaWarning ? ` quota_warning=${blob.quotaWarning}` : ''}`
           : ` output blob unavailable${blobError !== undefined ? ` (${blobError})` : ''}`;
       const summary =
         `[job ${job.jobId}] ${job.kind} ${job.timedOut ? 'timed out' : 'exited'}` +

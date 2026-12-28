@@ -21,7 +21,21 @@ export const DEFAULT_PRICE_TABLE: Readonly<Record<string, ModelPriceRate>> = {
     outputPerMillion: 1.1,
     reasoningPerMillion: 1.1,
   },
+  'deepseek-flash': {
+    inputPerMillion: 0.27,
+    cacheReadPerMillion: 0.07,
+    cacheWritePerMillion: 0.27,
+    outputPerMillion: 1.1,
+    reasoningPerMillion: 1.1,
+  },
   'deepseek-reasoner': {
+    inputPerMillion: 0.55,
+    cacheReadPerMillion: 0.14,
+    cacheWritePerMillion: 0.55,
+    outputPerMillion: 2.19,
+    reasoningPerMillion: 2.19,
+  },
+  'deepseek-v4-pro': {
     inputPerMillion: 0.55,
     cacheReadPerMillion: 0.14,
     cacheWritePerMillion: 0.55,
