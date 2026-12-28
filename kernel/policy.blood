@@ -1,0 +1,163 @@
+namespace ruyi_kernel
+
+// Permission precedence engine (§3.2). The table is the single authority for
+// allow | ask | deny; host code only performs mechanical checks on the token.
+
+@derive(Copy, Eq, Show)
+pub enum Decision { Allow, Ask, Deny }
+
+pub struct Rule {
+    pub action: str
+    pub resource: str
+    pub effect: str
+}
+
+pub struct SavedRule {
+    pub action: str
+    pub resource: str
+}
+
+pub struct HardPolicy {
+    pub action: str
+    pub resource: str
+}
+
+pub struct GuardRequest {
+    pub action: str
+    pub resource: str
+    pub guard_violations: Vec<str>
+}
+
+pub struct PolicySnapshot {
+    pub rules: Vec<Rule>
+    pub saved_rules: Vec<SavedRule>
+    pub hard_policies: Vec<HardPolicy>
+}
+
+pub fn decision_name(decision: Decision) -> str {
+    match decision {
+        Decision.Allow => "allow"
+        Decision.Ask => "ask"
+        Decision.Deny => "deny"
+    }
+}
+
+fn codepoints(text: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for ch in text.chars() {
+        out.push(ch.to_u64())
+    }
+    out
+}
+
+fn glob_match(pattern: [u64], text: [u64]) -> bool {
+    let pi: u64 = 0
+    let ti: u64 = 0
+    let star_at: Option<u64> = .None
+    let star_ti: u64 = 0
+    while ti < text.len() {
+        if pi < pattern.len() && (pattern[pi] == 63u64 || pattern[pi] == text[ti]) {
+            pi = pi + 1
+            ti = ti + 1
+        } else if pi < pattern.len() && pattern[pi] == 42u64 {
+            star_at = .Some(pi)
+            star_ti = ti
+            pi = pi + 1
+        } else if star_at is .Some(prev) {
+            pi = prev + 1
+            star_ti = star_ti + 1
+            ti = star_ti
+        } else {
+            return false
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == 42u64 {
+        pi = pi + 1
+    }
+    pi == pattern.len()
+}
+
+/// Whole-value wildcard matching: `*` matches zero or more characters
+/// (including `/`), `?` matches exactly one Unicode scalar, all else is literal.
+pub fn wildcard_match(pattern: str, text: str) -> bool {
+    let p = codepoints(pattern)
+    let t = codepoints(text)
+    glob_match(p.view_of(), t.view_of())
+}
+
+fn effect_decision(effect: str) -> Decision {
+    if effect == "allow" {
+        Decision.Allow
+    } else if effect == "deny" {
+        Decision.Deny
+    } else {
+        Decision.Ask
+    }
+}
+
+fn rule_matches(action: str, resource: str, rule_action: str, rule_resource: str) -> bool {
+    rule_action == action && wildcard_match(rule_resource, resource)
+}
+
+fn eval_one(request: GuardRequest, snapshot: PolicySnapshot) -> Decision {
+    // Step 1: hard guards cannot be relaxed by rules, saved rules or hard policies.
+    if request.guard_violations.len() > 0 {
+        return Decision.Deny
+    }
+
+    // Step 2: configured rules, last match wins, unmatched defaults to ask.
+    let decision: Decision = Decision.Ask
+    for rule in snapshot.rules {
+        if rule_matches(request.action, request.resource, rule.action, rule.resource) {
+            decision = effect_decision(rule.effect)
+        }
+    }
+
+    // Step 3: explicit deny is terminal.
+    if decision is .Deny {
+        return Decision.Deny
+    }
+
+    // Step 4: saved project rules can upgrade ask to allow, never anything else.
+    if decision is .Ask {
+        for saved in snapshot.saved_rules {
+            if rule_matches(request.action, request.resource, saved.action, saved.resource) {
+                decision = Decision.Allow
+            }
+        }
+    }
+
+    // Step 5: hard policies only downgrade allow/ask to deny.
+    for policy in snapshot.hard_policies {
+        if rule_matches(request.action, request.resource, policy.action, policy.resource) {
+            return Decision.Deny
+        }
+    }
+
+    decision
+}
+
+/// Multi-resource aggregation: any deny denies; otherwise any ask asks;
+/// otherwise allow. An empty request list yields ask (conservative).
+pub fn evaluate(snapshot: PolicySnapshot, requests: Vec<GuardRequest>) -> Decision {
+    if requests.len() == 0 {
+        return Decision.Ask
+    }
+    let any_deny = false
+    let any_ask = false
+    for request in requests {
+        let decision = eval_one(request, snapshot)
+        if decision is .Deny {
+            any_deny = true
+        } else if decision is .Ask {
+            any_ask = true
+        }
+    }
+    if any_deny {
+        Decision.Deny
+    } else if any_ask {
+        Decision.Ask
+    } else {
+        Decision.Allow
+    }
+}

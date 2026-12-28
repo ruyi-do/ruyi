@@ -19,7 +19,8 @@ DeepSeek-native, effect-driven coding agent runtime. The working specification i
 - Specification v3 is committed.
 - P0 feasibility probes are in `probe/` and their evidence lands in `docs/gates/G1.md`. macOS arm64 probes pass with Blood 0.0.25 (8/8); Linux probes are pending a Linux runner. Gate decision: `docs/adr/0001-p0-gate-partial.md`.
 - M0 contract freeze is in progress: `protocol/` holds the first shared data types, event catalog, `canonicalJson` and fixtures; `host/` holds the EHABI framing/initialize handshake skeleton and SQLite append-only event store (`pnpm test`: 12 protocol tests, 19 host tests).
-- Kernel, adapter, tools, sandbox, snapshots, jobs, MCP, and clients are not implemented yet; M1 waits on the Linux P0 probes.
+- M1 has started on macOS arm64: `kernel/policy.blood` implements the permission precedence engine and passes the shared golden vectors (`pnpm kernel:test` with `BLOOD_BIN`, 3 Blood tests). AgentLoop, projection, effect contracts, and the EHABI client are next.
+- Adapter, tools, sandbox, snapshots, jobs, MCP, and clients are not implemented yet.
 
 ## Commands
 
@@ -28,6 +29,7 @@ pnpm install
 pnpm typecheck
 pnpm test
 pnpm p0           # runs P0 probes; set BLOOD_BIN=/path/to/blood if blood is not on PATH
+pnpm kernel:test  # Blood check + tests for kernel/ (same BLOOD_BIN)
 ```
 
 Node 24 runs the `.ts` sources directly (type stripping). `pnpm typecheck` runs `tsc --noEmit`.

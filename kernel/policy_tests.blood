@@ -1,0 +1,124 @@
+namespace ruyi_kernel
+
+// Parity tests against the shared golden vectors in protocol/rules.
+// Kept in sync with protocol/test/contracts.test.ts.
+
+@derive(std.Json)
+struct RuleJson {
+    action: str
+    resource: str
+    effect: str
+}
+
+@derive(std.Json)
+struct GrantJson {
+    action: str
+    resource: str
+}
+
+@derive(std.Json)
+struct RequestJson {
+    action: str
+    resource: str
+    guardViolations: Vec<str>
+}
+
+@derive(std.Json)
+struct CaseJson {
+    name: str
+    requests: Vec<RequestJson>
+    rules: Vec<RuleJson>
+    savedRules: Vec<GrantJson>
+    hardPolicies: Vec<GrantJson>
+    expected: str
+}
+
+@derive(std.Json)
+struct VectorsJson {
+    version: str
+    description: str
+    cases: Vec<CaseJson>
+}
+
+fn snapshot_of(move rules_json: Vec<RuleJson>, move saved_json: Vec<GrantJson>, move hard_json: Vec<GrantJson>) -> PolicySnapshot {
+    let rules = Vec.new<Rule>()
+    for item in move rules_json {
+        rules.push(Rule { action: item.action, resource: item.resource, effect: item.effect })
+    }
+    let saved = Vec.new<SavedRule>()
+    for item in move saved_json {
+        saved.push(SavedRule { action: item.action, resource: item.resource })
+    }
+    let hard = Vec.new<HardPolicy>()
+    for item in move hard_json {
+        hard.push(HardPolicy { action: item.action, resource: item.resource })
+    }
+    PolicySnapshot { rules: rules, saved_rules: saved, hard_policies: hard }
+}
+
+fn requests_of(move requests_json: Vec<RequestJson>) -> Vec<GuardRequest> {
+    let requests = Vec.new<GuardRequest>()
+    for item in move requests_json {
+        requests.push(GuardRequest {
+            action: item.action,
+            resource: item.resource,
+            guard_violations: item.guardViolations,
+        })
+    }
+    requests
+}
+
+test "wildcard matching is codepoint-based and path-aware" {
+    assert wildcard_match("*", "anything/at/all")
+    assert wildcard_match("git *", "git status --short")
+    assert !wildcard_match("git *", "npm test")
+    assert wildcard_match("*.env", "config/.env")
+    assert wildcard_match("a?c", "abc")
+    assert !wildcard_match("a?c", "ac")
+    assert wildcard_match("a?c", "aéc")
+    assert wildcard_match("/work/**", "/work/a/b/c.ts")
+    assert wildcard_match("/work/*", "/work/a/b")
+    assert wildcard_match("", "")
+    assert !wildcard_match("?", "")
+}
+
+test "hard guards beat rules, saved rules and hard policies" {
+    let snapshot = PolicySnapshot {
+        rules: [Rule { action: "edit", resource: "*", effect: "allow" }],
+        saved_rules: [SavedRule { action: "edit", resource: "*" }],
+        hard_policies: [],
+    }
+    let blocked = evaluate(snapshot, [GuardRequest {
+        action: "edit",
+        resource: "/etc/hosts",
+        guard_violations: ["outside-workspace"],
+    }])
+    assert decision_name(blocked) == "deny"
+}
+
+test "shared precedence vectors from protocol/rules" {
+    provide { std.sys.Host } {
+        let fallback = "../protocol/rules/precedence-vectors.json"
+        let path = std.sys.Env.var("RUYI_PRECEDENCE_VECTORS") ?? fallback
+        let text = std.sys.Fs.read_text(path)?
+        let vectors = std.json.decode_bytes<VectorsJson>(std.bytes.of_str(text))?
+        assert vectors.version == "0"
+        assert vectors.cases.len() >= 8
+        let failures = Vec.new<str>()
+        for case in move vectors.cases {
+            let case_name = case.name.clone()
+            let expected = case.expected.clone()
+            let snapshot = snapshot_of(move case.rules, move case.savedRules, move case.hardPolicies)
+            let requests = requests_of(move case.requests)
+            let actual = decision_name(evaluate(snapshot, requests))
+            if actual != expected {
+                failures.push("${case_name}: expected ${expected}, got ${actual}")
+            }
+        }
+        if failures.len() > 0 {
+            for item in move failures {
+                std.test.fail_msg(item)
+            }
+        }
+    }
+}

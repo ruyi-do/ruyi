@@ -1,6 +1,6 @@
 # ADR 0001: P0 gate is partial; proceed with M0 contracts
 
-- Status: accepted
+- Status: superseded by ADR 0002
 - Date: 2026-12-28
 
 ## Context

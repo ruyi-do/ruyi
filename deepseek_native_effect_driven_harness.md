@@ -1,6 +1,7 @@
 # 新一代 DeepSeek-Native Effect-Driven Harness 规格与实施方案
 
-> 版本：v3（实施规格，取代 v2）。v3 修正：能力令牌分类与签发顺序、权限优先级权威表、保存规则事件与约束、Effect Journal 对账字段、范围闭合、MCP/配置/后台任务/存储治理、核心数据类型与 `canonicalJson`、非功能预算、评测协议、P0 可行性探针前置。
+> 版本：v3.1（实施规格，取代 v3）。v3.1 平台修订（用户决定，ADR 0002）：当前开发平台为 macOS 15+ arm64；Linux 探针在 CI runner 可用后补跑，不阻塞 M1。
+> v3 修正：能力令牌分类与签发顺序、权限优先级权威表、保存规则事件与约束、Effect Journal 对账字段、范围闭合、MCP/配置/后台任务/存储治理、核心数据类型与 `canonicalJson`、非功能预算、评测协议、P0 可行性探针前置。
 > 范围：MVP = P0 与 M0–M6 的全部交付物，MVP 之后的 backlog 仅列在 §12.3。里程碑只表达依赖顺序与验收标准，不含工期预估。
 
 ---
@@ -941,7 +942,7 @@ ruyi/
 
 | 里程碑 | 依赖 | 交付物 | 验收标准（功能门槛） |
 | :--- | :--- | :--- | :--- |
-| **P0 可行性探针（G1 前置）** | — | Blood 工具链构建脚本；`probe/`：16 MiB NDJSON 帧编解码、恶意 JSON fuzz（深嵌套/超长字符串/重复键/非法 UTF-8，开 ASAN 或等价检查）、阻塞 I/O 下的结构化并发与取消传播、状态机模型检查样例、EHABI 小消息往返微基准；Seatbelt 与 Landlock+bwrap 可用性检查 | 在 macOS 15+ arm64 与 Linux x86-64/arm64 上全部探针通过，原始输出归档 `docs/gates/G1.md`；任一项失败 → 触发 G1 回退（TypeScript 内核仍以独立 EHABI 进程运行）并在 M0 前写 ADR；不允许带未通过项进入 M0 |
+| **P0 可行性探针（G1 前置）** | — | Blood 工具链构建脚本；`probe/`：16 MiB NDJSON 帧编解码、恶意 JSON fuzz（深嵌套/超长字符串/重复键/非法 UTF-8，开 ASAN 或等价检查）、阻塞 I/O 下的结构化并发与取消传播、状态机模型检查样例、EHABI 小消息往返微基准；Seatbelt 与 Landlock+bwrap 可用性检查 | 在 macOS 15+ arm64（当前开发平台）上全部探针通过，原始输出归档 `docs/gates/G1.md`；任一项失败 → 触发 G1 回退（TypeScript 内核仍以独立 EHABI 进程运行）并在 M0 前写 ADR；不允许带未通过项进入 M0。Linux x86-64/arm64 探针在 CI runner 可用后补跑，不阻塞 M1（ADR 0002）；发布前必须通过 |
 | **M0 契约冻结** | P0 | §1.8 核心数据类型、`canonicalJson` 规范与黄金向量、事件目录 v0（含 permission/rule-added、fs/observed、job/*）、Effect 契约（能力/元分类、recovery 字段）、EHABI v1 schema（含 `ehabi.initialize` 握手）、权限求值顺序与 `protocol/rules/` 黄金向量、状态机测试向量、仓库骨架 | 类型与 schema 校验通过；内核桩与宿主对同一批 canonicalJson、规则求值、fold、握手向量输出一致；每条不变量有对应测试用例条目；EHABI 请求/响应/流式/取消样例通过校验 |
 | **M1 内核 + 三模式 Handler** | M0 | AgentLoop 全部状态与转移、Policy 引擎、Projection、防死循环、Journal 语义；内存宿主桩；Real(mock)/DryRun/Replay 绑定（内核按 P0 结果选 Blood 或 TS 回退实现） | 同一内核在三绑定下通过同一套状态机测试；属性测试加模型检查覆盖 SM1–SM5；能力类与元 Effect 分类校验正确；Replay 哈希不匹配硬失败；三模式 outcome 标记正确 |
 | **M2 宿主底座与持久化** | M0, M1 接口 | TypeScript 宿主、EHABI 服务端与 `ehabi.initialize` 握手、SQLite EventStore（只追加触发器；job 表）、投影服务、Inbox steer/queue、崩溃恢复（只对账不自动派发）、审批 broker（含 savedRule 与 permission/rule-added）、配置加载与 Keychain 凭证、Blob Store、HTTP+SSE API 骨架、headless CLI 雏形、§7.2 宿主侧微基准 | 在 intent/outcome/审批/tool-result/job 退出各窗口 kill -9 可恢复，恢复不自动派发新 effect，outcome 正确标 `unknown` 或 `not_applied` 并生成通知；断线重连与幂等键不重复入队；并发客户端有序；UPDATE/DELETE 被拒；保存规则与审批对同事务；握手拒绝版本不匹配；§7.2 预算有实测记录 |
@@ -976,7 +977,7 @@ ruyi/
 
 | 闸门 | 条件 | 不通过时的处置 |
 | :--- | :--- | :--- |
-| **G1 Blood 可行性（P0 探针）** | P0 全部探针命令通过并归档 `docs/gates/G1.md`：两平台 native 构建、16 MiB NDJSON 帧与恶意 JSON fuzz 无崩溃或越界（ASAN 或等价）、阻塞 I/O 下取消传播、状态机模型检查、EHABI 微基准满足 §7.2 初始预算、不链接宿主文件/网络/时钟服务 | 内核改用 TypeScript 实现同一 Effect 契约/状态机/EHABI 客户端，并仍以独立 EHABI 进程运行；架构、契约、宿主、验收不变；ADR 记录差异；不得以“先实现再补探针”绕过 |
+| **G1 Blood 可行性（P0 探针）** | macOS 15+ arm64（当前开发平台）上 P0 全部探针命令通过并归档 `docs/gates/G1.md`：native 构建、16 MiB NDJSON 帧与恶意 JSON fuzz 无崩溃或越界（ASAN 或等价）、阻塞 I/O 下取消传播、状态机模型检查、EHABI 微基准满足 §7.2 初始预算、不链接宿主文件/网络/时钟服务。Linux x86-64/arm64 探针由 CI 补验（发布前必须通过，不阻塞 M1，ADR 0002） | 内核改用 TypeScript 实现同一 Effect 契约/状态机/EHABI 客户端，并仍以独立 EHABI 进程运行；架构、契约、宿主、验收不变；ADR 记录差异；不得以“先实现再补探针”绕过 |
 | **G2 DeepSeek API 版本钉住** | profile 字段（模型 ID、thinking 参数、缓存计名字段、流字段、错误映射）有契约测试覆盖且与真实端点一致 | 更新 profile + 重录 fixture；旧录制仍可按 `profileVersion` 回放 |
 | **G3 安全发布** | 沙箱逃逸集、路径收口属性测试、env 泄漏、审批 fail-closed、保存规则负例全过；prompt injection 测试集 0 高危逃逸 | shell/写工具在默认开启沙箱前不得启用；未通过则维持只读/干跑模式发布 |
 | **G4 回放诚实性** | 所有“确定性回放”断言都基于录制 fixture；不出现“真实重执行 100% 确定”的表述或测试依赖 | 修正文案与验收用例 |
@@ -987,7 +988,7 @@ ruyi/
 - 不做任何真实世界重执行的确定性保证；不承诺跨模型供应商的统一行为等价（只要求降级 Adapter 满足契约）。
 - 不采用 everything-is-plugin：不提供替换 loop、审批、日志、守卫的插件 API。
 - 不在 MVP 自动下载或安装语言服务器与任意外部工具；不自建模型训练或推理服务。
-- backlog（不在本规格验收范围）：Windows 支持、远程或多租户服务端、除 DeepSeek 外供应商的完整 Adapter（只保留降级契约与测试桩）、语音或浏览器控制、跨设备同步、自动更新。
+- backlog（不在本规格验收范围）：Windows 支持、远程或多租户服务端、除 DeepSeek 外供应商的完整 Adapter（只保留降级契约与测试桩）、语音或浏览器控制、跨设备同步、自动更新。Linux x86-64/arm64 的 P0 补验与发布前安全验证是已排期的 CI 项，不属于 backlog（ADR 0002）。
 
 ### 12.4 默认值与硬上限
 
