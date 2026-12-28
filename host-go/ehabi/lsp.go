@@ -10,6 +10,16 @@ import (
 )
 
 func (s *Server) handleLspQuery(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("lsp.query", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded lsp.query outcome"},
+		})
+	}
 	var p struct {
 		Op                 string            `json:"op"`
 		Path               string            `json:"path"`
@@ -46,6 +56,16 @@ func (s *Server) handleLspQuery(ctx context.Context, id, rawParams json.RawMessa
 			"error": map[string]string{"code": "LSP_UNAVAILABLE", "message": "no LSP server is configured"},
 		})
 	}
+	if s.mode == ModeDryRun {
+		res := map[string]any{
+			"ok":        true,
+			"simulated": true,
+			"path":      resolved,
+			"content":   "[dry-run] would run lsp." + p.Op,
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
 	res, qErr := s.lsp.Query(ctx, s.roots, lsp.QueryParams{
 		Op:                 p.Op,
 		Path:               resolved,
@@ -59,9 +79,11 @@ func (s *Server) handleLspQuery(ctx context.Context, id, rawParams json.RawMessa
 			"error": map[string]string{"code": "LSP_ERROR", "message": qErr.Error()},
 		})
 	}
-	return okResp(id, map[string]any{
+	out := map[string]any{
 		"ok":      true,
 		"path":    resolved,
 		"content": string(res),
-	})
+	}
+	s.fixtures.RecordEffect(key, out)
+	return okResp(id, out)
 }

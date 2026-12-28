@@ -19,6 +19,13 @@ import (
 )
 
 func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("fs.read", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.read outcome"}})
+	}
 	var p struct {
 		Path  string            `json:"path"`
 		Token *capability.Token `json:"token"`
@@ -40,7 +47,12 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	if err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
 	}
-	return okResp(id, map[string]any{"ok": true, "path": resolved, "content": string(data), "size": len(data)})
+	res := map[string]any{"ok": true, "path": resolved, "content": string(data), "size": len(data)}
+	if s.mode == ModeDryRun {
+		res["simulated"] = true
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }
 
 func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) *rpcResponse {

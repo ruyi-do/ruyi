@@ -10,6 +10,7 @@ import (
 
 	"ruyi.local/host/capability"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/lsp"
 	"ruyi.local/host/workspace"
 )
 
@@ -259,5 +260,103 @@ func TestEhabiDryRunAndReplayFsEditAndPatch(t *testing.T) {
 	got, _ = os.ReadFile(target)
 	if string(got) != "alpha\nbeta\ngamma\n" {
 		t.Fatalf("replay mutated file: %q", string(got))
+	}
+}
+
+func TestEhabiDryRunAndReplayFsReadMcpAndLsp(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	target := filepath.Join(root, "read.txt")
+	if err := os.WriteFile(target, []byte("recorded content"), 0o644); err != nil {
+		t.Fatalf("seed read file: %v", err)
+	}
+	marker := filepath.Join(t.TempDir(), "lsp-ran")
+	fakeLsp := filepath.Join(t.TempDir(), "fake-lsp.sh")
+	script := "#!/bin/sh\ntouch '" + marker + "'\nexit 1\n"
+	if err := os.WriteFile(fakeLsp, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake lsp: %v", err)
+	}
+	lspMgr := lsp.NewManager([]lsp.ServerConfig{{Command: []string{fakeLsp}, Extensions: []string{".txt"}}})
+	mcp := &fakeMcpClient{tools: []McpTool{{Name: "echo", Description: "echo"}}, content: "ok"}
+
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+	fixtures := NewFixtureStore()
+	ctx := context.Background()
+
+	dry := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeDryRun, Fixtures: fixtures, MCP: mcp, LSP: lspMgr})
+	digest := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_dry_ext"}}`)).Result.(map[string]any)["policyDigest"].(string)
+	now := time.Now().UnixMilli()
+	readTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_r1", SessionID: "ses_dry_ext", Turn: 1, Step: 1,
+		EffectKind: "FsRead", Ops: []string{"read"}, Resources: []string{target},
+		Write: false, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	readReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "fs.read",
+		"params": map[string]any{"path": target, "token": json.RawMessage(readTok)},
+	})
+	readResp := dry.Handle(ctx, readReq)
+	rm := readResp.Result.(map[string]any)
+	if rm["ok"] != true || rm["content"] != "recorded content" || rm["simulated"] != true {
+		t.Fatalf("unexpected dry-run fs.read: %+v", rm)
+	}
+	mcpTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_m1", SessionID: "ses_dry_ext", Turn: 1, Step: 2,
+		EffectKind: "NetFetch", Ops: []string{"mcp"}, Resources: []string{"echo"},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	mcpReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "mcp.call",
+		"params": map[string]any{"name": "echo", "arguments": map[string]any{"x": 1}, "token": json.RawMessage(mcpTok)},
+	})
+	mcpResp := dry.Handle(ctx, mcpReq)
+	mm := mcpResp.Result.(map[string]any)
+	if mm["ok"] != true || mm["simulated"] != true {
+		t.Fatalf("expected simulated mcp.call, got %+v", mm)
+	}
+	if mcp.calls != 0 {
+		t.Fatalf("dry-run must not invoke MCP client, calls=%d", mcp.calls)
+	}
+	lspTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_l2", SessionID: "ses_dry_ext", Turn: 1, Step: 3,
+		EffectKind: "LspQuery", Ops: []string{"query"}, Resources: []string{target},
+		Write: false, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	lspReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 4, "method": "lsp.query",
+		"params": map[string]any{"op": "documentSymbol", "path": target, "token": json.RawMessage(lspTok)},
+	})
+	lspResp := dry.Handle(ctx, lspReq)
+	lm := lspResp.Result.(map[string]any)
+	if lm["ok"] != true || lm["simulated"] != true {
+		t.Fatalf("expected simulated lsp.query, got %+v", lm)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("dry-run must not spawn LSP server")
+	}
+
+	// Replay must not read the file, invoke MCP, or spawn LSP, yet returns recorded fixtures.
+	_ = os.Remove(target)
+	rep := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeReplay, Fixtures: fixtures, MCP: mcp, LSP: lspMgr})
+	rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_rep_ext"}}`))
+	for _, req := range [][]byte{readReq, mcpReq, lspReq} {
+		resp := rep.Handle(ctx, req)
+		if resp.Result.(map[string]any)["ok"] != true {
+			t.Fatalf("expected replay hit, got %+v", resp.Result)
+		}
+	}
+	if mcp.calls != 0 {
+		t.Fatalf("replay must not invoke MCP client, calls=%d", mcp.calls)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("replay must not spawn LSP server")
+	}
+	miss := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":9,"method":"mcp.call","params":{"name":"unrecorded"}}`))
+	if miss.Result.(map[string]any)["ok"] != false || miss.Result.(map[string]any)["error"].(map[string]string)["code"] != "REPLAY_MISMATCH" {
+		t.Fatalf("expected REPLAY_MISMATCH, got %+v", miss.Result)
 	}
 }

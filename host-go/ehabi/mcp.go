@@ -34,6 +34,16 @@ func (s *Server) handleMcpList(id json.RawMessage) *rpcResponse {
 }
 
 func (s *Server) handleMcpCall(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("mcp.call", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded mcp.call outcome"},
+		})
+	}
 	var p struct {
 		Name      string            `json:"name"`
 		Arguments json.RawMessage   `json:"arguments"`
@@ -68,6 +78,16 @@ func (s *Server) handleMcpCall(ctx context.Context, id, rawParams json.RawMessag
 	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
 	defer cleanup()
 
+	if s.mode == ModeDryRun {
+		res := map[string]any{
+			"ok":        true,
+			"simulated": true,
+			"content":   "[dry-run] would call mcp tool " + p.Name,
+			"isError":   false,
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
 	content, isError, err := s.mcp.CallTool(callCtx, p.Name, args)
 	if err != nil {
 		return okResp(id, map[string]any{
@@ -76,9 +96,11 @@ func (s *Server) handleMcpCall(ctx context.Context, id, rawParams json.RawMessag
 			"error":   map[string]string{"code": "MCP_ERROR", "message": err.Error()},
 		})
 	}
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"ok":      true,
 		"content": content,
 		"isError": isError,
-	})
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }
