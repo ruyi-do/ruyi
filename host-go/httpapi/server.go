@@ -18,8 +18,14 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/provider"
-	"ruyi.local/host/snapshot"
 )
+
+// SnapshotService is the revert snapshot port used by the HTTP transport layer.
+type SnapshotService interface {
+	CreateSnapshot(sessionID, worktree, label string) (string, error)
+	DiffPaths(sessionID, worktree, fromOid, toOid string) ([]string, error)
+	RestorePaths(sessionID, worktree, repoOid string, paths []string) ([]string, []string, error)
+}
 
 const HostVersion = "0.3.0"
 
@@ -30,7 +36,7 @@ type Options struct {
 	Store        *eventstore.Store
 	Jobs         *jobs.Manager
 	Sessions     *ehabi.SessionManager
-	Snapshots    *snapshot.ShadowGit
+	Snapshots    SnapshotService
 	DefaultRoots []string
 }
 
@@ -41,7 +47,7 @@ type Server struct {
 	store        *eventstore.Store
 	jobs         *jobs.Manager
 	sessions     *ehabi.SessionManager
-	snapshots    *snapshot.ShadowGit
+	snapshots    SnapshotService
 	defaultRoots []string
 	mux          *http.ServeMux
 }
