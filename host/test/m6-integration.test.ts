@@ -116,3 +116,16 @@ test('parseCliArgs rejects invalid --timeout-ms and accepts --token', () => {
   assert.equal(parsed.token, 'tok_123');
   assert.equal(parsed.timeoutMs, 5000);
 });
+
+test('RuyiWebIdeClient.subscribe parses CRLF SSE frames and flushes trailing frame on EOF', async () => {
+  const payload =
+    'id: 0\r\nevent: session.event\r\ndata: {"seq":0,"time":1,"type":"turn/start","data":{"turn":1}}\r\n\r\n' +
+    'id: 1\r\nevent: session.event\r\ndata: {"seq":1,"time":2,"type":"turn/end","data":{"turn":1,"reason":"completed"}}';
+  const mockFetch = (async () =>
+    new Response(payload, { status: 200, headers: { 'content-type': 'text/event-stream' } })) as typeof fetch;
+  const client = new RuyiWebIdeClient('http://127.0.0.1:0', { fetchImpl: mockFetch });
+  const seqs: number[] = [];
+  const res = await client.subscribe('ses_crlf', (ev) => { seqs.push(ev.seq); });
+  assert.deepEqual(seqs, [0, 1]);
+  assert.equal(res.lastSeq, 1);
+});

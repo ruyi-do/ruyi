@@ -156,22 +156,29 @@ export class RuyiWebIdeClient {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    const emitFrame = (frame: string): void => {
+      const dataLine = frame.split('\n').find((line) => line.startsWith('data:'));
+      if (!dataLine) return;
+      const event = JSON.parse(dataLine.slice(5).trim()) as RuyiSessionEvent;
+      if (event.seq > lastSeq) {
+        lastSeq = event.seq;
+        onEvent(event);
+      }
+    };
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer.trim().length > 0) emitFrame(buffer.replace(/\r\n/g, '\n'));
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       let idx = buffer.indexOf('\n\n');
       while (idx >= 0) {
         const frame = buffer.slice(0, idx);
         buffer = buffer.slice(idx + 2);
         idx = buffer.indexOf('\n\n');
-        const dataLine = frame.split(/\r?\n/).find((line) => line.startsWith('data:'));
-        if (!dataLine) continue;
-        const event = JSON.parse(dataLine.slice(5).trim()) as RuyiSessionEvent;
-        if (event.seq > lastSeq) {
-          lastSeq = event.seq;
-          onEvent(event);
-        }
+        emitFrame(frame);
       }
     }
     return { lastSeq };
