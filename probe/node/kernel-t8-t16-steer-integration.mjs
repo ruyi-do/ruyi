@@ -185,12 +185,93 @@ try {
     store.close();
   }
 
+  // 5. Model-callable `question` tool wired through EHABI question.ask + HTTP /questions
+  const qStore = new EventStore(':memory:');
+  const qCalls = [];
+  const qManager = new SessionManager({
+    store: qStore,
+    kernelBinaryPath: kernelPath,
+    snapshotRoot: steerSnapRoot,
+    chatAdapter: {
+      async *stream(req) {
+        qCalls.push(req);
+        if (qCalls.length === 1) {
+          const args = JSON.stringify({
+            header: 'Language',
+            question: 'Which language should we use?',
+            options: ['TypeScript', 'Blood'],
+          });
+          yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+          yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_q1', name: 'question', argumentsRaw: args } };
+          yield { type: 'finish', reason: 'tool_calls' };
+        } else {
+          yield { type: 'block-start', index: 0, blockType: 'text' };
+          yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Proceeding with user choice.' } };
+          yield { type: 'finish', reason: 'stop' };
+        }
+      },
+    },
+  });
+  const qHttp = new HostHttpServer({ store: qStore, defaultWorkspaceRoots: [root], sessionManager: qManager });
+  const { url: qUrl } = await qHttp.start(0);
+  try {
+    await fetch(`${qUrl}/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'ses_q', workspaceRoots: [root] }),
+    });
+    await fetch(`${qUrl}/sessions/ses_q/prompt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Ask me which language', delivery: 'queue' }),
+    });
+    let answered = false;
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      if (!answered) {
+        const res = await fetch(`${qUrl}/sessions/ses_q/questions`);
+        const body = await res.json();
+        if (body.questions?.length > 0) {
+          const q = body.questions[0];
+          const ansRes = await fetch(`${qUrl}/sessions/ses_q/questions/${q.questionId}/answer`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ answer: 'TypeScript' }),
+          });
+          assert.equal(ansRes.status, 200);
+          answered = true;
+        }
+      }
+      if (qStore.readAll('ses_q').some((e) => e.type === 'turn/end')) break;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    assert.equal(answered, true, 'question tool should expose a pending question over HTTP');
+    const qEvents = qStore.readAll('ses_q');
+    const asked = qEvents.find((e) => e.type === 'question/asked');
+    assert.equal(asked?.data.questions[0].header, 'Language');
+    assert.equal(asked?.data.questions[0].question, 'Which language should we use?');
+    assert.equal(asked?.data.questions[0].options.length, 2);
+    const toolResult = qEvents.find((e) => e.type === 'tool/result' && e.data.callId === 'call_q1');
+    assert.notEqual(toolResult, undefined, 'question tool should emit tool/result');
+    assert.equal(toolResult?.data.isError ?? false, false);
+    assert.equal(toolResult?.data.message?.content?.[0]?.text, 'TypeScript');
+    assert.equal(qEvents.filter((e) => e.type === 'turn/end').at(-1)?.data.reason, 'completed');
+    assert.ok(
+      qCalls[1].messages.some((m) => m.role === 'tool-result' && JSON.stringify(m.content).includes('TypeScript')),
+      'step 2 should receive the user answer as tool-result',
+    );
+  } finally {
+    await qHttp.close();
+    qStore.close();
+  }
+
   console.log(JSON.stringify({
     ok: true,
     retryCalls,
     repairSeries: repairDispatches.map((e) => e.data.seriesId),
     truncSteps: truncRun.events.filter((e) => e.type === 'step/start').length,
     midTurnSteerDeliveredInSingleTurn: true,
+    questionToolRoundTrip: true,
   }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });

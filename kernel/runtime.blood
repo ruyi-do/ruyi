@@ -34,6 +34,35 @@ struct ShellArgs {
     pty: Option<bool>
 }
 
+@derive(std.Json)
+struct QuestionArgs {
+    question: str
+    header: Option<str>
+    options: Option<Vec<str>>
+}
+
+fn question_options_json(options: Option<Vec<str>>) -> str {
+    match options {
+        .Some(list) => {
+            if list.len() == 0 {
+                return "".clone()
+            }
+            let out = ""
+            let i: u64 = 0
+            while i < list.len() {
+                if i > 0 {
+                    out = "${out},"
+                }
+                let opt = list.get(i) ?? ""
+                out = "${out}{\"label\":\"${json_escape(opt)}\"}"
+                i = i + 1
+            }
+            ",\"options\":[${out}]"
+        }
+        .None => "".clone()
+    }
+}
+
 struct LocalRule {
     action: str
     resource: str
@@ -437,7 +466,7 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
     next_id = next_id + 1;
 
     let config_json = "{\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"thinkingMode\":\"auto\"}"
-    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}}]"
+    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"0-unverified\"}"
     let user_msg_json = "{\"id\":\"msg_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${prompt_esc}\"}],\"source\":{\"kind\":\"user\"}}"
     let system_msg_json = "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
@@ -1071,6 +1100,65 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
                             }
                             .None => {
                                 let text = "shell requires a string command"
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
+                            }
+                        }
+                    } else if tool_name == "question" {
+                        match decode_args<QuestionArgs>(arguments_raw) {
+                            .Some(qargs) => {
+                                if qargs.question.len() == 0 {
+                                    let text = "question requires a non-empty question string"
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = "INVALID_ARGS"
+                                } else {
+                                    let hdr = qargs.header ?? "Question"
+                                    let opts_json = question_options_json(qargs.options)
+                                    let questions_json = "[{\"header\":\"${json_escape(hdr)}\",\"question\":\"${json_escape(qargs.question)}\"${opts_json}}]"
+                                    let ask_id = next_id
+                                    next_id = next_id + 1
+                                    let qres = question_ask(questions_json, ask_id, mut pending)?
+                                    if qres.answered {
+                                        let ans = qres.answer ?? ""
+                                        let result_history = tool_result_history(call_id, ans)
+                                        let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, ans), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        entry_jsons.push(result_history.clone())
+                                        entry_seqs.push(result_seq)
+                                        entry_kinds.push("tool".clone())
+                                        history_json = "${history_json},${result_history}"
+                                        step_progress = true
+                                    } else {
+                                        let reason = qres.reason ?? "unanswered"
+                                        let text = "question unanswered: ${reason}"
+                                        let result_history = tool_result_history(call_id, text)
+                                        let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "QUESTION_UNANSWERED"), next_id, mut pending)?
+                                        next_id = next_id + 1
+                                        entry_jsons.push(result_history.clone())
+                                        entry_seqs.push(result_seq)
+                                        entry_kinds.push("tool".clone())
+                                        history_json = "${history_json},${result_history}"
+                                        call_failed = true
+                                        failure_code = "QUESTION_UNANSWERED"
+                                    }
+                                }
+                            }
+                            .None => {
+                                let text = "question requires a string question"
                                 let result_history = tool_result_history(call_id, text)
                                 let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
                                 next_id = next_id + 1
