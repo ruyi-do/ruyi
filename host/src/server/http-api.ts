@@ -608,14 +608,15 @@ export class HostHttpServer {
         const live = this.sessionManager?.get(sessionId);
         let killed = false;
         if (live !== undefined) {
-          const maybeJobs = (live.server as unknown as { jobs?: { killJob?: (id: string, reason?: string) => boolean } }).jobs;
-          killed = maybeJobs?.killJob?.(jobId, 'http_kill') ?? false;
+          killed = live.server.getJobManager()?.killJob(jobId, 'http_kill') ?? false;
         }
-        if (!killed && job.pgid !== null && job.pgid > 1) {
-          try {
-            process.kill(-job.pgid, 'SIGTERM');
-          } catch {
-            // already gone
+        if (!killed) {
+          if (job.pgid !== null && job.pgid > 1 && job.pgid !== process.pid && job.pgid !== process.ppid) {
+            try {
+              process.kill(-job.pgid, 'SIGTERM');
+            } catch {
+              // already gone
+            }
           }
           this.store.finishJob(jobId, 'killed', Date.now(), null, job.outputBlob);
           this.store.append(sessionId, [{ type: 'job/killed', data: { jobId: jobId as never, reason: 'http_kill' } }]);

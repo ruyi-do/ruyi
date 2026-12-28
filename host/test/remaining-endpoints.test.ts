@@ -61,6 +61,25 @@ test('HTTP snapshot GC, job list/kill, and fixture export/import endpoints work 
     assert.equal(killRes.killed, true);
     assert.equal(store.getJob('job_x')?.status, 'killed');
 
+    // Job with missing pgid still transitions cleanly to killed (and never kills host pid/ppid)
+    store.insertJob({
+      jobId: 'job_null_pgid',
+      sessionId: sid,
+      callId: 'c2',
+      kind: 'shell',
+      pid: null,
+      pgid: null,
+      status: 'running',
+      startedAt: Date.now(),
+    });
+    const nullKill = (await (await fetch(`${url}/sessions/${sid}/jobs/job_null_pgid/kill`, { method: 'POST' })).json()) as {
+      ok: boolean;
+      killed: boolean;
+    };
+    assert.equal(nullKill.ok, true);
+    assert.equal(nullKill.killed, true);
+    assert.equal(store.getJob('job_null_pgid')?.status, 'killed');
+
     // Fixtures export / import
     const exported = (await (await fetch(`${url}/fixtures`)).json()) as { version: number; clock: number[] };
     assert.equal(exported.version, 1);
