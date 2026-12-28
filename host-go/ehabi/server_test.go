@@ -471,6 +471,7 @@ func TestPolicyDigestMatchesTSCanonicalDigest(t *testing.T) {
 		{Type: "policy/set", Data: map[string]any{"key": "workspace-roots", "value": []string{"/ws/c", "/ws/b"}}},
 		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_b", "action": "shell", "resource": "go test *"}},
 		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_a", "action": "edit", "resource": "/ws/b/src/*"}},
+		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_html", "action": "shell", "resource": "echo a && cat <in >out"}},
 		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_drop", "action": "read", "resource": "/ws/b/tmp/*"}},
 		{Type: "permission/rule-removed", Data: map[string]any{"ruleId": "rule_drop"}},
 	}
@@ -487,6 +488,7 @@ const evs = [
   { type: 'policy/set', data: { key: 'workspace-roots', value: ['/ws/c', '/ws/b'] } },
   { type: 'permission/rule-added', data: { ruleId: 'rule_b', action: 'shell', resource: 'go test *' } },
   { type: 'permission/rule-added', data: { ruleId: 'rule_a', action: 'edit', resource: '/ws/b/src/*' } },
+  { type: 'permission/rule-added', data: { ruleId: 'rule_html', action: 'shell', resource: 'echo a && cat <in >out' } },
   { type: 'permission/rule-added', data: { ruleId: 'rule_drop', action: 'read', resource: '/ws/b/tmp/*' } },
   { type: 'permission/rule-removed', data: { ruleId: 'rule_drop' } },
 ];
@@ -757,5 +759,63 @@ func TestEhabiShellExecBackgroundJob(t *testing.T) {
 	srv.Close()
 	if jm.ActiveCount("ses_bg") != 0 {
 		t.Fatalf("expected Close() to kill background job, remaining=%d", jm.ActiveCount("ses_bg"))
+	}
+}
+
+func TestEhabiShellExecBackgroundTimeoutAndNewFilePatch(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	jm := jobs.NewManager()
+	srv := NewServer(Options{WorkspaceRoots: []string{root}, Jobs: jm, PatchEnabled: true})
+	ctx := context.Background()
+	initResp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_to"}}`))
+	digest := initResp.Result.(map[string]any)["policyDigest"].(string)
+
+	// 1) Background job timeout terminates hung command and marks status timed-out.
+	now := time.Now().UnixMilli()
+	cmdText := "sleep 10"
+	tok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_to1", SessionID: "ses_to", Turn: 1, Step: 1,
+		EffectKind: "ShellExec", Ops: []string{"exec"}, Resources: []string{cmdText},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	req, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "shell.exec",
+		"params": map[string]any{"command": cmdText, "background": true, "timeoutMs": 150, "token": json.RawMessage(tok)},
+	})
+	resp := srv.Handle(ctx, req)
+	jobID := resp.Result.(map[string]any)["jobId"].(string)
+
+	deadline := time.Now().Add(3 * time.Second)
+	status := ""
+	for time.Now().Before(deadline) {
+		if sum, ok := jm.Get("ses_to", jobID); ok && sum.Status != "running" {
+			status = sum.Status
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if status != "timed-out" {
+		t.Fatalf("expected background job status timed-out, got %q", status)
+	}
+
+	// 2) Newly created file via fs.patch preserves trailing newline.
+	patch := "--- /dev/null\n+++ b/created.txt\n@@ -0,0 +1,2 @@\n+line1\n+line2\n"
+	pTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_new1", SessionID: "ses_to", Turn: 1, Step: 2,
+		EffectKind: "FsWrite", Ops: []string{"patch"}, Resources: []string{workspace.SHA256Text(patch)},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	pReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "fs.patch",
+		"params": map[string]any{"patch": patch, "token": json.RawMessage(pTok)},
+	})
+	pResp := srv.Handle(ctx, pReq)
+	if pResp.Result.(map[string]any)["ok"] != true {
+		t.Fatalf("new file fs.patch failed: %+v", pResp)
+	}
+	got, _ := os.ReadFile(filepath.Join(root, "created.txt"))
+	if string(got) != "line1\nline2\n" {
+		t.Fatalf("expected trailing newline on created file, got %q", string(got))
 	}
 }

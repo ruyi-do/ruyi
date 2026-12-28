@@ -14,6 +14,7 @@ import (
 
 const (
 	MaxJobsPerSession = 4
+	MaxRetainedExited = 32
 	MaxOutputBytes    = 16 * 1024 * 1024
 	MaxInputBytes     = 64 * 1024
 )
@@ -92,17 +93,21 @@ func (j *ActiveJob) summaryLocked() JobSummary {
 }
 
 type Manager struct {
-	mu      sync.Mutex
-	maxJobs int
-	maxOut  int
-	active  map[string]*ActiveJob
+	mu                sync.Mutex
+	maxJobs           int
+	maxOut            int
+	maxRetainedExited int
+	active            map[string]*ActiveJob
+	exitedOrder       map[string][]string
 }
 
 func NewManager() *Manager {
 	return &Manager{
-		maxJobs: MaxJobsPerSession,
-		maxOut:  MaxOutputBytes,
-		active:  map[string]*ActiveJob{},
+		maxJobs:           MaxJobsPerSession,
+		maxOut:            MaxOutputBytes,
+		maxRetainedExited: MaxRetainedExited,
+		active:            map[string]*ActiveJob{},
+		exitedOrder:       map[string][]string{},
 	}
 }
 
@@ -244,13 +249,14 @@ func (m *Manager) Kill(jobID string) bool {
 	return true
 }
 
-func (m *Manager) MarkDone(jobID string, exitCode int) {
+func (m *Manager) markFinished(jobID string, exitCode int, status string) {
 	m.mu.Lock()
 	j, ok := m.active[jobID]
-	m.mu.Unlock()
 	if !ok {
+		m.mu.Unlock()
 		return
 	}
+	var newlyClosed bool
 	j.mu.Lock()
 	if !j.closed {
 		now := time.Now().UnixMilli()
@@ -258,13 +264,43 @@ func (m *Manager) MarkDone(jobID string, exitCode int) {
 		j.closed = true
 		j.endedAt = &now
 		j.exitCode = &code
-		j.status = "exited"
+		j.status = status
 		if j.stdin != nil {
 			_ = j.stdin.Close()
 			j.stdin = nil
 		}
+		newlyClosed = true
 	}
 	j.mu.Unlock()
+
+	if newlyClosed {
+		sid := j.SessionID
+		order := append(m.exitedOrder[sid], jobID)
+		limit := m.maxRetainedExited
+		if limit <= 0 {
+			limit = MaxRetainedExited
+		}
+		for len(order) > limit {
+			evictID := order[0]
+			order = order[1:]
+			if old, exists := m.active[evictID]; exists {
+				delete(m.active, evictID)
+				old.mu.Lock()
+				old.buf.Reset()
+				old.mu.Unlock()
+			}
+		}
+		m.exitedOrder[sid] = order
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) MarkDone(jobID string, exitCode int) {
+	m.markFinished(jobID, exitCode, "exited")
+}
+
+func (m *Manager) MarkTimedOut(jobID string, exitCode int) {
+	m.markFinished(jobID, exitCode, "timed-out")
 }
 
 func (m *Manager) List(sessionID string) []JobSummary {
@@ -305,6 +341,7 @@ func (m *Manager) KillSession(sessionID string) {
 			ids = append(ids, id)
 		}
 	}
+	delete(m.exitedOrder, sessionID)
 	m.mu.Unlock()
 	for _, id := range ids {
 		m.Kill(id)

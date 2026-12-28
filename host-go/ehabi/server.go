@@ -1,6 +1,7 @@
 package ehabi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -247,7 +248,7 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 	for _, k := range keys {
 		rules = append(rules, rulesMap[k])
 	}
-	// Deterministic SHA-256 digest over canonical JSON key ordering.
+	// Deterministic SHA-256 digest matching RFC 8785 canonical JSON (no HTML escaping).
 	snap := map[string]any{
 		"approval":       approval,
 		"preset":         preset,
@@ -255,10 +256,21 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 		"savedRules":     rules,
 		"workspaceRoots": roots,
 	}
-	raw, _ := json.Marshal(snap)
+	raw, _ := marshalNoEscapeHTML(snap)
 	sum := sha256.Sum256(raw)
 	digest = hex.EncodeToString(sum[:])
 	return
+}
+
+// marshalNoEscapeHTML matches JS JSON.stringify behavior for <, >, & characters.
+func marshalNoEscapeHTML(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string, rules []PolicyRule) {
@@ -704,8 +716,14 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 				"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
 			})
 		}
-		cmd, err := executil.BuildSandboxCmd(context.Background(), s.roots, workdir, p.Command, shellHome)
+		timeout := time.Duration(p.TimeoutMs) * time.Millisecond
+		if timeout <= 0 {
+			timeout = 30 * time.Minute
+		}
+		jobCtx, cancelJob := context.WithTimeout(context.Background(), timeout)
+		cmd, err := executil.BuildSandboxCmd(jobCtx, s.roots, workdir, p.Command, shellHome)
 		if err != nil {
+			cancelJob()
 			_ = os.RemoveAll(shellHome)
 			return okResp(id, map[string]any{
 				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
@@ -716,6 +734,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 		stdoutPipe, _ := cmd.StdoutPipe()
 		stderrPipe, _ := cmd.StderrPipe()
 		if err := cmd.Start(); err != nil {
+			cancelJob()
 			_ = os.RemoveAll(shellHome)
 			return okResp(id, map[string]any{
 				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
@@ -727,6 +746,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 		if err != nil {
 			executil.KillGroup(cmd.Process.Pid, syscall.SIGKILL)
 			_ = cmd.Wait()
+			cancelJob()
 			_ = os.RemoveAll(shellHome)
 			return okResp(id, map[string]any{
 				"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
@@ -737,6 +757,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			job.SetCallID(p.CallID)
 		}
 		go func() {
+			defer cancelJob()
 			defer os.RemoveAll(shellHome)
 			var pipeWg sync.WaitGroup
 			drain := func(r io.Reader) {
@@ -758,8 +779,11 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			pipeWg.Add(2)
 			go drain(stdoutPipe)
 			go drain(stderrPipe)
-			pipeWg.Wait()
 			waitErr := cmd.Wait()
+			if jobCtx.Err() == context.DeadlineExceeded && cmd.Process != nil {
+				executil.KillGroup(cmd.Process.Pid, syscall.SIGKILL)
+			}
+			pipeWg.Wait()
 			exitCode := 0
 			if waitErr != nil {
 				if ee, ok := waitErr.(*exec.ExitError); ok {
@@ -768,7 +792,11 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 					exitCode = -1
 				}
 			}
-			s.jobs.MarkDone(jobID, exitCode)
+			if jobCtx.Err() == context.DeadlineExceeded {
+				s.jobs.MarkTimedOut(jobID, exitCode)
+			} else {
+				s.jobs.MarkDone(jobID, exitCode)
+			}
 		}()
 		return okResp(id, map[string]any{
 			"ok":        true,
@@ -934,7 +962,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 			"argumentsRaw": tc.ArgumentsRaw,
 		})
 	}
-	blocksBytes, _ := json.Marshal(blocks)
+	blocksBytes, _ := marshalNoEscapeHTML(blocks)
 	return okResp(id, map[string]any{
 		"finishReason": finish,
 		"blocksJson":   string(blocksBytes),

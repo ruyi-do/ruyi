@@ -215,7 +215,7 @@ func applyHunks(content string, hunks []patchHunk) (string, error) {
 	}
 	out = append(out, srcLines[cursor:]...)
 	res := strings.Join(out, "\n")
-	if len(out) > 0 && hadTrailingNL {
+	if len(out) > 0 && (hadTrailingNL || content == "") {
 		res += "\n"
 	}
 	return res, nil
