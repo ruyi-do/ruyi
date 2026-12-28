@@ -49,6 +49,7 @@ import { BlobStore } from '../blob/blob-store.ts';
 import { maybeSpillOutput } from '../context/spill.ts';
 import { applyWorkspacePatch, parseUnifiedPatch } from '../extensions/patch.ts';
 import type { McpClientManager } from '../mcp/client.ts';
+import type { LspClientManager, LspQueryOp } from '../lsp/client.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
 
 export const HOST_VERSION = '0.1.0';
@@ -99,6 +100,8 @@ export interface EhabiServerOptions {
   patchEnabled?: boolean;
   /** Optional MCP client manager exposing `<server>_<tool>` tools over `mcp.list` / `mcp.call`. */
   mcp?: McpClientManager;
+  /** Optional LSP client manager exposing read-only `lsp.query` (`LspQuery` capability). */
+  lsp?: LspClientManager;
 }
 
 export type ApprovalRespondResult =
@@ -241,6 +244,7 @@ export class EhabiServer {
   private readonly spillMaxBytes?: number;
   private readonly patchEnabled: boolean;
   private readonly mcp?: McpClientManager;
+  private readonly lsp?: LspClientManager;
   private readonly jobs?: JobManager;
   private readonly contextWindowTokens: number;
   private readonly compactionThresholdRatio: number;
@@ -296,6 +300,7 @@ export class EhabiServer {
     this.spillMaxBytes = options.spillMaxBytes;
     this.patchEnabled = options.patchEnabled === true;
     this.mcp = options.mcp;
+    this.lsp = options.lsp;
     this.blobStore =
       options.jobs?.blobs ??
       options.blobStore ??
@@ -551,6 +556,11 @@ export class EhabiServer {
 
     if (request.method === 'mcp.call') {
       const result = await this.handleMcpCall(request.params);
+      return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
+    }
+
+    if (request.method === 'lsp.query') {
+      const result = await this.handleLspQuery(request.params);
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
@@ -1590,6 +1600,80 @@ export class EhabiServer {
     return result;
   }
 
+  private async handleLspQuery(params: unknown): Promise<unknown> {
+    const key = effectFixtureKey('lsp.query', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(key);
+      return (
+        recorded ?? {
+          ok: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded lsp.query outcome for this request' },
+        }
+      );
+    }
+    if (!isRecord(params) || typeof params['op'] !== 'string' || typeof params['path'] !== 'string' || params['path'].length === 0) {
+      const result = { ok: false, error: { code: 'INVALID_ARGS', message: 'lsp.query requires op and path strings' } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const op = params['op'] as LspQueryOp;
+    const rawPath = params['path'];
+    const resolved = await resolveWorkspacePath(this.workspaceRoots, rawPath, { allowMissing: false });
+    if (!resolved.ok) {
+      const result = { ok: false, error: { code: 'PATH_DENIED', message: resolved.error.message } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const sessionId = this.state.sessionId ?? '';
+    const tokenCheck = this.tools.capabilityVerifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'LspQuery',
+        op: 'query',
+        resource: resolved.path,
+        write: false,
+        policyDigest: this.currentPolicyDigest(),
+      },
+      params['token'],
+    );
+    if (!tokenCheck.ok) {
+      const result = { ok: false, error: { code: tokenCheck.code, message: tokenCheck.message } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    if (this.mode === 'dry-run') {
+      const result = {
+        ok: true,
+        simulated: true,
+        path: resolved.path,
+        content: `simulated lsp ${op} on ${resolved.path}`,
+      };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    if (this.lsp === undefined || !this.lsp.hasServers()) {
+      const result = { ok: false, error: { code: 'LSP_UNAVAILABLE', message: 'no LSP server is configured' } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const outcome = await this.lsp.query(this.workspaceRoots, {
+      op,
+      path: resolved.path,
+      ...(typeof params['line'] === 'number' ? { line: params['line'] } : {}),
+      ...(typeof params['character'] === 'number' ? { character: params['character'] } : {}),
+      ...(typeof params['includeDeclaration'] === 'boolean' ? { includeDeclaration: params['includeDeclaration'] } : {}),
+    });
+    const result = outcome.ok
+      ? {
+          ok: true,
+          path: outcome.path,
+          content: JSON.stringify(outcome.result ?? null),
+        }
+      : outcome;
+    this.fixtures.recordEffect(key, result);
+    return result;
+  }
+
   private async handleFsPatch(params: unknown): Promise<unknown> {
     const key = effectFixtureKey('fs.patch', params);
     if (this.mode === 'replay') {
@@ -2049,6 +2133,7 @@ export class EhabiServer {
       contextWindow: this.contextWindowTokens,
       ...(this.patchEnabled ? { patchEnabled: true } : {}),
       ...(this.mcp !== undefined && this.mcp.toToolSchemas().length > 0 ? { mcpTools: this.listMcpTools() } : {}),
+      ...(this.lsp !== undefined && this.lsp.hasServers() ? { lspEnabled: true } : {}),
     };
     return {
       jsonrpc: '2.0',

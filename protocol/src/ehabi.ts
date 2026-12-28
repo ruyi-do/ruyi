@@ -72,6 +72,8 @@ export interface EhabiInitializeResult {
   patchEnabled?: boolean;
   /** Mapped MCP tools (`<server>_<tool>`) available for this session. */
   mcpTools?: EhabiMcpToolSchema[];
+  /** True when at least one LSP server is configured for `lsp.query`. */
+  lspEnabled?: boolean;
 }
 
 export interface EhabiMcpToolSchema {

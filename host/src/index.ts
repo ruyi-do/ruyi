@@ -79,3 +79,17 @@ export type { ControlAction, ControlExecutionResult } from './session/controls.t
 export { maybeSpillOutput, readBlobRange, SPILL_MAX_LINES, SPILL_MAX_BYTES } from './context/spill.ts';
 export type { SpillOptions, SpillResult } from './context/spill.ts';
 export { calibrateCharsPerToken } from './context/token-meter.ts';
+export {
+  LspClientManager,
+  LspFrameDecoder,
+  encodeLspFrame,
+  LSP_QUERY_OPS,
+  DEFAULT_LSP_TIMEOUT_MS,
+  DEFAULT_LSP_ENV_ALLOWLIST,
+} from './lsp/client.ts';
+export type {
+  LspServerConfig,
+  LspQueryOp,
+  LspQueryRequest,
+  LspQueryResult,
+} from './lsp/client.ts';

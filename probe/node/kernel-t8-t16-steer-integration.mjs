@@ -12,6 +12,7 @@ import {
   HOST_VERSION,
   HostHttpServer,
   LlmRequestError,
+  LspClientManager,
   McpClientManager,
   NdjsonDecoder,
   SessionManager,
@@ -429,6 +430,68 @@ try {
     mcpHttpSrv.close();
   }
 
+  // 8. Gated `lsp` tool over EHABI lsp.query with LspQuery capability token
+  const lspTarget = join(root, 'sym.ts');
+  writeFileSync(lspTarget, 'export function greet() { return "hi"; }\n', 'utf8');
+  const lspScript = `
+    let buf = Buffer.alloc(0);
+    function send(msg) {
+      const body = Buffer.from(JSON.stringify(msg), 'utf8');
+      process.stdout.write('Content-Length: ' + body.length + '\\r\\n\\r\\n');
+      process.stdout.write(body);
+    }
+    process.stdin.on('data', (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      for (;;) {
+        const end = buf.indexOf('\\r\\n\\r\\n');
+        if (end < 0) break;
+        const m = /content-length:\\s*(\\d+)/i.exec(buf.subarray(0, end).toString('ascii'));
+        if (!m) break;
+        const len = Number(m[1]);
+        if (buf.length < end + 4 + len) break;
+        const msg = JSON.parse(buf.subarray(end + 4, end + 4 + len).toString('utf8'));
+        buf = buf.subarray(end + 4 + len);
+        if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { capabilities: {} } });
+        else if (msg.method === 'textDocument/documentSymbol') send({ jsonrpc: '2.0', id: msg.id, result: [{ name: 'greet', kind: 12 }] });
+      }
+    });
+  `;
+  const lspMgr = new LspClientManager();
+  lspMgr.registerServer({ name: 'mock-ts', extensions: ['.ts'], command: process.execPath, args: ['-e', lspScript], timeoutMs: 5000 });
+  try {
+    let lspStep = 0;
+    const lspRun = await runSingleTurn(
+      'ses_lsp_int',
+      root,
+      {
+        async *stream() {
+          lspStep += 1;
+          if (lspStep === 1) {
+            yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+            yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_lsp1', name: 'lsp', argumentsRaw: JSON.stringify({ op: 'documentSymbol', path: 'sym.ts' }) } };
+            yield { type: 'finish', reason: 'tool_calls' };
+          } else {
+            yield { type: 'block-start', index: 0, blockType: 'text' };
+            yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Found greet symbol.' } };
+            yield { type: 'finish', reason: 'stop' };
+          }
+        },
+      },
+      { lsp: lspMgr },
+    );
+    assert.equal(lspRun.exitCode, 0, lspRun.stderr);
+    assert.equal(
+      lspRun.events.find((e) => e.type === 'request/header')?.data.header?.tools?.some((t) => t.name === 'lsp'),
+      true,
+    );
+    assert.equal(lspRun.events.some((e) => e.type === 'effect/intent' && e.data.kind === 'LspQuery'), true);
+    const lspResult = lspRun.events.find((e) => e.type === 'tool/result' && e.data.callId === 'call_lsp1');
+    assert.equal(lspResult?.data.isError ?? false, false);
+    assert.equal(lspResult?.data.message?.content?.[0]?.text, JSON.stringify([{ name: 'greet', kind: 12 }]));
+  } finally {
+    await lspMgr.closeAll();
+  }
+
   console.log(JSON.stringify({
     ok: true,
     retryCalls,
@@ -438,6 +501,7 @@ try {
     questionToolRoundTrip: true,
     patchToolRoundTrip: true,
     mcpToolRoundTrip: true,
+    lspToolRoundTrip: true,
   }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });

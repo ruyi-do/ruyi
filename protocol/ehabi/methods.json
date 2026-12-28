@@ -20,7 +20,7 @@
   "methods": {
     "ehabi.initialize": {
       "params": { "protocolVersion": "string", "kernelVersion": "string", "sessionId": "SessionId", "capabilities": "string[]" },
-      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?" }
+      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?", "lspEnabled": "boolean?" }
     },
     "log.append": {
       "params": { "sessionId": "SessionId", "events": "EventInput[]" },
@@ -90,6 +90,10 @@
     "mcp.call": {
       "params": { "name": "string", "arguments": "unknown", "token": "CapabilityToken" },
       "result": { "ok": "boolean", "content": "string?", "isError": "boolean?", "simulated": "boolean?", "error": "EhabiOpError?" }
+    },
+    "lsp.query": {
+      "params": { "op": "definition|references|hover|documentSymbol", "path": "string", "line": "number?", "character": "number?", "includeDeclaration": "boolean?", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "path": "string?", "content": "string?", "simulated": "boolean?", "error": "EhabiOpError?" }
     }
   }
 }
