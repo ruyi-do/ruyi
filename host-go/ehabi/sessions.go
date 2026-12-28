@@ -2,6 +2,8 @@ package ehabi
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"sync"
 
 	"ruyi.local/host/eventstore"
@@ -49,6 +51,10 @@ func NewSessionManager(store *eventstore.Store, providers *provider.Registry, sn
 func (m *SessionManager) StartSession(parentCtx context.Context, sessionID string, roots []string, model string) error {
 	if m.KernelBinary == "" {
 		return nil
+	}
+	info, err := os.Stat(m.KernelBinary)
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return fmt.Errorf("kernel binary unavailable: %s", m.KernelBinary)
 	}
 	m.mu.Lock()
 	if _, exists := m.sessions[sessionID]; exists {

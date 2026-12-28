@@ -326,7 +326,11 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.sessions != nil {
 		// Tie kernel lifetime to the host lifecycle rather than the HTTP create request.
-		_ = s.sessions.StartSession(context.Background(), ses.SessionID, roots, "")
+		if err := s.sessions.StartSession(context.Background(), ses.SessionID, roots, ""); err != nil {
+			_ = s.store.DeleteSession(ses.SessionID)
+			writeError(w, http.StatusInternalServerError, "KERNEL_START_FAILED", err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusCreated, ses)
 }
@@ -409,7 +413,14 @@ func (s *Server) handleResumeSession(w http.ResponseWriter, r *http.Request) {
 		if len(roots) == 0 {
 			roots = s.defaultRoots
 		}
-		_ = s.sessions.StartSession(context.Background(), ses.SessionID, roots, "")
+		if err := s.sessions.StartSession(context.Background(), ses.SessionID, roots, ""); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error":    map[string]string{"code": "KERNEL_START_FAILED", "message": err.Error()},
+				"session":  ses,
+				"recovery": report,
+			})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session": ses, "recovery": report})
 }
@@ -1303,18 +1314,21 @@ func (s *Server) handleJobOutput(w http.ResponseWriter, r *http.Request) {
 	jobID := r.PathValue("jobId")
 	offset := 0
 	if raw := r.URL.Query().Get("offset"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
-			offset = n
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_OFFSET", "offset must be an integer >= 0")
+			return
 		}
+		offset = n
 	}
 	limit := 65536
 	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			limit = n
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 1048576 {
+			writeError(w, http.StatusBadRequest, "INVALID_LIMIT", "limit must be an integer between 1 and 1048576")
+			return
 		}
-	}
-	if limit > 1048576 {
-		limit = 1048576
+		limit = n
 	}
 	if s.jobs != nil {
 		if slice, found := s.jobs.PeekOutput(jobID, offset, limit); found {

@@ -890,3 +890,49 @@ func TestServerRevertRestoresSnapshotAndCancelRedoes(t *testing.T) {
 		t.Fatalf("expected committed revert to keep v1, got %q", string(got))
 	}
 }
+
+func TestServerJobOutputParameterValidationAndKernelStartError(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	_, _ = store.OpenSession("ses_jobval", []string{"/tmp"}, "real")
+	jm := jobs.NewManager()
+	if _, err := jm.Register("job_v1", "ses_jobval", "shell", 990600, nil); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	srv := New(Options{Store: store, Jobs: jm, DefaultRoots: []string{"/tmp"}})
+	for _, query := range []string{"offset=-1", "offset=abc", "limit=0", "limit=-5", "limit=2000000", "limit=xyz"} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_jobval/jobs/job_v1/output?"+query, nil))
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("query %s: expected 400, got %d %s", query, w.Code, w.Body.String())
+		}
+	}
+
+	// Kernel binary missing => create fails explicitly and does not leave an orphan session.
+	sessions := ehabi.NewSessionManager(store, nil, nil, "/nonexistent/ruyi_kernel", "")
+	srvK := New(Options{Store: store, Sessions: sessions, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srvK.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_badk"}`)))
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "KERNEL_START_FAILED") {
+		t.Fatalf("expected KERNEL_START_FAILED, got %d %s", w.Code, w.Body.String())
+	}
+	if _, ok, _ := store.GetSession("ses_badk"); ok {
+		t.Fatal("orphan session should be removed after kernel start failure")
+	}
+
+	// Resume also surfaces kernel start failures while keeping the persisted session.
+	if _, err := store.OpenSession("ses_keep", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("seed ses_keep: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srvK.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_keep/resume", nil))
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "KERNEL_START_FAILED") {
+		t.Fatalf("expected resume KERNEL_START_FAILED, got %d %s", w.Code, w.Body.String())
+	}
+	if _, ok, _ := store.GetSession("ses_keep"); !ok {
+		t.Fatal("resume failure must keep persisted session")
+	}
+}
