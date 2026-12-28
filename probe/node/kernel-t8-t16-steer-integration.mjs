@@ -5,12 +5,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import {
   EhabiServer,
   EventStore,
   HOST_VERSION,
   HostHttpServer,
   LlmRequestError,
+  McpClientManager,
   NdjsonDecoder,
   SessionManager,
   encodeFrame,
@@ -310,6 +312,122 @@ try {
   assert.match(patchResult?.data.message?.content?.[0]?.text ?? '', /patched 1 file/);
   assert.equal(readFileSync(patchTarget, 'utf8'), 'alpha\nBETA\ngamma\n');
 
+  // 7. Dynamic MCP tool advertised in request/header, gated by permission.ask, invoked via mcp.call
+  const mcpHttpSrv = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += String(c); });
+    req.on('end', () => {
+      const msg = JSON.parse(body);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (msg.method === 'initialize') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
+      } else if (msg.method === 'tools/list') {
+        res.end(JSON.stringify({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            tools: [{
+              name: 'echo',
+              description: 'Echo a message',
+              inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+            }],
+          },
+        }));
+      } else if (msg.method === 'tools/call') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { echoed: msg.params?.arguments?.text ?? '' } }));
+      }
+    });
+  });
+  await new Promise((resolve) => mcpHttpSrv.listen(0, '127.0.0.1', resolve));
+  const mcpPort = mcpHttpSrv.address().port;
+  const mcpMgr = new McpClientManager();
+  try {
+    await mcpMgr.connectServer({
+      name: 'demo',
+      trusted: true,
+      transport: { type: 'http', url: `http://127.0.0.1:${mcpPort}/mcp` },
+    });
+    let mcpStep = 0;
+    const mcpStore = new EventStore(':memory:');
+    const mcpSnap = mkdtempSync(join(tmpdir(), 'ruyi-mcp-snap-'));
+    let mcpChild;
+    const mcpServer = new EhabiServer({
+      hostVersion: HOST_VERSION,
+      workspaceRoots: [root],
+      eventStore: mcpStore,
+      mcp: mcpMgr,
+      snapshotRoot: mcpSnap,
+      newGrantId: () => 'grant_ses_mcp',
+      chatAdapter: {
+        async *stream() {
+          mcpStep += 1;
+          if (mcpStep === 1) {
+            yield { type: 'block-start', index: 0, blockType: 'tool-call' };
+            yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call_m1', name: 'demo_echo', argumentsRaw: JSON.stringify({ text: 'hi-mcp' }) } };
+            yield { type: 'finish', reason: 'tool_calls' };
+          } else {
+            yield { type: 'block-start', index: 0, blockType: 'text' };
+            yield { type: 'block-end', index: 0, block: { type: 'text', text: 'MCP call completed.' } };
+            yield { type: 'finish', reason: 'stop' };
+          }
+        },
+      },
+      sendNotification: (note) => {
+        if (mcpChild && !mcpChild.stdin.destroyed && mcpChild.stdin.writable) mcpChild.stdin.write(encodeFrame(note));
+      },
+    });
+    mcpChild = spawn(kernelPath, ['runtime', 'ses_mcp', 'Call demo_echo', 'deepseek-chat'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const mcpDec = new NdjsonDecoder();
+    let mcpChain = Promise.resolve();
+    let mcpStderr = '';
+    mcpChild.stdout.on('data', (chunk) => {
+      for (const msg of mcpDec.push(chunk)) {
+        mcpChain = mcpChain.then(async () => {
+          const res = await mcpServer.handle(msg);
+          if (res !== null && !mcpChild.stdin.destroyed && mcpChild.stdin.writable) {
+            mcpChild.stdin.write(encodeFrame(res));
+          }
+        });
+      }
+    });
+    mcpChild.stderr.setEncoding('utf8');
+    mcpChild.stderr.on('data', (c) => { mcpStderr += c; });
+    let approvedMcp = false;
+    const mcpDeadline = Date.now() + 8000;
+    while (Date.now() < mcpDeadline) {
+      if (!approvedMcp) {
+        const pending = mcpServer.listPendingApprovals();
+        if (pending.length > 0) {
+          mcpServer.respondApproval(pending[0].approvalId, { decision: 'allow-once' });
+          approvedMcp = true;
+        }
+      }
+      if (mcpChild.exitCode !== null) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const mcpExit = mcpChild.exitCode ?? await new Promise((resolve) => mcpChild.once('exit', (code) => resolve(code)));
+    await mcpChain;
+    assert.equal(mcpExit, 0, mcpStderr);
+    assert.equal(approvedMcp, true, 'MCP tool call must require permission.ask by default');
+    const mcpEvents = mcpStore.readAll('ses_mcp');
+    assert.equal(
+      mcpEvents.find((e) => e.type === 'request/header')?.data.header?.tools?.some((t) => t.name === 'demo_echo'),
+      true,
+    );
+    const mcpResult = mcpEvents.find((e) => e.type === 'tool/result' && e.data.callId === 'call_m1');
+    assert.equal(mcpResult?.data.isError ?? false, false);
+    assert.equal(mcpResult?.data.message?.content?.[0]?.text, JSON.stringify({ echoed: 'hi-mcp' }));
+    assert.equal(mcpEvents.some((e) => e.type === 'effect/intent' && e.data.kind === 'NetFetch'), true);
+    mcpServer.close();
+    mcpStore.close();
+    rmSync(mcpSnap, { recursive: true, force: true });
+  } finally {
+    await mcpMgr.closeAll();
+    mcpHttpSrv.close();
+  }
+
   console.log(JSON.stringify({
     ok: true,
     retryCalls,
@@ -318,6 +436,7 @@ try {
     midTurnSteerDeliveredInSingleTurn: true,
     questionToolRoundTrip: true,
     patchToolRoundTrip: true,
+    mcpToolRoundTrip: true,
   }, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });

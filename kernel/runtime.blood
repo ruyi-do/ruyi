@@ -96,6 +96,50 @@ fn local_rules_from(saved: Option<Vec<SavedRuleJson>>) -> Vec<LocalRule> {
     out
 }
 
+fn mcp_tools_from(raw: Option<Vec<McpToolJson>>) -> Vec<McpToolJson> {
+    let out = Vec.new<McpToolJson>()
+    match raw {
+        .Some(list) => {
+            for item in list {
+                out.push(McpToolJson {
+                    name: item.name.clone(),
+                    description: item.description.clone(),
+                    parametersJson: item.parametersJson.clone(),
+                })
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+fn has_mcp_tool(tools: Vec<McpToolJson>, name: str) -> bool {
+    for item in tools {
+        if item.name == name {
+            return true
+        }
+    }
+    false
+}
+
+fn mcp_tools_suffix_json(tools: Vec<McpToolJson>) -> str {
+    let out = ""
+    for item in tools {
+        let params = if item.parametersJson.len() > 0 { item.parametersJson.clone() } else { "{\"type\":\"object\",\"properties\":{}}".clone() }
+        out = "${out},{\"name\":\"${json_escape(item.name)}\",\"description\":\"${json_escape(item.description)}\",\"parameters\":${params}}"
+    }
+    out
+}
+
+fn mcp_allowed(rules: Vec<LocalRule>, tool_name: str) -> bool {
+    for rule in rules {
+        if rule.action == tool_name && (rule.resource == "*" || rule.resource == tool_name) {
+            return true
+        }
+    }
+    false
+}
+
 fn shell_allowed(saved: Vec<LocalRule>, command: str) -> bool {
     for rule in saved {
         if rule.action == "shell" && shell_pattern_match(rule.resource, command) {
@@ -437,7 +481,7 @@ fn step_snapshot(session_id: str, workspace_root: str, policy_preset: str, polic
     .Some(())
 }
 
-fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, mcp_tools: Vec<McpToolJson>, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -472,7 +516,8 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
 
     let config_json = "{\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"thinkingMode\":\"auto\"}"
     let patch_tool_json = if patch_enabled { ",{\"name\":\"patch\",\"description\":\"Apply a unified diff patch atomically inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"patch\":{\"type\":\"string\"}},\"required\":[\"patch\"]}}" } else { "" }
-    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}]"
+    let mcp_suffix_json = mcp_tools_suffix_json(mcp_tools)
+    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}${mcp_suffix_json}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"0-unverified\"}"
     let user_msg_json = "{\"id\":\"msg_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${prompt_esc}\"}],\"source\":{\"kind\":\"user\"}}"
     let system_msg_json = "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
@@ -1255,6 +1300,87 @@ fn run_turn(session_id: str, model_esc: str, workspace_root: str, policy_preset:
                                 failure_code = "INVALID_ARGS"
                             }
                         }
+                    } else if has_mcp_tool(mcp_tools, tool_name) {
+                        let permission_ok = true
+                        if !mcp_allowed(saved_rules, tool_name) {
+                            let ask_id = next_id
+                            next_id = next_id + 1
+                            let approval = permission_ask(call_id, tool_name, tool_name, "*", "MCP tool requires approval", .None, ask_id, mut pending)?
+                            now_ms = clock_now(next_id, mut pending)?
+                            next_id = next_id + 1
+                            let approval_outcome = approval.outcome.clone()
+                            let approval_rule = approval.savedRule
+                            match approval.policyDigest {
+                                .Some(digest) => { policy_digest = digest.clone() }
+                                .None => {}
+                            }
+                            if approval_outcome == "allowed-once" {
+                                match approval_rule {
+                                    .Some(rule) => {
+                                        saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                                    }
+                                    .None => {}
+                                }
+                            } else {
+                                permission_ok = false
+                                let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                                let text = "${code}: approval outcome ${approval_outcome}"
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                next_id = next_id + 1
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = code.clone()
+                            }
+                        }
+                        if permission_ok {
+                            eff_counter = eff_counter + 1
+                            let tool_eff = "eff_mcp_${eff_counter}"
+                            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "NetFetch", "mcp", tool_name, true, policy_preset, policy_digest, now_ms)
+                            let args_hash = sha256_hex_text(arguments_raw)
+                            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "NetFetch", call_id, args_hash, token), next_id, mut pending)?
+                            next_id = next_id + 1
+                            let mcp_id = next_id
+                            next_id = next_id + 1
+                            let mres = mcp_call(tool_name, arguments_raw, token, mcp_id, mut pending)?
+                            if mres.ok {
+                                let text = mres.content ?? ""
+                                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                next_id = next_id + 1
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                step_progress = true
+                            } else {
+                                let code = match mres.error {
+                                    .Some(err) => err.code.clone(),
+                                    .None => "MCP_ERROR"
+                                }
+                                let message = match mres.error {
+                                    .Some(err) => err.message.clone(),
+                                    .None => "MCP tool failed"
+                                }
+                                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let text = "${code}: ${message}"
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                next_id = next_id + 1
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = code.clone()
+                            }
+                        }
                     } else {
                         let text = "unknown tool: ${tool_name}"
                         let result_history = tool_result_history(call_id, text)
@@ -1418,7 +1544,8 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
     let patch_enabled = init.result.patchEnabled ?? false
-    run_turn(session_id, model_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    let mcp_tools = mcp_tools_from(init.result.mcpTools)
+    run_turn(session_id, model_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, mcp_tools, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -1434,6 +1561,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
     let patch_enabled = init.result.patchEnabled ?? false
+    let mcp_tools = mcp_tools_from(init.result.mcpTools)
     let running = true
     while running {
         let claim = inbox_claim("idle", 5000, next_id, mut pending)?
@@ -1448,6 +1576,12 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                 policy_preset = policy.preset ?? policy_preset
                 policy_digest = policy.policyDigest.clone()
                 saved_rules = local_rules_from(policy.savedRules)
+                let mcp_id = next_id
+                next_id = next_id + 1
+                match mcp_list(mcp_id, mut pending) {
+                    .Some(list) => { mcp_tools = list }
+                    .None => {}
+                }
                 let source_kind = match input.sourceKind {
                     .Some(kind) => {
                         if kind == "job-notice" {
@@ -1460,7 +1594,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                     }
                     .None => input.delivery.clone()
                 }
-                let _ = run_turn(session_id, model_esc, workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                let _ = run_turn(session_id, model_esc, workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, mcp_tools, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

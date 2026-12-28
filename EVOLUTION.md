@@ -40,5 +40,5 @@
 - `[EV-001]` `host/src/session/event-store.ts`, `host/test/p1-wiring.test.ts` | typecheck + 117 host + 21 protocol + 7 invariants PASS | `6798f7c`
 
 ## Blocked & Proposals
-- `RFC-001`: Split `host/src/ehabi/server.ts` (1.8k LOC), `kernel/runtime.blood` (1.3k LOC), and `host/src/session/event-store.ts` (1.2k LOC) into cohesive modules once feature churn settles.
-- `RFC-002`: Expose MCP/Extension/`patch` tools through `kernel/runtime.blood` `tools_json` and dynamic tool registry.
+- `RFC-001`: Split `host/src/ehabi/server.ts` (~2.0k LOC), `kernel/runtime.blood` (~1.6k LOC), and `host/src/session/event-store.ts` (1.2k LOC) into cohesive modules once feature churn settles.
+- ~~`RFC-002`~~ (Done): `question`, capability-gated `patch`, and dynamic `MCP` (`mcp.list`/`mcp.call` + default `ask` approval gate) are wired into `kernel/runtime.blood` and verified end-to-end.

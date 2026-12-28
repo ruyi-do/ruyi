@@ -38,6 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap
+          bwrap --ro-bind / / --dev-bind /dev /dev --unshare-net /bin/true 2>&1 || true
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

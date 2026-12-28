@@ -177,3 +177,129 @@ test('StdioMcpConnection drains large stderr without deadlocking and handles abr
     await manager.closeAll();
   }
 });
+
+test('EHABI mcp.list and mcp.call enforce NetFetch token, plan block, dry-run, real, and replay', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const { EhabiServer } = await import('../src/ehabi/server.ts');
+  const { FixtureStore } = await import('../src/ehabi/fixtures.ts');
+  const srv = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += String(c); });
+    req.on('end', () => {
+      const msg = JSON.parse(body) as { id: number; method: string; params?: { arguments?: { x?: number } } };
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (msg.method === 'initialize') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
+      } else if (msg.method === 'tools/list') {
+        res.end(JSON.stringify({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            tools: [{
+              name: 'double',
+              description: 'Double a number',
+              inputSchema: { type: 'object', properties: { x: { type: 'integer' } }, required: ['x'] },
+            }],
+          },
+        }));
+      } else if (msg.method === 'tools/call') {
+        const val = (msg.params?.arguments?.x ?? 0) * 2;
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { value: val } }));
+      }
+    });
+  });
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address() as { port: number };
+  const mcp = new McpClientManager();
+  const fixtures = new FixtureStore();
+  const tokenFor = (sessionId: string, name: string, preset = 'build') => {
+    const now = Date.now();
+    return {
+      capId: `cap_${randomUUID()}`,
+      sessionId,
+      turn: 1,
+      step: 1,
+      callId: 'call_mcp',
+      effectKind: 'NetFetch',
+      ops: ['mcp'],
+      resources: [name],
+      write: true,
+      preset,
+      policyDigest: 'digest-m',
+      issuedAt: now,
+      expiresAt: now + 60_000,
+    };
+  };
+  try {
+    await mcp.connectServer({
+      name: 'calc',
+      trusted: true,
+      transport: { type: 'http', url: `http://127.0.0.1:${addr.port}/mcp` },
+    });
+    const server = new EhabiServer({ policyDigestFor: () => 'digest-m', mcp, fixtures });
+    const init = (await server.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ehabi.initialize',
+      params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId: 'ses_m1', capabilities: ['ndjson'] },
+    })) as any;
+    assert.equal(init.result.mcpTools.length, 1);
+    assert.equal(init.result.mcpTools[0].name, 'calc_double');
+
+    const listed = (await server.handle({ jsonrpc: '2.0', id: 2, method: 'mcp.list', params: {} })) as any;
+    assert.equal(listed.result.tools[0].name, 'calc_double');
+
+    const planBlocked = (await server.handle({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'mcp.call',
+      params: { name: 'calc_double', arguments: { x: 21 }, token: tokenFor('ses_m1', 'calc_double', 'plan') },
+    })) as any;
+    assert.equal(planBlocked.result.ok, false);
+    assert.equal(planBlocked.result.error.code, 'CAPABILITY_DENIED');
+
+    const real = (await server.handle({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'mcp.call',
+      params: { name: 'calc_double', arguments: { x: 21 }, token: tokenFor('ses_m1', 'calc_double') },
+    })) as any;
+    assert.equal(real.result.ok, true);
+    assert.equal(real.result.content, JSON.stringify({ value: 42 }));
+
+    const dryServer = new EhabiServer({ policyDigestFor: () => 'digest-m', mcp, mode: 'dry-run' });
+    await dryServer.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ehabi.initialize',
+      params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId: 'ses_m1', capabilities: ['ndjson'] },
+    });
+    const dry = (await dryServer.handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'mcp.call',
+      params: { name: 'calc_double', arguments: { x: 21 }, token: tokenFor('ses_m1', 'calc_double') },
+    })) as any;
+    assert.equal(dry.result.ok, true);
+    assert.equal(dry.result.simulated, true);
+
+    const replayServer = new EhabiServer({ policyDigestFor: () => 'digest-m', mode: 'replay', fixtures });
+    await replayServer.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ehabi.initialize',
+      params: { protocolVersion: '1', kernelVersion: '0.0.25', sessionId: 'ses_m1', capabilities: ['ndjson'] },
+    });
+    const replayed = (await replayServer.handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'mcp.call',
+      params: { name: 'calc_double', arguments: { x: 21 }, token: tokenFor('ses_m1', 'calc_double') },
+    })) as any;
+    assert.equal(replayed.result.ok, true);
+    assert.equal(replayed.result.content, JSON.stringify({ value: 42 }));
+  } finally {
+    await mcp.closeAll();
+    srv.close();
+  }
+});

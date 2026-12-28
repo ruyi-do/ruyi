@@ -28,6 +28,14 @@ pub struct InitializeResult {
     pub preset: Option<str>
     pub contextWindow: Option<u64>
     pub patchEnabled: Option<bool>
+    pub mcpTools: Option<Vec<McpToolJson>>
+}
+
+@derive(std.Json)
+pub struct McpToolJson {
+    pub name: str
+    pub description: str
+    pub parametersJson: str
 }
 
 @derive(std.Json)
@@ -257,6 +265,34 @@ struct PatchResponse {
     jsonrpc: str
     id: u64
     result: PatchResultJson
+}
+
+@derive(std.Json)
+struct McpListResultJson {
+    tools: Vec<McpToolJson>
+}
+
+@derive(std.Json)
+struct McpListResponse {
+    jsonrpc: str
+    id: u64
+    result: McpListResultJson
+}
+
+@derive(std.Json)
+pub struct McpCallResultJson {
+    pub ok: bool
+    pub content: Option<str>
+    pub isError: Option<bool>
+    pub simulated: Option<bool>
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct McpCallResponse {
+    jsonrpc: str
+    id: u64
+    result: McpCallResultJson
 }
 
 @derive(std.Json)
@@ -584,6 +620,29 @@ pub fn fs_patch(patch_text: str, token_json: str, id: u64, mut pending: std.byte
     let params = "{\"patch\":\"${escaped_patch}\",\"token\":${token_json}}"
     let line = rpc_request("fs.patch", params, id, mut pending)?
     let response: PatchResponse = decode_line<PatchResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn mcp_list(id: u64, mut pending: std.bytes.Bytes) -> Option<Vec<McpToolJson>> needs { std.sys.Stdio } {
+    let line = rpc_request("mcp.list", "{}", id, mut pending)?
+    let response: McpListResponse = decode_line<McpListResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result.tools)
+    }
+}
+
+pub fn mcp_call(name: str, arguments_raw: str, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<McpCallResultJson> needs { std.sys.Stdio } {
+    let escaped_name = json_escape(name)
+    let args_json = if arguments_raw.len() > 0 { arguments_raw } else { "{}" }
+    let params = "{\"name\":\"${escaped_name}\",\"arguments\":${args_json},\"token\":${token_json}}"
+    let line = rpc_request("mcp.call", params, id, mut pending)?
+    let response: McpCallResponse = decode_line<McpCallResponse>(line)?
     if response.id != id {
         .None
     } else {

@@ -70,6 +70,14 @@ export interface EhabiInitializeResult {
   contextWindow?: number;
   /** True when the host/adapter capability enables the workspace `patch` tool. */
   patchEnabled?: boolean;
+  /** Mapped MCP tools (`<server>_<tool>`) available for this session. */
+  mcpTools?: EhabiMcpToolSchema[];
+}
+
+export interface EhabiMcpToolSchema {
+  name: string;
+  description: string;
+  parametersJson: string;
 }
 
 export interface EhabiCompactSummaryResult {

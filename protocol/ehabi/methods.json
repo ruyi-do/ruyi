@@ -20,7 +20,7 @@
   "methods": {
     "ehabi.initialize": {
       "params": { "protocolVersion": "string", "kernelVersion": "string", "sessionId": "SessionId", "capabilities": "string[]" },
-      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?" }
+      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?" }
     },
     "log.append": {
       "params": { "sessionId": "SessionId", "events": "EventInput[]" },
@@ -82,6 +82,14 @@
     "compact.summarize": {
       "params": { "texts": "string[]" },
       "result": { "summary": "string", "strategy": "model|mechanical" }
+    },
+    "mcp.list": {
+      "params": {},
+      "result": { "tools": "EhabiMcpToolSchema[]" }
+    },
+    "mcp.call": {
+      "params": { "name": "string", "arguments": "unknown", "token": "CapabilityToken" },
+      "result": { "ok": "boolean", "content": "string?", "isError": "boolean?", "simulated": "boolean?", "error": "EhabiOpError?" }
     }
   }
 }

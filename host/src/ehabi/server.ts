@@ -48,6 +48,7 @@ import { JobManager } from '../jobs/job-manager.ts';
 import { BlobStore } from '../blob/blob-store.ts';
 import { maybeSpillOutput } from '../context/spill.ts';
 import { applyWorkspacePatch, parseUnifiedPatch } from '../extensions/patch.ts';
+import type { McpClientManager } from '../mcp/client.ts';
 import type { EffectMode, LlmStreamFixture } from './fixtures.ts';
 
 export const HOST_VERSION = '0.1.0';
@@ -96,6 +97,8 @@ export interface EhabiServerOptions {
   jobMaxOutputBytes?: number;
   /** Enables the EHABI `fs.patch` tool when adapter capability allows patch (default false). */
   patchEnabled?: boolean;
+  /** Optional MCP client manager exposing `<server>_<tool>` tools over `mcp.list` / `mcp.call`. */
+  mcp?: McpClientManager;
 }
 
 export type ApprovalRespondResult =
@@ -237,6 +240,7 @@ export class EhabiServer {
   private readonly spillMaxLines?: number;
   private readonly spillMaxBytes?: number;
   private readonly patchEnabled: boolean;
+  private readonly mcp?: McpClientManager;
   private readonly jobs?: JobManager;
   private readonly contextWindowTokens: number;
   private readonly compactionThresholdRatio: number;
@@ -291,6 +295,7 @@ export class EhabiServer {
     this.spillMaxLines = options.spillMaxLines;
     this.spillMaxBytes = options.spillMaxBytes;
     this.patchEnabled = options.patchEnabled === true;
+    this.mcp = options.mcp;
     this.blobStore =
       options.jobs?.blobs ??
       options.blobStore ??
@@ -537,6 +542,15 @@ export class EhabiServer {
 
     if (request.method === 'fs.patch') {
       const result = await this.handleFsPatch(request.params);
+      return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
+    }
+
+    if (request.method === 'mcp.list') {
+      return reply({ jsonrpc: '2.0', id, result: { tools: this.listMcpTools() } as unknown as JsonValue });
+    }
+
+    if (request.method === 'mcp.call') {
+      const result = await this.handleMcpCall(request.params);
       return reply({ jsonrpc: '2.0', id, result: result as unknown as JsonValue });
     }
 
@@ -1501,6 +1515,81 @@ export class EhabiServer {
     return result;
   }
 
+  private listMcpTools(): Array<{ name: string; description: string; parametersJson: string }> {
+    if (this.mcp === undefined) return [];
+    return this.mcp.toToolSchemas().map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parametersJson: JSON.stringify(tool.parameters ?? { type: 'object', properties: {} }),
+    }));
+  }
+
+  private async handleMcpCall(params: unknown): Promise<unknown> {
+    const key = effectFixtureKey('mcp.call', params);
+    if (this.mode === 'replay') {
+      const recorded = this.fixtures.getEffect(key);
+      return (
+        recorded ?? {
+          ok: false,
+          error: { code: 'REPLAY_MISMATCH', message: 'no recorded mcp.call outcome for this request' },
+        }
+      );
+    }
+    if (!isRecord(params) || typeof params['name'] !== 'string' || params['name'].length === 0) {
+      const result = { ok: false, error: { code: 'INVALID_ARGS', message: 'mcp.call requires a non-empty tool name' } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const name = params['name'];
+    const args = ('arguments' in params ? params['arguments'] : {}) as JsonValue;
+    const sessionId = this.state.sessionId ?? '';
+    const tokenCheck = this.tools.capabilityVerifier.verifyAndConsume(
+      {
+        sessionId,
+        effectKind: 'NetFetch',
+        op: 'mcp',
+        resource: name,
+        write: true,
+        policyDigest: this.currentPolicyDigest(),
+      },
+      params['token'],
+    );
+    if (!tokenCheck.ok) {
+      const result = { ok: false, error: { code: tokenCheck.code, message: tokenCheck.message } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    if (this.mode === 'dry-run') {
+      const result = { ok: true, simulated: true, content: `simulated mcp call ${name}` };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    if (this.mcp === undefined) {
+      const result = { ok: false, error: { code: 'MCP_UNAVAILABLE', message: 'MCP client is not configured' } };
+      this.fixtures.recordEffect(key, result);
+      return result;
+    }
+    const outcome = await this.mcp.callTool(name, args);
+    const result = outcome.ok
+      ? {
+          ok: true,
+          content: typeof outcome.content === 'string' ? outcome.content : JSON.stringify(outcome.content ?? ''),
+          isError: outcome.isError === true,
+        }
+      : {
+          ok: false,
+          error: {
+            code: outcome.error?.code ?? 'MCP_ERROR',
+            message: outcome.error?.message ?? 'MCP tool call failed',
+          },
+          ...(outcome.content !== undefined
+            ? { content: typeof outcome.content === 'string' ? outcome.content : JSON.stringify(outcome.content) }
+            : {}),
+        };
+    this.fixtures.recordEffect(key, result);
+    return result;
+  }
+
   private async handleFsPatch(params: unknown): Promise<unknown> {
     const key = effectFixtureKey('fs.patch', params);
     if (this.mode === 'replay') {
@@ -1959,6 +2048,7 @@ export class EhabiServer {
       preset: folded.preset,
       contextWindow: this.contextWindowTokens,
       ...(this.patchEnabled ? { patchEnabled: true } : {}),
+      ...(this.mcp !== undefined && this.mcp.toToolSchemas().length > 0 ? { mcpTools: this.listMcpTools() } : {}),
     };
     return {
       jsonrpc: '2.0',
