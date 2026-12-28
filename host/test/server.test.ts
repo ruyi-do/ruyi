@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EHABI_PROTOCOL_VERSION, JSON_RPC_ERRORS } from '../../protocol/src/ehabi.ts';
 import type { EhabiInitializeParams, JsonRpcFailure, JsonRpcSuccess } from '../../protocol/src/ehabi.ts';
+import type { SessionId } from '../../protocol/src/core.ts';
+import { EventStore } from '../src/session/event-store.ts';
 import { EhabiServer, genesisPolicyDigest } from '../src/ehabi/server.ts';
 
 function initParams(overrides: Partial<EhabiInitializeParams> = {}): EhabiInitializeParams {
@@ -104,4 +106,100 @@ test('initialize as a notification returns no response', async () => {
   });
   assert.equal(reply, null);
   assert.equal(server.state.initialized, true);
+});
+
+test('initialize opens the session and log.append persists contiguous events', async () => {
+  const store = new EventStore();
+  const server = new EhabiServer({
+    workspaceRoots: ['/work'],
+    newGrantId: () => 'grant_log',
+    eventStore: store,
+  });
+  const init = (await server.handle(initRequest(1, initParams()))) as JsonRpcSuccess;
+  assert.equal(init.result !== null && typeof init.result === 'object' && (init.result as { ok?: boolean }).ok, true);
+  const sessionId = 'ses_test' as SessionId;
+  assert.equal(store.hasSession(sessionId), true);
+
+  const first = (await server.handle({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'log.append',
+    params: { events: [{ type: 'turn/start', data: { turn: 1 }, time: 10 }], barrier: true },
+  })) as JsonRpcSuccess;
+  assert.deepEqual(first.result, { seqs: [0] });
+
+  const second = (await server.handle({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'log.append',
+    params: {
+      events: [
+        {
+          type: 'user/message',
+          data: { content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } },
+          surfaceOp: 'append',
+        },
+        { type: 'turn/end', data: { turn: 1, reason: 'completed' } },
+      ],
+    },
+  })) as JsonRpcSuccess;
+  assert.deepEqual(second.result, { seqs: [1, 2] });
+  const events = store.readAll(sessionId);
+  assert.deepEqual(events.map((event) => event.type), ['turn/start', 'user/message', 'turn/end']);
+  assert.equal(events[0]?.seq, 0);
+  assert.equal(events[2]?.seq, 2);
+  store.close();
+});
+
+test('log.append rejects invalid events without advancing seq', async () => {
+  const store = new EventStore();
+  const server = new EhabiServer({ workspaceRoots: ['/work'], eventStore: store });
+  await server.handle(initRequest(1, initParams()));
+
+  const bad = (await server.handle({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'log.append',
+    params: {
+      events: [
+        { type: 'turn/start', data: { turn: 1 } },
+        { type: 'user/message', data: { content: [], source: { kind: 'user' } } },
+      ],
+    },
+  })) as JsonRpcFailure;
+  assert.equal(bad.error.code, JSON_RPC_ERRORS.invalidParams);
+  assert.equal((bad.error.data as { code?: string } | undefined)?.code, 'INVALID_EVENT');
+  const sessionId = 'ses_test' as SessionId;
+  assert.equal(store.readAll(sessionId).length, 0);
+  assert.equal(store.nextSeq(sessionId), 0);
+
+  const malformed = (await server.handle({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'log.append',
+    params: { events: [{ nope: true }] },
+  })) as JsonRpcFailure;
+  assert.equal(malformed.error.code, JSON_RPC_ERRORS.invalidParams);
+
+  const good = (await server.handle({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'log.append',
+    params: { events: [{ type: 'turn/start', data: { turn: 1 } }] },
+  })) as JsonRpcSuccess;
+  assert.deepEqual(good.result, { seqs: [0] });
+  store.close();
+});
+
+test('log.append reports a missing event store', async () => {
+  const server = new EhabiServer();
+  await server.handle(initRequest(1, initParams()));
+  const response = (await server.handle({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'log.append',
+    params: { events: [] },
+  })) as JsonRpcFailure;
+  assert.equal(response.error.code, JSON_RPC_ERRORS.internalError);
+  assert.equal((response.error.data as { code?: string } | undefined)?.code, 'EVENT_STORE_UNAVAILABLE');
 });

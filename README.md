@@ -18,8 +18,8 @@ DeepSeek-native, effect-driven coding agent runtime. The working specification i
 
 - Specification v3 is committed.
 - P0 feasibility probes are in `probe/` and their evidence lands in `docs/gates/G1.md`. macOS arm64 probes pass with Blood 0.0.25 (8/8); Linux probes are pending a Linux runner. Gate decision: `docs/adr/0001-p0-gate-partial.md`.
-- M0 contract freeze is in progress: `protocol/` holds the first shared data types, event catalog, `canonicalJson` and fixtures; `host/` holds the EHABI framing/initialize handshake skeleton and SQLite append-only event store (`pnpm test`: 12 protocol tests, 19 host tests).
-- M1 has started on macOS arm64: `kernel/policy.blood` implements the permission precedence engine and passes the shared golden vectors (`pnpm kernel:test` with `BLOOD_BIN`, 3 Blood tests). AgentLoop, projection, effect contracts, and the EHABI client are next.
+- M0 contract freeze is in progress: `protocol/` holds the first shared data types, event catalog, `canonicalJson`, fixtures and shared effect/permission vectors; `host/` holds the EHABI framing, `ehabi.initialize` handshake, `log.append` wired to the SQLite append-only event store (`pnpm test`: 12 protocol tests, 22 host tests).
+- M1 has started on macOS arm64: `kernel/policy.blood` (permission precedence), `kernel/loop.blood` (AgentLoop T1–T21 transitions, soft 24 / hard 64 step budgets, exhaustive invariant exploration), and `kernel/effects.blood` (closed effect vocabulary, capability tokens, recovery disposition) pass 20 Blood tests (`pnpm kernel:test` with `BLOOD_BIN`), including shared golden vectors. Projection/requestHash, the EHABI client, and three-mode handlers are next.
 - Adapter, tools, sandbox, snapshots, jobs, MCP, and clients are not implemented yet.
 
 ## Commands

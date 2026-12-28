@@ -1,0 +1,158 @@
+namespace ruyi_kernel
+
+// Closed Effect vocabulary and capability-token rules (§3.1, §3.2).
+
+@derive(Copy, Eq, Show)
+pub enum EffectClass { Capability, Meta }
+
+@derive(Copy, Eq, Show)
+pub enum EffectKind {
+    LLMCall,
+    FsRead,
+    FsWrite,
+    ShellExec,
+    NetFetch,
+    LspQuery,
+    Snapshot,
+    AskPermission,
+    AskUser,
+    Blob,
+    ClockNow,
+    Random,
+}
+
+pub fn effect_class(kind: EffectKind) -> EffectClass {
+    match kind {
+        EffectKind.LLMCall => EffectClass.Capability
+        EffectKind.FsRead => EffectClass.Capability
+        EffectKind.FsWrite => EffectClass.Capability
+        EffectKind.ShellExec => EffectClass.Capability
+        EffectKind.NetFetch => EffectClass.Capability
+        EffectKind.LspQuery => EffectClass.Capability
+        EffectKind.Snapshot => EffectClass.Capability
+        EffectKind.AskPermission => EffectClass.Meta
+        EffectKind.AskUser => EffectClass.Meta
+        EffectKind.Blob => EffectClass.Meta
+        EffectKind.ClockNow => EffectClass.Meta
+        EffectKind.Random => EffectClass.Meta
+    }
+}
+
+pub fn effect_kind_name(kind: EffectKind) -> str {
+    match kind {
+        EffectKind.LLMCall => "LLMCall"
+        EffectKind.FsRead => "FsRead"
+        EffectKind.FsWrite => "FsWrite"
+        EffectKind.ShellExec => "ShellExec"
+        EffectKind.NetFetch => "NetFetch"
+        EffectKind.LspQuery => "LspQuery"
+        EffectKind.Snapshot => "Snapshot"
+        EffectKind.AskPermission => "AskPermission"
+        EffectKind.AskUser => "AskUser"
+        EffectKind.Blob => "Blob"
+        EffectKind.ClockNow => "ClockNow"
+        EffectKind.Random => "Random"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum ApprovalOutcome { AllowedOnce, Rejected, Cancelled, Unavailable }
+
+/// `allowed-once` is the only outcome that may release a capability token.
+pub fn may_issue_token(outcome: ApprovalOutcome) -> bool {
+    outcome is .AllowedOnce
+}
+
+@derive(Copy, Eq, Show)
+pub enum TokenRejection { Used, Expired, KindMismatch, WriteEscalation }
+
+@derive(Copy, Eq, Show)
+pub struct CapabilityToken {
+    pub cap_id: u64,
+    pub session_id: u64,
+    pub turn: u64,
+    pub step: u64,
+    pub kind: EffectKind,
+    pub write: bool,
+    pub issued_at_ms: u64,
+    pub expires_at_ms: u64,
+    pub used: bool,
+}
+
+/// Meta effects never receive a capability token; capability effects receive
+/// exactly one token bound to session, turn, step, kind and read/write scope.
+pub fn issue_token(
+    session_id: u64,
+    turn: u64,
+    step: u64,
+    kind: EffectKind,
+    write: bool,
+    issued_at_ms: u64,
+    ttl_ms: u64,
+) -> Option<CapabilityToken> {
+    if effect_class(kind) is .Meta {
+        .None
+    } else {
+        .Some(CapabilityToken {
+            cap_id: session_id * 1000003 + turn * 1009 + step,
+            session_id: session_id,
+            turn: turn,
+            step: step,
+            kind: kind,
+            write: write,
+            issued_at_ms: issued_at_ms,
+            expires_at_ms: issued_at_ms + ttl_ms,
+            used: false,
+        })
+    }
+}
+
+pub fn check_token(token: CapabilityToken, kind: EffectKind, write: bool, now_ms: u64) -> Option<TokenRejection> {
+    if token.used {
+        .Some(TokenRejection.Used)
+    } else if now_ms >= token.expires_at_ms {
+        .Some(TokenRejection.Expired)
+    } else if token.kind != kind {
+        .Some(TokenRejection.KindMismatch)
+    } else if write && !token.write {
+        .Some(TokenRejection.WriteEscalation)
+    } else {
+        .None
+    }
+}
+
+/// Validate and spend a token. A spent token is rejected with `Used` on reuse.
+pub fn consume_token(mut token: CapabilityToken, kind: EffectKind, write: bool, now_ms: u64) -> Option<TokenRejection> {
+    match check_token(token, kind, write, now_ms) {
+        .None => {
+            token.used = true
+            .None
+        }
+        .Some(reason) => .Some(reason),
+    }
+}
+
+/// Provider error codes are mapped to bounded-retry decisions by the kernel
+/// (§4.6); `retryable` limits retries to transient classes.
+@derive(Copy, Eq, Show)
+pub enum RecoveryDisposition {
+    Retry,
+    Repair,
+    Continue,
+    Compact,
+    Abort,
+}
+
+pub fn recovery_disposition(code: str) -> RecoveryDisposition {
+    if code == "TRANSPORT" || code == "RATE_LIMITED" || code == "TIMEOUT" || code == "EMPTY_RESPONSE" {
+        RecoveryDisposition.Retry
+    } else if code == "REASONING_REPLAY_REJECTED" {
+        RecoveryDisposition.Repair
+    } else if code == "TRUNCATED" {
+        RecoveryDisposition.Continue
+    } else if code == "CONTEXT_WINDOW_EXCEEDED" {
+        RecoveryDisposition.Compact
+    } else {
+        RecoveryDisposition.Abort
+    }
+}

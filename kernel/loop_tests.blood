@@ -1,0 +1,388 @@
+namespace ruyi_kernel
+
+fn claim_state() -> LoopState fails { IllegalTransition } {
+    let r = step(initial_state(), Signal.InboxReady)?
+    r.state
+}
+
+fn started_state() -> LoopState fails { IllegalTransition } {
+    let claimed = claim_state()?
+    let promoted = step(claimed, Signal.PromotePrompt { steer_batch: false, compact_control: false })?
+    promoted.state
+}
+
+fn think_state() -> LoopState fails { IllegalTransition } {
+    let assemble = started_state()?
+    let think = step(assemble, Signal.Assembled)?
+    think.state
+}
+
+fn is_rejected(state: LoopState, signal: Signal) -> bool {
+    try {
+        let _ = step(state, signal)?
+        false
+    } catch {
+        ruyi_kernel.IllegalTransition { .. } => true
+    }
+}
+
+fn try_step(state: LoopState, signal: Signal) -> Option<LoopState> {
+    try {
+        .Some(step(state, signal)?.state)
+    } catch {
+        ruyi_kernel.IllegalTransition { .. } => .None
+    }
+}
+
+fn all_signals() -> Vec<Signal> {
+    let signals = Vec.new<Signal>()
+    signals.push(Signal.InboxReady)
+    signals.push(Signal.ClaimEmpty)
+    signals.push(Signal.PromotePrompt { steer_batch: false, compact_control: false })
+    signals.push(Signal.PromotePrompt { steer_batch: true, compact_control: false })
+    signals.push(Signal.PromotePrompt { steer_batch: false, compact_control: true })
+    signals.push(Signal.PromotePrompt { steer_batch: true, compact_control: true })
+    signals.push(Signal.ControlOnly { compact_control: false })
+    signals.push(Signal.ControlOnly { compact_control: true })
+    signals.push(Signal.PressureHigh)
+    signals.push(Signal.Assembled)
+    signals.push(Signal.ThinkToolCalls)
+    signals.push(Signal.ThinkTextOnly)
+    signals.push(Signal.ThinkFailed)
+    signals.push(Signal.ThinkTruncated)
+    signals.push(Signal.BatchSettled)
+    signals.push(Signal.ClientCancel)
+    signals.push(Signal.ToolResultsOweRequest)
+    signals.push(Signal.BoundaryInputReady)
+    signals.push(Signal.SettleFinish { reason: EndReason.Completed })
+    signals.push(Signal.SettleFinish { reason: EndReason.Budget })
+    signals.push(Signal.SettleFinish { reason: EndReason.Error })
+    signals.push(Signal.SettleFinish { reason: EndReason.Cancelled })
+    signals.push(Signal.SettleFinish { reason: EndReason.Empty })
+    signals.push(Signal.RecoverRetry)
+    signals.push(Signal.RecoverRepair)
+    signals.push(Signal.RecoverContinue)
+    signals.push(Signal.RecoverContextExceeded)
+    signals.push(Signal.RecoverAbort)
+    signals.push(Signal.CompactDone { owed: true })
+    signals.push(Signal.CompactDone { owed: false })
+    signals.push(Signal.Finalize)
+    signals
+}
+
+fn phase_code(phase: Phase) -> u64 {
+    match phase {
+        Phase.Idle => 0
+        Phase.Claim => 1
+        Phase.Assemble => 2
+        Phase.Think => 3
+        Phase.Act => 4
+        Phase.Settle => 5
+        Phase.Compact => 6
+        Phase.Recover => 7
+        Phase.Finish => 8
+    }
+}
+
+fn end_reason_code(reason: Option<EndReason>) -> u64 {
+    match reason {
+        .None => 0
+        .Some(EndReason.Completed) => 1
+        .Some(EndReason.Cancelled) => 2
+        .Some(EndReason.Budget) => 3
+        .Some(EndReason.Error) => 4
+        .Some(EndReason.Interrupted) => 5
+        .Some(EndReason.Empty) => 6
+    }
+}
+
+fn state_key(state: LoopState) -> u64 {
+    let key = phase_code(state.phase)
+    if state.turn_open { key = key + 16 }
+    if state.step_open { key = key + 32 }
+    key = key + end_reason_code(state.end_reason) * 64
+    key = key + state.steps_in_turn * 512
+    key = key + state.soft_allowance * 65536
+    key = key + state.step * 2097152
+    if state.next_start_series { key = key + 268435456 }
+    key = key + state.turn * 536870912
+    key
+}
+
+fn invariant_violations(state: LoopState) -> u64 {
+    let v: u64 = 0
+    if (!state.turn_open) && state.phase != Phase.Idle {
+        v = v + 1
+    }
+    if state.phase is .Idle {
+        if state.turn_open || state.step_open || state.steps_in_turn > 0 || state.soft_allowance > 0 {
+            v = v + 1
+        }
+    }
+    if (state.phase is .Assemble || state.phase is .Think || state.phase is .Act || state.phase is .Recover) && !(state.turn_open && state.step_open) {
+        v = v + 1
+    }
+    if (state.phase is .Claim || state.phase is .Settle) && !(state.turn_open && !state.step_open) {
+        v = v + 1
+    }
+    if state.phase is .Compact && state.step_open && !state.turn_open {
+        v = v + 1
+    }
+    if state.phase is .Finish {
+        if state.end_reason is .None {
+            v = v + 1
+        }
+    } else if state.end_reason is .Some(_) {
+        v = v + 1
+    }
+    if state.steps_in_turn > HARD_STEP_LIMIT {
+        v = v + 1
+    }
+    if state.soft_allowance > SOFT_STEP_LIMIT {
+        v = v + 1
+    }
+    v
+}
+
+test "full step lifecycle reaches Idle and resets turn state" {
+    let r1 = step(initial_state(), Signal.InboxReady)?
+    assert r1.state.phase is .Claim
+    assert r1.state.turn == 1
+    assert r1.state.turn_open
+    assert !r1.state.step_open
+    assert r1.actions.contains(LoopAction.AppendTurnStart)
+
+    let r2 = step(r1.state, Signal.PromotePrompt { steer_batch: false, compact_control: false })?
+    assert r2.state.phase is .Assemble
+    assert r2.state.step == 1
+    assert r2.state.steps_in_turn == 1
+    assert r2.state.soft_allowance == 23
+    assert r2.state.turn_open && r2.state.step_open
+    assert r2.actions.contains(LoopAction.OpenStep)
+    assert r2.actions.contains(LoopAction.PromotePrompt { steer_batch: false })
+
+    let r3 = step(r2.state, Signal.Assembled)?
+    assert r3.state.phase is .Think
+    assert r3.actions.contains(LoopAction.WriteRequestHeader { starts_series: false })
+    assert r3.actions.contains(LoopAction.EmitRequest)
+
+    let r4 = step(r3.state, Signal.ThinkToolCalls)?
+    assert r4.state.phase is .Act
+    assert r4.state.step_open
+    assert r4.actions.contains(LoopAction.CommitAssistantMessage)
+
+    let r5 = step(r4.state, Signal.BatchSettled)?
+    assert r5.state.phase is .Settle
+    assert !r5.state.step_open
+    assert r5.actions.contains(LoopAction.CommitToolBatch)
+    assert r5.actions.contains(LoopAction.CloseStep)
+
+    let r6 = step(r5.state, Signal.ToolResultsOweRequest)?
+    assert r6.state.phase is .Assemble
+    assert r6.state.step == 2
+    assert r6.state.steps_in_turn == 2
+    assert r6.state.soft_allowance == 22
+    assert r6.actions.contains(LoopAction.OpenStep)
+
+    let r7 = step(r6.state, Signal.Assembled)?
+    let r8 = step(r7.state, Signal.ThinkTextOnly)?
+    assert r8.state.phase is .Settle
+    assert !r8.state.step_open
+    assert r8.actions.contains(LoopAction.CommitAssistantMessage)
+    assert r8.actions.contains(LoopAction.CloseStep)
+
+    let r9 = step(r8.state, Signal.SettleFinish { reason: EndReason.Completed })?
+    assert r9.state.phase is .Finish
+    assert r9.state.end_reason is .Some(EndReason.Completed)
+    assert r9.actions.contains(LoopAction.Finish(EndReason.Completed))
+
+    let r10 = step(r9.state, Signal.Finalize)?
+    assert r10.state == initial_state()
+    assert r10.actions.contains(LoopAction.AppendTurnEnd(EndReason.Completed))
+    assert !r10.actions.contains(LoopAction.CloseStep)
+}
+
+test "empty claim closes the turn with reason empty" {
+    let claimed = claim_state()?
+    let r = step(claimed, Signal.ClaimEmpty)?
+    assert r.state.phase is .Finish
+    assert r.state.end_reason is .Some(EndReason.Empty)
+    assert r.actions.contains(LoopAction.Finish(EndReason.Empty))
+}
+
+test "repair marks the next request as a new series exactly once" {
+    let think = think_state()?
+    let failed = step(think, Signal.ThinkFailed)?
+    assert failed.state.phase is .Recover
+    assert failed.actions.contains(LoopAction.CommitAssistantAttempt)
+    let repaired = step(failed.state, Signal.RecoverRepair)?
+    assert repaired.state.phase is .Assemble
+    assert repaired.state.next_start_series
+    assert repaired.actions.contains(LoopAction.MarkStartsSeries)
+    let assembled = step(repaired.state, Signal.Assembled)?
+    assert assembled.actions.contains(LoopAction.WriteRequestHeader { starts_series: true })
+    assert !assembled.state.next_start_series
+}
+
+test "truncation closes the step and opens a continuation step" {
+    let think = think_state()?
+    let truncated = step(think, Signal.ThinkTruncated)?
+    assert truncated.state.phase is .Recover
+    assert truncated.actions.contains(LoopAction.CommitAssistantMessageTruncated)
+    let cont = step(truncated.state, Signal.RecoverContinue)?
+    assert cont.state.phase is .Assemble
+    assert cont.state.step == 2
+    assert cont.state.steps_in_turn == 2
+    assert cont.state.soft_allowance == 22
+    assert cont.state.step_open
+    assert cont.actions.contains(LoopAction.CloseStep)
+    assert cont.actions.contains(LoopAction.AppendContinuationNotice)
+    assert cont.actions.contains(LoopAction.OpenStep)
+}
+
+test "context overflow compacts then continues in a new series" {
+    let failed = step(think_state()?, Signal.ThinkFailed)?
+    let compacting = step(failed.state, Signal.RecoverContextExceeded)?
+    assert compacting.state.phase is .Compact
+    assert compacting.state.step_open
+    let done = step(compacting.state, Signal.CompactDone { owed: true })?
+    assert done.state.phase is .Assemble
+    assert done.state.step == 1
+    assert done.state.next_start_series
+    let assembled = step(done.state, Signal.Assembled)?
+    assert assembled.actions.contains(LoopAction.WriteRequestHeader { starts_series: true })
+}
+
+test "control-only compact finishes without opening a step" {
+    let claimed = claim_state()?
+    let compacting = step(claimed, Signal.ControlOnly { compact_control: true })?
+    assert compacting.state.phase is .Compact
+    assert !compacting.state.step_open
+    assert compacting.state.step == 0
+    let done = step(compacting.state, Signal.CompactDone { owed: false })?
+    assert done.state.phase is .Finish
+    assert done.state.end_reason is .Some(EndReason.Completed)
+    let finalized = step(done.state, Signal.Finalize)?
+    assert finalized.state == initial_state()
+}
+
+test "client cancel from Think interrupts output and closes the open step at finalize" {
+    let cancelled = step(think_state()?, Signal.ClientCancel)?
+    assert cancelled.state.phase is .Finish
+    assert cancelled.state.end_reason is .Some(EndReason.Cancelled)
+    assert cancelled.state.step_open
+    assert cancelled.actions.contains(LoopAction.CancelInflight)
+    assert cancelled.actions.contains(LoopAction.CommitInterruptedOutput)
+    assert cancelled.actions.contains(LoopAction.Finish(EndReason.Cancelled))
+
+    let finalized = step(cancelled.state, Signal.Finalize)?
+    assert finalized.state == initial_state()
+    assert finalized.actions.contains(LoopAction.CloseStep)
+    assert finalized.actions.contains(LoopAction.AppendTurnEnd(EndReason.Cancelled))
+}
+
+test "client cancel from Act cancels in-flight effects" {
+    let think = think_state()?
+    let act = step(think, Signal.ThinkToolCalls)?
+    let cancelled = step(act.state, Signal.ClientCancel)?
+    assert cancelled.state.phase is .Finish
+    assert cancelled.state.end_reason is .Some(EndReason.Cancelled)
+    assert cancelled.actions.contains(LoopAction.CancelInflight)
+    assert cancelled.actions.contains(LoopAction.Finish(EndReason.Cancelled))
+}
+
+test "illegal signals are rejected without changing state" {
+    let idle = initial_state()
+    assert is_rejected(idle, Signal.Assembled)
+    assert is_rejected(idle, Signal.Finalize)
+    assert is_rejected(idle, Signal.ClientCancel)
+
+    let claimed = claim_state()?
+    assert is_rejected(claimed, Signal.Assembled)
+    assert is_rejected(claimed, Signal.ThinkToolCalls)
+
+    let think = think_state()?
+    assert is_rejected(think, Signal.InboxReady)
+    assert is_rejected(think, Signal.Finalize)
+
+    let finished = step(think, Signal.ThinkTextOnly)?
+    let settle = step(finished.state, Signal.SettleFinish { reason: EndReason.Completed })?
+    assert is_rejected(settle.state, Signal.InboxReady)
+    assert is_rejected(settle.state, Signal.ClientCancel)
+}
+
+test "soft step allowance of 24 ends the turn with budget" {
+    let start = think_state()?
+    let at_limit = loop (state: LoopState = start, i: u64 = 0) {
+        if i == 23 { break state }
+        let act = step(state, Signal.ThinkToolCalls)?
+        let settle = step(act.state, Signal.BatchSettled)?
+        let next = step(settle.state, Signal.ToolResultsOweRequest)?
+        let assembled = step(next.state, Signal.Assembled)?
+        continue(assembled.state, i + 1)
+    }
+    assert at_limit.phase is .Think
+    assert at_limit.step == 24
+    assert at_limit.steps_in_turn == 24
+    assert at_limit.soft_allowance == 0
+
+    let act = step(at_limit, Signal.ThinkToolCalls)?
+    let settle = step(act.state, Signal.BatchSettled)?
+    let blocked = step(settle.state, Signal.ToolResultsOweRequest)?
+    assert blocked.state.phase is .Finish
+    assert blocked.state.end_reason is .Some(EndReason.Budget)
+    assert blocked.state.steps_in_turn == 24
+    assert blocked.actions.contains(LoopAction.Finish(EndReason.Budget))
+}
+
+test "steer resets the soft allowance but never the hard cap of 64" {
+    let start = think_state()?
+    let at_hard_cap = loop (state: LoopState = start, i: u64 = 0) {
+        if i == 63 { break state }
+        let act = step(state, Signal.ThinkToolCalls)?
+        let settle = step(act.state, Signal.BatchSettled)?
+        let claimed = step(settle.state, Signal.BoundaryInputReady)?
+        let promoted = step(claimed.state, Signal.PromotePrompt { steer_batch: true, compact_control: false })?
+        let assembled = step(promoted.state, Signal.Assembled)?
+        continue(assembled.state, i + 1)
+    }
+    assert at_hard_cap.phase is .Think
+    assert at_hard_cap.step == 64
+    assert at_hard_cap.steps_in_turn == 64
+    assert at_hard_cap.soft_allowance == 23
+
+    let act = step(at_hard_cap, Signal.ThinkToolCalls)?
+    let settle = step(act.state, Signal.BatchSettled)?
+    let claimed = step(settle.state, Signal.BoundaryInputReady)?
+    let blocked = step(claimed.state, Signal.PromotePrompt { steer_batch: true, compact_control: false })?
+    assert blocked.state.phase is .Finish
+    assert blocked.state.end_reason is .Some(EndReason.Budget)
+    assert blocked.state.steps_in_turn == 64
+    assert blocked.state.step == 64
+    assert blocked.actions.contains(LoopAction.Finish(EndReason.Budget))
+}
+
+test "exhaustive exploration of the real loop finds no invariant violations" {
+    let signals = all_signals()
+    let queue = Vec.new<LoopState>()
+    let visited = std.Set.new<u64>()
+    let start = initial_state()
+    queue.push(start)
+    let _ = visited.insert(state_key(start))
+    let head: u64 = 0
+    let violations: u64 = 0
+    while head < queue.len() {
+        let current = queue.get(head) ?? start
+        violations = violations + invariant_violations(current)
+        for signal in signals {
+            if try_step(current, signal) is .Some(next) {
+                if visited.insert(state_key(next)) {
+                    queue.push(next)
+                }
+            }
+        }
+        head = head + 1
+    }
+    assert violations == 0
+    assert queue.len() > 20
+}

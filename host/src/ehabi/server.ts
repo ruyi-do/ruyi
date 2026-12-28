@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalDigest } from '../../../protocol/src/canonical.ts';
 import type { SessionId } from '../../../protocol/src/core.ts';
+import type { EventInput } from '../../../protocol/src/events.ts';
+import { validateEventInput } from '../../../protocol/src/events.ts';
+import type { EventStore } from '../session/event-store.ts';
 import {
   EHABI_PROTOCOL_VERSION,
   JSON_RPC_ERRORS,
@@ -29,6 +32,7 @@ export interface EhabiServerOptions {
   workspaceRoots?: string[];
   newGrantId?: () => string;
   policyDigestFor?: (workspaceRoots: string[]) => string;
+  eventStore?: EventStore;
 }
 
 export function genesisPolicyDigest(workspaceRoots: string[]): string {
@@ -68,12 +72,14 @@ export class EhabiServer {
   private readonly workspaceRoots: string[];
   private readonly newGrantId: () => string;
   private readonly policyDigestFor: (workspaceRoots: string[]) => string;
+  private readonly eventStore?: EventStore;
 
   constructor(options: EhabiServerOptions = {}) {
     this.hostVersion = options.hostVersion ?? HOST_VERSION;
     this.workspaceRoots = [...(options.workspaceRoots ?? [])];
     this.newGrantId = options.newGrantId ?? (() => `grant_${randomUUID()}`);
     this.policyDigestFor = options.policyDigestFor ?? genesisPolicyDigest;
+    this.eventStore = options.eventStore;
   }
 
   handle(message: unknown): Promise<JsonRpcResponse | null> {
@@ -126,7 +132,47 @@ export class EhabiServer {
       );
     }
 
+    if (request.method === 'log.append') {
+      return reply(this.appendLog(request.params, id));
+    }
+
     return reply(failure(id, JSON_RPC_ERRORS.methodNotFound, `unknown method: ${request.method}`));
+  }
+
+  private appendLog(params: unknown, id: string | number | null): JsonRpcSuccess | JsonRpcFailure {
+    if (this.eventStore === undefined) {
+      return failure(id, JSON_RPC_ERRORS.internalError, 'event store is not configured', {
+        code: 'EVENT_STORE_UNAVAILABLE',
+      });
+    }
+    const sessionId = this.state.sessionId;
+    if (sessionId === undefined) {
+      return failure(id, JSON_RPC_ERRORS.invalidRequest, 'session is not initialized');
+    }
+    if (!isRecord(params) || !Array.isArray(params.events)) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'log.append requires params.events array');
+    }
+    if (params.barrier !== undefined && typeof params.barrier !== 'boolean') {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, 'params.barrier must be boolean');
+    }
+    try {
+      const events = params.events as EventInput[];
+      for (const event of events) {
+        if (!isRecord(event) || typeof event.type !== 'string' || !('data' in event)) {
+          throw new Error('each event requires type and data');
+        }
+        validateEventInput(event as EventInput);
+      }
+      // EventStore runs with synchronous=FULL and commits one transaction per
+      // call, so every append is already a durability barrier (barrier flag is
+      // accepted for forward compatibility).
+      const seqs = this.eventStore.append(sessionId, events);
+      return { jsonrpc: '2.0', id, result: { seqs } };
+    } catch (error) {
+      return failure(id, JSON_RPC_ERRORS.invalidParams, (error as Error).message, {
+        code: 'INVALID_EVENT',
+      });
+    }
   }
 
   private initialize(params: unknown, id: string | number | null): JsonRpcSuccess | JsonRpcFailure {
@@ -151,10 +197,18 @@ export class EhabiServer {
       });
     }
     const grantId = this.newGrantId();
+    const sessionId = raw.sessionId as SessionId;
+    if (this.eventStore !== undefined) {
+      try {
+        this.eventStore.openSession(sessionId, this.workspaceRoots);
+      } catch (error) {
+        return failure(id, JSON_RPC_ERRORS.internalError, `cannot open session: ${(error as Error).message}`);
+      }
+    }
     this.state.initialized = true;
     this.state.protocolVersion = raw.protocolVersion;
     this.state.kernelVersion = raw.kernelVersion;
-    this.state.sessionId = raw.sessionId as SessionId;
+    this.state.sessionId = sessionId;
     this.state.sessionGrantId = grantId;
     const result: EhabiInitializeResult = {
       ok: true,

@@ -1,0 +1,99 @@
+namespace ruyi_kernel
+
+@derive(std.Json)
+struct EffectsJson {
+    version: str
+    description: str
+    capability: Vec<str>
+    meta: Vec<str>
+}
+
+fn all_effect_kinds() -> Vec<EffectKind> {
+    let kinds = Vec.new<EffectKind>()
+    kinds.push(EffectKind.LLMCall)
+    kinds.push(EffectKind.FsRead)
+    kinds.push(EffectKind.FsWrite)
+    kinds.push(EffectKind.ShellExec)
+    kinds.push(EffectKind.NetFetch)
+    kinds.push(EffectKind.LspQuery)
+    kinds.push(EffectKind.Snapshot)
+    kinds.push(EffectKind.AskPermission)
+    kinds.push(EffectKind.AskUser)
+    kinds.push(EffectKind.Blob)
+    kinds.push(EffectKind.ClockNow)
+    kinds.push(EffectKind.Random)
+    kinds
+}
+
+test "effect vocabulary matches protocol/rules/effects.json" {
+    provide { std.sys.Host } {
+        let path = std.sys.Env.var("RUYI_EFFECT_VECTORS") ?? "../protocol/rules/effects.json"
+        let text = std.sys.Fs.read_text(path)?
+        let spec = std.json.decode_bytes<EffectsJson>(std.bytes.of_str(text))?
+        assert spec.version == "0"
+        let seen = std.Set.new<str>()
+        for kind in all_effect_kinds() {
+            let name = effect_kind_name(kind)
+            let is_capability = effect_class(kind) is .Capability
+            let listed_capability = spec.capability.contains(name)
+            let listed_meta = spec.meta.contains(name)
+            assert (is_capability && listed_capability && !listed_meta) || (!is_capability && listed_meta && !listed_capability)
+            if !seen.insert(name.clone()) {
+                std.test.fail_msg("duplicate effect kind: $name")
+            }
+        }
+        assert seen.len() == spec.capability.len() + spec.meta.len()
+    }
+}
+
+test "capability effects issue tokens; meta effects never do" {
+    let issued = issue_token(7, 1, 2, EffectKind.FsWrite, true, 1000, 5000) ?? CapabilityToken {
+        cap_id: 0, session_id: 0, turn: 0, step: 0, kind: EffectKind.Blob, write: false,
+        issued_at_ms: 0, expires_at_ms: 0, used: true,
+    }
+    assert issued.used == false
+    assert issued.expires_at_ms == 6000
+    assert issued.kind is .FsWrite
+
+    assert (issue_token(7, 1, 2, EffectKind.AskPermission, false, 1000, 5000)).is_none()
+    assert (issue_token(7, 1, 2, EffectKind.ClockNow, false, 1000, 5000)).is_none()
+    assert (issue_token(7, 1, 2, EffectKind.Random, false, 1000, 5000)).is_none()
+}
+
+test "token checks: kind, write scope, expiry, single use" {
+    let token = issue_token(1, 1, 1, EffectKind.FsWrite, true, 1000, 5000) ?? CapabilityToken {
+        cap_id: 0, session_id: 0, turn: 0, step: 0, kind: EffectKind.Blob, write: false,
+        issued_at_ms: 0, expires_at_ms: 0, used: true,
+    }
+    assert (check_token(token, EffectKind.FsRead, false, 2000)) == .Some(TokenRejection.KindMismatch)
+    assert (check_token(token, EffectKind.FsWrite, false, 5999)).is_none()
+    assert (check_token(token, EffectKind.FsWrite, false, 6000)) == .Some(TokenRejection.Expired)
+
+    let read_only = issue_token(1, 1, 1, EffectKind.FsRead, false, 1000, 5000) ?? token
+    assert (check_token(read_only, EffectKind.FsRead, true, 2000)) == .Some(TokenRejection.WriteEscalation)
+
+    let consumed = consume_token(mut token, EffectKind.FsWrite, true, 2000)
+    assert consumed.is_none()
+    assert (check_token(token, EffectKind.FsWrite, true, 2001)) == .Some(TokenRejection.Used)
+    assert (consume_token(mut token, EffectKind.FsWrite, true, 2002)) == .Some(TokenRejection.Used)
+}
+
+test "only allowed-once may release a token" {
+    assert may_issue_token(ApprovalOutcome.AllowedOnce)
+    assert !may_issue_token(ApprovalOutcome.Rejected)
+    assert !may_issue_token(ApprovalOutcome.Cancelled)
+    assert !may_issue_token(ApprovalOutcome.Unavailable)
+}
+
+test "recovery disposition maps error codes to bounded actions" {
+    assert recovery_disposition("TRANSPORT") is .Retry
+    assert recovery_disposition("RATE_LIMITED") is .Retry
+    assert recovery_disposition("TIMEOUT") is .Retry
+    assert recovery_disposition("EMPTY_RESPONSE") is .Retry
+    assert recovery_disposition("REASONING_REPLAY_REJECTED") is .Repair
+    assert recovery_disposition("TRUNCATED") is .Continue
+    assert recovery_disposition("CONTEXT_WINDOW_EXCEEDED") is .Compact
+    assert recovery_disposition("AUTH") is .Abort
+    assert recovery_disposition("CONTENT_FILTER") is .Abort
+    assert recovery_disposition("INVALID_REQUEST") is .Abort
+}

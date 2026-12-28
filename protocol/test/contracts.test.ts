@@ -69,6 +69,13 @@ test('effect vocabulary is closed and splits capability vs meta effects', () => 
   assert.equal(new Set(all).size, all.length);
   for (const kind of CAPABILITY_EFFECTS) assert.equal(effectClass(kind), 'capability');
   for (const kind of META_EFFECTS) assert.equal(effectClass(kind), 'meta');
+
+  const shared = JSON.parse(
+    readFileSync(new URL('../rules/effects.json', import.meta.url), 'utf8'),
+  ) as { version: string; capability: string[]; meta: string[] };
+  assert.equal(shared.version, '0');
+  assert.deepEqual([...CAPABILITY_EFFECTS], shared.capability);
+  assert.deepEqual([...META_EFFECTS], shared.meta);
 });
 
 test('permission precedence vectors are well formed', () => {

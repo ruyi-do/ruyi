@@ -1,0 +1,421 @@
+namespace ruyi_kernel
+
+// AgentLoop control state machine (spec §3.4). Pure: every transition returns
+// the next state plus the log/effect actions the kernel must perform.
+
+pub const SOFT_STEP_LIMIT: u64 = 24
+pub const HARD_STEP_LIMIT: u64 = 64
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Idle, Claim, Assemble, Think, Act, Settle, Compact, Recover, Finish }
+
+@derive(Copy, Eq, Show)
+pub enum EndReason { Completed, Cancelled, Budget, Error, Interrupted, Empty }
+
+@derive(Copy, Eq, Show)
+pub enum Signal {
+    InboxReady,
+    ClaimEmpty,
+    PromotePrompt { steer_batch: bool, compact_control: bool },
+    ControlOnly { compact_control: bool },
+    PressureHigh,
+    Assembled,
+    ThinkToolCalls,
+    ThinkTextOnly,
+    ThinkFailed,
+    ThinkTruncated,
+    BatchSettled,
+    ClientCancel,
+    ToolResultsOweRequest,
+    BoundaryInputReady,
+    SettleFinish { reason: EndReason },
+    RecoverRetry,
+    RecoverRepair,
+    RecoverContinue,
+    RecoverContextExceeded,
+    RecoverAbort,
+    CompactDone { owed: bool },
+    Finalize,
+}
+
+@derive(Copy, Eq, Show)
+pub enum LoopAction {
+    AppendTurnStart,
+    AppendTurnEnd(EndReason),
+    ApplyControls,
+    PromotePrompt { steer_batch: bool },
+    OpenStep,
+    CloseStep,
+    WriteRequestHeader { starts_series: bool },
+    EmitRequest,
+    CommitAssistantMessage,
+    CommitAssistantMessageTruncated,
+    CommitAssistantAttempt,
+    CommitInterruptedOutput,
+    CommitToolBatch,
+    CancelInflight,
+    MarkStartsSeries,
+    AppendContinuationNotice,
+    RetryAttempt,
+    Finish(EndReason),
+}
+
+@derive(Copy, Eq, Show)
+pub struct LoopState {
+    pub phase: Phase,
+    pub turn: u64,
+    pub step: u64,
+    pub turn_open: bool,
+    pub step_open: bool,
+    pub end_reason: Option<EndReason>,
+    pub steps_in_turn: u64,
+    pub soft_allowance: u64,
+    pub next_start_series: bool,
+}
+
+pub struct StepResult {
+    pub state: LoopState,
+    pub actions: Vec<LoopAction>,
+}
+
+pub struct IllegalTransition {
+    pub phase: Phase,
+    pub detail: str,
+}
+
+pub fn initial_state() -> LoopState {
+    LoopState {
+        phase: Phase.Idle,
+        turn: 0,
+        step: 0,
+        turn_open: false,
+        step_open: false,
+        end_reason: .None,
+        steps_in_turn: 0,
+        soft_allowance: 0,
+        next_start_series: false,
+    }
+}
+
+fn result(state: LoopState, move actions: Vec<LoopAction>) -> StepResult {
+    StepResult { state: state, actions: actions }
+}
+
+fn finish_state(state: LoopState, reason: EndReason) -> LoopState {
+    let next = state
+    next.phase = Phase.Finish
+    next.end_reason = .Some(reason)
+    next.next_start_series = false
+    next
+}
+
+fn budget_exhausted(state: LoopState) -> bool {
+    state.steps_in_turn >= HARD_STEP_LIMIT || state.soft_allowance == 0
+}
+
+fn open_step(state: LoopState) -> LoopState {
+    let next = state
+    next.step = next.step + 1
+    next.steps_in_turn = next.steps_in_turn + 1
+    next.soft_allowance = next.soft_allowance - 1
+    next.step_open = true
+    next.phase = Phase.Assemble
+    next
+}
+
+
+fn illegal(state: LoopState) -> StepResult fails { IllegalTransition } {
+    fail ruyi_kernel.IllegalTransition { phase: state.phase, detail: "signal is illegal in this phase" }
+}
+
+fn cancelled(state: LoopState) -> StepResult {
+    let next = finish_state(state, EndReason.Cancelled)
+    let actions = Vec.new<LoopAction>()
+    if state.phase is .Think {
+        actions.push(LoopAction.CommitInterruptedOutput)
+    }
+    if state.phase is .Think || state.phase is .Act || state.phase is .Recover || state.phase is .Compact {
+        actions.push(LoopAction.CancelInflight)
+    }
+    actions.push(LoopAction.Finish(EndReason.Cancelled))
+    result(next, move actions)
+}
+
+/// Apply one signal to the loop state. Illegal signals fail with
+/// `IllegalTransition` and leave no observable mutation behind.
+pub fn step(state: LoopState, signal: Signal) -> StepResult fails { IllegalTransition } {
+    // T21: client interrupt is accepted in every active phase.
+    if signal is .ClientCancel {
+        if state.phase is .Idle || state.phase is .Finish {
+            return illegal(state)?
+        }
+        return cancelled(state)
+    }
+
+    match state.phase {
+        Phase.Idle => match signal {
+            Signal.InboxReady => {
+                let next = state
+                next.phase = Phase.Claim
+                next.turn = next.turn + 1
+                next.step = 0
+                next.turn_open = true
+                next.step_open = false
+                next.end_reason = .None
+                next.steps_in_turn = 0
+                next.soft_allowance = 0
+                next.next_start_series = false
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.AppendTurnStart)
+                result(next, move actions)
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Claim => match signal {
+            // T2
+            Signal.ClaimEmpty => {
+                let next = finish_state(state, EndReason.Empty)
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.Finish(EndReason.Empty))
+                result(next, move actions)
+            }
+
+            // T3
+            Signal.PromotePrompt { steer_batch, compact_control } => {
+                let prepared = state
+                prepared.soft_allowance = SOFT_STEP_LIMIT
+                prepared.end_reason = .None
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.ApplyControls)
+                actions.push(LoopAction.PromotePrompt { steer_batch: steer_batch })
+                if budget_exhausted(prepared) {
+                    let next = finish_state(prepared, EndReason.Budget)
+                    let final_actions = Vec.new<LoopAction>()
+                    final_actions.push(LoopAction.Finish(EndReason.Budget))
+                    result(next, move final_actions)
+                } else {
+                    let opened = open_step(prepared)
+                    if compact_control {
+                        opened.phase = Phase.Compact
+                    }
+                    actions.push(LoopAction.OpenStep)
+                    result(opened, move actions)
+                }
+            }
+
+            // T3b
+            Signal.ControlOnly { compact_control } => {
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.ApplyControls)
+                if compact_control {
+                    let next = state
+                    next.phase = Phase.Compact
+                    result(next, move actions)
+                } else {
+                    let next = finish_state(state, EndReason.Completed)
+                    actions.push(LoopAction.Finish(EndReason.Completed))
+                    result(next, move actions)
+                }
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Assemble => match signal {
+            // T4
+            Signal.PressureHigh => {
+                let next = state
+                next.phase = Phase.Compact
+                result(next, Vec.new<LoopAction>())
+            }
+            // T5
+            Signal.Assembled => {
+                let next = state
+                next.phase = Phase.Think
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.WriteRequestHeader { starts_series: state.next_start_series })
+                actions.push(LoopAction.EmitRequest)
+                next.next_start_series = false
+                result(next, move actions)
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Think => match signal {
+            // T6
+            Signal.ThinkToolCalls => {
+                let next = state
+                next.phase = Phase.Act
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.CommitAssistantMessage)
+                result(next, move actions)
+            }
+            // T7
+            Signal.ThinkTextOnly => {
+                let next = state
+                next.phase = Phase.Settle
+                next.step_open = false
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.CommitAssistantMessage)
+                actions.push(LoopAction.CloseStep)
+                result(next, move actions)
+            }
+            // T8
+            Signal.ThinkFailed => {
+                let next = state
+                next.phase = Phase.Recover
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.CommitAssistantAttempt)
+                result(next, move actions)
+            }
+            // T8b
+            Signal.ThinkTruncated => {
+                let next = state
+                next.phase = Phase.Recover
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.CommitAssistantMessageTruncated)
+                result(next, move actions)
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Act => match signal {
+            // T9 (and T10 cancellation is handled by the generic cancel path)
+            Signal.BatchSettled => {
+                let next = state
+                next.phase = Phase.Settle
+                next.step_open = false
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.CommitToolBatch)
+                actions.push(LoopAction.CloseStep)
+                result(next, move actions)
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Settle => match signal {
+            // T11
+            Signal.ToolResultsOweRequest => {
+                if budget_exhausted(state) {
+                    let next = finish_state(state, EndReason.Budget)
+                    let actions = Vec.new<LoopAction>()
+                    actions.push(LoopAction.Finish(EndReason.Budget))
+                    result(next, move actions)
+                } else {
+                    let next = open_step(state)
+                    let actions = Vec.new<LoopAction>()
+                    actions.push(LoopAction.OpenStep)
+                    result(next, move actions)
+                }
+            }
+            // T11b
+            Signal.BoundaryInputReady => {
+                let next = state
+                next.phase = Phase.Claim
+                result(next, Vec.new<LoopAction>())
+            }
+            // T12
+            Signal.PressureHigh => {
+                let next = state
+                next.phase = Phase.Compact
+                result(next, Vec.new<LoopAction>())
+            }
+            // T13
+            Signal.SettleFinish { reason } => {
+                let next = finish_state(state, reason)
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.Finish(reason))
+                result(next, move actions)
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Recover => match signal {
+            // T14
+            Signal.RecoverRetry => {
+                let next = state
+                next.phase = Phase.Think
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.RetryAttempt)
+                result(next, move actions)
+            }
+            // T15
+            Signal.RecoverRepair => {
+                let next = state
+                next.phase = Phase.Assemble
+                next.next_start_series = true
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.MarkStartsSeries)
+                result(next, move actions)
+            }
+            // T16
+            Signal.RecoverContinue => {
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.CloseStep)
+                let closed = state
+                closed.step_open = false
+                if budget_exhausted(closed) {
+                    let next = finish_state(closed, EndReason.Budget)
+                    actions.push(LoopAction.Finish(EndReason.Budget))
+                    result(next, move actions)
+                } else {
+                    let opened = open_step(closed)
+                    actions.push(LoopAction.AppendContinuationNotice)
+                    actions.push(LoopAction.OpenStep)
+                    result(opened, move actions)
+                }
+            }
+            // T17
+            Signal.RecoverContextExceeded => {
+                let next = state
+                next.phase = Phase.Compact
+                result(next, Vec.new<LoopAction>())
+            }
+            // T18
+            Signal.RecoverAbort => {
+                let next = finish_state(state, EndReason.Error)
+                let actions = Vec.new<LoopAction>()
+                actions.push(LoopAction.Finish(EndReason.Error))
+                result(next, move actions)
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Compact => match signal {
+            // T19
+            Signal.CompactDone { owed } => {
+                if owed && state.step_open {
+                    let next = state
+                    next.phase = Phase.Assemble
+                    next.next_start_series = true
+                    let actions = Vec.new<LoopAction>()
+                    actions.push(LoopAction.MarkStartsSeries)
+                    result(next, move actions)
+                } else {
+                    let next = finish_state(state, EndReason.Completed)
+                    let actions = Vec.new<LoopAction>()
+                    actions.push(LoopAction.Finish(EndReason.Completed))
+                    result(next, move actions)
+                }
+            }
+            _ => illegal(state)?
+        },
+
+        Phase.Finish => match signal {
+            // T20
+            Signal.Finalize => {
+                let reason = match state.end_reason {
+                    .Some(value) => value,
+                    .None => EndReason.Completed,
+                }
+                let actions = Vec.new<LoopAction>()
+                if state.step_open {
+                    actions.push(LoopAction.CloseStep)
+                }
+                actions.push(LoopAction.AppendTurnEnd(reason))
+                result(initial_state(), actions)
+            }
+            _ => illegal(state)?
+        },
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "version": "0",
+  "description": "Closed effect vocabulary split into capability effects (need a one-time token) and meta effects (§3.1). Shared by the TypeScript protocol tests and the Blood kernel tests.",
+  "capability": ["LLMCall", "FsRead", "FsWrite", "ShellExec", "NetFetch", "LspQuery", "Snapshot"],
+  "meta": ["AskPermission", "AskUser", "Blob", "ClockNow", "Random"]
+}
