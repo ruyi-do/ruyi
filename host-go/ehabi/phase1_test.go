@@ -411,3 +411,47 @@ func TestRecoverSessionReconcilesRunningJobs(t *testing.T) {
 		t.Fatalf("expected idempotent recovery, got %+v err=%v", rep2, err)
 	}
 }
+
+func TestEhabiFsReadRejectsOversizedFiles(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	big := filepath.Join(root, "big.bin")
+	if err := os.WriteFile(big, make([]byte, MaxFsReadBytes+1), 0o644); err != nil {
+		t.Fatalf("write big file: %v", err)
+	}
+	small := filepath.Join(root, "small.txt")
+	if err := os.WriteFile(small, []byte("ok"), 0o644); err != nil {
+		t.Fatalf("write small file: %v", err)
+	}
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	fixtures := NewFixtureStore()
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Fixtures: fixtures})
+	digest := srv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_read_cap"}}`)).Result.(map[string]any)["policyDigest"].(string)
+	now := time.Now().UnixMilli()
+	readReq := func(id int, path, capID string) *rpcResponse {
+		tok, _ := json.Marshal(&capability.Token{
+			CapID: capID, SessionID: "ses_read_cap", Turn: 1, Step: 1,
+			EffectKind: "FsRead", Ops: []string{"read"}, Resources: []string{path},
+			Write: false, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+		})
+		req, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "fs.read",
+			"params": map[string]any{"path": path, "token": json.RawMessage(tok)},
+		})
+		return srv.Handle(context.Background(), req)
+	}
+	resp := readReq(2, big, "cap_big")
+	m := resp.Result.(map[string]any)
+	if m["ok"] != false || m["error"].(map[string]string)["code"] != "FILE_TOO_LARGE" {
+		t.Fatalf("expected FILE_TOO_LARGE, got %+v", m)
+	}
+	okResp := readReq(3, small, "cap_small")
+	om := okResp.Result.(map[string]any)
+	if om["ok"] != true || om["content"] != "ok" {
+		t.Fatalf("expected small read success, got %+v", om)
+	}
+}

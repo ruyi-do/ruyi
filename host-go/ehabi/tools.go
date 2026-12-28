@@ -18,6 +18,9 @@ import (
 	"ruyi.local/host/workspace"
 )
 
+// MaxFsReadBytes bounds single fs.read responses to keep memory and EHABI frames bounded (§12.4).
+const MaxFsReadBytes = 2 * 1024 * 1024
+
 func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
 	key := effectFixtureKey("fs.read", rawParams)
 	if s.mode == ModeReplay {
@@ -42,6 +45,16 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		SessionID: sessionID, EffectKind: "FsRead", Op: "read", Resource: resolved, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
+	}
+	if !info.IsDir() && info.Size() > MaxFsReadBytes {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{
+			"code":    "FILE_TOO_LARGE",
+			"message": fmt.Sprintf("file size %d exceeds read limit %d bytes", info.Size(), MaxFsReadBytes),
+		}})
 	}
 	data, err := os.ReadFile(resolved)
 	if err != nil {
