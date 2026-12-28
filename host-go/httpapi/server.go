@@ -640,6 +640,10 @@ func (s *Server) handleExportSession(w http.ResponseWriter, r *http.Request) {
 	}
 	snaps, _ := s.store.ListSnapshots(ses.SessionID)
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "otel" {
+		writeJSON(w, http.StatusOK, buildOTLPTraces(ses, events))
+		return
+	}
 	if format == "" || format == "jsonl" {
 		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 		w.WriteHeader(http.StatusOK)

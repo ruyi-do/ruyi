@@ -977,3 +977,123 @@ func TestServerModelRoutePolicy(t *testing.T) {
 		t.Fatalf("expected policy.get route, got %+v", m)
 	}
 }
+
+func TestServerOTELTraceExport(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_otel"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	_, err = store.Append("ses_otel", []eventstore.EventInput{
+		{Type: "turn/start", Data: map[string]any{"turn": 1}, Time: 1000},
+		{Type: "step/start", Data: map[string]any{"turn": 1, "step": 1}, Time: 1010},
+		{Type: "tool/call", Data: map[string]any{"turn": 1, "step": 1, "callId": "c1", "name": "read"}, Time: 1020},
+		{Type: "tool/call", Data: map[string]any{"turn": 1, "step": 1, "callId": "c2", "name": "edit"}, Time: 1030},
+		{Type: "step/end", Data: map[string]any{"turn": 1, "step": 1}, Time: 1050},
+		{Type: "step/start", Data: map[string]any{"turn": 1, "step": 2}, Time: 1060},
+		{Type: "step/end", Data: map[string]any{"turn": 1, "step": 2}, Time: 1100},
+		{Type: "turn/end", Data: map[string]any{"turn": 1, "reason": "completed"}, Time: 1110},
+		{Type: "turn/start", Data: map[string]any{"turn": 2}, Time: 2000},
+		{Type: "turn/end", Data: map[string]any{"turn": 2, "reason": "aborted"}, Time: 2100},
+	})
+	if err != nil {
+		t.Fatalf("append events: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_otel/export?format=otel", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("otel export failed: %d %s", w.Code, w.Body.String())
+	}
+	var doc struct {
+		ResourceSpans []struct {
+			Resource struct {
+				Attributes []struct {
+					Key   string `json:"key"`
+					Value struct {
+						StringValue string `json:"stringValue"`
+					} `json:"value"`
+				} `json:"attributes"`
+			} `json:"resource"`
+			ScopeSpans []struct {
+				Scope struct {
+					Name string `json:"name"`
+				} `json:"scope"`
+				Spans []struct {
+					TraceID           string `json:"traceId"`
+					SpanID            string `json:"spanId"`
+					ParentSpanID      string `json:"parentSpanId"`
+					Name              string `json:"name"`
+					Kind              int    `json:"kind"`
+					StartTimeUnixNano string `json:"startTimeUnixNano"`
+					EndTimeUnixNano   string `json:"endTimeUnixNano"`
+					Status            struct {
+						Code int `json:"code"`
+					} `json:"status"`
+					Attributes []struct {
+						Key   string `json:"key"`
+						Value struct {
+							IntValue string `json:"intValue"`
+						} `json:"value"`
+					} `json:"attributes"`
+				} `json:"spans"`
+			} `json:"scopeSpans"`
+		} `json:"resourceSpans"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode otel export: %v", err)
+	}
+	if len(doc.ResourceSpans) != 1 || len(doc.ResourceSpans[0].Resource.Attributes) == 0 {
+		t.Fatalf("unexpected resourceSpans: %+v", doc)
+	}
+	foundService := false
+	for _, a := range doc.ResourceSpans[0].Resource.Attributes {
+		if a.Key == "service.name" && a.Value.StringValue == "ruyi-host" {
+			foundService = true
+		}
+	}
+	if !foundService {
+		t.Fatalf("missing service.name attribute: %+v", doc.ResourceSpans[0].Resource.Attributes)
+	}
+	spans := doc.ResourceSpans[0].ScopeSpans[0].Spans
+	byName := map[string]int{}
+	for i, sp := range spans {
+		byName[sp.Name] = i
+		if len(sp.TraceID) != 32 || len(sp.SpanID) != 16 {
+			t.Fatalf("invalid span ids: %+v", sp)
+		}
+		if sp.StartTimeUnixNano == "" || sp.EndTimeUnixNano == "" {
+			t.Fatalf("missing span timestamps: %+v", sp)
+		}
+	}
+	if len(spans) != 4 {
+		t.Fatalf("expected 4 spans (2 turns + 2 steps), got %d: %+v", len(spans), spans)
+	}
+	turn1 := spans[byName["turn.1"]]
+	step1 := spans[byName["turn.1.step.1"]]
+	step2 := spans[byName["turn.1.step.2"]]
+	turn2 := spans[byName["turn.2"]]
+	if step1.ParentSpanID != turn1.SpanID || step2.ParentSpanID != turn1.SpanID || step1.TraceID != turn1.TraceID {
+		t.Fatalf("step spans must parent to turn span: turn=%+v step1=%+v", turn1, step1)
+	}
+	if turn1.Status.Code != 1 || turn2.Status.Code != 2 {
+		t.Fatalf("expected OK/ERROR statuses, got turn1=%+v turn2=%+v", turn1.Status, turn2.Status)
+	}
+	if step1.EndTimeUnixNano != "1050000000" || turn1.EndTimeUnixNano != "1110000000" {
+		t.Fatalf("unexpected span timing: step1=%s turn1=%s", step1.EndTimeUnixNano, turn1.EndTimeUnixNano)
+	}
+	toolCalls := ""
+	for _, a := range step1.Attributes {
+		if a.Key == "ruyi.tool_calls" {
+			toolCalls = a.Value.IntValue
+		}
+	}
+	if toolCalls != "2" {
+		t.Fatalf("expected 2 tool calls attributed to step 1, got %q", toolCalls)
+	}
+}
