@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -165,6 +166,12 @@ func (s *Server) ListPendingApprovals() []PendingApprovalInfo {
 	for _, e := range s.pendingApprovals {
 		out = append(out, e.info)
 	}
+	sort.Slice(out, func(i, k int) bool {
+		if out[i].CreatedAt != out[k].CreatedAt {
+			return out[i].CreatedAt < out[k].CreatedAt
+		}
+		return out[i].ApprovalID < out[k].ApprovalID
+	})
 	return out
 }
 
@@ -175,6 +182,12 @@ func (s *Server) ListPendingQuestions() []PendingQuestionInfo {
 	for _, e := range s.pendingQuestions {
 		out = append(out, e.info)
 	}
+	sort.Slice(out, func(i, k int) bool {
+		if out[i].CreatedAt != out[k].CreatedAt {
+			return out[i].CreatedAt < out[k].CreatedAt
+		}
+		return out[i].QuestionID < out[k].QuestionID
+	})
 	return out
 }
 
@@ -223,6 +236,16 @@ func (s *Server) RespondApproval(approvalID, decision string, savedRule *SavedRu
 	if decision != "allow" && decision != "deny" && decision != "cancel" {
 		return ApprovalResult{}, fmt.Errorf("%w: decision must be allow, deny, or cancel", ErrInvalidDecision)
 	}
+	var appliedRule *SavedRule
+	outcome := "rejected"
+	if decision == "allow" {
+		outcome = "allowed-once"
+	} else if decision == "cancel" {
+		outcome = "cancelled"
+	}
+
+	// Hold s.mu through claim+audit append so exactly one responder can resolve an entry
+	// and the approval/decided pair is never written twice or lost.
 	s.mu.Lock()
 	entry, ok := s.pendingApprovals[approvalID]
 	if !ok {
@@ -233,35 +256,24 @@ func (s *Server) RespondApproval(approvalID, decision string, savedRule *SavedRu
 		}
 		return ApprovalResult{}, ErrApprovalNotFound
 	}
-	sid := s.sessionID
-	s.mu.Unlock()
-
-	var appliedRule *SavedRule
 	if savedRule != nil {
 		if decision != "allow" {
+			s.mu.Unlock()
 			return ApprovalResult{}, fmt.Errorf("%w: savedRule requires decision allow", ErrInvalidRule)
 		}
 		if err := validateSavedRule(*savedRule, entry.info.Action, entry.info.SuggestedRule, s.roots); err != nil {
+			s.mu.Unlock()
 			return ApprovalResult{}, err
 		}
 		cp := *savedRule
 		appliedRule = &cp
 	}
-
-	outcome := "rejected"
-	if decision == "allow" {
-		outcome = "allowed-once"
-	} else if decision == "cancel" {
-		outcome = "cancelled"
-	}
-
+	sid := s.sessionID
 	decidedData := map[string]any{"approvalId": approvalID, "outcome": outcome}
 	if appliedRule != nil {
 		decidedData["savedRule"] = appliedRule
 	}
-	events := []eventstore.EventInput{
-		{Type: "approval/decided", Data: decidedData},
-	}
+	events := []eventstore.EventInput{{Type: "approval/decided", Data: decidedData}}
 	if appliedRule != nil {
 		events = append(events, eventstore.EventInput{
 			Type: "permission/rule-added",
@@ -277,11 +289,10 @@ func (s *Server) RespondApproval(approvalID, decision string, savedRule *SavedRu
 	}
 	if s.store != nil && sid != "" {
 		if _, err := s.store.Append(sid, events); err != nil {
+			s.mu.Unlock()
 			return ApprovalResult{}, err
 		}
 	}
-
-	s.mu.Lock()
 	delete(s.pendingApprovals, approvalID)
 	s.resolvedApprovals[approvalID] = true
 	s.mu.Unlock()
@@ -298,6 +309,9 @@ func (s *Server) RespondApproval(approvalID, decision string, savedRule *SavedRu
 }
 
 func (s *Server) AnswerQuestion(questionID string, answer any) (QuestionResult, error) {
+	if _, err := json.Marshal(answer); err != nil {
+		return QuestionResult{}, err
+	}
 	s.mu.Lock()
 	entry, ok := s.pendingQuestions[questionID]
 	if !ok {
@@ -309,19 +323,14 @@ func (s *Server) AnswerQuestion(questionID string, answer any) (QuestionResult, 
 		return QuestionResult{}, ErrQuestionNotFound
 	}
 	sid := s.sessionID
-	s.mu.Unlock()
-
-	if _, err := json.Marshal(answer); err != nil {
-		return QuestionResult{}, err
-	}
 	if s.store != nil && sid != "" {
 		if _, err := s.store.Append(sid, []eventstore.EventInput{
 			{Type: "question/answered", Data: map[string]any{"questionId": questionID, "answer": answer}},
 		}); err != nil {
+			s.mu.Unlock()
 			return QuestionResult{}, err
 		}
 	}
-	s.mu.Lock()
 	delete(s.pendingQuestions, questionID)
 	s.resolvedQuestions[questionID] = true
 	s.mu.Unlock()

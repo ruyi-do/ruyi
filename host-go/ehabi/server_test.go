@@ -819,3 +819,102 @@ func TestEhabiShellExecBackgroundTimeoutAndNewFilePatch(t *testing.T) {
 		t.Fatalf("expected trailing newline on created file, got %q", string(got))
 	}
 }
+
+func TestEhabiConcurrentApprovalAndQuestionResolution(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore open failed: %v", err)
+	}
+	defer store.Close()
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{t.TempDir()}})
+	ctx := context.Background()
+	srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_race"}}`))
+
+	askDone := make(chan *rpcResponse, 1)
+	go func() {
+		askDone <- srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":2,"method":"permission.ask","params":{"toolName":"shell","action":"shell","resource":"rm -rf x"}}`))
+	}()
+	var aprID string
+	for i := 0; i < 200; i++ {
+		pend := srv.ListPendingApprovals()
+		if len(pend) == 1 {
+			aprID = pend[0].ApprovalID
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if aprID == "" {
+		t.Fatal("approval never became pending")
+	}
+	results := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			_, err := srv.RespondApproval(aprID, "allow", nil)
+			results <- err
+		}()
+	}
+	success := 0
+	for i := 0; i < 8; i++ {
+		if err := <-results; err == nil {
+			success++
+		} else if !errors.Is(err, ErrApprovalResolved) && !errors.Is(err, ErrApprovalNotFound) {
+			t.Fatalf("unexpected concurrent respond error: %v", err)
+		}
+	}
+	if success != 1 {
+		t.Fatalf("expected exactly one successful approval resolution, got %d", success)
+	}
+	select {
+	case resp := <-askDone:
+		if resp.Result.(ApprovalResult).Outcome != "allowed-once" {
+			t.Fatalf("unexpected approval result: %+v", resp.Result)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("permission.ask waiter hung")
+	}
+
+	// Question broker: concurrent answers resolve once and waiter receives.
+	qDone := make(chan *rpcResponse, 1)
+	go func() {
+		qDone <- srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":3,"method":"question.ask","params":{"questions":[{"question":"ok?"}]}}`))
+	}()
+	var qID string
+	for i := 0; i < 200; i++ {
+		pend := srv.ListPendingQuestions()
+		if len(pend) == 1 {
+			qID = pend[0].QuestionID
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if qID == "" {
+		t.Fatal("question never became pending")
+	}
+	qResults := make(chan error, 6)
+	for i := 0; i < 6; i++ {
+		go func() {
+			_, err := srv.AnswerQuestion(qID, "yes")
+			qResults <- err
+		}()
+	}
+	qSuccess := 0
+	for i := 0; i < 6; i++ {
+		err := <-qResults
+		if err == nil {
+			qSuccess++
+		} else if !errors.Is(err, ErrQuestionAnswered) && !errors.Is(err, ErrQuestionNotFound) {
+			t.Fatalf("unexpected concurrent answer error: %v", err)
+		}
+	}
+	if qSuccess != 1 {
+		t.Fatalf("expected exactly one successful question answer, got %d", qSuccess)
+	}
+	select {
+	case resp := <-qDone:
+		if !resp.Result.(QuestionResult).Answered {
+			t.Fatalf("unexpected question result: %+v", resp.Result)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("question.ask waiter hung")
+	}
+}
