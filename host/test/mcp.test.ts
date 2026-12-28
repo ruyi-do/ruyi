@@ -136,3 +136,44 @@ test('McpClientManager supports Streamable HTTP transport and abort cancellation
     srv.close();
   }
 });
+
+test('StdioMcpConnection drains large stderr without deadlocking and handles abrupt child exit cleanly', async () => {
+  const noisyScript = `
+    process.stdin.setEncoding('utf8');
+    let buf = '';
+    process.stdin.on('data', (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf('\\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          // Exceed typical 64 KiB OS pipe buffer synchronously before replying.
+          require('node:fs').writeSync(2, Buffer.alloc(128 * 1024, 120));
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-03-26' } }) + '\\n');
+        } else if (msg.method === 'tools/list') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'boom' }] } }) + '\\n');
+        } else if (msg.method === 'tools/call') {
+          process.exit(1);
+        }
+      }
+    });
+  `;
+  const manager = new McpClientManager();
+  try {
+    await manager.connectServer({
+      name: 'noisy',
+      trusted: true,
+      timeoutMs: 1000,
+      transport: { type: 'stdio', command: process.execPath, args: ['-e', noisyScript] },
+    });
+    const res = await manager.callTool('noisy_boom', {});
+    assert.equal(res.ok, false);
+    assert.equal(res.error?.code, 'MCP_UNAVAILABLE');
+    assert.equal(res.error?.outcomeClass, 'transient');
+  } finally {
+    await manager.closeAll();
+  }
+});

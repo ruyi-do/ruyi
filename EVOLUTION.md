@@ -8,7 +8,7 @@
   2. Targeted `node --test <file>`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test` (when `kernel/` changes)
-- Health: 0 typecheck errors, 21 protocol + 117 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
+- Health: 0 typecheck errors, 21 protocol + 118 host + 7 invariant + 5 Go TUI + 29 Blood tests passing, 10/10 kernel integration suites passing.
 
 ## Invariants & Lessons
 - `event` table is append-only; `blob_ref` tracks explicit blob refs (`resultRef`/`outputBlob`/`blob:<sha256>`) and must stay in sync across `forkSession` and `deleteSession`.
@@ -17,11 +17,11 @@
 - Compact control ranges must never mask `system/message` headers or emit empty `replace` ranges (§6.3).
 
 ## Open
-- `[EV-002] [L2]` `host/src/mcp/client.ts` (`StdioMcpConnection`) | Missing `child.stdin.on('error')` and `child.stderr` drain; `EPIPE` crashes host, noisy stderr deadlocks pipe | Add failing test -> attach `stdin` error handler & drain `stderr` -> green | 高
 - `[EV-003] [L2]` `host/src/session/controls.ts` (`compact`) | Explicit `startSeq`/`endSeq` can mask `system/message` or emit empty `compaction/summary` replace range | Reject empty range or `system/message` overlap with HTTP 400/409 | 中
 
 ## Done
-- `[EV-001]` `host/src/session/event-store.ts`, `host/test/p1-wiring.test.ts` | typecheck + 117 host + 21 protocol + 7 invariants PASS | (pending commit)
+- `[EV-002]` `host/src/mcp/client.ts`, `host/test/mcp.test.ts` | typecheck + 118 host + 21 protocol + 7 invariants PASS | (pending commit)
+- `[EV-001]` `host/src/session/event-store.ts`, `host/test/p1-wiring.test.ts` | typecheck + 117 host + 21 protocol + 7 invariants PASS | `6798f7c`
 
 ## Blocked & Proposals
 - `RFC-001`: Split `host/src/ehabi/server.ts` (1.8k LOC), `kernel/runtime.blood` (1.3k LOC), and `host/src/session/event-store.ts` (1.2k LOC) into cohesive modules once feature churn settles.

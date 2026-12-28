@@ -182,12 +182,17 @@ class StdioMcpConnection {
       detached: true,
     });
     this.child = child;
+    child.stderr.resume();
+    child.stdin.on('error', (error) => {
+      this.closed = true;
+      this.failAll(new Error(`MCP_UNAVAILABLE: stdio stdin error: ${error.message}`));
+    });
     child.stdout.on('data', (chunk: Buffer) => {
       let messages: unknown[];
       try {
         messages = this.decoder.push(chunk);
       } catch (error) {
-        this.failAll(new Error(`MCP stdio framing error: ${String(error)}`));
+        this.failAll(new Error(`MCP_UNAVAILABLE: stdio framing error: ${String(error)}`));
         return;
       }
       for (const message of messages) {
@@ -196,11 +201,11 @@ class StdioMcpConnection {
     });
     child.once('exit', (code, signal) => {
       this.closed = true;
-      this.failAll(new Error(`MCP server exited (code=${code}, signal=${signal})`));
+      this.failAll(new Error(`MCP_UNAVAILABLE: server exited (code=${code}, signal=${signal})`));
     });
     child.once('error', (error) => {
       this.closed = true;
-      this.failAll(error);
+      this.failAll(new Error(`MCP_UNAVAILABLE: ${error.message}`));
     });
     await this.request(
       'initialize',
@@ -288,13 +293,22 @@ class StdioMcpConnection {
         },
         timer,
       });
-      this.child?.stdin.write(encodeFrame({ jsonrpc: '2.0', id, method, params }));
+      try {
+        this.child?.stdin.write(encodeFrame({ jsonrpc: '2.0', id, method, params }));
+      } catch (error) {
+        const entry = this.pending.get(id);
+        if (entry !== undefined) {
+          this.pending.delete(id);
+          clearTimeout(entry.timer);
+          entry.reject(new Error(`MCP_UNAVAILABLE: ${(error as Error).message}`));
+        }
+      }
     });
   }
 
   async close(): Promise<void> {
     this.closed = true;
-    this.failAll(new Error('MCP connection closed'));
+    this.failAll(new Error('MCP_UNAVAILABLE: connection closed'));
     this.killGroup();
   }
 }
