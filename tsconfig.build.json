@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "noEmit": false,
+    "declaration": true,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": [
+    "protocol/src/**/*.ts",
+    "host/src/**/*.ts",
+    "clients/cli/**/*.ts",
+    "clients/web-ide/**/*.ts"
+  ]
+}

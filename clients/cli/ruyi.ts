@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 /**
  * Stateless headless CLI client over the host HTTP + SSE API (§8.1).
  * Usage:
@@ -246,7 +248,17 @@ async function main(): Promise<void> {
   process.exitCode = args.command === 'help' ? 0 : 2;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return fileURLToPath(import.meta.url) === realpathSync(entry);
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   main().catch((error: unknown) => {
     process.stderr.write(`[ruyi] ${(error as Error).message}\n`);
     process.exitCode = 1;
