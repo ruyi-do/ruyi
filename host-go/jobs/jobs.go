@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"sync"
 	"syscall"
 	"time"
@@ -25,6 +26,9 @@ var (
 	ErrInputTooLarge = errors.New("INPUT_TOO_LARGE")
 	ErrInvalidPGID   = errors.New("INVALID_PGID")
 )
+
+// killGrace is the delay between SIGTERM and SIGKILL when terminating a job.
+var killGrace = 2 * time.Second
 
 type OutputSlice struct {
 	Content    string `json:"content"`
@@ -63,6 +67,7 @@ type ActiveJob struct {
 	endedAt   *int64
 	exitCode  *int
 	status    string
+	killTimer *time.Timer
 }
 
 func (j *ActiveJob) SetCallID(callID string) {
@@ -235,28 +240,66 @@ func (m *Manager) WriteInput(jobID, data string) (int, error) {
 	return n, nil
 }
 
+// retainExitedLocked records jobID in the per-session eviction queue; caller holds m.mu.
+func (m *Manager) retainExitedLocked(sessionID, jobID string) {
+	order := append(m.exitedOrder[sessionID], jobID)
+	limit := m.maxRetainedExited
+	if limit <= 0 {
+		limit = MaxRetainedExited
+	}
+	for len(order) > limit {
+		evictID := order[0]
+		order = order[1:]
+		if old, exists := m.active[evictID]; exists {
+			delete(m.active, evictID)
+			old.mu.Lock()
+			if old.killTimer != nil {
+				old.killTimer.Stop()
+				old.killTimer = nil
+			}
+			old.buf.Reset()
+			old.mu.Unlock()
+		}
+	}
+	m.exitedOrder[sessionID] = order
+}
+
 func (m *Manager) Kill(jobID string) bool {
 	m.mu.Lock()
 	j, ok := m.active[jobID]
-	if ok {
-		delete(m.active, jobID)
-	}
-	m.mu.Unlock()
 	if !ok {
+		m.mu.Unlock()
 		return false
 	}
 	j.mu.Lock()
-	now := time.Now().UnixMilli()
-	j.closed = true
-	j.endedAt = &now
-	j.status = "killed"
-	if j.stdin != nil {
-		_ = j.stdin.Close()
-		j.stdin = nil
+	newlyClosed := false
+	if !j.closed {
+		now := time.Now().UnixMilli()
+		j.closed = true
+		j.endedAt = &now
+		j.status = "killed"
+		if j.stdin != nil {
+			_ = j.stdin.Close()
+			j.stdin = nil
+		}
+		newlyClosed = true
 	}
-	j.buf.Reset()
+	pgid := j.PGID
+	grace := killGrace
+	if j.killTimer == nil {
+		// Only escalate processes that remain alive after the grace period; SIGKILL is ignored
+		// once the job exits and markFinished stops the timer.
+		j.killTimer = time.AfterFunc(grace, func() {
+			executil.KillGroup(pgid, syscall.SIGKILL)
+		})
+	}
+	sid := j.SessionID
 	j.mu.Unlock()
-	executil.KillGroup(j.PGID, syscall.SIGTERM)
+	if newlyClosed {
+		m.retainExitedLocked(sid, jobID)
+	}
+	m.mu.Unlock()
+	executil.KillGroup(pgid, syscall.SIGTERM)
 	return true
 }
 
@@ -280,28 +323,16 @@ func (m *Manager) markFinished(jobID string, exitCode int, status string) {
 			_ = j.stdin.Close()
 			j.stdin = nil
 		}
+		if j.killTimer != nil {
+			j.killTimer.Stop()
+			j.killTimer = nil
+		}
 		newlyClosed = true
 	}
 	j.mu.Unlock()
 
 	if newlyClosed {
-		sid := j.SessionID
-		order := append(m.exitedOrder[sid], jobID)
-		limit := m.maxRetainedExited
-		if limit <= 0 {
-			limit = MaxRetainedExited
-		}
-		for len(order) > limit {
-			evictID := order[0]
-			order = order[1:]
-			if old, exists := m.active[evictID]; exists {
-				delete(m.active, evictID)
-				old.mu.Lock()
-				old.buf.Reset()
-				old.mu.Unlock()
-			}
-		}
-		m.exitedOrder[sid] = order
+		m.retainExitedLocked(j.SessionID, jobID)
 	}
 	m.mu.Unlock()
 }
@@ -329,6 +360,12 @@ func (m *Manager) List(sessionID string) []JobSummary {
 		out = append(out, j.summaryLocked())
 		j.mu.Unlock()
 	}
+	sort.Slice(out, func(i, k int) bool {
+		if out[i].StartedAt != out[k].StartedAt {
+			return out[i].StartedAt < out[k].StartedAt
+		}
+		return out[i].JobID < out[k].JobID
+	})
 	return out
 }
 
@@ -346,15 +383,38 @@ func (m *Manager) Get(sessionID, jobID string) (JobSummary, bool) {
 
 func (m *Manager) KillSession(sessionID string) {
 	m.mu.Lock()
-	var ids []string
+	pgids := []int{}
 	for id, j := range m.active {
-		if j.SessionID == sessionID {
-			ids = append(ids, id)
+		if j.SessionID != sessionID {
+			continue
 		}
+		delete(m.active, id)
+		j.mu.Lock()
+		if j.killTimer != nil {
+			j.killTimer.Stop()
+			j.killTimer = nil
+		}
+		if j.stdin != nil {
+			_ = j.stdin.Close()
+			j.stdin = nil
+		}
+		j.closed = true
+		j.status = "killed"
+		pgids = append(pgids, j.PGID)
+		j.mu.Unlock()
 	}
 	delete(m.exitedOrder, sessionID)
 	m.mu.Unlock()
-	for _, id := range ids {
-		m.Kill(id)
+	for _, pgid := range pgids {
+		executil.KillGroup(pgid, syscall.SIGTERM)
+	}
+	if len(pgids) > 0 {
+		grace := killGrace
+		go func(list []int, delay time.Duration) {
+			time.Sleep(delay)
+			for _, pgid := range list {
+				executil.KillGroup(pgid, syscall.SIGKILL)
+			}
+		}(pgids, grace)
 	}
 }

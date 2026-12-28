@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
+	"sort"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -134,5 +137,77 @@ func TestWriteInputDoesNotBlockJobState(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("WriteInput did not unblock after kill")
+	}
+}
+
+func TestKillPreservesOutputAndEscalatesToSIGKILL(t *testing.T) {
+	oldGrace := killGrace
+	killGrace = 60 * time.Millisecond
+	defer func() { killGrace = oldGrace }()
+
+	cmd := exec.Command("sh", "-c", "trap '' TERM; echo ready; while :; do :; done")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	readyPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start sleeping child: %v", err)
+	}
+	ready := make([]byte, 6)
+	if _, err := io.ReadFull(readyPipe, ready); err != nil || string(ready) != "ready\n" {
+		_ = cmd.Process.Kill()
+		t.Fatalf("child failed to install TERM trap: %q err=%v", string(ready), err)
+	}
+	mgr := NewManager()
+	j, err := mgr.Register("victim", "s_kill", "pty", cmd.Process.Pid, nil)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		t.Fatalf("Register failed: %v", err)
+	}
+	j.AppendOutput([]byte("kept output"), 1024)
+	killStart := time.Now()
+	if !mgr.Kill("victim") {
+		t.Fatal("expected Kill true")
+	}
+	slice, ok := mgr.PeekOutput("victim", 0, 64)
+	if !ok || slice.Content != "kept output" || !slice.EOF {
+		t.Fatalf("expected killed job output retained, got %+v ok=%v", slice, ok)
+	}
+	summary, ok := mgr.Get("s_kill", "victim")
+	if !ok || summary.Status != "killed" || summary.EndedAt == nil {
+		t.Fatalf("expected killed summary retained, got %+v ok=%v", summary, ok)
+	}
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- cmd.Wait() }()
+	select {
+	case err := <-waitDone:
+		if err == nil {
+			t.Fatal("expected SIGKILL termination error for TERM-ignoring process")
+		}
+		if elapsed := time.Since(killStart); elapsed < killGrace/2 {
+			t.Fatalf("process exited before SIGKILL grace elapsed: %v", elapsed)
+		}
+	case <-time.After(3 * time.Second):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		t.Fatal("TERM-ignoring job was not escalated to SIGKILL")
+	}
+}
+
+func TestListOrderingDeterministic(t *testing.T) {
+	mgr := NewManager()
+	for _, id := range []string{"j_c", "j_a", "j_b"} {
+		if _, err := mgr.Register(id, "s_order", "shell", 990100, nil); err != nil {
+			t.Fatalf("Register %s: %v", id, err)
+		}
+	}
+	list := mgr.List("s_order")
+	if !sort.SliceIsSorted(list, func(i, k int) bool {
+		if list[i].StartedAt != list[k].StartedAt {
+			return list[i].StartedAt < list[k].StartedAt
+		}
+		return list[i].JobID < list[k].JobID
+	}) {
+		t.Fatalf("List not deterministically ordered: %+v", list)
 	}
 }
