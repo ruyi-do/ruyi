@@ -1,7 +1,7 @@
 # ruyi（如意）使用指南
 
 > 在线图文版（GitHub Pages 启用后访问）：<https://ruyi-do.github.io/ruyi/>
-> 对应版本：`v0.2.1`。所有客户端都是 `ruyi-host` HTTP + SSE API（定义见 `GET /openapi.json`）的无状态视图。
+> 对应版本：`v0.3.0`。所有客户端都是 `ruyi-host` HTTP + SSE API（定义见 `GET /openapi.json`）的无状态视图。
 
 ## 1. 快速开始
 

@@ -39,7 +39,7 @@
       <a class="brand" href="#overview" aria-label="ruyi 使用指南首页">
         <img class="brand-mark" src="assets/brand/logo.svg" alt="" width="34" height="34" />
         <span>ruyi 使用指南</span>
-        <span class="version-pill">v0.2.1</span>
+        <span class="version-pill">v0.3.0</span>
       </a>
 
       <div class="topbar-search">
@@ -170,8 +170,8 @@
             <p>如果已经下载了 Release 压缩包，解压后即可在 <code>bin/</code> 下看到可执行文件：</p>
             <div class="code-block">
               <div class="code-title">终端 · 解压发行包（以 macOS arm64 为例）</div>
-<pre><code>tar -xzf ruyi-0.2.1-darwin-arm64.tar.gz
-cd ruyi-0.2.1-darwin-arm64
+<pre><code>tar -xzf ruyi-0.3.0-darwin-arm64.tar.gz
+cd ruyi-0.3.0-darwin-arm64
 export PATH="$PWD/bin:$PATH"
 
 # 确认可执行文件（ruyi、ruyi-tui 是同一个统一二进制）
@@ -269,12 +269,12 @@ ruyi tui --mode build</code></pre>
         <div class="code-block">
           <div class="code-title">校验 SHA-256 并安装到 ~/.local/bin</div>
 <pre><code># macOS 使用 shasum，Linux 替换为 sha256sum -c &lt;归档名&gt;.sha256
-shasum -a 256 -c ruyi-0.2.1-darwin-arm64.tar.gz.sha256
+shasum -a 256 -c ruyi-0.3.0-darwin-arm64.tar.gz.sha256
 
 mkdir -p ~/.local/opt ~/.local/bin
-tar -xzf ruyi-0.2.1-darwin-arm64.tar.gz -C ~/.local/opt
+tar -xzf ruyi-0.3.0-darwin-arm64.tar.gz -C ~/.local/opt
 # 将 bin 目录加入 PATH（可写入 ~/.zshrc 或 ~/.bashrc）
-export PATH="$HOME/.local/opt/ruyi-0.2.1-darwin-arm64/bin:$PATH"</code></pre>
+export PATH="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin:$PATH"</code></pre>
         </div>
 
         <div class="callout callout-info">
@@ -328,7 +328,7 @@ cp .probe-out/ruyi .probe-out/ruyi-tui</code></pre>
         <div class="code-block">
           <div class="code-title">使用 npm 薄启动器时指定原生二进制</div>
 <pre><code>npm install -g @ruyido/ruyi
-export RUYI_BIN="$HOME/.local/opt/ruyi-0.2.1-darwin-arm64/bin/ruyi"
+export RUYI_BIN="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin/ruyi"
 ruyi --version</code></pre>
         </div>
         <p>
@@ -853,7 +853,7 @@ sudo dnf install bubblewrap</code></pre>
 
   <footer class="footer">
     <p>
-      ruyi（如意）· MIT + No Claude License (MITNC-1.0) · 使用指南对应代码版本 v0.2.1
+      ruyi（如意）· MIT + No Claude License (MITNC-1.0) · 使用指南对应代码版本 v0.3.0
     </p>
     <p>
       <a href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>

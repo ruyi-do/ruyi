@@ -22,7 +22,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 
 | 文档 | 内容 | 状态 |
 | :--- | :--- | :--- |
-| [在线使用指南](./index.html) / [Markdown 用户指南](./user-guide.md) | 安装、模型认证、`ruyi-host` 启动、CLI/TUI、权限沙箱、回滚与排障 | 已同步 Go 实现（v0.2.1） |
+| [在线使用指南](./index.html) / [Markdown 用户指南](./user-guide.md) | 安装、模型认证、`ruyi-host` 启动、CLI/TUI、权限沙箱、回滚与排障 | 已同步 Go 实现（v0.3.0） |
 | [设计规范 v3](../deepseek_native_effect_driven_harness.md) | 效应驱动运行时、EHABI 契约、权限与恢复完整规范 | 基线规范 |
 | [G1 可行性探针报告](./gates/G1.md) | P0 探针证据（Blood 0.0.25、帧解析、沙箱、基准） | macOS 8/8 通过 |
 | [性能记录](./gates/perf.md) | EHABI 与运行开销基准 | 参考 |

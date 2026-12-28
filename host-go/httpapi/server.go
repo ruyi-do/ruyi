@@ -21,7 +21,7 @@ import (
 	"ruyi.local/host/snapshot"
 )
 
-const HostVersion = "0.2.1"
+const HostVersion = "0.3.0"
 
 type Options struct {
 	ClientToken  string
