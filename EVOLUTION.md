@@ -23,9 +23,9 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-129] [L4]` `docs/audit/remaining-deliverables.md`, `docs/user-guide.md`, `docs/README.md` | stale retired TS host paths and commands | refresh to Go-only actual state | 中
 
 ## Done
+- `[EV-129]` `docs/audit/remaining-deliverables.md`, `docs/user-guide.md` | docs-only refresh | round-29
 - `[EV-130]` `host-go/ehabi/{policy,server}.go`, `httpapi/server.go`, `clients/tui/{client,model}.go`, `kernel/{ehabi,runtime}.blood` | host+tui race tests + 40 blood + integration PASS | round-28
 - `[EV-128]` `clients/tui/cli.go`, `cli_test.go` | tui tests PASS (18) | round-27
 - `[EV-127]` `host-go/httpapi/server.go`, `ehabi/sessions.go`, `server_test.go` | httpapi+ehabi race tests PASS | round-26

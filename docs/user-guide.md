@@ -75,12 +75,18 @@ pnpm kernel:build                      # 生成 .probe-out/ruyi_kernel
 | `ruyi run "task"`（别名 `headless`） | 非交互执行任务；支持 `--session-id`、`--json`（NDJSON 事件流）、`--permission-mode build\|plan`、`--approval-policy ask\|never`、`--delivery steer\|queue`（默认 steer）、`--timeout-ms N`（默认 120000） |
 | `ruyi providers [--json]` / `ruyi models [--provider ID] [--json]` | 查看提供商与可用模型 |
 | `ruyi sessions` / `ruyi health`（别名 `status`） | 列出会话 / 健康检查 |
-| `ruyi metrics --session-id ID` | 会话指标（延迟、Token、缓存命中率、费用等） |
+| `ruyi metrics --session-id ID [--format json\|jsonl\|otel]` | 会话指标（Token、缓存命中率、费用、步数等）；非 `json` 格式等价导出会话记录 |
 | `ruyi export --session-id ID [--format jsonl\|json\|otel]` | 导出会话记录（默认 `jsonl`） |
 | `ruyi jobs --session-id ID` | 列出后台任务 |
 | `ruyi job-output --session-id ID --job-id J [--offset N] [--limit N] [--json]` | 读取任务输出 |
 | `ruyi job-input --session-id ID --job-id J --data TEXT` | 向任务 stdin 写入文本 |
 | `ruyi job-kill --session-id ID --job-id J` | 终止后台任务 |
+| `ruyi approvals --session-id ID` / `ruyi questions --session-id ID` | 查看待处理审批 / 提问 |
+| `ruyi approve --session-id ID --approval-id A --decision allow\|deny\|cancel [--save-rule]` | 回应审批；`--save-rule` 使用建议的 savedRule |
+| `ruyi answer --session-id ID --question-id Q --answer TEXT` | 回答模型提问 |
+| `ruyi snapshots --session-id ID` / `ruyi reverts --session-id ID` | 查看快照 / 回滚记录 |
+| `ruyi revert-stage --session-id ID --target-seq N [--snapshot-id S]` | 暂存回滚（自动捕获 redo 快照并恢复文件） |
+| `ruyi revert-commit\|revert-cancel --session-id ID --target-seq N` | 提交或取消暂存回滚（取消会恢复 redo 快照） |
 | `ruyi update [--check] [--tag TAG]`（别名 `upgrade`） | 检查或执行 npm 包更新 |
 | `ruyi help [command]` / `ruyi version` | 帮助 / 版本 |
 
