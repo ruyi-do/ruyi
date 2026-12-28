@@ -10,6 +10,11 @@ on:
         description: 'Release version override (e.g. 0.1.0)'
         required: false
         type: string
+      publish_npm:
+        description: 'Also publish package to npm via the npmkey environment'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -96,3 +101,71 @@ jobs:
           gh release create "$TAG" .dist-all/*.tar.gz .dist-all/SHA256SUMS \
             --generate-notes \
             --title "ruyi $TAG"
+
+  publish-npm:
+    name: Publish to npm
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_npm)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npmkey
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and build
+        run: pnpm typecheck && pnpm build
+
+      - name: Validate release version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$IS_TAG" = "true" ]; then
+            TAG_VERSION="${REF_NAME#v}"
+            if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+              echo "::error::Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)"
+              exit 1
+            fi
+          elif [ -n "$VERSION_INPUT" ]; then
+            TARGET_VERSION="${VERSION_INPUT#v}"
+            if [ "$PKG_VERSION" != "$TARGET_VERSION" ]; then
+              npm version --no-git-tag-version "$TARGET_VERSION"
+            fi
+          fi
+
+      - name: Publish package to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::NPM_TOKEN is not set in the npmkey environment (or repository secrets)"
+            exit 1
+          fi
+          PKG_NAME="$(node -p "require('./package.json').name")"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "::notice::${PKG_NAME}@${PKG_VERSION} is already published on npm; skipping publish."
+            exit 0
+          fi
+          npm publish --access public --provenance
