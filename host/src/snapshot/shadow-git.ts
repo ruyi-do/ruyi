@@ -172,39 +172,63 @@ export class ShadowGitSnapshots {
     return { status: result.status, stdout, stderr };
   }
 
-  private listWorkspaceFiles(repoDir: string, root: string): string[] {
-    const indexFile = join(repoDir, `index-${randomUUID()}`);
-    try {
+  private updatePersistentIndex(repoDir: string, root: string, indexFile: string): { changed: boolean } {
+    const isNewIndex = !existsSync(indexFile);
+    if (isNewIndex) {
       this.runGit(repoDir, root, ['read-tree', '--empty'], { indexFile, writeTree: true });
-      const listed = this.runGit(repoDir, root, ['ls-files', '--others', '--exclude-standard', '-z'], {
-        indexFile,
-        writeTree: true,
-      });
-      const raw = listed.stdout.toString('utf8').split('\0').filter((item) => item.length > 0);
-      const files: string[] = [];
-      for (const rel of raw) {
-        const safe = safeRelativePath(rel);
-        if (safe === undefined) continue;
-        if (safe === '.git' || safe.startsWith('.git/')) continue;
-        const full = resolve(root, safe);
-        if (!full.startsWith(root.endsWith(sep) ? root : root + sep)) continue;
-        try {
-          const info = lstatSync(full);
-          if (info.isDirectory()) continue;
-          if (!info.isSymbolicLink() && info.size > this.maxFileBytes) continue;
-          files.push(safe);
-        } catch {
-          // Vanished between listing and stat.
-        }
-      }
-      return files;
-    } finally {
+    }
+    const listed = this.runGit(
+      repoDir,
+      root,
+      ['ls-files', '--modified', '--deleted', '--others', '--exclude-standard', '-z'],
+      { indexFile, writeTree: true },
+    );
+    const seen = new Set<string>();
+    const raw = listed.stdout.toString('utf8').split('\0');
+    const toAdd: string[] = [];
+    const toRemove: string[] = [];
+    const rootPrefix = root.endsWith(sep) ? root : root + sep;
+    for (const rel of raw) {
+      if (rel.length === 0 || seen.has(rel)) continue;
+      seen.add(rel);
+      const safe = safeRelativePath(rel);
+      if (safe === undefined) continue;
+      if (safe === '.git' || safe.startsWith('.git/')) continue;
+      const full = resolve(root, safe);
+      if (!full.startsWith(rootPrefix)) continue;
       try {
-        rmSync(indexFile, { force: true });
+        const info = lstatSync(full);
+        if (info.isDirectory()) {
+          if (!isNewIndex) toRemove.push(safe);
+          continue;
+        }
+        if (!info.isSymbolicLink() && info.size > this.maxFileBytes) {
+          if (!isNewIndex) toRemove.push(safe);
+          continue;
+        }
+        toAdd.push(safe);
       } catch {
-        // ignore cleanup failure
+        // Vanished or deleted since last snapshot.
+        if (!isNewIndex) toRemove.push(safe);
       }
     }
+    if (toRemove.length > 0) {
+      const input = Buffer.from(`${toRemove.join('\0')}\0`, 'utf8');
+      this.runGit(repoDir, root, ['update-index', '--force-remove', '-z', '--stdin'], {
+        indexFile,
+        writeTree: true,
+        input,
+      });
+    }
+    if (toAdd.length > 0) {
+      const input = Buffer.from(`${toAdd.join('\0')}\0`, 'utf8');
+      this.runGit(repoDir, root, ['add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], {
+        indexFile,
+        writeTree: true,
+        input,
+      });
+    }
+    return { changed: isNewIndex || toAdd.length > 0 || toRemove.length > 0 };
   }
 
   private workspaceRootPath(root: string, rel: string): string | undefined {
@@ -223,30 +247,26 @@ export class ShadowGitSnapshots {
     try {
       const root = this.workspaceRoot(sessionId);
       const repoDir = this.ensureRepo(sessionId, root);
-      const files = this.listWorkspaceFiles(repoDir, root);
-      const indexFile = join(repoDir, `index-${randomUUID()}`);
-      try {
-        this.runGit(repoDir, root, ['read-tree', '--empty'], { indexFile, writeTree: true });
-        if (files.length > 0) {
-          const input = Buffer.from(`${files.join('\0')}\0`, 'utf8');
-          this.runGit(repoDir, root, ['add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], {
-            indexFile,
-            writeTree: true,
-            input,
-          });
-        }
+      const indexFile = join(repoDir, 'index');
+      const { changed } = this.updatePersistentIndex(repoDir, root, indexFile);
+      const parentResult = this.runGit(repoDir, root, ['rev-parse', '--verify', '-q', 'refs/ruyi/shadow'], {
+        allowedFail: true,
+      });
+      const parent = parentResult.status === 0 ? parentResult.stdout.toString('utf8').trim() : '';
+      let repoOid: string;
+      if (!changed && parent.length > 0) {
+        repoOid = parent;
+      } else {
         const tree = this.runGit(repoDir, root, ['write-tree'], { indexFile, writeTree: true }).stdout.toString('utf8').trim();
-        const parentResult = this.runGit(repoDir, root, ['rev-parse', '--verify', '-q', 'refs/ruyi/shadow'], {
-          allowedFail: true,
-        });
-        const parent = parentResult.status === 0 ? parentResult.stdout.toString('utf8').trim() : '';
         const message = `snapshot ${sessionId} turn=${params.turn} step=${params.step} phase=${params.phase}`;
         const commitArgs = ['commit-tree', tree, ...(parent.length > 0 ? ['-p', parent] : []), '-m', message];
-        const repoOid = this.runGit(repoDir, root, commitArgs).stdout.toString('utf8').trim();
+        repoOid = this.runGit(repoDir, root, commitArgs).stdout.toString('utf8').trim();
         if (!/^[0-9a-f]{40,64}$/.test(repoOid)) {
           throw new Error(`unexpected commit oid: ${repoOid}`);
         }
         this.runGit(repoDir, root, ['update-ref', 'refs/ruyi/shadow', repoOid, ...(parent.length > 0 ? [parent] : [])]);
+      }
+      {
         const snapshotId = `snap_${randomUUID()}`;
         this.store.append(sessionId, [
           {
@@ -269,12 +289,6 @@ export class ShadowGitSnapshots {
           repoOid,
         });
         return { ok: true, snapshotId, repoOid };
-      } finally {
-        try {
-          rmSync(indexFile, { force: true });
-        } catch {
-          // ignore cleanup failure
-        }
       }
     } catch (error) {
       return {

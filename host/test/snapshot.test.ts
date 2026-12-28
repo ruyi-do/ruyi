@@ -253,6 +253,71 @@ test('shadow-git snapshots respect .gitignore and exclude oversized files', asyn
   }
 });
 
+test('persistent shadow index handles unchanged reuse, deletions, and files growing past maxFileBytes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ruyi-snap-persist-'));
+  const root = realpathSync(dir);
+  const snapRoot = mkdtempSync(join(tmpdir(), 'ruyi-snap-persist-store-'));
+  const sessionId = 'ses_snap_persist';
+  writeFileSync(join(root, 'keep.txt'), 'k1');
+  writeFileSync(join(root, 'grow.txt'), 'small');
+  const { store, snapshots, server, call } = await startSnapshotServer({
+    sessionId,
+    root,
+    snapshotRoot: snapRoot,
+    maxFileBytes: 64,
+  });
+  try {
+    const s1 = await call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'pre',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
+    assert.equal(s1.ok, true);
+
+    // Unchanged workspace reuses parent OID cleanly.
+    const s2 = await call('snapshot.create', {
+      turn: 1,
+      step: 1,
+      phase: 'post',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
+    assert.equal(s2.ok, true);
+    assert.equal(s2.repoOid, s1.repoOid);
+
+    // Delete keep.txt and grow grow.txt past maxFileBytes.
+    rmSync(join(root, 'keep.txt'));
+    writeFileSync(join(root, 'grow.txt'), 'g'.repeat(200));
+    const s3 = await call('snapshot.create', {
+      turn: 1,
+      step: 2,
+      phase: 'pre',
+      token: makeSnapshotToken(sessionId, root, 'create', root),
+    });
+    assert.equal(s3.ok, true);
+    assert.notEqual(s3.repoOid, s1.repoOid);
+    assert.deepEqual(
+      snapshots.diffPaths(sessionId as SessionId, s1.repoOid, s3.repoOid).sort(),
+      ['grow.txt', 'keep.txt'],
+    );
+
+    // Restoring s1 brings back keep.txt and original small grow.txt.
+    const restored = await call('snapshot.restore', {
+      snapshotId: s1.snapshotId,
+      paths: ['keep.txt', 'grow.txt'],
+      token: makeSnapshotToken(sessionId, root, 'restore', s1.snapshotId),
+    });
+    assert.equal(restored.ok, true);
+    assert.equal(readFileSync(join(root, 'keep.txt'), 'utf8'), 'k1');
+    assert.equal(readFileSync(join(root, 'grow.txt'), 'utf8'), 'small');
+  } finally {
+    server.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(snapRoot, { recursive: true, force: true });
+  }
+});
+
 test('snapshot failures are returned as best-effort errors and DryRun never creates repos', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ruyi-snap-fail-'));
   const root = realpathSync(dir);
