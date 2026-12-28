@@ -79,8 +79,8 @@ export class RuyiWebIdeClient {
     });
   }
 
-  getHistory(sessionId: string): Promise<{ sessionId: string; events: RuyiSessionEvent[] }> {
-    return this.request(`/sessions/${encodeURIComponent(sessionId)}/history`);
+  getHistory(sessionId: string): Promise<{ events: RuyiSessionEvent[] }> {
+    return this.getEvents(sessionId, -1);
   }
 
   getEvents(sessionId: string, after = -1): Promise<{ events: RuyiSessionEvent[] }> {
@@ -121,8 +121,11 @@ export class RuyiWebIdeClient {
     return this.request(`/sessions/${encodeURIComponent(sessionId)}/jobs`);
   }
 
-  getJob(sessionId: string, jobId: string): Promise<{ job: Record<string, unknown> }> {
-    return this.request(`/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`);
+  async getJob(sessionId: string, jobId: string): Promise<{ job: Record<string, unknown> }> {
+    const { jobs } = await this.listJobs(sessionId);
+    const job = jobs.find((item) => item['jobId'] === jobId);
+    if (!job) throw new Error(`Ruyi job not found: ${jobId}`);
+    return { job };
   }
 
   getJobOutput(
@@ -130,10 +133,6 @@ export class RuyiWebIdeClient {
     jobId: string,
     options: { offset?: number; limit?: number } = {},
   ): Promise<{
-    jobId: string;
-    status: string;
-    live: boolean;
-    available: boolean;
     content: string;
     offset: number;
     nextOffset: number;
@@ -208,9 +207,11 @@ export class RuyiWebIdeClient {
     const decoder = new TextDecoder();
     let buffer = '';
     const emitFrame = (frame: string): void => {
-      const dataLine = frame.split('\n').find((line) => line.startsWith('data:'));
-      if (!dataLine) return;
-      const event = JSON.parse(dataLine.slice(5).trim()) as RuyiSessionEvent;
+      const dataLines = frame.split('\n').filter((line) => line.startsWith('data:'));
+      if (dataLines.length === 0) return;
+      const payload = dataLines.map((line) => line.slice(5).replace(/^ /, '')).join('\n');
+      if (payload.trim().length === 0) return;
+      const event = JSON.parse(payload) as RuyiSessionEvent;
       if (event.seq > lastSeq) {
         lastSeq = event.seq;
         onEvent(event);
