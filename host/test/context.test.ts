@@ -168,3 +168,31 @@ test('compact.summarize uses the adapter with a fixed no-tools prompt and falls 
     fallback.store.close();
   }
 });
+
+test('TS token-meter math matches kernel/compaction.blood defaults and calibration', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const {
+    DEFAULT_CONTEXT_WINDOW,
+    DEFAULT_COMPACTION_THRESHOLD_RATIO,
+    calibrateCharsPerToken,
+    compactionThresholdTokens,
+    estimateTokens,
+    shouldCompact,
+  } = await import('../src/context/token-meter.ts');
+
+  const bloodSrc = readFileSync(join(import.meta.dirname, '../../kernel/compaction.blood'), 'utf8');
+  assert.ok(bloodSrc.includes(String(DEFAULT_CONTEXT_WINDOW)));
+  assert.ok(bloodSrc.includes(`${Math.round(DEFAULT_COMPACTION_THRESHOLD_RATIO * 100)}`));
+  assert.ok(bloodSrc.includes('event_type != "system/message"'));
+
+  assert.equal(estimateTokens(''), 0);
+  assert.equal(estimateTokens('abcd'), 1);
+  assert.equal(estimateTokens('abcde'), 2);
+  assert.equal(compactionThresholdTokens(128_000, 0.75), 96_000);
+  assert.equal(shouldCompact(95_999, 128_000, 0.75), false);
+  assert.equal(shouldCompact(96_000, 128_000, 0.75), true);
+  assert.equal(Math.round(calibrateCharsPerToken(100, 100, 4) * 100), 325);
+  assert.equal(Math.round(calibrateCharsPerToken(100, 1000, 4) * 100), 520);
+  assert.equal(Math.round(calibrateCharsPerToken(100, 400, 4) * 100), 400);
+});

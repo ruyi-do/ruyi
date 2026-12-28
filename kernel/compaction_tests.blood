@@ -1,0 +1,42 @@
+namespace ruyi_kernel
+
+test "estimate_tokens and compaction threshold match token-meter.ts" {
+    assert estimate_tokens(0) == 0
+    assert estimate_tokens(1) == 1
+    assert estimate_tokens(4) == 1
+    assert estimate_tokens(5) == 2
+    assert estimate_tokens(100) == 25
+
+    assert default_context_window() == 128000
+    assert default_compaction_threshold_pct() == 75
+    assert compaction_threshold_tokens(128000, 75) == 96000
+    assert compaction_threshold_tokens(1, 75) == 1
+
+    assert !should_compact(95999, 128000, 75)
+    assert should_compact(96000, 128000, 75)
+    assert should_compact(120000, 128000, 75)
+}
+
+test "calibrate_chars_per_token_x100 clamps to [150, 800] with 70/30 smoothing" {
+    assert calibrate_chars_per_token_x100(0, 100, 400) == 400
+    assert calibrate_chars_per_token_x100(100, 0, 400) == 400
+    // sample = 100 -> clamped to 150; 400*0.7 + 150*0.3 = 280 + 45 = 325
+    assert calibrate_chars_per_token_x100(100, 100, 400) == 325
+    // sample = 1000 -> clamped to 800; 400*0.7 + 800*0.3 = 280 + 240 = 520
+    assert calibrate_chars_per_token_x100(100, 1000, 400) == 520
+    // exact 400 sample preserves 400
+    assert calibrate_chars_per_token_x100(100, 400, 400) == 400
+}
+
+test "compaction range invariants reject empty, inverted, and system-header-masking ranges" {
+    assert !is_compactable_event_type("system/message")
+    assert is_compactable_event_type("user/message")
+    assert is_compactable_event_type("assistant/message")
+
+    assert validate_compact_range(1, 5, true, 0, 3) == CompactRangeCheck.Ok
+    assert validate_compact_range(1, 5, true, 0, 0) == CompactRangeCheck.Empty
+    assert validate_compact_range(6, 5, true, 0, 2) == CompactRangeCheck.InvalidBounds
+    assert validate_compact_range(0, 5, true, 0, 3) == CompactRangeCheck.MasksSystemHeader
+    assert validate_compact_range(2, 5, true, 3, 3) == CompactRangeCheck.MasksSystemHeader
+    assert validate_compact_range(0, 5, false, 0, 3) == CompactRangeCheck.Ok
+}

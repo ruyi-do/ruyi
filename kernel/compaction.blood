@@ -1,0 +1,84 @@
+namespace ruyi_kernel
+
+// Token metering, compaction pressure threshold, and §6.3 range safety invariants.
+// Mirrors host/src/context/token-meter.ts and host/src/session/controls.ts.
+
+pub fn default_context_window() -> u64 {
+    128000
+}
+
+pub fn default_compaction_threshold_pct() -> u64 {
+    75
+}
+
+/// Conservative provider-neutral token estimate (§6.1): ceil(char_len / 4).
+pub fn estimate_tokens(char_len: u64) -> u64 {
+    if char_len == 0 {
+        return 0;
+    }
+    (char_len + 3) / 4
+}
+
+/// Compaction threshold in tokens (ratio_pct in 1..=100; e.g. 75 for 75%).
+pub fn compaction_threshold_tokens(context_window: u64, ratio_pct: u64) -> u64 {
+    let raw = (context_window * ratio_pct) / 100;
+    if raw < 1 {
+        1
+    } else {
+        raw
+    }
+}
+
+/// Whether current context usage meets or exceeds the compaction threshold.
+pub fn should_compact(used_tokens: u64, context_window: u64, ratio_pct: u64) -> bool {
+    used_tokens >= compaction_threshold_tokens(context_window, ratio_pct)
+}
+
+/// Fixed-point (x100) chars-per-token calibration clamped to [1.50, 8.00]
+/// with 70/30 exponential smoothing, matching calibrateCharsPerToken.
+pub fn calibrate_chars_per_token_x100(
+    observed_tokens: u64,
+    observed_chars: u64,
+    previous_x100: u64,
+) -> u64 {
+    if observed_tokens == 0 || observed_chars == 0 {
+        return previous_x100;
+    }
+    let raw_sample = (observed_chars * 100) / observed_tokens;
+    let clamped = if raw_sample < 150 {
+        150
+    } else if raw_sample > 800 {
+        800
+    } else {
+        raw_sample
+    };
+    (previous_x100 * 70 + clamped * 30 + 50) / 100
+}
+
+/// §6.3 invariant: compaction ranges must never mask `system/message` headers.
+pub fn is_compactable_event_type(event_type: str) -> bool {
+    event_type != "system/message"
+}
+
+@derive(Copy, Eq, Show)
+pub enum CompactRangeCheck { Ok, Empty, MasksSystemHeader, InvalidBounds }
+
+/// Validate a proposed compaction range [start_seq, end_seq].
+pub fn validate_compact_range(
+    start_seq: u64,
+    end_seq: u64,
+    has_system_header: bool,
+    system_seq: u64,
+    item_count: u64,
+) -> CompactRangeCheck {
+    if item_count == 0 {
+        return CompactRangeCheck.Empty;
+    }
+    if start_seq > end_seq {
+        return CompactRangeCheck.InvalidBounds;
+    }
+    if has_system_header && system_seq >= start_seq && system_seq <= end_seq {
+        return CompactRangeCheck.MasksSystemHeader;
+    }
+    CompactRangeCheck.Ok
+}
