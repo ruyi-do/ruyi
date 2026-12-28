@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -99,6 +100,30 @@ func New(opts Options) *Server {
 	return s
 }
 
+// decodeJSONBody decodes one JSON document, rejecting malformed/trailing input.
+// When allowEmpty is true an empty body is accepted and leaves dst untouched.
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, limit int64, dst any, allowEmpty bool) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	err := dec.Decode(dst)
+	if errors.Is(err, io.EOF) {
+		if allowEmpty {
+			return true
+		}
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body must be valid JSON")
+		return false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be valid JSON object")
+		return false
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must contain a single JSON object")
+		return false
+	}
+	return true
+}
+
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -152,43 +177,43 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"version": HostVersion,
 		},
 		"paths": map[string]any{
-			"/health":               map[string]any{"get": map[string]string{"summary": "Health check"}},
-			"/openapi.json":         map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
-			"/providers":            map[string]any{"get": map[string]string{"summary": "List configured providers"}},
-			"/models":               map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
-			"/blobs":                                          map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
-			"/blobs/gc":                                       map[string]any{"post": map[string]string{"summary": "Garbage-collect unreferenced blobs"}},
-			"/blobs/{hash}":                                   map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
-			"/sessions":                                       map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
-			"/sessions/{id}":                                  map[string]any{"get": map[string]string{"summary": "Get session summary"}, "delete": map[string]string{"summary": "Delete session safely"}},
-			"/sessions/{id}/archive":                          map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
-			"/sessions/{id}/resume":                           map[string]any{"post": map[string]string{"summary": "Recover interrupted state and restart kernel"}},
-			"/sessions/{id}/fork":                             map[string]any{"post": map[string]string{"summary": "Fork session history into a new session"}},
-			"/sessions/{id}/interrupt":                        map[string]any{"post": map[string]string{"summary": "Cancel pending admitted inputs"}},
-			"/sessions/{id}/mode":                             map[string]any{"post": map[string]string{"summary": "Set session preset or approval policy"}},
-			"/sessions/{id}/export":                           map[string]any{"get": map[string]string{"summary": "Export session log (jsonl or json)"}},
-			"/sessions/{id}/metrics":                          map[string]any{"get": map[string]string{"summary": "Aggregate session metrics from event log"}},
-			"/sessions/{id}/events":                           map[string]any{"get": map[string]string{"summary": "Read events after cursor"}},
-			"/sessions/{id}/prompt":                           map[string]any{"post": map[string]string{"summary": "Admit prompt into durable inbox"}},
-			"/sessions/{id}/inputs":                           map[string]any{"get": map[string]string{"summary": "List inbox inputs"}},
-			"/sessions/{id}/policy":                           map[string]any{"get": map[string]string{"summary": "Get folded policy snapshot and digest"}},
-			"/sessions/{id}/rules/{ruleId}/remove":            map[string]any{"post": map[string]string{"summary": "Remove a saved permission rule"}},
-			"/sessions/{id}/approvals":                        map[string]any{"get": map[string]string{"summary": "List pending approvals"}},
-			"/sessions/{id}/approvals/{approvalId}/respond":   map[string]any{"post": map[string]string{"summary": "Respond to a pending approval"}},
-			"/sessions/{id}/questions":                        map[string]any{"get": map[string]string{"summary": "List pending questions"}},
-			"/sessions/{id}/questions/{questionId}/answer":    map[string]any{"post": map[string]string{"summary": "Answer a pending question"}},
-			"/sessions/{id}/snapshots":                        map[string]any{"get": map[string]string{"summary": "List session snapshots"}},
-			"/sessions/{id}/snapshots/gc":                     map[string]any{"post": map[string]string{"summary": "Prune old snapshot records"}},
-			"/sessions/{id}/reverts":                          map[string]any{"get": map[string]string{"summary": "List session revert records"}},
-			"/sessions/{id}/revert/stage":                     map[string]any{"post": map[string]string{"summary": "Stage a snapshot revert"}},
-			"/sessions/{id}/revert/commit":                    map[string]any{"post": map[string]string{"summary": "Commit a staged revert"}},
-			"/sessions/{id}/revert/cancel":                    map[string]any{"post": map[string]string{"summary": "Cancel a staged revert"}},
-			"/sessions/{id}/control":                          map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert)"}},
-			"/sessions/{id}/jobs":                             map[string]any{"get": map[string]string{"summary": "List session background jobs"}},
-			"/sessions/{id}/jobs/{jobId}/output":              map[string]any{"get": map[string]string{"summary": "Read background job output slice"}},
-			"/sessions/{id}/jobs/{jobId}/input":               map[string]any{"post": map[string]string{"summary": "Write stdin data to background job"}},
-			"/sessions/{id}/jobs/{jobId}/kill":                map[string]any{"post": map[string]string{"summary": "Kill background job"}},
-			"/sessions/{id}/stream":                           map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
+			"/health":                              map[string]any{"get": map[string]string{"summary": "Health check"}},
+			"/openapi.json":                        map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
+			"/providers":                           map[string]any{"get": map[string]string{"summary": "List configured providers"}},
+			"/models":                              map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
+			"/blobs":                               map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
+			"/blobs/gc":                            map[string]any{"post": map[string]string{"summary": "Garbage-collect unreferenced blobs"}},
+			"/blobs/{hash}":                        map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
+			"/sessions":                            map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
+			"/sessions/{id}":                       map[string]any{"get": map[string]string{"summary": "Get session summary"}, "delete": map[string]string{"summary": "Delete session safely"}},
+			"/sessions/{id}/archive":               map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
+			"/sessions/{id}/resume":                map[string]any{"post": map[string]string{"summary": "Recover interrupted state and restart kernel"}},
+			"/sessions/{id}/fork":                  map[string]any{"post": map[string]string{"summary": "Fork session history into a new session"}},
+			"/sessions/{id}/interrupt":             map[string]any{"post": map[string]string{"summary": "Cancel pending admitted inputs"}},
+			"/sessions/{id}/mode":                  map[string]any{"post": map[string]string{"summary": "Set session preset or approval policy"}},
+			"/sessions/{id}/export":                map[string]any{"get": map[string]string{"summary": "Export session log (jsonl or json)"}},
+			"/sessions/{id}/metrics":               map[string]any{"get": map[string]string{"summary": "Aggregate session metrics from event log"}},
+			"/sessions/{id}/events":                map[string]any{"get": map[string]string{"summary": "Read events after cursor"}},
+			"/sessions/{id}/prompt":                map[string]any{"post": map[string]string{"summary": "Admit prompt into durable inbox"}},
+			"/sessions/{id}/inputs":                map[string]any{"get": map[string]string{"summary": "List inbox inputs"}},
+			"/sessions/{id}/policy":                map[string]any{"get": map[string]string{"summary": "Get folded policy snapshot and digest"}},
+			"/sessions/{id}/rules/{ruleId}/remove": map[string]any{"post": map[string]string{"summary": "Remove a saved permission rule"}},
+			"/sessions/{id}/approvals":             map[string]any{"get": map[string]string{"summary": "List pending approvals"}},
+			"/sessions/{id}/approvals/{approvalId}/respond": map[string]any{"post": map[string]string{"summary": "Respond to a pending approval"}},
+			"/sessions/{id}/questions":                      map[string]any{"get": map[string]string{"summary": "List pending questions"}},
+			"/sessions/{id}/questions/{questionId}/answer":  map[string]any{"post": map[string]string{"summary": "Answer a pending question"}},
+			"/sessions/{id}/snapshots":                      map[string]any{"get": map[string]string{"summary": "List session snapshots"}},
+			"/sessions/{id}/snapshots/gc":                   map[string]any{"post": map[string]string{"summary": "Prune old snapshot records"}},
+			"/sessions/{id}/reverts":                        map[string]any{"get": map[string]string{"summary": "List session revert records"}},
+			"/sessions/{id}/revert/stage":                   map[string]any{"post": map[string]string{"summary": "Stage a snapshot revert"}},
+			"/sessions/{id}/revert/commit":                  map[string]any{"post": map[string]string{"summary": "Commit a staged revert"}},
+			"/sessions/{id}/revert/cancel":                  map[string]any{"post": map[string]string{"summary": "Cancel a staged revert"}},
+			"/sessions/{id}/control":                        map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert)"}},
+			"/sessions/{id}/jobs":                           map[string]any{"get": map[string]string{"summary": "List session background jobs"}},
+			"/sessions/{id}/jobs/{jobId}/output":            map[string]any{"get": map[string]string{"summary": "Read background job output slice"}},
+			"/sessions/{id}/jobs/{jobId}/input":             map[string]any{"post": map[string]string{"summary": "Write stdin data to background job"}},
+			"/sessions/{id}/jobs/{jobId}/kill":              map[string]any{"post": map[string]string{"summary": "Kill background job"}},
+			"/sessions/{id}/stream":                         map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
 		},
 	})
 }
@@ -272,7 +297,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		WorkspaceRoots []string `json:"workspaceRoots"`
 		Mode           string   `json:"mode"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if !decodeJSONBody(w, r, 1<<20, &body, true) {
+		return
+	}
 	if body.Mode != "" && body.Mode != ehabi.ModeReal && body.Mode != ehabi.ModeDryRun && body.Mode != ehabi.ModeReplay {
 		writeError(w, http.StatusBadRequest, "INVALID_MODE", "mode must be real, dry-run, or replay")
 		return
@@ -320,7 +347,9 @@ func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Archived *bool `json:"archived"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if !decodeJSONBody(w, r, 1<<20, &body, true) {
+		return
+	}
 	archived := true
 	if body.Archived != nil {
 		archived = *body.Archived
@@ -387,7 +416,9 @@ func (s *Server) handleForkSession(w http.ResponseWriter, r *http.Request) {
 		SessionID string `json:"sessionId"`
 		UpToSeq   *int   `json:"upToSeq"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if !decodeJSONBody(w, r, 1<<20, &body, true) {
+		return
+	}
 	child, err := s.store.OpenSession(body.SessionID, src.WorkspaceRoots, "real")
 	if err != nil {
 		if errors.Is(err, eventstore.ErrSessionExists) {
@@ -840,7 +871,9 @@ func (s *Server) handleBlobsGC(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		DryRun bool `json:"dryRun"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if !decodeJSONBody(w, r, 1<<20, &body, true) {
+		return
+	}
 	referenced := map[string]bool{}
 	if s.store != nil {
 		if ref, err := s.store.ReferencedBlobHashes(); err == nil {
@@ -863,7 +896,9 @@ func (s *Server) handleSnapshotsGC(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		RetainSteps int `json:"retainSteps"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if !decodeJSONBody(w, r, 1<<20, &body, true) {
+		return
+	}
 	retain := body.RetainSteps
 	if retain <= 0 {
 		retain = 10
@@ -949,7 +984,9 @@ func (s *Server) transitionRevert(w http.ResponseWriter, r *http.Request, nextSt
 	var body struct {
 		TargetSeq *int `json:"targetSeq"`
 	}
-	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)
+	if !decodeJSONBody(w, r, 1<<20, &body, true) {
+		return
+	}
 	reverts, err := s.store.ListReverts(ses.SessionID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
@@ -988,8 +1025,8 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Control string `json:"control"`
-		Preset  string `json:"preset"`
+		Control  string `json:"control"`
+		Preset   string `json:"preset"`
 		Approval string `json:"approval"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Control == "" {

@@ -410,3 +410,47 @@ func TestServerGCRevertAndControls(t *testing.T) {
 		t.Fatalf("control mode.set failed: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestServerRejectsMalformedJSONBodies(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, Blobs: blob.New(t.TempDir()), DefaultRoots: []string{"/tmp"}})
+
+	// Empty body remains valid for optional-body endpoints.
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", nil))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("empty create session body should succeed, got %d %s", w.Code, w.Body.String())
+	}
+	// Seed a session for endpoint checks.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_badjson"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+
+	cases := []struct {
+		path string
+		body string
+	}{
+		{"/sessions", `{"sessionId":`},
+		{"/sessions", `{"sessionId":"a"} garbage`},
+		{"/sessions/ses_badjson/archive", `{bad`},
+		{"/sessions/ses_badjson/fork", `[]`},
+		{"/sessions/ses_badjson/fork", `{"sessionId":"c"} {"sessionId":"d"}`},
+		{"/blobs/gc", `{`},
+		{"/sessions/ses_badjson/snapshots/gc", `{"retainSteps":"nope"}`},
+		{"/sessions/ses_badjson/revert/commit", `{"targetSeq":}`},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "INVALID_BODY") {
+			t.Fatalf("POST %s body=%q: expected 400 INVALID_BODY, got %d %s", tc.path, tc.body, w.Code, w.Body.String())
+		}
+	}
+}
