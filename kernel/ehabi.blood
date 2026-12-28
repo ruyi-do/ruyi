@@ -100,6 +100,69 @@ struct ReadResponse {
     result: ReadResultJson
 }
 
+@derive(std.Json)
+struct ClockResult {
+    nowMs: u64
+}
+
+@derive(std.Json)
+struct ClockResponse {
+    jsonrpc: str
+    id: u64
+    result: ClockResult
+}
+
+@derive(std.Json)
+pub struct WriteResultJson {
+    pub ok: bool
+    pub path: Option<str>
+    pub size: Option<u64>
+    pub contentHash: Option<str>
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct WriteResponse {
+    jsonrpc: str
+    id: u64
+    result: WriteResultJson
+}
+
+@derive(std.Json)
+pub struct EditResultJson {
+    pub ok: bool
+    pub path: Option<str>
+    pub size: Option<u64>
+    pub contentHash: Option<str>
+    pub replacements: Option<u64>
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct EditResponse {
+    jsonrpc: str
+    id: u64
+    result: EditResultJson
+}
+
+@derive(std.Json)
+pub struct ShellResultJson {
+    pub ok: bool
+    pub exitCode: i64
+    pub timedOut: bool
+    pub stdout: str
+    pub stderr: str
+    pub truncated: bool
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct ShellResponse {
+    jsonrpc: str
+    id: u64
+    result: ShellResultJson
+}
+
 pub struct LlmCallOutcome {
     pub finish_reason: str
     pub failure: Option<FailureJson>
@@ -239,6 +302,57 @@ pub fn fs_read(path: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadR
     }
 }
 
+
+pub fn clock_now(id: u64, mut pending: std.bytes.Bytes) -> Option<u64> needs { std.sys.Stdio } {
+    let line = rpc_request("clock.now", "{}", id, mut pending)?
+    let response: ClockResponse = decode_line<ClockResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result.nowMs)
+    }
+}
+
+pub fn fs_write(path: str, content: str, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<WriteResultJson> needs { std.sys.Stdio } {
+    let escaped_path = json_escape(path)
+    let escaped_content = json_escape(content)
+    let params = "{\"path\":\"${escaped_path}\",\"content\":\"${escaped_content}\",\"token\":${token_json}}"
+    let line = rpc_request("fs.write", params, id, mut pending)?
+    let response: WriteResponse = decode_line<WriteResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn fs_edit(path: str, old_string: str, new_string: str, replace_all: bool, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<EditResultJson> needs { std.sys.Stdio } {
+    let escaped_path = json_escape(path)
+    let escaped_old = json_escape(old_string)
+    let escaped_new = json_escape(new_string)
+    let replace_text = if replace_all { "true" } else { "false" }
+    let params = "{\"path\":\"${escaped_path}\",\"oldString\":\"${escaped_old}\",\"newString\":\"${escaped_new}\",\"replaceAll\":${replace_text},\"token\":${token_json}}"
+    let line = rpc_request("fs.edit", params, id, mut pending)?
+    let response: EditResponse = decode_line<EditResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+pub fn shell_exec(command: str, workdir: str, timeout_ms: u64, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ShellResultJson> needs { std.sys.Stdio } {
+    let escaped_command = json_escape(command)
+    let escaped_workdir = json_escape(workdir)
+    let params = "{\"command\":\"${escaped_command}\",\"workdir\":\"${escaped_workdir}\",\"timeoutMs\":${timeout_ms},\"token\":${token_json}}"
+    let line = rpc_request("shell.exec", params, id, mut pending)?
+    let response: ShellResponse = decode_line<ShellResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
 
 /// Runs initialize + log.append [turn/start, turn/end] against the host.
 pub fn ehabi_selftest(session_id: str) -> u8 needs { std.sys.Stdio } {

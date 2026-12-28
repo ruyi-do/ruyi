@@ -332,7 +332,7 @@ session(id TEXT PK, format_version INT, header_json TEXT, workspace_roots_json T
 event(session_id TEXT, seq INT, type TEXT, time INT, payload_json TEXT, ignorable INT DEFAULT 0,
       surface_op_json TEXT, source_event_seqs_json TEXT, PRIMARY KEY(session_id, seq));
 input(session_id TEXT, input_id TEXT PK, delivery TEXT, kind TEXT, idempotency_key TEXT,
-      content_json TEXT, status TEXT, admitted_at INT, promoted_seq INT, reason TEXT,
+      content_json TEXT, status TEXT, admitted_at INT, admitted_seq INT, promoted_seq INT, reason TEXT,
       UNIQUE(session_id, idempotency_key));
 blob(hash TEXT PK, size INT, kind TEXT, created_at INT);           -- 字节存内容寻址文件
 snapshot(id TEXT PK, session_id TEXT, turn INT, step INT, phase TEXT, repo_oid TEXT);

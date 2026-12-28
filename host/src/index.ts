@@ -18,3 +18,7 @@ export { DeepSeekStreamDecoder, mapDeepSeekUsage } from './adapter/deepseek/stre
 export { BlockAssembler, StreamProtocolError } from './adapter/deepseek/block-assembler.ts';
 export { classifyProviderHttpError } from './adapter/deepseek/errors.ts';
 export type { ChatAdapter, DeepSeekCallRequest } from './adapter/deepseek/adapter.ts';
+export { HostHttpServer, HttpError } from './server/http-api.ts';
+export { ToolExecutor } from './exec/tool-executor.ts';
+export { CapabilityVerifier } from './exec/capability.ts';
+export type { AdmitInputParams, AdmitInputResult, ClaimInputResult, ClaimBoundary, InboxKind, InboxStatus, InputRecord, SessionEventListener } from './session/event-store.ts';

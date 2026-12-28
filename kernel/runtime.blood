@@ -1,13 +1,35 @@
 namespace ruyi_kernel
 
 // Kernel runtime vertical slice: drives AgentLoop over EHABI for one turn
-// (prompt -> LLM stream -> read tool dispatch -> follow-up LLM -> finish),
-// logging turn/step/request/assistant/tool/effect events through log.append
-// and journaling every effect intent/outcome pair.
+// (prompt -> LLM stream -> read/write/edit/shell tool dispatch -> follow-up
+// LLM -> finish), logging turn/step/request/assistant/tool/effect events
+// through log.append and journaling every effect intent/outcome pair.
+// write/edit/shell effects carry one-time capability tokens verified by the host.
 
 @derive(std.Json)
 struct ReadArgs {
     path: str
+}
+
+@derive(std.Json)
+struct WriteArgs {
+    path: str
+    content: str
+}
+
+@derive(std.Json)
+struct EditArgs {
+    path: str
+    oldString: str
+    newString: str
+    replaceAll: Option<bool>
+}
+
+@derive(std.Json)
+struct ShellArgs {
+    command: str
+    workdir: Option<str>
+    timeoutMs: Option<u64>
 }
 
 fn advance(state: LoopState, signal: Signal) -> Option<StepResult> {
@@ -18,12 +40,31 @@ fn advance(state: LoopState, signal: Signal) -> Option<StepResult> {
     }
 }
 
-fn parse_read_path(arguments_raw: str) -> Option<str> {
+fn decode_args<T: std.Json>(raw: str) -> Option<T> {
     try {
-        .Some(std.json.decode_bytes<ReadArgs>(std.bytes.of_str(arguments_raw))?.path)
+        .Some(std.json.decode_bytes<T>(std.bytes.of_str(raw))?)
     } catch {
         std.json.Bad { .. } => .None
     }
+}
+
+fn resolve_path(root: str, path: str) -> str {
+    if path.starts_with("/") {
+        path.clone()
+    } else if path.starts_with("./") {
+        "${root}/${path[2..]}"
+    } else {
+        "${root}/${path}"
+    }
+}
+
+fn token_json(cap_id: str, session_id: str, turn: u64, step: u64, call_id: str, effect_kind: str, op: str, resource: str, write: bool, policy_digest: str, now_ms: u64) -> str {
+    let session_esc = json_escape(session_id)
+    let call_esc = json_escape(call_id)
+    let resource_esc = json_escape(resource)
+    let digest_esc = json_escape(policy_digest)
+    let write_text = if write { "true" } else { "false" }
+    "{\"capId\":\"${cap_id}\",\"sessionId\":\"${session_esc}\",\"turn\":${turn},\"step\":${step},\"callId\":\"${call_esc}\",\"effectKind\":\"${effect_kind}\",\"ops\":[\"${op}\"],\"resources\":[\"${resource_esc}\"],\"write\":${write_text},\"preset\":\"build\",\"policyDigest\":\"${digest_esc}\",\"issuedAt\":${now_ms},\"expiresAt\":${now_ms + 60000}}"
 }
 
 fn usage_field(usage: Option<UsageJson>) -> str {
@@ -80,6 +121,11 @@ fn ev_effect_intent_fsread(effect_id: str, call_id_escaped: str, args_hash: str,
     "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"FsRead\",\"callId\":\"${call_id_escaped}\",\"argsHash\":\"${args_hash}\",\"capability\":{\"kind\":\"FsRead\",\"resource\":\"${path_escaped}\",\"write\":false},\"mode\":\"real\"}}"
 }
 
+fn ev_effect_intent_with_token(effect_id: str, kind: str, call_id: str, args_hash: str, token: str) -> str {
+    let call_esc = json_escape(call_id)
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"${kind}\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"mode\":\"real\"}}"
+}
+
 fn ev_effect_outcome_ok(effect_id: str) -> str {
     "{\"type\":\"effect/outcome\",\"data\":{\"effectId\":\"${effect_id}\",\"status\":\"ok\"}}"
 }
@@ -133,11 +179,15 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let _grant = init.result.sessionGrantId.clone()
     let model_esc = json_escape(model)
     let prompt_esc = json_escape(prompt)
-    let _ = prompt_esc
+    let workspace_root = init.result.workspaceRoots.get(0) ?? ""
+    let policy_digest = init.result.policyDigest.clone()
 
     let next_id: u64 = 2
     let eff_counter: u64 = 0
     let turn: u64 = 1
+
+    let now_ms = clock_now(next_id, mut pending)?
+    next_id = next_id + 1
 
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -152,7 +202,7 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     next_id = next_id + 1;
 
     let config_json = "{\"provider\":\"deepseek\",\"model\":\"${model_esc}\",\"thinkingMode\":\"auto\"}"
-    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}}]"
+    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"}},\"required\":[\"command\"]}}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"0-unverified\"}"
     let user_msg_json = "{\"id\":\"msg_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${prompt_esc}\"}],\"source\":{\"kind\":\"user\"}}"
     let system_msg_json = "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
@@ -234,17 +284,17 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
                     next_id = next_id + 1
 
                     if tool_name == "read" {
-                        match parse_read_path(arguments_raw) {
-                            .Some(path) => {
+                        match decode_args<ReadArgs>(arguments_raw) {
+                            .Some(args) => {
                                 eff_counter = eff_counter + 1
                                 let tool_eff = "eff_fs_${eff_counter}"
-                                let path_esc = json_escape(path)
+                                let path_esc = json_escape(args.path)
                                 let args_hash = sha256_hex_text(arguments_raw)
                                 let _ = log_ok(ev_effect_intent_fsread(tool_eff, id_esc, args_hash, path_esc), next_id, mut pending)?
                                 next_id = next_id + 1
                                 let read_id = next_id
                                 next_id = next_id + 1
-                                let read = fs_read(path, read_id, mut pending)?
+                                let read = fs_read(args.path, read_id, mut pending)?
                                 if read.ok {
                                     let content = match read.content {
                                         .Some(value) => value,
@@ -274,6 +324,159 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
                             }
                             .None => {
                                 let text = "read requires a JSON object with a string path"
+                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                            }
+                        }
+                    } else if tool_name == "write" {
+                        match decode_args<WriteArgs>(arguments_raw) {
+                            .Some(args) => {
+                                let resolved = resolve_path(workspace_root, args.path)
+                                eff_counter = eff_counter + 1
+                                let tool_eff = "eff_fs_${eff_counter}"
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "write", resolved, true, policy_digest, now_ms)
+                                let args_hash = sha256_hex_text(arguments_raw)
+                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let write_id = next_id
+                                next_id = next_id + 1
+                                let write = fs_write(resolved, args.content, token, write_id, mut pending)?
+                                if write.ok {
+                                    let size = write.size ?? 0
+                                    let hash = match write.contentHash {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "wrote ${size} bytes to ${resolved} (sha256 ${hash})"
+                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                } else {
+                                    let code = match write.error {
+                                        .Some(err) => err.code.clone(),
+                                        .None => "IO_ERROR"
+                                    }
+                                    let message = match write.error {
+                                        .Some(err) => err.message.clone(),
+                                        .None => "write failed"
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "${code}: ${message}"
+                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                }
+                            }
+                            .None => {
+                                let text = "write requires string path and content"
+                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                            }
+                        }
+                    } else if tool_name == "edit" {
+                        match decode_args<EditArgs>(arguments_raw) {
+                            .Some(args) => {
+                                let resolved = resolve_path(workspace_root, args.path)
+                                let replace_all = match args.replaceAll {
+                                    .Some(value) => value,
+                                    .None => false
+                                }
+                                eff_counter = eff_counter + 1
+                                let tool_eff = "eff_fs_${eff_counter}"
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "edit", resolved, true, policy_digest, now_ms)
+                                let args_hash = sha256_hex_text(arguments_raw)
+                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let edit_id = next_id
+                                next_id = next_id + 1
+                                let edit = fs_edit(resolved, args.oldString, args.newString, replace_all, token, edit_id, mut pending)?
+                                if edit.ok {
+                                    let replacements = edit.replacements ?? 0
+                                    let hash = match edit.contentHash {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "edited ${resolved} (${replacements} replacement(s), sha256 ${hash})"
+                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                } else {
+                                    let code = match edit.error {
+                                        .Some(err) => err.code.clone(),
+                                        .None => "IO_ERROR"
+                                    }
+                                    let message = match edit.error {
+                                        .Some(err) => err.message.clone(),
+                                        .None => "edit failed"
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "${code}: ${message}"
+                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                }
+                            }
+                            .None => {
+                                let text = "edit requires string path, oldString and newString"
+                                let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                history_json = "${history_json},${tool_result_history(call_id, text)}"
+                            }
+                        }
+                    } else if tool_name == "shell" {
+                        match decode_args<ShellArgs>(arguments_raw) {
+                            .Some(args) => {
+                                let workdir = match args.workdir {
+                                    .Some(value) => value,
+                                    .None => "."
+                                }
+                                let timeout_ms = match args.timeoutMs {
+                                    .Some(value) => value,
+                                    .None => 120000
+                                }
+                                eff_counter = eff_counter + 1
+                                let tool_eff = "eff_shell_${eff_counter}"
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "exec", args.command, true, policy_digest, now_ms)
+                                let args_hash = sha256_hex_text(arguments_raw)
+                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let shell_id = next_id
+                                next_id = next_id + 1
+                                let shell = shell_exec(args.command, workdir, timeout_ms, token, shell_id, mut pending)?
+                                if shell.ok {
+                                    let text = "exit=${shell.exitCode} timedOut=${shell.timedOut}\nstdout:\n${shell.stdout}\nstderr:\n${shell.stderr}"
+                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let _ = log_ok(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                } else {
+                                    let code = match shell.error {
+                                        .Some(err) => err.code.clone(),
+                                        .None => "SHELL_ERROR"
+                                    }
+                                    let message = match shell.error {
+                                        .Some(err) => err.message.clone(),
+                                        .None => "shell failed"
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "${code}: ${message}"
+                                    let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    history_json = "${history_json},${tool_result_history(call_id, text)}"
+                                }
+                            }
+                            .None => {
+                                let text = "shell requires a string command"
                                 let _ = log_ok(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
                                 next_id = next_id + 1
                                 history_json = "${history_json},${tool_result_history(call_id, text)}"
@@ -329,7 +532,6 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     }
     .Some(())
 }
-
 
 pub fn runtime_run(session_id: str, prompt: str, model: str) -> u8 needs { std.sys.Stdio } {
     match runtime_exec(session_id, prompt, model) {
