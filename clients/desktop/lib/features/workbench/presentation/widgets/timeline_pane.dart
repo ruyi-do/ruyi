@@ -798,8 +798,12 @@ class _CardItemState extends State<_CardItem> {
                 ),
               ),
             ),
-            if (_expanded && (card.body.isNotEmpty || hasMergedSections))
-              Container(
+            AnimatedSize(
+              duration: RuyiMotion.effective(context, RuyiMotion.micro),
+              curve: RuyiMotion.curve,
+              alignment: Alignment.topCenter,
+              child: (_expanded && (card.body.isNotEmpty || hasMergedSections))
+                  ? Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(left: 10, top: 4, bottom: 2),
                 padding: const EdgeInsets.all(10),
@@ -911,7 +915,9 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         ],
                       ),
-              ),
+              )
+                  : const SizedBox.shrink(),
+            ),
           ],
         ),
       );

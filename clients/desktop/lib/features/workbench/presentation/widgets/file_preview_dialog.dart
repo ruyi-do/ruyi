@@ -206,6 +206,12 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                     icon: Icon(Icons.folder_open_outlined, size: 15, color: palette.textMuted),
                     onPressed: () => MacosBridge.revealInFinder(widget.fullPath),
                   ),
+                  Container(
+                    width: 1,
+                    height: 16,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    color: palette.borderHairline,
+                  ),
                   IconButton(
                     tooltip: l10n.close,
                     icon: Icon(Icons.close, size: 16, color: palette.textMuted),

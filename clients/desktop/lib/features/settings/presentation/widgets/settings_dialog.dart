@@ -170,7 +170,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   String _sectionTitle(BuildContext context, _SettingsSection section) {
     final l10n = context.l10n;
     return switch (section) {
-      _SettingsSection.general => l10n.settingsTitle,
+      _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
       _SettingsSection.keys => l10n.providersSection,
       _SettingsSection.updates => l10n.updatesSection,
     };
@@ -235,7 +235,7 @@ class _SettingsSidebar extends StatelessWidget {
                         _SettingsSection.updates => Icons.system_update_outlined,
                       },
                       label: switch (section) {
-                        _SettingsSection.general => l10n.settingsTitle,
+                        _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
                         _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
                       },

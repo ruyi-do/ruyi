@@ -928,76 +928,87 @@ class _SessionRowState extends State<_SessionRow> {
                   ),
                   const SizedBox(width: 4),
                   if (showMenu)
-                    PopupMenuButton<String>(
-                      tooltip: l10n.sessionActions,
-                      icon: Icon(
-                        Icons.more_horiz,
-                        size: 14,
-                        color: palette.textMuted,
+                    SizedBox(
+                      width: 24,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: PopupMenuButton<String>(
+                          tooltip: l10n.sessionActions,
+                          icon: Icon(
+                            Icons.more_horiz,
+                            size: 14,
+                            color: palette.textMuted,
+                          ),
+                          iconSize: 14,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                          onSelected: (act) {
+                            switch (act) {
+                              case 'rename':
+                                widget.onRename();
+                              case 'pin':
+                                widget.onTogglePin();
+                              case 'copy_id':
+                                widget.onCopyId();
+                              case 'reveal':
+                                widget.onReveal?.call();
+                              case 'archive':
+                                widget.onArchive();
+                              case 'export':
+                                widget.onExport();
+                              case 'delete':
+                                widget.onDelete();
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text(l10n.rename),
+                            ),
+                            PopupMenuItem(
+                              value: 'pin',
+                              child: Text(
+                                widget.pinned
+                                    ? tr(context, en: 'Unpin', zh: '取消置顶')
+                                    : tr(context, en: 'Pin', zh: '置顶'),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'copy_id',
+                              child: Text(l10n.copySessionId),
+                            ),
+                            if (widget.onReveal != null)
+                              PopupMenuItem(
+                                value: 'reveal',
+                                child: Text(l10n.revealInFinder),
+                              ),
+                            PopupMenuItem(
+                              value: 'archive',
+                              child: Text(isArchived ? l10n.unarchive : l10n.archive),
+                            ),
+                            PopupMenuItem(
+                              value: 'export',
+                              child: Text(l10n.exportJsonl),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text(l10n.deleteAction),
+                            ),
+                          ],
+                        ),
                       ),
-                      iconSize: 14,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                      onSelected: (act) {
-                        switch (act) {
-                          case 'rename':
-                            widget.onRename();
-                          case 'pin':
-                            widget.onTogglePin();
-                          case 'copy_id':
-                            widget.onCopyId();
-                          case 'reveal':
-                            widget.onReveal?.call();
-                          case 'archive':
-                            widget.onArchive();
-                          case 'export':
-                            widget.onExport();
-                          case 'delete':
-                            widget.onDelete();
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'rename',
-                          child: Text(l10n.rename),
-                        ),
-                        PopupMenuItem(
-                          value: 'pin',
-                          child: Text(
-                            widget.pinned
-                                ? tr(context, en: 'Unpin', zh: '取消置顶')
-                                : tr(context, en: 'Pin', zh: '置顶'),
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'copy_id',
-                          child: Text(l10n.copySessionId),
-                        ),
-                        if (widget.onReveal != null)
-                          PopupMenuItem(
-                            value: 'reveal',
-                            child: Text(l10n.revealInFinder),
-                          ),
-                        PopupMenuItem(
-                          value: 'archive',
-                          child: Text(isArchived ? l10n.unarchive : l10n.archive),
-                        ),
-                        PopupMenuItem(
-                          value: 'export',
-                          child: Text(l10n.exportJsonl),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Text(l10n.deleteAction),
-                        ),
-                      ],
                     )
                   else if (relTime.isNotEmpty)
-                    Text(
-                      relTime,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: palette.textMuted,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 24),
+                      child: Text(
+                        relTime,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: palette.textMuted,
+                        ),
                       ),
                     ),
                 ],
