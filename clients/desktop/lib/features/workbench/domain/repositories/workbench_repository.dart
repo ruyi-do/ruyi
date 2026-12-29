@@ -45,4 +45,8 @@ abstract interface class WorkbenchRepository {
   Future<String> exportSessionJsonl(String sessionId, {String format = 'jsonl'});
   Future<MetricsEntity> getMetrics(String sessionId);
   Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1});
+  Stream<List<SessionSummaryEntity>> subscribeSummaries();
+  Future<List<WorkspaceFileEntity>> listWorkspaceFiles({String? root, String? query, int limit = 40});
+  Future<GitStatusEntity> getWorkspaceGitStatus({String? root});
+  Future<({bool runtimeAttached, List<McpServerStatusEntity> servers})> listMcpServers();
 }

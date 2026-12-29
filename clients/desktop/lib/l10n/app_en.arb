@@ -367,5 +367,38 @@
   "saveAction": "Save",
   "editAction": "Edit",
   "refreshAction": "Refresh",
-  "mcpConfigHint": "Saved to ~/.ruyi/mcp.json"
+  "mcpConfigHint": "Saved to ~/.ruyi/mcp.json",
+  "providersSection": "Model Providers",
+  "providersDialogSubtitle": "Supports DeepSeek Official and Magpie local gateway. Keys are stored in ~/.ruyi/auth.json.",
+  "providerDeepSeekTitle": "DeepSeek Official",
+  "providerDeepSeekDesc": "Direct API with built-in deepseek-flash, deepseek-chat, and deepseek-v4-pro",
+  "providerMagpieTitle": "Magpie Local Gateway",
+  "providerMagpieDesc": "OpenAI-compatible local gateway with auto-discovery via /v1/models",
+  "apiKeyLabel": "API Key",
+  "magpieKeyOptionalLabel": "Gateway Key (optional)",
+  "magpieKeyOptionalHint": "Not required locally unless gateway authentication is enabled",
+  "providerStatusConfigured": "Configured",
+  "providerStatusUnconfigured": "Not configured",
+  "providerStatusLocalOptional": "Local (optional key)",
+  "providerStatusEnv": "Env var",
+  "providerStatusAuthFile": "Saved key",
+  "providerModelsCount": "{count, plural, =1{1 model} other{{count} models}}",
+  "@providerModelsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncModels": "Sync Models",
+  "syncingModels": "Syncing…",
+  "syncModelsDone": "Synced {count} models",
+  "@syncModelsDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncModelsEmpty": "No models found — make sure Magpie is running"
 }

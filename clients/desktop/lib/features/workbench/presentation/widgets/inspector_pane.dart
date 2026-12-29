@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/ansi_parser.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
@@ -1057,14 +1058,16 @@ class _JobsInspectorState extends State<_JobsInspector> {
                       child: SingleChildScrollView(
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
-                          child: SelectableText(
-                            state.activeJobOutput!.content.isEmpty
-                                ? l10n.emptyOutput
-                                : state.activeJobOutput!.content,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontFamily: 'Menlo',
-                              color: palette.textPrimary,
+                          child: SelectableText.rich(
+                            AnsiParser.toTextSpan(
+                              state.activeJobOutput!.content.isEmpty
+                                  ? l10n.emptyOutput
+                                  : state.activeJobOutput!.content,
+                              baseStyle: TextStyle(
+                                fontSize: 11,
+                                fontFamily: 'Menlo',
+                                color: palette.textPrimary,
+                              ),
                             ),
                           ),
                         ),

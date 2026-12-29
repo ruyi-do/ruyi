@@ -73,7 +73,27 @@ func main() {
 	}
 	defer store.Close()
 
-	reg := provider.NewRegistry(provider.RegistryOptions{DefaultModel: *defaultModel})
+	var configPaths []string
+	defaultCfg := defaultStatePath("", "", "ruyi.json")
+	if defaultCfg != "" {
+		if _, err := os.Stat(defaultCfg); err == nil {
+			configPaths = append(configPaths, defaultCfg)
+		}
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		DefaultModel: *defaultModel,
+		ConfigPaths:  configPaths,
+	})
+	// Best-effort non-blocking discovery of local Magpie gateway models at startup.
+	go func() {
+		discoverCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if n, err := reg.DiscoverOpenAIModels(discoverCtx, "magpie"); err != nil {
+			fmt.Fprintf(os.Stderr, "[ruyi-host-go] magpie model discovery skipped: %v\n", err)
+		} else if n > 0 {
+			fmt.Fprintf(os.Stderr, "[ruyi-host-go] discovered %d magpie models\n", n)
+		}
+	}()
 	snaps := snapshot.New(sRoot)
 	jobMgr := jobs.NewManager()
 	var sessions *ehabi.SessionManager

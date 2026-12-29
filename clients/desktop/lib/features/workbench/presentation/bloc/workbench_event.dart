@@ -272,3 +272,22 @@ final class WorkbenchStreamErrorOccurred extends WorkbenchEvent {
   @override
   List<Object?> get props => [sessionId, message];
 }
+
+final class WorkbenchSummariesReceived extends WorkbenchEvent {
+  const WorkbenchSummariesReceived(this.summaries, {this.isSnapshot = false});
+
+  final List<SessionSummaryEntity> summaries;
+  final bool isSnapshot;
+
+  @override
+  List<Object?> get props => [summaries, isSnapshot];
+}
+
+final class WorkbenchGitStatusRefreshRequested extends WorkbenchEvent {
+  const WorkbenchGitStatusRefreshRequested(this.workspaceRoot);
+
+  final String workspaceRoot;
+
+  @override
+  List<Object?> get props => [workspaceRoot];
+}

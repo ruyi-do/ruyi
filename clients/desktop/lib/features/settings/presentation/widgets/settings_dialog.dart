@@ -5,6 +5,9 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../../../updater/presentation/cubit/update_state.dart';
+import '../../../workbench/domain/entities/workbench_entities.dart';
+import '../../../workbench/presentation/bloc/workbench_bloc.dart';
+import '../../../workbench/presentation/bloc/workbench_state.dart';
 import '../cubit/settings_cubit.dart';
 import '../cubit/settings_state.dart';
 
@@ -18,9 +21,11 @@ class SettingsDialog extends StatefulWidget {
   const SettingsDialog({
     super.key,
     this.onOpenProviderKeys,
+    this.providers = const [],
   });
 
   final VoidCallback? onOpenProviderKeys;
+  final List<ProviderEntity> providers;
 
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
@@ -37,11 +42,20 @@ class _SettingsDialogState extends State<SettingsDialog> {
     }
   }
 
+  WorkbenchBloc? _tryGetWorkbenchBloc(BuildContext context) {
+    try {
+      return context.read<WorkbenchBloc>();
+    } on Object {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final palette = context.palette;
     final updateCubit = _tryGetUpdateCubit(context);
+    final wbBloc = _tryGetWorkbenchBloc(context);
 
     final sections = <_SettingsSection>[
       _SettingsSection.general,
@@ -97,10 +111,21 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                 state: state,
                                 cubit: cubit,
                               ),
-                            _SettingsSection.keys => _KeysPane(
-                                palette: palette,
-                                onConfigure: widget.onOpenProviderKeys!,
-                              ),
+                            _SettingsSection.keys => wbBloc != null
+                                ? BlocBuilder<WorkbenchBloc, WorkbenchState>(
+                                    bloc: wbBloc,
+                                    buildWhen: (p, n) => p.providers != n.providers,
+                                    builder: (_, wbState) => _KeysPane(
+                                      palette: palette,
+                                      providers: wbState.providers,
+                                      onConfigure: widget.onOpenProviderKeys!,
+                                    ),
+                                  )
+                                : _KeysPane(
+                                    palette: palette,
+                                    providers: widget.providers,
+                                    onConfigure: widget.onOpenProviderKeys!,
+                                  ),
                             _SettingsSection.updates => _UpdatesPane(
                                 palette: palette,
                                 cubit: updateCubit!,
@@ -139,7 +164,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final l10n = context.l10n;
     return switch (section) {
       _SettingsSection.general => l10n.settingsTitle,
-      _SettingsSection.keys => l10n.providerApiKeys,
+      _SettingsSection.keys => l10n.providersSection,
       _SettingsSection.updates => l10n.updatesSection,
     };
   }
@@ -199,12 +224,12 @@ class _SettingsSidebar extends StatelessWidget {
                       palette: palette,
                       icon: switch (section) {
                         _SettingsSection.general => Icons.tune_outlined,
-                        _SettingsSection.keys => Icons.key_outlined,
+                        _SettingsSection.keys => Icons.hub_outlined,
                         _SettingsSection.updates => Icons.system_update_outlined,
                       },
                       label: switch (section) {
                         _SettingsSection.general => l10n.settingsTitle,
-                        _SettingsSection.keys => l10n.providerApiKeys,
+                        _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
                       },
                       selected: section == active,
@@ -596,22 +621,64 @@ class _SegmentButton extends StatelessWidget {
 class _KeysPane extends StatelessWidget {
   const _KeysPane({
     required this.palette,
+    required this.providers,
     required this.onConfigure,
   });
 
   final RuyiPalette palette;
+  final List<ProviderEntity> providers;
   final VoidCallback onConfigure;
+
+  ProviderEntity? _find(String id) {
+    for (final p in providers) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return _SettingsCard(
-      palette: palette,
+    final deepseek = _find('deepseek');
+    final magpie = _find('magpie');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SettingsRow(
+        _SettingsCard(
           palette: palette,
-          title: l10n.providerKeysTitle,
-          trailing: OutlinedButton.icon(
+          children: [
+            _ProviderSummaryRow(
+              palette: palette,
+              icon: Icons.auto_awesome_outlined,
+              color: palette.accent,
+              title: l10n.providerDeepSeekTitle,
+              subtitle: deepseek?.baseUrl.isNotEmpty == true
+                  ? deepseek!.baseUrl
+                  : 'https://api.deepseek.com',
+              statusText: deepseek?.configured == true
+                  ? '${l10n.providerStatusConfigured} · ${l10n.providerModelsCount(deepseek!.modelCount)}'
+                  : l10n.providerStatusUnconfigured,
+              ok: deepseek?.configured == true,
+            ),
+            _ProviderSummaryRow(
+              palette: palette,
+              icon: Icons.hub_outlined,
+              color: palette.success,
+              title: l10n.providerMagpieTitle,
+              subtitle: magpie?.baseUrl.isNotEmpty == true
+                  ? magpie!.baseUrl
+                  : 'http://127.0.0.1:3425/v1',
+              statusText: (magpie?.modelCount ?? 0) > 0
+                  ? '${l10n.providerStatusLocalOptional} · ${l10n.providerModelsCount(magpie!.modelCount)}'
+                  : l10n.providerStatusLocalOptional,
+              ok: (magpie?.modelCount ?? 0) > 0,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
             onPressed: onConfigure,
             icon: const Icon(Icons.key_outlined, size: 15),
             label: Text(
@@ -621,6 +688,94 @@ class _KeysPane extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ProviderSummaryRow extends StatelessWidget {
+  const _ProviderSummaryRow({
+    required this.palette,
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.statusText,
+    required this.ok,
+  });
+
+  final RuyiPalette palette;
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final String statusText;
+  final bool ok;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeColor = ok ? palette.success : palette.textMuted;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Icon(icon, size: 15, color: color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'Menlo',
+                    color: palette.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                statusText,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: ok ? palette.success : palette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

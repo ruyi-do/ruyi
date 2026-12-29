@@ -1,0 +1,36 @@
+# 审批、模式与沙箱
+
+`ruyi` 将动作权限裁决与 OS 级隔离放在宿主和内核双重强制执行，避免仅靠客户端界面把关。
+
+## 执行模式与审批策略
+
+- **`build` 模式（默认）**：按规则放行工作区读写与需审批的 Shell 命令。
+- **`plan` 模式**：禁止写类工具与 `shell.exec`，适合只读调研与方案制定。
+- **审批策略 `ask`（默认）**：需要授权时在界面与 Dock 中提示审批。
+- **审批策略 `never`**：直接拒绝需审批动作，不触达 answerer。
+
+## 审批操作
+
+当出现待处理审批或提问时，你可以选择：
+
+- **Allow once**：仅放行当前这一次调用。
+- **Allow always**：保存建议的 `savedRule` 通配模式（界面会展示预览，并受宽度硬约束）。
+- **Reject**：拒绝本次操作。
+
+已保存的规则可在 **Policy** 面板中查看和删除。
+
+## 不可放宽的硬边界
+
+以下限制由内核与宿主双重拒绝，无法通过审批规则放宽：
+
+- 工作区外路径访问
+- 敏感目录（`.git`、`.ssh`、`.aws`、`.gnupg`、`.kube` 等）
+- `plan` 模式下的写操作
+- read-before-edit 新鲜度检查
+
+## Capability Token 与 OS 沙箱
+
+- 写、编辑、Shell、Snapshot 等能力类 Effect 必须携带一次性 Capability Token（绑定 `session` / `kind` / `op` / `resource` / `preset` / `policyDigest`），宿主会二次校验并核验宿主折叠的 `policyDigest`。
+- Shell 在 Seatbelt（macOS）或 `bwrap`（Linux）沙箱内执行，并清洗环境变量。
+- `fs.patch` 默认关闭，仅当宿主以 `--enable-patch` 启动时开放。
+- 宿主 HTTP API 默认启用 Origin CSRF 防护与常量时间 Bearer token 校验。

@@ -560,6 +560,14 @@ class _FakeJobAndSessionRepo implements WorkbenchRepository {
       const Stream<EventEntity>.empty();
 
   @override
+  Stream<List<SessionSummaryEntity>> subscribeSummaries() =>
+      const Stream<List<SessionSummaryEntity>>.empty();
+
+  @override
+  Future<GitStatusEntity> getWorkspaceGitStatus({String? root}) async =>
+      const GitStatusEntity();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

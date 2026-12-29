@@ -1,0 +1,26 @@
+# 设置与运维
+
+本页对应桌面端与 `ruyi-host` 提供的各项设置、观测与导出入口。
+
+## Provider Keys
+
+管理各模型提供商的 API Key，保存在 `~/.ruyi/auth.json`（权限 `0600`，支持 `RUYI_AUTH_FILE` 覆盖），保存后自动热加载。详情见[模型与认证](../providers/index.zh.md)。
+
+## 宿主连接
+
+- **托管模式（默认）**：桌面端自动启动 `ruyi-host` 与 `ruyi_kernel` 子进程，并生成随机 loopback Bearer token。
+- **附着模式**：在连接对话框填入外部宿主地址（例如 `http://127.0.0.1:8787`）与可选的 Bearer token。
+
+## Policy 面板
+
+查看和删除通过 **Allow always** 保存的 `savedRule` 权限规则。硬边界规则不可放宽或删除，详情见[审批、模式与沙箱](../features/approvals-sandbox.zh.md)。
+
+## Metrics 面板
+
+查看当前会话或全局的 turns、steps、tokens、缓存命中率、系列冷启动归因与费用估算（对应 `GET /metrics` 与 `GET /sessions/{id}/metrics`）。
+
+## 数据导出与 API
+
+- 导出会话日志、快照或 OTLP JSON spans：`GET /sessions/{id}/export?format=jsonl|json|otlp`
+- 查看完整无头 HTTP + SSE 路由定义：`GET /openapi.json`
+- 隐私与本地存储路径说明：[隐私与数据流](../../privacy.zh.md)

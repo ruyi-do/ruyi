@@ -96,7 +96,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           pState.sessions != nState.sessions ||
           pState.activeSessionId != nState.activeSessionId ||
           pState.turnRunning != nState.turnRunning ||
-          pState.showArchived != nState.showArchived,
+          pState.showArchived != nState.showArchived ||
+          pState.sessionSummaries != nState.sessionSummaries,
       builder: (context, state) {
         final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
         final query = _query.trim().toLowerCase();
@@ -298,6 +299,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                   sessions: entry.value,
                                   activeSessionId: state.activeSessionId,
                                   turnRunning: state.turnRunning,
+                                  sessionSummaries: state.sessionSummaries,
                                   connected: state.connected,
                                   collapsed: query.isEmpty && _collapsedRoots.contains(entry.key),
                                   onToggleCollapse: () => _toggleCollapse(entry.key),
@@ -408,6 +410,7 @@ class _WorkspaceGroup extends StatefulWidget {
     required this.sessions,
     required this.activeSessionId,
     required this.turnRunning,
+    this.sessionSummaries = const {},
     required this.connected,
     required this.collapsed,
     required this.onToggleCollapse,
@@ -425,6 +428,7 @@ class _WorkspaceGroup extends StatefulWidget {
   final List<SessionEntity> sessions;
   final String? activeSessionId;
   final bool turnRunning;
+  final Map<String, SessionSummaryEntity> sessionSummaries;
   final bool connected;
   final bool collapsed;
   final VoidCallback onToggleCollapse;
@@ -557,7 +561,10 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                   key: ValueKey(s.sessionId),
                   session: s,
                   active: s.sessionId == widget.activeSessionId,
-                  running: s.sessionId == widget.activeSessionId && widget.turnRunning,
+                  running: (s.sessionId == widget.activeSessionId && widget.turnRunning) ||
+                      (widget.sessionSummaries[s.sessionId]?.turnRunning == true),
+                  pendingCount: widget.sessionSummaries[s.sessionId]?.pendingCount ?? 0,
+                  hasError: (widget.sessionSummaries[s.sessionId]?.lastError?.isNotEmpty ?? false),
                   onTap: () => widget.onSelectSession(s.sessionId),
                   onCopyId: () => widget.onCopySessionId(s.sessionId),
                   onReveal: s.workspaceRoots.isNotEmpty
@@ -581,6 +588,8 @@ class _SessionRow extends StatefulWidget {
     required this.session,
     required this.active,
     required this.running,
+    this.pendingCount = 0,
+    this.hasError = false,
     required this.onTap,
     required this.onCopyId,
     this.onReveal,
@@ -592,6 +601,8 @@ class _SessionRow extends StatefulWidget {
   final SessionEntity session;
   final bool active;
   final bool running;
+  final int pendingCount;
+  final bool hasError;
   final VoidCallback onTap;
   final VoidCallback onCopyId;
   final VoidCallback? onReveal;
@@ -649,6 +660,38 @@ class _SessionRowState extends State<_SessionRow> {
                         width: 11,
                         height: 11,
                         child: CircularProgressIndicator(strokeWidth: 1.8),
+                      ),
+                    )
+                  else if (widget.pendingCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                        decoration: BoxDecoration(
+                          color: palette.warningBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: palette.warningBorder),
+                        ),
+                        child: Text(
+                          '${widget.pendingCount}',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.warning,
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (widget.hasError)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: palette.error,
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     )
                   else if (isArchived)

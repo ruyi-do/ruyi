@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../app/di/injection.dart';
 import '../../../../core/paths/ruyi_paths.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../workbench/domain/entities/workbench_entities.dart';
+import '../../../workbench/domain/repositories/workbench_repository.dart';
 import '../../data/local_plugins_service.dart';
 
 enum _PluginsSection {
@@ -31,6 +34,8 @@ class _PluginsViewState extends State<PluginsView> {
   bool _loading = true;
   List<SkillEntry> _skills = const <SkillEntry>[];
   List<McpServerEntry> _servers = const <McpServerEntry>[];
+  bool _mcpRuntimeAttached = false;
+  Map<String, McpServerStatusEntity> _mcpStatusByName = const {};
   SkillEntry? _selectedSkill;
 
   @override
@@ -62,9 +67,25 @@ class _PluginsViewState extends State<PluginsView> {
     if (!mounted) return;
     final skills = results[0] as List<SkillEntry>;
     final servers = results[1] as List<McpServerEntry>;
+    var runtimeAttached = false;
+    final statusMap = <String, McpServerStatusEntity>{};
+    if (sl.isRegistered<WorkbenchRepository>()) {
+      try {
+        final live = await sl<WorkbenchRepository>().listMcpServers();
+        runtimeAttached = live.runtimeAttached;
+        for (final st in live.servers) {
+          statusMap[st.name] = st;
+        }
+      } catch (_) {
+        // Offline or older host: keep local config view with honest unattached badge.
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _skills = skills;
       _servers = servers;
+      _mcpRuntimeAttached = runtimeAttached;
+      _mcpStatusByName = statusMap;
       if (_selectedSkill != null) {
         SkillEntry? match;
         for (final s in skills) {
@@ -735,6 +756,28 @@ class _PluginsViewState extends State<PluginsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!_mcpRuntimeAttached)
+          Container(
+            margin: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.warningBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: palette.warningBorder),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, size: 15, color: palette.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Config only: ruyi-host MCP runtime transport is not attached yet. Changes are saved to ~/.ruyi/mcp.json.',
+                    style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: servers.isEmpty
               ? Center(
@@ -763,6 +806,17 @@ class _PluginsViewState extends State<PluginsView> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (_, idx) {
                     final s = servers[idx];
+                    final liveStatus = _mcpStatusByName[s.name];
+                    final badgeLabel = !s.enabled
+                        ? 'disabled'
+                        : (liveStatus?.status == 'connected'
+                            ? 'connected (${liveStatus!.toolCount} tools)'
+                            : 'config only');
+                    final badgeColor = !s.enabled
+                        ? palette.textMuted
+                        : (liveStatus?.status == 'connected'
+                            ? palette.success
+                            : palette.warning);
                     return Align(
                       alignment: Alignment.centerLeft,
                       child: ConstrainedBox(
@@ -812,6 +866,26 @@ class _PluginsViewState extends State<PluginsView> {
                                               fontSize: 10,
                                               fontFamily: 'Menlo',
                                               color: palette.textMuted,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: badgeColor.withValues(alpha: 0.12),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            badgeLabel,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w500,
+                                              color: badgeColor,
                                             ),
                                           ),
                                         ),

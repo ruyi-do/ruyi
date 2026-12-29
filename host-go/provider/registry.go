@@ -1,13 +1,18 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 const DefaultModelRef = "deepseek/deepseek-flash"
@@ -104,8 +109,25 @@ func ParseModelRef(raw, defaultProvider string) ParsedModelRef {
 	}
 }
 
-func builtinProviders() map[string]ProviderDefinition {
+func normalizeOpenAIBaseURL(raw string) string {
+	u := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if u == "" {
+		return ""
+	}
+	if !strings.HasSuffix(strings.ToLower(u), "/v1") {
+		u += "/v1"
+	}
+	return u
+}
+
+func builtinProviders(getenv func(string) string) map[string]ProviderDefinition {
 	t := true
+	magpieBaseURL := "http://127.0.0.1:3425/v1"
+	if getenv != nil {
+		if v := normalizeOpenAIBaseURL(getenv("MAGPIE_BASE_URL")); v != "" {
+			magpieBaseURL = v
+		}
+	}
 	return map[string]ProviderDefinition{
 		"deepseek": {
 			ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com",
@@ -116,55 +138,10 @@ func builtinProviders() map[string]ProviderDefinition {
 				"deepseek-v4-pro": {ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", ContextLimit: 128000, OutputLimit: 16384, Reasoning: true, ToolCall: true, Pricing: &ModelPricing{0.55, 2.19, 0.14}},
 			},
 		},
-		"openai": {
-			ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1",
-			Env: []string{"OPENAI_API_KEY"}, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
-			Models: map[string]ModelDefinition{
-				"gpt-4.1":      {ID: "gpt-4.1", Name: "GPT-4.1", ContextLimit: 1047576, OutputLimit: 32768, ToolCall: true},
-				"gpt-4.1-mini": {ID: "gpt-4.1-mini", Name: "GPT-4.1 Mini", ContextLimit: 1047576, OutputLimit: 32768, ToolCall: true},
-				"o3-mini":      {ID: "o3-mini", Name: "o3-mini", ContextLimit: 200000, OutputLimit: 100000, Reasoning: true, ToolCall: true},
-			},
-		},
-		"openrouter": {
-			ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1",
-			Env: []string{"OPENROUTER_API_KEY"}, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
-			Models: map[string]ModelDefinition{
-				"anthropic/claude-sonnet-4": {ID: "anthropic/claude-sonnet-4", Name: "Claude Sonnet 4 (OpenRouter)", ContextLimit: 200000, OutputLimit: 16384, Reasoning: true, ToolCall: true},
-				"deepseek/deepseek-chat":    {ID: "deepseek/deepseek-chat", Name: "DeepSeek Chat (OpenRouter)", ContextLimit: 128000, OutputLimit: 8192, ToolCall: true},
-			},
-		},
-		"moonshot": {
-			ID: "moonshot", Name: "Moonshot (Kimi)", BaseURL: "https://api.moonshot.cn/v1",
-			Env: []string{"MOONSHOT_API_KEY"}, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
-			Models: map[string]ModelDefinition{
-				"kimi-k2-0905-preview": {ID: "kimi-k2-0905-preview", Name: "Kimi K2", ContextLimit: 256000, OutputLimit: 16384, ToolCall: true},
-			},
-		},
-		"dashscope": {
-			ID: "dashscope", Name: "Alibaba DashScope (Qwen)", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-			Env: []string{"DASHSCOPE_API_KEY"}, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
-			Models: map[string]ModelDefinition{
-				"qwen3-coder-plus": {ID: "qwen3-coder-plus", Name: "Qwen3 Coder Plus", ContextLimit: 262144, OutputLimit: 65536, ToolCall: true},
-			},
-		},
-		"zhipu": {
-			ID: "zhipu", Name: "Zhipu AI (GLM)", BaseURL: "https://open.bigmodel.cn/api/paas/v4",
-			Env: []string{"ZHIPU_API_KEY"}, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
-			Models: map[string]ModelDefinition{
-				"glm-4.5": {ID: "glm-4.5", Name: "GLM-4.5", ContextLimit: 128000, OutputLimit: 16384, Reasoning: true, ToolCall: true},
-			},
-		},
-		"siliconflow": {
-			ID: "siliconflow", Name: "SiliconFlow", BaseURL: "https://api.siliconflow.cn/v1",
-			Env: []string{"SILICONFLOW_API_KEY"}, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
+		"magpie": {
+			ID: "magpie", Name: "Magpie", BaseURL: magpieBaseURL,
+			Env: []string{"MAGPIE_API_KEY"}, AuthOptional: true, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
 			Models: map[string]ModelDefinition{},
-		},
-		"ollama": {
-			ID: "ollama", Name: "Ollama (Local)", BaseURL: "http://127.0.0.1:11434/v1",
-			Env: []string{"OLLAMA_API_KEY"}, AuthOptional: true, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
-			Models: map[string]ModelDefinition{
-				"qwen3-coder": {ID: "qwen3-coder", Name: "Qwen3 Coder (Local)", ContextLimit: 128000, OutputLimit: 16384, ToolCall: true},
-			},
 		},
 	}
 }
@@ -227,7 +204,7 @@ func NewRegistry(opts RegistryOptions) *Registry {
 	r := &Registry{
 		defaultModel: defModel,
 		authPath:     authPath,
-		providers:    builtinProviders(),
+		providers:    builtinProviders(getenv),
 		authKeys:     loadAuthMap(authPath),
 		getenv:       getenv,
 	}
@@ -270,6 +247,124 @@ func (r *Registry) ReloadAuth() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.authKeys = loadAuthMap(r.authPath)
+}
+
+type openAIModelsResponse struct {
+	Data []struct {
+		ID              string `json:"id"`
+		Name            string `json:"name,omitempty"`
+		OwnedBy         string `json:"owned_by,omitempty"`
+		ContextWindow   int    `json:"context_window,omitempty"`
+		ContextLimit    int    `json:"context_limit,omitempty"`
+		MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
+		OutputLimit     int    `json:"output_limit,omitempty"`
+		Reasoning       bool   `json:"reasoning,omitempty"`
+		ToolCall        *bool  `json:"tool_call,omitempty"`
+	} `json:"data"`
+}
+
+// DiscoverOpenAIModels fetches GET <baseUrl>/models for the given OpenAI-compatible
+// provider and replaces its dynamically discovered model catalog.
+func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) (int, error) {
+	r.mu.RLock()
+	def, ok := r.providers[providerID]
+	if !ok {
+		r.mu.RUnlock()
+		return 0, fmt.Errorf("unknown provider: %s", providerID)
+	}
+	baseURL := strings.TrimRight(def.BaseURL, "/")
+	if providerID == "magpie" {
+		baseURL = normalizeOpenAIBaseURL(baseURL)
+	}
+	key, _, _ := r.resolveAuthLocked(providerID)
+	headers := map[string]string{}
+	for k, v := range def.Headers {
+		if resolved := ResolveEnvPlaceholder(v, r.getenv); resolved != "" {
+			headers[k] = resolved
+		}
+	}
+	r.mu.RUnlock()
+
+	if baseURL == "" {
+		return 0, fmt.Errorf("provider %s has empty baseUrl", providerID)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, baseURL+"/models", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if err != nil {
+		return 0, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, fmt.Errorf("models endpoint returned HTTP %d", resp.StatusCode)
+	}
+	var parsed openAIModelsResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return 0, fmt.Errorf("invalid models response: %w", err)
+	}
+
+	models := make(map[string]ModelDefinition, len(parsed.Data))
+	for _, item := range parsed.Data {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			continue
+		}
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			name = id
+		}
+		ctxLimit := item.ContextWindow
+		if ctxLimit <= 0 {
+			ctxLimit = item.ContextLimit
+		}
+		if ctxLimit <= 0 {
+			ctxLimit = 128000
+		}
+		outLimit := item.MaxOutputTokens
+		if outLimit <= 0 {
+			outLimit = item.OutputLimit
+		}
+		if outLimit <= 0 {
+			outLimit = 16384
+		}
+		toolCall := true
+		if item.ToolCall != nil {
+			toolCall = *item.ToolCall
+		}
+		models[id] = ModelDefinition{
+			ID:           id,
+			Name:         name,
+			ContextLimit: ctxLimit,
+			OutputLimit:  outLimit,
+			Reasoning:    item.Reasoning,
+			ToolCall:     toolCall,
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if cur, exists := r.providers[providerID]; exists {
+		cur.Models = models
+		r.providers[providerID] = cur
+	}
+	return len(models), nil
 }
 
 type configFilePayload struct {

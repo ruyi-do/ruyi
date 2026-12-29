@@ -436,13 +436,37 @@ class _CardItemState extends State<_CardItem> {
             Expanded(child: Divider(height: 1, color: palette.borderHairline)),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: palette.textMuted,
-                  fontWeight: FontWeight.w500,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: palette.textMuted,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (card.meta != null && card.meta!.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: palette.bgSubtle,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: palette.borderHairline),
+                      ),
+                      child: Text(
+                        card.meta!,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontFamily: 'Menlo',
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             Expanded(child: Divider(height: 1, color: palette.borderHairline)),
@@ -451,23 +475,32 @@ class _CardItemState extends State<_CardItem> {
       );
     }
 
-    // 3. Collapsible reasoning & tool disclosure rows (Codex / Antigravity style).
+    // 3. Collapsible reasoning & merged tool execution cards (Codex / Antigravity style).
     if (card.kind == TimelineCardKind.reasoning || card.kind == TimelineCardKind.tool) {
       final isReasoning = card.kind == TimelineCardKind.reasoning;
-      final isToolResult = !isReasoning && card.title.startsWith('tool/result');
-      final isErrorResult = isToolResult && card.title.contains('error');
+      final isToolResult = !isReasoning &&
+          card.toolName == null &&
+          card.title.startsWith('tool/result');
+      final isErrorResult =
+          card.toolStatus == 'error' || (isToolResult && card.title.contains('error'));
+      final isRunning = !isReasoning && card.toolStatus == 'running';
+      final isOk = !isReasoning && card.toolStatus == 'ok';
       final displayTitle = isReasoning
           ? l10n.reasoningLabel
-          : isToolResult
-              ? (isErrorResult ? l10n.toolErrorLabel : l10n.toolResultLabel)
-              : card.title.startsWith('tool: ')
-                  ? card.title.substring(6)
-                  : card.title;
+          : card.toolName != null
+              ? card.toolName!
+              : isToolResult
+                  ? (isErrorResult ? l10n.toolErrorLabel : l10n.toolResultLabel)
+                  : card.title.startsWith('tool: ')
+                      ? card.title.substring(6)
+                      : card.title;
       final isCompact = isReasoning || isToolResult;
+      final hasMergedSections =
+          !isReasoning && card.toolArgs != null && card.toolOutput != null;
       return Padding(
         padding: EdgeInsets.only(
           left: isToolResult ? 16 : 0,
-          bottom: isToolResult ? 10 : 4,
+          bottom: (isToolResult || card.toolName != null) ? 8 : 4,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -489,28 +522,48 @@ class _CardItemState extends State<_CardItem> {
                       ? null
                       : BoxDecoration(
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: palette.borderHairline),
+                          border: Border.all(
+                            color: isErrorResult
+                                ? palette.errorBorder.withValues(alpha: 0.7)
+                                : palette.borderHairline,
+                          ),
                         ),
                   child: Row(
                     mainAxisSize:
                         isCompact ? MainAxisSize.min : MainAxisSize.max,
                     children: [
-                      Icon(
-                        isReasoning
-                            ? Icons.psychology_outlined
-                            : isErrorResult
-                                ? Icons.error_outline
-                                : isToolResult
-                                    ? Icons.subdirectory_arrow_right
-                                    : Icons.terminal_outlined,
-                        size: 13.5,
-                        color: isErrorResult
-                            ? palette.error
-                            : isCompact
-                                ? palette.textMuted
-                                : palette.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
+                      if (isRunning)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 6),
+                          child: SizedBox(
+                            width: 11,
+                            height: 11,
+                            child: CircularProgressIndicator(strokeWidth: 1.7),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Icon(
+                            isReasoning
+                                ? Icons.psychology_outlined
+                                : isErrorResult
+                                    ? Icons.error_outline
+                                    : isOk
+                                        ? Icons.check_circle_outline
+                                        : isToolResult
+                                            ? Icons.subdirectory_arrow_right
+                                            : Icons.terminal_outlined,
+                            size: 13.5,
+                            color: isErrorResult
+                                ? palette.error
+                                : isOk
+                                    ? palette.success
+                                    : isCompact
+                                        ? palette.textMuted
+                                        : palette.textSecondary,
+                          ),
+                        ),
                       if (isCompact)
                         Flexible(
                           child: Text(
@@ -525,19 +578,34 @@ class _CardItemState extends State<_CardItem> {
                             ),
                           ),
                         )
-                      else
-                        Expanded(
-                          child: Text(
-                            displayTitle,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontFamily: 'Menlo',
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w500,
-                            ),
+                      else ...[
+                        Text(
+                          displayTitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontFamily: 'Menlo',
+                            color: isErrorResult
+                                ? palette.error
+                                : palette.textPrimary,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (card.meta != null && card.meta!.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              card.meta!,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontFamily: 'Menlo',
+                                color: palette.textMuted,
+                              ),
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                      ],
                       const SizedBox(width: 6),
                       Icon(
                         _expanded ? Icons.expand_more : Icons.chevron_right,
@@ -551,7 +619,7 @@ class _CardItemState extends State<_CardItem> {
                 ),
               ),
             ),
-            if (_expanded && card.body.isNotEmpty)
+            if (_expanded && (card.body.isNotEmpty || hasMergedSections))
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(left: 10, top: 4, bottom: 2),
@@ -565,35 +633,106 @@ class _CardItemState extends State<_CardItem> {
                   ),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        card.body,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          height: 1.45,
-                          fontFamily: 'Menlo',
-                          color: isErrorResult
-                              ? palette.error
-                              : palette.textSecondary,
-                        ),
+                child: hasMergedSections
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'ARGS',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            card.toolArgs!,
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.4,
+                              fontFamily: 'Menlo',
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Text(
+                                isErrorResult ? 'ERROR' : 'OUTPUT',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.5,
+                                  color: isErrorResult
+                                      ? palette.error
+                                      : palette.textMuted,
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 20,
+                                  minHeight: 20,
+                                ),
+                                tooltip: l10n.copy,
+                                icon: Icon(
+                                  Icons.copy,
+                                  size: 12.5,
+                                  color: palette.textMuted,
+                                ),
+                                onPressed: () => Clipboard.setData(
+                                  ClipboardData(text: card.toolOutput!),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            card.toolOutput!,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.45,
+                              fontFamily: 'Menlo',
+                              color: isErrorResult
+                                  ? palette.error
+                                  : palette.textPrimary,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              card.body,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.45,
+                                fontFamily: 'Menlo',
+                                color: isErrorResult
+                                    ? palette.error
+                                    : palette.textSecondary,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                            tooltip: l10n.copy,
+                            icon: Icon(
+                              Icons.copy,
+                              size: 13,
+                              color: palette.textMuted,
+                            ),
+                            onPressed: () =>
+                                Clipboard.setData(ClipboardData(text: card.body)),
+                          ),
+                        ],
                       ),
-                    ),
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                      tooltip: l10n.copy,
-                      icon: Icon(
-                        Icons.copy,
-                        size: 13,
-                        color: palette.textMuted,
-                      ),
-                      onPressed: () => Clipboard.setData(ClipboardData(text: card.body)),
-                    ),
-                  ],
-                ),
               ),
           ],
         ),
@@ -864,13 +1003,16 @@ class _FormattedBody extends StatelessWidget {
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.all(10),
-                    child: Text(
-                      seg.text,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.45,
-                        fontFamily: 'Menlo',
-                        color: palette.textPrimary,
+                    child: Text.rich(
+                      _highlightCode(
+                        seg.text,
+                        palette: palette,
+                        baseStyle: TextStyle(
+                          fontSize: 12,
+                          height: 1.45,
+                          fontFamily: 'Menlo',
+                          color: palette.textPrimary,
+                        ),
                       ),
                     ),
                   ),
@@ -933,18 +1075,102 @@ class _MarkdownProse extends StatelessWidget {
   final String text;
 
   static final RegExp _orderedListRe = RegExp(r'^(\s*)(\d+)\.\s+(.*)$');
+  static final RegExp _taskListRe = RegExp(r'^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$');
   static final RegExp _bulletListRe = RegExp(r'^(\s*)[-*+]\s+(.*)$');
-  static final RegExp _inlineRe = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)');
+  static final RegExp _hrRe = RegExp(r'^\s*([-*_])\1{2,}\s*$');
+  static final RegExp _inlineRe = RegExp(
+    r'(\[[^\]]+\]\([^)\s]+\)|\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\*[^*]+\*)',
+  );
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final lines = text.split('\n');
+    final widgets = <Widget>[];
+    var i = 0;
+    while (i < lines.length) {
+      final line = lines[i].trimRight();
+      // Detect simple GFM pipe tables.
+      if (line.contains('|') &&
+          i + 1 < lines.length &&
+          lines[i + 1].contains('|') &&
+          lines[i + 1].contains('---')) {
+        final tableLines = <String>[line];
+        i += 2; // skip separator row
+        while (i < lines.length && lines[i].contains('|')) {
+          tableLines.add(lines[i].trimRight());
+          i++;
+        }
+        widgets.add(_buildTable(palette, tableLines));
+        continue;
+      }
+      widgets.add(_buildLine(palette, line));
+      i++;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final line in lines) _buildLine(palette, line),
-      ],
+      children: widgets,
+    );
+  }
+
+  Widget _buildTable(RuyiPalette palette, List<String> rows) {
+    List<String> splitRow(String raw) {
+      var trimmed = raw.trim();
+      if (trimmed.startsWith('|')) trimmed = trimmed.substring(1);
+      if (trimmed.endsWith('|')) {
+        trimmed = trimmed.substring(0, trimmed.length - 1);
+      }
+      return trimmed.split('|').map((c) => c.trim()).toList(growable: false);
+    }
+
+    final header = splitRow(rows.first);
+    final bodyRows = rows.skip(1).map(splitRow).toList(growable: false);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.borderHairline),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          headingRowHeight: 34,
+          dataRowMinHeight: 30,
+          dataRowMaxHeight: 52,
+          horizontalMargin: 12,
+          columnSpacing: 18,
+          headingRowColor: WidgetStatePropertyAll(palette.bgSidebar),
+          columns: [
+            for (final h in header)
+              DataColumn(
+                label: Text(
+                  h,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+          ],
+          rows: [
+            for (final r in bodyRows)
+              DataRow(
+                cells: [
+                  for (var c = 0; c < header.length; c++)
+                    DataCell(
+                      _richLine(
+                        palette,
+                        c < r.length ? r[c] : '',
+                        TextStyle(fontSize: 12, color: palette.textPrimary),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -952,6 +1178,12 @@ class _MarkdownProse extends StatelessWidget {
     final trimmed = line.trimRight();
     if (trimmed.trim().isEmpty) {
       return const SizedBox(height: 6);
+    }
+    if (_hrRe.hasMatch(trimmed)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Divider(height: 1, color: palette.borderHairline),
+      );
     }
     if (trimmed.startsWith('### ')) {
       return Padding(
@@ -1013,6 +1245,39 @@ class _MarkdownProse extends StatelessWidget {
             height: 1.5,
             color: palette.textSecondary,
           ),
+        ),
+      );
+    }
+    final task = _taskListRe.firstMatch(trimmed);
+    if (task != null) {
+      final indent = (task.group(1)?.length ?? 0) * 6.0;
+      final checked = (task.group(2) ?? '').toLowerCase() == 'x';
+      return Padding(
+        padding: EdgeInsets.only(left: 6 + indent, top: 1.5, bottom: 1.5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 3, right: 6),
+              child: Icon(
+                checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+                size: 14.5,
+                color: checked ? palette.success : palette.textMuted,
+              ),
+            ),
+            Expanded(
+              child: _richLine(
+                palette,
+                task.group(3) ?? '',
+                TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: checked ? palette.textMuted : palette.textPrimary,
+                  decoration: checked ? TextDecoration.lineThrough : null,
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -1095,7 +1360,10 @@ class _MarkdownProse extends StatelessWidget {
   }
 
   Widget _richLine(RuyiPalette palette, String raw, TextStyle base) {
-    if (!raw.contains('`') && !raw.contains('*')) {
+    if (!raw.contains('`') &&
+        !raw.contains('*') &&
+        !raw.contains('~') &&
+        !raw.contains('[')) {
       return Text(raw, style: base);
     }
     final spans = <InlineSpan>[];
@@ -1105,10 +1373,38 @@ class _MarkdownProse extends StatelessWidget {
         spans.add(TextSpan(text: raw.substring(cursor, m.start)));
       }
       final tok = m.group(0)!;
-      if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      if (tok.startsWith('[')) {
+        final closeBracket = tok.indexOf('](');
+        if (closeBracket > 1 && tok.endsWith(')')) {
+          final label = tok.substring(1, closeBracket);
+          final url = tok.substring(closeBracket + 2, tok.length - 1);
+          spans.add(WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: InkWell(
+              onTap: () => MacosBridge.openUrl(url),
+              child: Text(
+                label,
+                style: base.copyWith(
+                  color: palette.blue,
+                  decoration: TextDecoration.underline,
+                  decorationColor: palette.blue.withValues(alpha: 0.6),
+                ),
+              ),
+            ),
+          ));
+        } else {
+          spans.add(TextSpan(text: tok));
+        }
+      } else if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
         spans.add(TextSpan(
           text: tok.substring(2, tok.length - 2),
           style: const TextStyle(fontWeight: FontWeight.w700),
+        ));
+      } else if (tok.startsWith('~~') && tok.endsWith('~~') && tok.length > 4) {
+        spans.add(TextSpan(
+          text: tok.substring(2, tok.length - 2),
+          style: const TextStyle(decoration: TextDecoration.lineThrough),
         ));
       } else if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
         spans.add(TextSpan(
@@ -1135,4 +1431,49 @@ class _MarkdownProse extends StatelessWidget {
     }
     return Text.rich(TextSpan(style: base, children: spans));
   }
+}
+
+final RegExp _codeTokenRe = RegExp(
+  r'(//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'
+  r"'(?:\\.|[^'\\])*'"
+  r'|\b(?:func|fn|def|class|struct|enum|interface|type|package|import|export|from|return|if|else|for|while|switch|case|break|continue|const|var|let|final|async|await|try|catch|throw|new|true|false|null|nil|none|pub|mut|impl)\b|\b\d+(?:\.\d+)?\b)',
+);
+
+TextSpan _highlightCode(
+  String code, {
+  required RuyiPalette palette,
+  required TextStyle baseStyle,
+}) {
+  if (code.length > 24000) {
+    return TextSpan(text: code, style: baseStyle);
+  }
+  final spans = <TextSpan>[];
+  var cursor = 0;
+  for (final m in _codeTokenRe.allMatches(code)) {
+    if (m.start > cursor) {
+      spans.add(TextSpan(text: code.substring(cursor, m.start)));
+    }
+    final tok = m.group(0)!;
+    Color? color;
+    FontWeight? weight;
+    if (tok.startsWith('//') || tok.startsWith('#') || tok.startsWith('/*')) {
+      color = palette.textMuted;
+    } else if (tok.startsWith('"') || tok.startsWith("'")) {
+      color = palette.diffAddedText;
+    } else if (RegExp(r'^\d').hasMatch(tok)) {
+      color = palette.warning;
+    } else {
+      color = palette.blue;
+      weight = FontWeight.w500;
+    }
+    spans.add(TextSpan(
+      text: tok,
+      style: TextStyle(color: color, fontWeight: weight),
+    ));
+    cursor = m.end;
+  }
+  if (cursor < code.length) {
+    spans.add(TextSpan(text: code.substring(cursor)));
+  }
+  return TextSpan(style: baseStyle, children: spans);
 }

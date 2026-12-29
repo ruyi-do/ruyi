@@ -680,4 +680,75 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpConfigHint => 'Saved to ~/.ruyi/mcp.json';
+
+  @override
+  String get providersSection => 'Model Providers';
+
+  @override
+  String get providersDialogSubtitle =>
+      'Supports DeepSeek Official and Magpie local gateway. Keys are stored in ~/.ruyi/auth.json.';
+
+  @override
+  String get providerDeepSeekTitle => 'DeepSeek Official';
+
+  @override
+  String get providerDeepSeekDesc =>
+      'Direct API with built-in deepseek-flash, deepseek-chat, and deepseek-v4-pro';
+
+  @override
+  String get providerMagpieTitle => 'Magpie Local Gateway';
+
+  @override
+  String get providerMagpieDesc =>
+      'OpenAI-compatible local gateway with auto-discovery via /v1/models';
+
+  @override
+  String get apiKeyLabel => 'API Key';
+
+  @override
+  String get magpieKeyOptionalLabel => 'Gateway Key (optional)';
+
+  @override
+  String get magpieKeyOptionalHint =>
+      'Not required locally unless gateway authentication is enabled';
+
+  @override
+  String get providerStatusConfigured => 'Configured';
+
+  @override
+  String get providerStatusUnconfigured => 'Not configured';
+
+  @override
+  String get providerStatusLocalOptional => 'Local (optional key)';
+
+  @override
+  String get providerStatusEnv => 'Env var';
+
+  @override
+  String get providerStatusAuthFile => 'Saved key';
+
+  @override
+  String providerModelsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count models',
+      one: '1 model',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get syncModels => 'Sync Models';
+
+  @override
+  String get syncingModels => 'Syncing…';
+
+  @override
+  String syncModelsDone(int count) {
+    return 'Synced $count models';
+  }
+
+  @override
+  String get syncModelsEmpty => 'No models found — make sure Magpie is running';
 }

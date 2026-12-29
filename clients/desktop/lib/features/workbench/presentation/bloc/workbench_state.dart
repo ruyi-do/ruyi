@@ -37,6 +37,8 @@ class WorkbenchState extends Equatable {
     this.metrics,
     this.streamingText = '',
     this.streamingReasoning = '',
+    this.sessionSummaries = const {},
+    this.gitStatus,
   });
 
   final bool connected;
@@ -75,6 +77,8 @@ class WorkbenchState extends Equatable {
   final MetricsEntity? metrics;
   final String streamingText;
   final String streamingReasoning;
+  final Map<String, SessionSummaryEntity> sessionSummaries;
+  final GitStatusEntity? gitStatus;
 
   WorkbenchState copyWith({
     bool? connected,
@@ -120,6 +124,9 @@ class WorkbenchState extends Equatable {
     String? streamingText,
     String? streamingReasoning,
     bool clearStreaming = false,
+    Map<String, SessionSummaryEntity>? sessionSummaries,
+    GitStatusEntity? gitStatus,
+    bool clearGitStatus = false,
   }) {
     return WorkbenchState(
       connected: connected ?? this.connected,
@@ -156,6 +163,8 @@ class WorkbenchState extends Equatable {
       streamingText: clearStreaming ? '' : (streamingText ?? this.streamingText),
       streamingReasoning:
           clearStreaming ? '' : (streamingReasoning ?? this.streamingReasoning),
+      sessionSummaries: sessionSummaries ?? this.sessionSummaries,
+      gitStatus: clearGitStatus ? null : (gitStatus ?? this.gitStatus),
     );
   }
 
@@ -194,5 +203,7 @@ class WorkbenchState extends Equatable {
         metrics,
         streamingText,
         streamingReasoning,
+        sessionSummaries,
+        gitStatus,
       ];
 }

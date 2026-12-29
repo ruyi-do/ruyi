@@ -1044,16 +1044,16 @@ func TestServerModelRoutePolicy(t *testing.T) {
 		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
 	}
 	w = httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_route/mode", strings.NewReader(`{"route":"openai/gpt-4.1"}`)))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"route":"openai/gpt-4.1"`) {
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_route/mode", strings.NewReader(`{"route":"magpie/claude-sonnet-4"}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"route":"magpie/claude-sonnet-4"`) {
 		t.Fatalf("set route failed: %d %s", w.Code, w.Body.String())
 	}
 	w = httptest.NewRecorder()
 	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_route/policy", nil))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"route":"openai/gpt-4.1"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"route":"magpie/claude-sonnet-4"`) {
 		t.Fatalf("get route failed: %d %s", w.Code, w.Body.String())
 	}
-	if got := ehabi.PolicyRoute(store, "ses_route"); got != "openai/gpt-4.1" {
+	if got := ehabi.PolicyRoute(store, "ses_route"); got != "magpie/claude-sonnet-4" {
 		t.Fatalf("PolicyRoute mismatch: %q", got)
 	}
 	w = httptest.NewRecorder()
@@ -1066,7 +1066,7 @@ func TestServerModelRoutePolicy(t *testing.T) {
 	eSrv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_route"}}`))
 	resp := eSrv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":2,"method":"policy.get","params":{}}`))
 	m := resp.Result.(map[string]any)
-	if m["route"] != "openai/gpt-4.1" {
+	if m["route"] != "magpie/claude-sonnet-4" {
 		t.Fatalf("expected policy.get route, got %+v", m)
 	}
 }

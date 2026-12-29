@@ -2,13 +2,16 @@ import Cocoa
 import FlutterMacOS
 import UserNotifications
 
-class MainFlutterWindow: NSWindow {
+class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
+  private var nativeChannel: FlutterMethodChannel?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
     self.setContentSize(NSSize(width: 1360, height: 860))
     self.minSize = NSSize(width: 980, height: 640)
     self.center()
+    self.setFrameAutosaveName("RuyiMainWindow")
     self.title = "ruyi"
     self.titleVisibility = .hidden
     self.titlebarAppearsTransparent = true
@@ -21,6 +24,8 @@ class MainFlutterWindow: NSWindow {
       name: "run.oldbird.ruyi/native",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
+    self.nativeChannel = channel
+    UNUserNotificationCenter.current().delegate = self
 
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
@@ -116,6 +121,7 @@ class MainFlutterWindow: NSWindow {
           result(false)
           return
         }
+        let sessionId = (args["sessionId"] as? String) ?? ""
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
           guard granted else {
@@ -126,6 +132,9 @@ class MainFlutterWindow: NSWindow {
           content.title = title
           content.body = body
           content.sound = .default
+          if !sessionId.isEmpty {
+            content.userInfo = ["sessionId": sessionId]
+          }
           let req = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
@@ -197,6 +206,36 @@ class MainFlutterWindow: NSWindow {
     }
 
     super.awakeFromNib()
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    // Suppress redundant banners when the user is already looking at the app.
+    if NSApp.isActive {
+      completionHandler([])
+    } else {
+      completionHandler([.banner, .sound])
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let userInfo = response.notification.request.content.userInfo
+    let sessionId = (userInfo["sessionId"] as? String) ?? ""
+    DispatchQueue.main.async { [weak self] in
+      NSApp.activate(ignoringOtherApps: true)
+      self?.makeKeyAndOrderFront(nil)
+      if !sessionId.isEmpty {
+        self?.nativeChannel?.invokeMethod("notificationClicked", arguments: ["sessionId": sessionId])
+      }
+      completionHandler()
+    }
   }
 
   private static func launchDmgUpdater(dmgPath: String, targetAppPath: String) -> String {

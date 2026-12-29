@@ -729,11 +729,24 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    entry.key.toUpperCase(),
+                                    switch (entry.key) {
+                                      'deepseek' => 'DeepSeek',
+                                      'magpie' => 'Magpie',
+                                      _ => entry.key.toUpperCase(),
+                                    },
                                     style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.4,
+                                      letterSpacing: 0.3,
+                                      color: palette.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${entry.value.length}',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontFamily: 'Menlo',
                                       color: palette.textMuted,
                                     ),
                                   ),

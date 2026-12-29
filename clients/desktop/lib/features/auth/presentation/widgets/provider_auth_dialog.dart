@@ -6,40 +6,55 @@ import '../../../workbench/domain/entities/workbench_entities.dart';
 import '../cubit/auth_cubit.dart';
 import '../cubit/auth_state.dart';
 
+/// Result returned by probing and reloading Magpie models via the host API.
+typedef MagpieSyncResult = ({int? count, String? error});
+
+/// Focused model provider configuration dialog supporting DeepSeek Official and Magpie.
 class ProviderAuthDialog extends StatefulWidget {
   const ProviderAuthDialog({
     super.key,
     required this.providers,
     required this.onSaved,
+    this.onSyncMagpie,
   });
 
   final List<ProviderEntity> providers;
   final VoidCallback onSaved;
+  final Future<MagpieSyncResult> Function(Map<String, String> draftEntries)? onSyncMagpie;
+
+  static const List<String> supportedProviderIds = ['deepseek', 'magpie'];
 
   @override
   State<ProviderAuthDialog> createState() => _ProviderAuthDialogState();
 }
 
 class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
-  final Map<String, TextEditingController> _controllers = {};
+  final Map<String, TextEditingController> _controllers = {
+    'deepseek': TextEditingController(),
+    'magpie': TextEditingController(),
+  };
   final Set<String> _revealed = <String>{};
+  Map<String, String> _preservedEntries = const {};
   bool _initialized = false;
   bool _loadedCleanly = false;
+  bool _syncing = false;
+  String? _syncMessage;
+  bool _syncOk = false;
+  int? _liveMagpieCount;
 
   void _syncControllers(Map<String, String> entries, {required bool loadedCleanly}) {
     if (_initialized) return;
     _initialized = true;
     _loadedCleanly = loadedCleanly;
-    final ids = <String>{
-      ...(widget.providers.isEmpty
-          ? const ['deepseek', 'openai', 'openrouter']
-          : widget.providers.map((p) => p.id)),
-      ...entries.keys,
-    }.toList()
-      ..sort();
-    for (final id in ids) {
-      _controllers[id] = TextEditingController(text: entries[id] ?? '');
+    final preserved = <String, String>{};
+    for (final entry in entries.entries) {
+      if (ProviderAuthDialog.supportedProviderIds.contains(entry.key)) {
+        _controllers[entry.key]!.text = entry.value;
+      } else {
+        preserved[entry.key] = entry.value;
+      }
     }
+    _preservedEntries = preserved;
   }
 
   ProviderEntity? _providerFor(String id) {
@@ -49,18 +64,51 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
     return null;
   }
 
-  String _hintFor(String id) {
-    final l10n = context.l10n;
-    final p = _providerFor(id);
-    if (p != null) {
-      if (p.configured && p.authSource == 'env') {
-        return l10n.keyConfiguredEnv;
-      }
-      if (p.authOptional) {
-        return l10n.keyOptionalLocal;
-      }
+  Map<String, String> _buildNextEntries() {
+    final next = Map<String, String>.from(_preservedEntries);
+    for (final id in ProviderAuthDialog.supportedProviderIds) {
+      final v = _controllers[id]!.text.trim();
+      if (v.isNotEmpty) next[id] = v;
     }
-    return l10n.keyLeaveBlank;
+    return next;
+  }
+
+  Future<void> _handleSyncMagpie() async {
+    final cb = widget.onSyncMagpie;
+    if (cb == null || _syncing) return;
+    setState(() {
+      _syncing = true;
+      _syncMessage = null;
+    });
+    final l10n = context.l10n;
+    try {
+      final res = await cb(_buildNextEntries());
+      if (!mounted) return;
+      setState(() {
+        _syncing = false;
+        final count = res.count;
+        final err = res.error?.trim();
+        if (err != null && err.isNotEmpty) {
+          _syncOk = false;
+          _syncMessage = err;
+        } else if (count != null && count > 0) {
+          _syncOk = true;
+          _liveMagpieCount = count;
+          _syncMessage = l10n.syncModelsDone(count);
+        } else {
+          _syncOk = false;
+          _liveMagpieCount = 0;
+          _syncMessage = l10n.syncModelsEmpty;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _syncing = false;
+        _syncOk = false;
+        _syncMessage = e.toString().replaceFirst(RegExp(r'^(Exception|StateError):\s*'), '');
+      });
+    }
   }
 
   @override
@@ -75,6 +123,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
+
     return BlocConsumer<AuthCubit, AuthState>(
       listener: (context, state) {
         if (state.status == AuthStatus.saved) {
@@ -88,117 +137,504 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
         } else if (state.status == AuthStatus.failure) {
           _syncControllers(state.entries, loadedCleanly: false);
         }
-        return AlertDialog(
-          title: Text(l10n.providerKeysTitle),
-          content: SizedBox(
-            width: 460,
-            child: !_initialized
-                ? const SizedBox(
-                    height: 80,
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                : SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (state.errorMessage != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Text(
-                              state.errorMessage!,
-                              style: TextStyle(color: palette.error, fontSize: 12),
-                            ),
-                          ),
-                        if (widget.providers.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Text(
-                              l10n.hostOfflineKeysNotice,
-                              style: TextStyle(color: palette.warning, fontSize: 12),
-                            ),
-                          ),
-                        for (final entry in _controllers.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: TextField(
-                              controller: entry.value,
-                              obscureText: !_revealed.contains(entry.key),
-                              onChanged: (_) => setState(() {}),
-                              decoration: InputDecoration(
-                                labelText: _providerFor(entry.key)?.configured == true
-                                    ? '${entry.key} (${_providerFor(entry.key)!.authSource})'
-                                    : entry.key,
-                                hintText: _hintFor(entry.key),
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                                suffixIcon: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (_providerFor(entry.key)?.configured == true)
-                                      Padding(
-                                        padding: const EdgeInsets.only(right: 2),
-                                        child: Icon(
-                                          Icons.check_circle,
-                                          size: 16,
-                                          color: palette.success,
-                                        ),
-                                      ),
-                                    if (entry.value.text.isNotEmpty)
-                                      IconButton(
-                                        tooltip: l10n.clearAction,
-                                        icon: const Icon(Icons.clear, size: 15),
-                                        onPressed: () => setState(() => entry.value.clear()),
-                                      ),
-                                    IconButton(
-                                      tooltip: _revealed.contains(entry.key)
-                                          ? l10n.hideKey
-                                          : l10n.showKey,
-                                      icon: Icon(
-                                        _revealed.contains(entry.key)
-                                            ? Icons.visibility_off_outlined
-                                            : Icons.visibility_outlined,
-                                        size: 16,
-                                      ),
-                                      onPressed: () => setState(() {
-                                        if (_revealed.contains(entry.key)) {
-                                          _revealed.remove(entry.key);
-                                        } else {
-                                          _revealed.add(entry.key);
-                                        }
-                                      }),
-                                    ),
-                                  ],
-                                ),
+
+        final deepseek = _providerFor('deepseek');
+        final magpie = _providerFor('magpie');
+        final magpieModelCount = _liveMagpieCount ?? magpie?.modelCount ?? 0;
+
+        return Dialog(
+          elevation: 0,
+          backgroundColor: palette.bgCanvas,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: palette.borderHairline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: 600,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 16, 12, 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.providersSection,
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w600,
+                                color: palette.textPrimary,
                               ),
                             ),
+                            const SizedBox(height: 3),
+                            Text(
+                              l10n.providersDialogSubtitle,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: Icon(Icons.close, size: 18, color: palette.textSecondary),
+                        visualDensity: VisualDensity.compact,
+                        splashRadius: 16,
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: palette.borderHairline),
+
+                // Content
+                if (!_initialized)
+                  const SizedBox(
+                    height: 180,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (state.errorMessage != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _NoticeBanner(
+                                color: palette.error,
+                                bgColor: palette.error.withValues(alpha: 0.08),
+                                icon: Icons.error_outline,
+                                text: state.errorMessage!,
+                              ),
+                            ),
+                          if (widget.providers.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _NoticeBanner(
+                                color: palette.warning,
+                                bgColor: palette.warningBg,
+                                icon: Icons.cloud_off_outlined,
+                                text: l10n.hostOfflineKeysNotice,
+                              ),
+                            ),
+
+                          // DeepSeek card
+                          _ProviderCard(
+                            palette: palette,
+                            icon: Icons.auto_awesome_outlined,
+                            accentColor: palette.accent,
+                            title: l10n.providerDeepSeekTitle,
+                            endpoint: deepseek?.baseUrl.isNotEmpty == true
+                                ? deepseek!.baseUrl
+                                : 'https://api.deepseek.com',
+                            description: l10n.providerDeepSeekDesc,
+                            modelCount: deepseek?.modelCount ?? 3,
+                            statusLabel: _statusLabel(
+                              context,
+                              provider: deepseek,
+                              hasDraftKey: _controllers['deepseek']!.text.trim().isNotEmpty,
+                              isLocalOptional: false,
+                            ),
+                            statusColor: (deepseek?.configured == true ||
+                                    _controllers['deepseek']!.text.trim().isNotEmpty)
+                                ? palette.success
+                                : palette.warning,
+                            keyLabel: l10n.apiKeyLabel,
+                            keyHint: deepseek?.configured == true && deepseek?.authSource == 'env'
+                                ? l10n.keyConfiguredEnv
+                                : 'sk-...',
+                            controller: _controllers['deepseek']!,
+                            revealed: _revealed.contains('deepseek'),
+                            onToggleReveal: () => setState(() {
+                              if (!_revealed.remove('deepseek')) _revealed.add('deepseek');
+                            }),
+                            onChanged: () => setState(() {}),
                           ),
-                      ],
+                          const SizedBox(height: 14),
+
+                          // Magpie card
+                          _ProviderCard(
+                            palette: palette,
+                            icon: Icons.hub_outlined,
+                            accentColor: palette.success,
+                            title: l10n.providerMagpieTitle,
+                            endpoint: magpie?.baseUrl.isNotEmpty == true
+                                ? magpie!.baseUrl
+                                : 'http://127.0.0.1:3425/v1',
+                            description: l10n.providerMagpieDesc,
+                            modelCount: magpieModelCount,
+                            statusLabel: _statusLabel(
+                              context,
+                              provider: magpie,
+                              hasDraftKey: _controllers['magpie']!.text.trim().isNotEmpty,
+                              isLocalOptional: true,
+                            ),
+                            statusColor: magpieModelCount > 0
+                                ? palette.success
+                                : palette.textSecondary,
+                            keyLabel: l10n.magpieKeyOptionalLabel,
+                            keyHint: l10n.magpieKeyOptionalHint,
+                            controller: _controllers['magpie']!,
+                            revealed: _revealed.contains('magpie'),
+                            onToggleReveal: () => setState(() {
+                              if (!_revealed.remove('magpie')) _revealed.add('magpie');
+                            }),
+                            onChanged: () => setState(() {}),
+                            footer: widget.onSyncMagpie == null
+                                ? null
+                                : Row(
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: _syncing ? null : _handleSyncMagpie,
+                                        icon: _syncing
+                                            ? const SizedBox(
+                                                width: 13,
+                                                height: 13,
+                                                child: CircularProgressIndicator(strokeWidth: 1.8),
+                                              )
+                                            : const Icon(Icons.sync_rounded, size: 15),
+                                        label: Text(
+                                          _syncing ? l10n.syncingModels : l10n.syncModels,
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
+                                        ),
+                                      ),
+                                      if (_syncMessage != null) ...[
+                                        const SizedBox(width: 10),
+                                        Icon(
+                                          _syncOk
+                                              ? Icons.check_circle_outline
+                                              : Icons.info_outline,
+                                          size: 14,
+                                          color: _syncOk ? palette.success : palette.warning,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Text(
+                                            _syncMessage!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: _syncOk ? palette.success : palette.warning,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+
+                Divider(height: 1, color: palette.borderHairline),
+                // Footer
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(l10n.cancel),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: state.status == AuthStatus.saving ||
+                                !_initialized ||
+                                !_loadedCleanly
+                            ? null
+                            : () => context.read<AuthCubit>().saveAndReload(_buildNextEntries()),
+                        child: Text(
+                          state.status == AuthStatus.saving ? l10n.saving : l10n.saveAndReload,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: state.status == AuthStatus.saving || !_initialized || !_loadedCleanly
-                  ? null
-                  : () {
-                      final next = <String, String>{};
-                      for (final e in _controllers.entries) {
-                        final v = e.value.text.trim();
-                        if (v.isNotEmpty) next[e.key] = v;
-                      }
-                      context.read<AuthCubit>().saveAndReload(next);
-                    },
-              child: Text(
-                state.status == AuthStatus.saving ? l10n.saving : l10n.saveAndReload,
-              ),
-            ),
-          ],
         );
       },
+    );
+  }
+
+  String _statusLabel(
+    BuildContext context, {
+    required ProviderEntity? provider,
+    required bool hasDraftKey,
+    required bool isLocalOptional,
+  }) {
+    final l10n = context.l10n;
+    if (provider != null && provider.configured) {
+      if (provider.authSource == 'env') return l10n.providerStatusEnv;
+      if (provider.authSource == 'auth-file') return l10n.providerStatusAuthFile;
+      if (provider.authSource == 'optional') return l10n.providerStatusLocalOptional;
+      return l10n.providerStatusConfigured;
+    }
+    if (hasDraftKey) return l10n.providerStatusAuthFile;
+    if (isLocalOptional) return l10n.providerStatusLocalOptional;
+    return l10n.providerStatusUnconfigured;
+  }
+}
+
+class _ProviderCard extends StatelessWidget {
+  const _ProviderCard({
+    required this.palette,
+    required this.icon,
+    required this.accentColor,
+    required this.title,
+    required this.endpoint,
+    required this.description,
+    required this.modelCount,
+    required this.statusLabel,
+    required this.statusColor,
+    required this.keyLabel,
+    required this.keyHint,
+    required this.controller,
+    required this.revealed,
+    required this.onToggleReveal,
+    required this.onChanged,
+    this.footer,
+  });
+
+  final RuyiPalette palette;
+  final IconData icon;
+  final Color accentColor;
+  final String title;
+  final String endpoint;
+  final String description;
+  final int modelCount;
+  final String statusLabel;
+  final Color statusColor;
+  final String keyLabel;
+  final String keyHint;
+  final TextEditingController controller;
+  final bool revealed;
+  final VoidCallback onToggleReveal;
+  final VoidCallback onChanged;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.bgSidebar,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.borderHairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 16, color: accentColor),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: palette.bgCanvas,
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(color: palette.borderHairline),
+                          ),
+                          child: Text(
+                            l10n.providerModelsCount(modelCount),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontFamily: 'Menlo',
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      endpoint,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'Menlo',
+                        color: palette.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.25)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      statusLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            description,
+            style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: controller,
+            obscureText: !revealed,
+            onChanged: (_) => onChanged(),
+            style: const TextStyle(fontSize: 12.5, fontFamily: 'Menlo'),
+            decoration: InputDecoration(
+              labelText: keyLabel,
+              hintText: keyHint,
+              filled: true,
+              fillColor: palette.bgCanvas,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: palette.borderHairline),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: palette.borderHairline),
+              ),
+              isDense: true,
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (controller.text.isNotEmpty)
+                    IconButton(
+                      tooltip: l10n.clearAction,
+                      icon: const Icon(Icons.clear, size: 15),
+                      onPressed: () {
+                        controller.clear();
+                        onChanged();
+                      },
+                    ),
+                  IconButton(
+                    tooltip: revealed ? l10n.hideKey : l10n.showKey,
+                    icon: Icon(
+                      revealed ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      size: 16,
+                    ),
+                    onPressed: onToggleReveal,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (footer != null) ...[
+            const SizedBox(height: 10),
+            footer!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _NoticeBanner extends StatelessWidget {
+  const _NoticeBanner({
+    required this.color,
+    required this.bgColor,
+    required this.icon,
+    required this.text,
+  });
+
+  final Color color;
+  final Color bgColor;
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12, color: color),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

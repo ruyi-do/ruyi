@@ -7,12 +7,16 @@ import 'package:ruyi_desktop/app/app.dart';
 import 'package:ruyi_desktop/app/di/injection.dart';
 import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_bloc.dart';
+import 'package:ruyi_desktop/features/auth/domain/repositories/auth_repository.dart';
+import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_cubit.dart';
+import 'package:ruyi_desktop/features/auth/presentation/widgets/provider_auth_dialog.dart';
 import 'package:ruyi_desktop/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
+import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
 void main() {
   late Directory tmpDir;
@@ -300,6 +304,117 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  testWidgets(
+      'ProviderAuthDialog renders DeepSeek & Magpie cards, updates live count, shows error, and preserves legacy keys',
+      (tester) async {
+    tester.view.physicalSize = const Size(980, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final authRepo = _TestAuthRepo({
+      'deepseek': 'sk-ds-init',
+      'legacy_provider': 'sk-keep-me',
+    });
+    final authCubit = AuthCubit(repository: authRepo)..load();
+    Map<String, String>? syncedDraft;
+    var callCount = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: buildRuyiLightTheme(),
+        home: Scaffold(
+          body: BlocProvider<AuthCubit>.value(
+            value: authCubit,
+            child: ProviderAuthDialog(
+              providers: const [
+                ProviderEntity(
+                  id: 'deepseek',
+                  name: 'DeepSeek',
+                  baseUrl: 'https://api.deepseek.com',
+                  configured: true,
+                  authSource: 'auth-file',
+                  authOptional: false,
+                  modelCount: 3,
+                ),
+                ProviderEntity(
+                  id: 'magpie',
+                  name: 'Magpie',
+                  baseUrl: 'http://127.0.0.1:3425/v1',
+                  configured: true,
+                  authSource: 'optional',
+                  authOptional: true,
+                  modelCount: 0,
+                ),
+              ],
+              onSaved: () {},
+              onSyncMagpie: (draft) async {
+                syncedDraft = draft;
+                callCount++;
+                if (callCount == 1) {
+                  return (count: 0, error: 'HTTP 401 unauthorized');
+                }
+                return (count: 5, error: null);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('DeepSeek Official'), findsOneWidget);
+    expect(find.text('Magpie Local Gateway'), findsOneWidget);
+    expect(find.text('0 models'), findsOneWidget);
+
+    // First sync surfaces the real error message instead of a generic notice.
+    await tester.ensureVisible(find.text('Sync Models'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sync Models'));
+    await tester.pumpAndSettle();
+    expect(find.text('HTTP 401 unauthorized'), findsOneWidget);
+
+    // Enter a draft Magpie key and sync again — draft is passed and badge updates live.
+    await tester.ensureVisible(find.byType(TextField).last);
+    await tester.enterText(find.byType(TextField).last, 'sk-magpie-new');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Sync Models'));
+    await tester.tap(find.text('Sync Models'));
+    await tester.pumpAndSettle();
+    expect(syncedDraft?['magpie'], 'sk-magpie-new');
+    expect(find.text('Synced 5 models'), findsOneWidget);
+    expect(find.text('5 models'), findsOneWidget);
+
+    // Save preserves unrelated legacy auth.json entries.
+    await tester.tap(find.text('Save & Reload'));
+    await tester.pumpAndSettle();
+    expect(authRepo.savedEntries, {
+      'deepseek': 'sk-ds-init',
+      'magpie': 'sk-magpie-new',
+      'legacy_provider': 'sk-keep-me',
+    });
+
+    await authCubit.close();
+  });
+}
+
+class _TestAuthRepo implements AuthRepository {
+  _TestAuthRepo(this.initial);
+
+  final Map<String, String> initial;
+  Map<String, String>? savedEntries;
+
+  @override
+  Future<Map<String, String>> loadEntries() async => Map<String, String>.from(initial);
+
+  @override
+  Future<void> saveAndReload(Map<String, String> entries) async {
+    savedEntries = Map<String, String>.from(entries);
+  }
 }
 
 class _TestRepo implements WorkbenchRepository {
@@ -377,6 +492,27 @@ class _TestRepo implements WorkbenchRepository {
           repoOid: 'abcdef1234567',
         ),
       ];
+
+  @override
+  Stream<List<SessionSummaryEntity>> subscribeSummaries() =>
+      const Stream<List<SessionSummaryEntity>>.empty();
+
+  @override
+  Future<List<WorkspaceFileEntity>> listWorkspaceFiles({
+    String? root,
+    String? query,
+    int limit = 40,
+  }) async =>
+      const [];
+
+  @override
+  Future<GitStatusEntity> getWorkspaceGitStatus({String? root}) async =>
+      const GitStatusEntity();
+
+  @override
+  Future<({bool runtimeAttached, List<McpServerStatusEntity> servers})>
+      listMcpServers() async =>
+          (runtimeAttached: false, servers: const <McpServerStatusEntity>[]);
 
   @override
   Future<SnapshotDiffEntity> getSnapshotDiff(

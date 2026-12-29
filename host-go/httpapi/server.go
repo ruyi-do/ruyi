@@ -81,6 +81,12 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /blobs/gc", s.handleBlobsGC)
 	s.mux.HandleFunc("GET /blobs/{hash}", s.handleGetBlob)
 	s.mux.HandleFunc("GET /sessions", s.handleListSessions)
+	s.mux.HandleFunc("GET /sessions/summary", s.handleSessionsSummary)
+	s.mux.HandleFunc("GET /sessions/summary/stream", s.handleSessionsSummaryStream)
+	s.mux.HandleFunc("GET /workspace/files", s.handleWorkspaceFiles)
+	s.mux.HandleFunc("GET /workspace/git/status", s.handleWorkspaceGitStatus)
+	s.mux.HandleFunc("GET /mcp/servers", s.handleMcpServers)
+	s.mux.HandleFunc("GET /skills", s.handleListSkills)
 	s.mux.HandleFunc("POST /sessions", s.handleCreateSession)
 	s.mux.HandleFunc("GET /sessions/{id}", s.handleGetSession)
 	s.mux.HandleFunc("DELETE /sessions/{id}", s.handleDeleteSession)
@@ -243,13 +249,19 @@ func (s *Server) handleProviders(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) handleReloadProviders(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleReloadProviders(w http.ResponseWriter, r *http.Request) {
 	s.providers.ReloadAuth()
-	writeJSON(w, http.StatusOK, map[string]any{
+	magpieCount, magpieErr := s.providers.DiscoverOpenAIModels(r.Context(), "magpie")
+	resp := map[string]any{
 		"ok":           true,
 		"defaultModel": s.providers.DefaultModel(),
 		"providers":    s.providers.ListProviders(),
-	})
+		"magpieModels": magpieCount,
+	}
+	if magpieErr != nil {
+		resp["magpieError"] = magpieErr.Error()
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {

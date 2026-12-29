@@ -660,4 +660,67 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mcpConfigHint => '配置保存于 ~/.ruyi/mcp.json';
+
+  @override
+  String get providersSection => '模型接入';
+
+  @override
+  String get providersDialogSubtitle =>
+      '仅支持 DeepSeek 官方与 Magpie 本地网关，密钥保存在 ~/.ruyi/auth.json';
+
+  @override
+  String get providerDeepSeekTitle => 'DeepSeek 官方';
+
+  @override
+  String get providerDeepSeekDesc =>
+      '官方直连 API，内置 deepseek-flash / deepseek-chat / deepseek-v4-pro';
+
+  @override
+  String get providerMagpieTitle => 'Magpie 本地网关';
+
+  @override
+  String get providerMagpieDesc => 'OpenAI 兼容本地网关，自动从 /v1/models 同步可用模型';
+
+  @override
+  String get apiKeyLabel => 'API 密钥';
+
+  @override
+  String get magpieKeyOptionalLabel => '网关密钥（可选）';
+
+  @override
+  String get magpieKeyOptionalHint => '本地默认无需填写，如开启鉴权请填入 Bearer Key';
+
+  @override
+  String get providerStatusConfigured => '已配置';
+
+  @override
+  String get providerStatusUnconfigured => '未配置';
+
+  @override
+  String get providerStatusLocalOptional => '本地免密';
+
+  @override
+  String get providerStatusEnv => '环境变量';
+
+  @override
+  String get providerStatusAuthFile => '已保存密钥';
+
+  @override
+  String providerModelsCount(int count) {
+    return '$count 个模型';
+  }
+
+  @override
+  String get syncModels => '同步模型';
+
+  @override
+  String get syncingModels => '同步中…';
+
+  @override
+  String syncModelsDone(int count) {
+    return '已同步 $count 个模型';
+  }
+
+  @override
+  String get syncModelsEmpty => '未检测到可用模型，请确认 Magpie 已启动';
 }

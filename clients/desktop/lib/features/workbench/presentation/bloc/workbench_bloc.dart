@@ -48,12 +48,15 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchEventsReceived>(_onEventsReceived);
     on<WorkbenchStreamDeltasReceived>(_onStreamDeltasReceived);
     on<WorkbenchStreamErrorOccurred>(_onStreamError);
+    on<WorkbenchSummariesReceived>(_onSummariesReceived);
+    on<WorkbenchGitStatusRefreshRequested>(_onGitStatusRefresh);
   }
 
   final WorkbenchRepository _repo;
   final EventProjector _projector;
 
   StreamSubscription<EventEntity>? _sseSub;
+  StreamSubscription<List<SessionSummaryEntity>>? _summarySub;
   Timer? _flushTimer;
   Timer? _reconnectTimer;
   Timer? _jobPollTimer;
@@ -63,16 +66,83 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   final List<EventEntity> _pendingEvents = <EventEntity>[];
   final StringBuffer _pendingTextDelta = StringBuffer();
   final StringBuffer _pendingReasoningDelta = StringBuffer();
+  final Map<String, _CachedSessionView> _sessionCache = <String, _CachedSessionView>{};
+  static const int _maxCachedSessions = 12;
+
+  void _saveActiveToCache() {
+    final sid = state.activeSessionId;
+    if (sid == null || sid.isEmpty || state.lastSeq < 0) return;
+    _sessionCache.remove(sid);
+    _sessionCache[sid] = _CachedSessionView(
+      lastSeq: state.lastSeq,
+      turnRunning: state.turnRunning,
+      turn: state.turn,
+      step: state.step,
+      preset: state.preset,
+      approvalPolicy: state.approvalPolicy,
+      activeModel: state.activeModel,
+      lastPreSnapId: state.lastPreSnapId,
+      lastPreSnapSeq: state.lastPreSnapSeq,
+      stagedRevertSeq: state.stagedRevertSeq,
+      cards: state.cards,
+      snapshots: state.snapshots,
+      activeDiff: state.activeDiff,
+      reverts: state.reverts,
+      jobs: state.jobs,
+      metrics: state.metrics,
+    );
+    while (_sessionCache.length > _maxCachedSessions) {
+      _sessionCache.remove(_sessionCache.keys.first);
+    }
+  }
+
+  int _globalPendingCount({String? activeSessionId, int? activePending}) {
+    var total = 0;
+    final activeId = activeSessionId ?? state.activeSessionId;
+    var activeIncluded = false;
+    for (final entry in state.sessionSummaries.entries) {
+      if (entry.key == activeId && activePending != null) {
+        total += activePending;
+        activeIncluded = true;
+      } else {
+        total += entry.value.pendingCount;
+      }
+    }
+    if (!activeIncluded && activePending != null) {
+      total += activePending;
+    } else if (!activeIncluded) {
+      total += state.pendingApprovals.length + state.pendingQuestions.length;
+    }
+    return total;
+  }
+
+  void _subscribeSummaries() {
+    _summarySub?.cancel();
+    _summarySub = _repo.subscribeSummaries().listen(
+      (items) {
+        if (!isClosed && state.connected && items.isNotEmpty) {
+          add(WorkbenchSummariesReceived(items));
+        }
+      },
+      onError: (_) {
+        // Non-fatal: summary stream is progressive enhancement over single-session SSE.
+      },
+    );
+  }
 
   Future<void> _onHostConnected(
     WorkbenchHostConnected event,
     Emitter<WorkbenchState> emit,
   ) async {
     await _cancelStream();
+    _summarySub?.cancel();
+    _summarySub = null;
+    _sessionCache.clear();
     ++_selectToken;
     unawaited(MacosBridge.setDockBadge(0));
     emit(const WorkbenchState(connected: true));
     await _refreshCatalogAndSessions(emit);
+    _subscribeSummaries();
     if (state.connected && state.activeSessionId == null && state.sessions.isNotEmpty) {
       add(WorkbenchSelectSessionRequested(state.sessions.first.sessionId));
     }
@@ -83,6 +153,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     await _cancelStream();
+    _summarySub?.cancel();
+    _summarySub = null;
+    _sessionCache.clear();
     ++_selectToken;
     unawaited(MacosBridge.setDockBadge(0));
     emit(const WorkbenchState());
@@ -151,29 +224,38 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) async {
     final token = ++_selectToken;
     final sid = event.sessionId;
+    _saveActiveToCache();
     await _cancelStream();
-    unawaited(MacosBridge.setDockBadge(0));
     if (token != _selectToken) return;
+    final cached = _sessionCache[sid];
     emit(state.copyWith(
       activeSessionId: sid,
-      lastSeq: -1,
-      turnRunning: false,
-      turn: 0,
-      step: 0,
-      cards: const [],
+      lastSeq: cached?.lastSeq ?? -1,
+      turnRunning: cached?.turnRunning ?? false,
+      turn: cached?.turn ?? 0,
+      step: cached?.step ?? 0,
+      preset: cached?.preset ?? state.preset,
+      approvalPolicy: cached?.approvalPolicy ?? state.approvalPolicy,
+      activeModel: cached?.activeModel ?? state.activeModel,
+      cards: cached?.cards ?? const [],
       pendingApprovals: const [],
       pendingQuestions: const [],
       savedRules: const [],
-      snapshots: const [],
-      clearActiveDiff: true,
-      reverts: const [],
-      clearStagedRevertSeq: true,
-      clearLastPreSnapId: true,
-      clearLastPreSnapSeq: true,
-      jobs: const [],
+      snapshots: cached?.snapshots ?? const [],
+      activeDiff: cached?.activeDiff,
+      clearActiveDiff: cached?.activeDiff == null,
+      reverts: cached?.reverts ?? const [],
+      stagedRevertSeq: cached?.stagedRevertSeq,
+      clearStagedRevertSeq: cached?.stagedRevertSeq == null,
+      lastPreSnapId: cached?.lastPreSnapId,
+      clearLastPreSnapId: cached?.lastPreSnapId == null,
+      lastPreSnapSeq: cached?.lastPreSnapSeq,
+      clearLastPreSnapSeq: cached?.lastPreSnapSeq == null,
+      jobs: cached?.jobs ?? const [],
       clearActiveJobId: true,
       clearActiveJobOutput: true,
-      clearMetrics: true,
+      metrics: cached?.metrics,
+      clearMetrics: cached?.metrics == null,
       clearStreaming: true,
       clearError: true,
     ));
@@ -189,7 +271,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
 
     await _refreshSessionAuxiliary(sid, emit);
     if (token != _selectToken || state.activeSessionId != sid) return;
-    _subscribeStream(sid, afterSeq: -1);
+    _subscribeStream(sid, afterSeq: cached?.lastSeq ?? -1);
   }
 
   Future<void> _refreshSessionAuxiliary(
@@ -237,7 +319,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       }
       if (state.activeSessionId != sessionId) return;
 
-      unawaited(MacosBridge.setDockBadge(approvals.length + questions.length));
+      unawaited(MacosBridge.setDockBadge(
+        _globalPendingCount(
+          activeSessionId: sessionId,
+          activePending: approvals.length + questions.length,
+        ),
+      ));
       emit(state.copyWith(
         preset: pol.preset,
         approvalPolicy: pol.approval,
@@ -358,11 +445,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       lastPreSnapId: state.lastPreSnapId,
       lastPreSnapSeq: state.lastPreSnapSeq,
       stagedRevertSeq: state.stagedRevertSeq,
+      existingCards: state.cards,
     );
 
-    final nextCards = outcome.newCards.isEmpty
-        ? state.cards
-        : <TimelineCard>[...state.cards, ...outcome.newCards];
+    final nextCards = outcome.updatedCards;
     final shouldClearStreaming = fresh.any(
       (e) =>
           e.type == 'assistant/message' ||
@@ -414,8 +500,47 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         MacosBridge.postNotification(
           title: 'ruyi needs your input',
           body: 'An approval or question is waiting in the active session.',
+          sessionId: sid,
         ),
       );
+    }
+  }
+
+  void _onSummariesReceived(
+    WorkbenchSummariesReceived event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    final nextMap = event.isSnapshot
+        ? <String, SessionSummaryEntity>{}
+        : Map<String, SessionSummaryEntity>.from(state.sessionSummaries);
+    for (final item in event.summaries) {
+      final prev = state.sessionSummaries[item.sessionId];
+      nextMap[item.sessionId] = item;
+      // Notify user when an inactive session newly hits a pending approval/question.
+      if (item.sessionId != state.activeSessionId &&
+          item.pendingCount > (prev?.pendingCount ?? 0)) {
+        unawaited(
+          MacosBridge.postNotification(
+            title: 'ruyi needs your input',
+            body: 'Session ${item.sessionId} has a pending approval or question.',
+            sessionId: item.sessionId,
+          ),
+        );
+      }
+    }
+    emit(state.copyWith(sessionSummaries: nextMap));
+    unawaited(MacosBridge.setDockBadge(_globalPendingCount()));
+  }
+
+  Future<void> _onGitStatusRefresh(
+    WorkbenchGitStatusRefreshRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    try {
+      final status = await _repo.getWorkspaceGitStatus(root: event.workspaceRoot);
+      emit(state.copyWith(gitStatus: status));
+    } catch (_) {
+      // Non-fatal in non-git or offline contexts.
     }
   }
 
@@ -902,6 +1027,46 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   @override
   Future<void> close() async {
     await _cancelStream();
+    await _summarySub?.cancel();
+    _summarySub = null;
     return super.close();
   }
+}
+
+class _CachedSessionView {
+  const _CachedSessionView({
+    required this.lastSeq,
+    required this.turnRunning,
+    required this.turn,
+    required this.step,
+    required this.preset,
+    required this.approvalPolicy,
+    required this.activeModel,
+    required this.lastPreSnapId,
+    required this.lastPreSnapSeq,
+    required this.stagedRevertSeq,
+    required this.cards,
+    required this.snapshots,
+    required this.activeDiff,
+    required this.reverts,
+    required this.jobs,
+    required this.metrics,
+  });
+
+  final int lastSeq;
+  final bool turnRunning;
+  final int turn;
+  final int step;
+  final String preset;
+  final String approvalPolicy;
+  final String activeModel;
+  final String? lastPreSnapId;
+  final int? lastPreSnapSeq;
+  final int? stagedRevertSeq;
+  final List<TimelineCard> cards;
+  final List<SnapshotEntity> snapshots;
+  final SnapshotDiffEntity? activeDiff;
+  final List<RevertEntity> reverts;
+  final List<JobEntity> jobs;
+  final MetricsEntity? metrics;
 }

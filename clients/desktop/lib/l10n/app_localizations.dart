@@ -1312,6 +1312,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saved to ~/.ruyi/mcp.json'**
   String get mcpConfigHint;
+
+  /// No description provided for @providersSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Model Providers'**
+  String get providersSection;
+
+  /// No description provided for @providersDialogSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Supports DeepSeek Official and Magpie local gateway. Keys are stored in ~/.ruyi/auth.json.'**
+  String get providersDialogSubtitle;
+
+  /// No description provided for @providerDeepSeekTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'DeepSeek Official'**
+  String get providerDeepSeekTitle;
+
+  /// No description provided for @providerDeepSeekDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct API with built-in deepseek-flash, deepseek-chat, and deepseek-v4-pro'**
+  String get providerDeepSeekDesc;
+
+  /// No description provided for @providerMagpieTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Magpie Local Gateway'**
+  String get providerMagpieTitle;
+
+  /// No description provided for @providerMagpieDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'OpenAI-compatible local gateway with auto-discovery via /v1/models'**
+  String get providerMagpieDesc;
+
+  /// No description provided for @apiKeyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'API Key'**
+  String get apiKeyLabel;
+
+  /// No description provided for @magpieKeyOptionalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Gateway Key (optional)'**
+  String get magpieKeyOptionalLabel;
+
+  /// No description provided for @magpieKeyOptionalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Not required locally unless gateway authentication is enabled'**
+  String get magpieKeyOptionalHint;
+
+  /// No description provided for @providerStatusConfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'Configured'**
+  String get providerStatusConfigured;
+
+  /// No description provided for @providerStatusUnconfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'Not configured'**
+  String get providerStatusUnconfigured;
+
+  /// No description provided for @providerStatusLocalOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Local (optional key)'**
+  String get providerStatusLocalOptional;
+
+  /// No description provided for @providerStatusEnv.
+  ///
+  /// In en, this message translates to:
+  /// **'Env var'**
+  String get providerStatusEnv;
+
+  /// No description provided for @providerStatusAuthFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved key'**
+  String get providerStatusAuthFile;
+
+  /// No description provided for @providerModelsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 model} other{{count} models}}'**
+  String providerModelsCount(int count);
+
+  /// No description provided for @syncModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync Models'**
+  String get syncModels;
+
+  /// No description provided for @syncingModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing…'**
+  String get syncingModels;
+
+  /// No description provided for @syncModelsDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced {count} models'**
+  String syncModelsDone(int count);
+
+  /// No description provided for @syncModelsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No models found — make sure Magpie is running'**
+  String get syncModelsEmpty;
 }
 
 class _AppLocalizationsDelegate

@@ -1,0 +1,220 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"ruyi.local/host/eventstore"
+)
+
+// SessionSummary is a lightweight cross-session status snapshot for desktop sidebars and badges.
+type SessionSummary struct {
+	SessionID        string `json:"sessionId"`
+	TurnRunning      bool   `json:"turnRunning"`
+	PendingApprovals int    `json:"pendingApprovals"`
+	PendingQuestions int    `json:"pendingQuestions"`
+	LastSeq          int    `json:"lastSeq"`
+	LastError        string `json:"lastError,omitempty"`
+	UpdatedAt        int64  `json:"updatedAt"`
+}
+
+func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) SessionSummary {
+	sum := SessionSummary{
+		SessionID: sessionID,
+		LastSeq:   -1,
+		UpdatedAt: updatedAt,
+	}
+	if s.store == nil {
+		return sum
+	}
+	events, err := s.store.ReadAfter(sessionID, -1)
+	if err != nil {
+		return sum
+	}
+	openApprovals := map[string]bool{}
+	openQuestions := map[string]bool{}
+	for _, ev := range events {
+		if ev.Seq > sum.LastSeq {
+			sum.LastSeq = ev.Seq
+		}
+		if ev.Time > sum.UpdatedAt {
+			sum.UpdatedAt = ev.Time
+		}
+		switch ev.Type {
+		case "turn/start":
+			sum.TurnRunning = true
+			sum.LastError = ""
+		case "turn/end":
+			sum.TurnRunning = false
+		case "assistant/attempt":
+			var data map[string]any
+			if err := json.Unmarshal(ev.Data, &data); err == nil {
+				if f, ok := data["failure"].(map[string]any); ok {
+					msg, _ := f["message"].(string)
+					code, _ := f["code"].(string)
+					if msg != "" && code != "" {
+						sum.LastError = code + ": " + msg
+					} else if msg != "" {
+						sum.LastError = msg
+					} else if code != "" {
+						sum.LastError = code
+					}
+				}
+			}
+		case "assistant/message":
+			sum.LastError = ""
+		case "approval/asked":
+			var data map[string]any
+			if err := json.Unmarshal(ev.Data, &data); err == nil {
+				if id, _ := data["approvalId"].(string); id != "" {
+					openApprovals[id] = true
+				}
+			}
+		case "approval/decided":
+			var data map[string]any
+			if err := json.Unmarshal(ev.Data, &data); err == nil {
+				if id, _ := data["approvalId"].(string); id != "" {
+					delete(openApprovals, id)
+				}
+			}
+		case "question/asked":
+			var data map[string]any
+			if err := json.Unmarshal(ev.Data, &data); err == nil {
+				if id, _ := data["questionId"].(string); id != "" {
+					openQuestions[id] = true
+				}
+			}
+		case "question/answered":
+			var data map[string]any
+			if err := json.Unmarshal(ev.Data, &data); err == nil {
+				if id, _ := data["questionId"].(string); id != "" {
+					delete(openQuestions, id)
+				}
+			}
+		}
+	}
+	if s.sessions != nil {
+		if srv := s.sessions.GetServer(sessionID); srv != nil {
+			sum.PendingApprovals = len(srv.ListPendingApprovals())
+			sum.PendingQuestions = len(srv.ListPendingQuestions())
+		} else {
+			sum.PendingApprovals = len(openApprovals)
+			sum.PendingQuestions = len(openQuestions)
+		}
+	} else {
+		sum.PendingApprovals = len(openApprovals)
+		sum.PendingQuestions = len(openQuestions)
+	}
+	return sum
+}
+
+func (s *Server) listSessionSummaries() []SessionSummary {
+	if s.store == nil {
+		return []SessionSummary{}
+	}
+	sessions, err := s.store.ListSessions(true)
+	if err != nil {
+		return []SessionSummary{}
+	}
+	out := make([]SessionSummary, 0, len(sessions))
+	for _, ses := range sessions {
+		out = append(out, s.computeSessionSummary(ses.SessionID, ses.UpdatedAt))
+	}
+	return out
+}
+
+func (s *Server) handleSessionsSummary(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"summaries": s.listSessionSummaries(),
+	})
+}
+
+func isSummaryRelevantEvent(evType string) bool {
+	switch evType {
+	case "turn/start", "turn/end", "user/message",
+		"assistant/message", "assistant/attempt", "loop/tripped",
+		"approval/asked", "approval/decided",
+		"question/asked", "question/answered":
+		return true
+	default:
+		return strings.HasPrefix(evType, "job/")
+	}
+}
+
+func (s *Server) handleSessionsSummaryStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", "streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+
+	dirtyCh := make(chan string, 128)
+	var unsub func()
+	if s.store != nil {
+		unsub = s.store.OnEvent(func(evSID string, ev eventstore.Event) {
+			if !isSummaryRelevantEvent(ev.Type) {
+				return
+			}
+			select {
+			case dirtyCh <- evSID:
+			default:
+			}
+		})
+		defer unsub()
+	}
+
+	sendSummary := func(eventName string, payload any) {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventName, string(b))
+		flusher.Flush()
+	}
+
+	sendSummary("summary.snapshot", map[string]any{
+		"summaries": s.listSessionSummaries(),
+	})
+
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+	debounce := time.NewTimer(time.Hour)
+	if !debounce.Stop() {
+		select {
+		case <-debounce.C:
+		default:
+		}
+	}
+	defer debounce.Stop()
+	dirty := map[string]bool{}
+	debounceActive := false
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case sid := <-dirtyCh:
+			dirty[sid] = true
+			if !debounceActive {
+				debounce.Reset(100 * time.Millisecond)
+				debounceActive = true
+			}
+		case <-debounce.C:
+			debounceActive = false
+			for sid := range dirty {
+				delete(dirty, sid)
+				sendSummary("session.summary", s.computeSessionSummary(sid, 0))
+			}
+		case <-heartbeat.C:
+			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
+			flusher.Flush()
+		}
+	}
+}

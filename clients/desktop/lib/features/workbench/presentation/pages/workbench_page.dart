@@ -3,8 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
+import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 import '../../../auth/presentation/widgets/provider_auth_dialog.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
@@ -46,7 +48,17 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   int _inspectorTab = 0;
 
   @override
+  void initState() {
+    super.initState();
+    MacosBridge.setNotificationClickHandler((sid) {
+      if (!mounted) return;
+      context.read<WorkbenchBloc>().add(WorkbenchSelectSessionRequested(sid));
+    });
+  }
+
+  @override
   void dispose() {
+    MacosBridge.setNotificationClickHandler(null);
     _promptCtrl.dispose();
     _timelineScroll.dispose();
     super.dispose();
@@ -171,10 +183,14 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     if (checkForUpdates && sl.isRegistered<UpdateCubit>()) {
       sl<UpdateCubit>().checkForUpdates();
     }
+    final wbBloc = context.read<WorkbenchBloc>();
     await showDialog<void>(
       context: context,
-      builder: (_) => BlocProvider<SettingsCubit>.value(
-        value: settingsCubit!,
+      builder: (_) => MultiBlocProvider(
+        providers: [
+          BlocProvider<SettingsCubit>.value(value: settingsCubit!),
+          BlocProvider<WorkbenchBloc>.value(value: wbBloc),
+        ],
         child: SettingsDialog(
           onOpenProviderKeys: _openAuthDialog,
         ),
@@ -186,11 +202,26 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final wbBloc = context.read<WorkbenchBloc>();
     await showDialog<void>(
       context: context,
-      builder: (_) => BlocProvider<AuthCubit>(
-        create: (_) => sl<AuthCubit>()..load(),
-        child: ProviderAuthDialog(
-          providers: wbBloc.state.providers,
-          onSaved: () => wbBloc.add(const WorkbenchCatalogRefreshRequested()),
+      builder: (_) => MultiBlocProvider(
+        providers: [
+          BlocProvider<WorkbenchBloc>.value(value: wbBloc),
+          BlocProvider<AuthCubit>(create: (_) => sl<AuthCubit>()..load()),
+        ],
+        child: BlocBuilder<WorkbenchBloc, WorkbenchState>(
+          buildWhen: (prev, next) => prev.providers != next.providers,
+          builder: (_, wbState) => ProviderAuthDialog(
+            providers: wbState.providers,
+            onSaved: () => wbBloc.add(const WorkbenchCatalogRefreshRequested()),
+            onSyncMagpie: (draftEntries) async {
+              await sl<AuthLocalDataSource>().saveEntries(draftEntries);
+              final res = await sl<RuyiApiClientManager>().requireClient().reloadProviders();
+              wbBloc.add(const WorkbenchCatalogRefreshRequested());
+              return (
+                count: (res['magpieModels'] as num?)?.toInt(),
+                error: res['magpieError'] as String?,
+              );
+            },
+          ),
         ),
       ),
     );
@@ -233,9 +264,22 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final palette = context.palette;
     final l10n = context.l10n;
 
-    return BlocListener<WorkbenchBloc, WorkbenchState>(
-      listenWhen: (p, n) => p.activeSessionId != n.activeSessionId,
-      listener: (context, state) => _recordSessionVisit(state.activeSessionId),
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<WorkbenchBloc, WorkbenchState>(
+          listenWhen: (p, n) => p.activeSessionId != n.activeSessionId,
+          listener: (context, state) => _recordSessionVisit(state.activeSessionId),
+        ),
+        BlocListener<WorkbenchBloc, WorkbenchState>(
+          listenWhen: (p, n) => !p.connected && n.connected,
+          listener: (context, state) {
+            final ws = context.read<HostBloc>().state.workspaceRoot;
+            if (ws.isNotEmpty) {
+              context.read<WorkbenchBloc>().add(WorkbenchGitStatusRefreshRequested(ws));
+            }
+          },
+        ),
+      ],
       child: PlatformMenuBar(
         menus: [
           PlatformMenu(

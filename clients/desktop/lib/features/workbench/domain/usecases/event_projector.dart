@@ -14,6 +14,7 @@ class ProjectionOutcome {
     required this.lastPreSnapSeq,
     required this.stagedRevertSeq,
     required this.newCards,
+    required this.updatedCards,
     required this.refreshAux,
     required this.notifyUser,
   });
@@ -28,6 +29,7 @@ class ProjectionOutcome {
   final int? lastPreSnapSeq;
   final int? stagedRevertSeq;
   final List<TimelineCard> newCards;
+  final List<TimelineCard> updatedCards;
   final bool refreshAux;
   final bool notifyUser;
 }
@@ -48,6 +50,7 @@ class EventProjector {
     required String? lastPreSnapId,
     required int? lastPreSnapSeq,
     required int? stagedRevertSeq,
+    List<TimelineCard> existingCards = const [],
   }) {
     var nextTurnRunning = turnRunning;
     var nextTurn = turn;
@@ -60,8 +63,26 @@ class EventProjector {
     var nextStagedRevert = stagedRevertSeq;
     var refreshAux = false;
     var notifyUser = false;
-    final cards = <TimelineCard>[];
+    final added = <TimelineCard>[];
+    final merged = List<TimelineCard>.from(existingCards);
+    final callIndex = <String, int>{};
+    for (var i = 0; i < merged.length; i++) {
+      final cid = merged[i].callId;
+      if (cid != null && cid.isNotEmpty && merged[i].kind == TimelineCardKind.tool) {
+        callIndex[cid] = i;
+      }
+    }
     var cursor = lastSeq;
+
+    void appendCard(TimelineCard card) {
+      added.add(card);
+      final idx = merged.length;
+      merged.add(card);
+      final cid = card.callId;
+      if (cid != null && cid.isNotEmpty && card.kind == TimelineCardKind.tool) {
+        callIndex[cid] = idx;
+      }
+    }
 
     for (final ev in events) {
       if (ev.seq <= cursor) continue;
@@ -72,7 +93,7 @@ class EventProjector {
         case 'turn/start':
           nextTurnRunning = true;
           nextTurn = (data['turn'] as num?)?.toInt() ?? nextTurn;
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'turn/start',
@@ -82,16 +103,39 @@ class EventProjector {
           nextTurnRunning = false;
           refreshAux = true;
           final reason = (data['reason'] as String?) ?? 'completed';
-          cards.add(TimelineCard(
+          // Mark any still-running tool cards as finished when turn ends.
+          for (var i = 0; i < merged.length; i++) {
+            if (merged[i].kind == TimelineCardKind.tool &&
+                merged[i].toolStatus == 'running') {
+              merged[i] = merged[i].copyWith(toolStatus: 'ok');
+            }
+          }
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'turn/end',
             body: reason,
+            meta: nextPreSnapId != null ? 'snap:$nextPreSnapId' : null,
           ));
         case 'step/start':
           nextStep = (data['step'] as num?)?.toInt() ?? nextStep;
+        case 'request/header':
+          final startsSeries = data['startsSeries'] == true;
+          if (startsSeries) {
+            final reason = (data['reason'] as String?) ?? 'series';
+            final seriesId = (data['seriesId'] as String?) ?? '';
+            final label = seriesId.isNotEmpty
+                ? 'cache series $seriesId ($reason)'
+                : 'cache series reset ($reason)';
+            appendCard(TimelineCard(
+              seq: ev.seq,
+              kind: TimelineCardKind.system,
+              title: 'request/header',
+              body: label,
+            ));
+          }
         case 'user/message':
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.user,
             title: 'user',
@@ -103,7 +147,7 @@ class EventProjector {
           if (msgObj is Map) {
             final content = msgObj['content'];
             if (content is String && content.isNotEmpty) {
-              cards.add(TimelineCard(
+              appendCard(TimelineCard(
                 seq: ev.seq,
                 kind: TimelineCardKind.assistant,
                 title: 'assistant',
@@ -112,7 +156,7 @@ class EventProjector {
             } else {
               final reasoning = _extractTypedBlocks(content, 'reasoning', 'thinking');
               if (reasoning.isNotEmpty) {
-                cards.add(TimelineCard(
+                appendCard(TimelineCard(
                   seq: ev.seq,
                   kind: TimelineCardKind.reasoning,
                   title: 'reasoning',
@@ -121,7 +165,7 @@ class EventProjector {
               }
               final text = _extractTypedBlocks(content, 'text', 'text');
               if (text.isNotEmpty) {
-                cards.add(TimelineCard(
+                appendCard(TimelineCard(
                   seq: ev.seq,
                   kind: TimelineCardKind.assistant,
                   title: 'assistant',
@@ -130,7 +174,7 @@ class EventProjector {
               }
             }
           } else if (data['content'] is String && (data['content'] as String).isNotEmpty) {
-            cards.add(TimelineCard(
+            appendCard(TimelineCard(
               seq: ev.seq,
               kind: TimelineCardKind.assistant,
               title: 'assistant',
@@ -138,7 +182,7 @@ class EventProjector {
             ));
           }
         case 'assistant/attempt':
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.error,
             title: 'assistant/attempt',
@@ -147,24 +191,46 @@ class EventProjector {
         case 'tool/call':
           final name = (data['name'] as String?) ?? 'tool';
           final args = (data['argumentsRaw'] as String?) ?? jsonEncode(data);
-          cards.add(TimelineCard(
+          final callId = _extractCallId(data);
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.tool,
             title: 'tool: $name',
             body: args,
+            callId: callId,
+            toolName: name,
+            toolArgs: args,
+            toolStatus: 'running',
+            meta: _summarizeToolArgs(name, args),
           ));
         case 'tool/result':
           final msg = data['message'];
           final isErr = (msg is Map && msg['isError'] == true) || data['error'] != null;
           final text = msg is Map ? _extractContentText(msg['content']) : '';
-          cards.add(TimelineCard(
-            seq: ev.seq,
-            kind: TimelineCardKind.tool,
-            title: isErr ? 'tool/result (error)' : 'tool/result',
-            body: text.isNotEmpty
-                ? text
-                : const JsonEncoder.withIndent('  ').convert(data),
-          ));
+          final resultBody = text.isNotEmpty
+              ? text
+              : const JsonEncoder.withIndent('  ').convert(data);
+          final callId = _extractCallId(data) ??
+              (msg is Map ? _extractCallId(Map<String, dynamic>.from(msg)) : null);
+          final existingIdx = callId != null ? callIndex[callId] : null;
+          if (existingIdx != null) {
+            final prev = merged[existingIdx];
+            merged[existingIdx] = prev.copyWith(
+              toolOutput: resultBody,
+              toolStatus: isErr ? 'error' : 'ok',
+              body: resultBody,
+            );
+          } else {
+            appendCard(TimelineCard(
+              seq: ev.seq,
+              kind: TimelineCardKind.tool,
+              title: isErr ? 'tool/result (error)' : 'tool/result',
+              body: resultBody,
+              callId: callId,
+              toolOutput: resultBody,
+              toolStatus: isErr ? 'error' : 'ok',
+            ));
+          }
         case 'policy/set':
           refreshAux = true;
           final key = data['key'] as String?;
@@ -178,14 +244,14 @@ class EventProjector {
         case 'compaction/applied':
         case 'compaction/summary':
           final strategy = (data['strategy'] as String?) ?? '';
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'compaction',
             body: strategy.isNotEmpty ? 'context compacted ($strategy)' : 'context compacted',
           ));
         case 'loop/tripped':
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.error,
             title: 'loop/tripped',
@@ -208,7 +274,7 @@ class EventProjector {
         case 'approval/asked':
           refreshAux = true;
           notifyUser = true;
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.approval,
             title: 'approval/asked',
@@ -219,7 +285,7 @@ class EventProjector {
           refreshAux = true;
         case 'job/started':
           refreshAux = true;
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'job/started',
@@ -227,7 +293,7 @@ class EventProjector {
           ));
         case 'job/exited':
           refreshAux = true;
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'job/exited',
@@ -235,7 +301,7 @@ class EventProjector {
           ));
         case 'job/killed':
           refreshAux = true;
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'job/killed',
@@ -244,7 +310,7 @@ class EventProjector {
         case 'question/asked':
           refreshAux = true;
           notifyUser = true;
-          cards.add(TimelineCard(
+          appendCard(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'question/asked',
@@ -263,10 +329,34 @@ class EventProjector {
       lastPreSnapId: nextPreSnapId,
       lastPreSnapSeq: nextPreSnapSeq,
       stagedRevertSeq: nextStagedRevert,
-      newCards: cards,
+      newCards: added,
+      updatedCards: merged,
       refreshAux: refreshAux,
       notifyUser: notifyUser,
     );
+  }
+
+  static String? _extractCallId(Map<String, dynamic> data) {
+    final direct = data['callId'] ?? data['toolCallId'] ?? data['tool_call_id'];
+    if (direct is String && direct.trim().isNotEmpty) return direct.trim();
+    return null;
+  }
+
+  static String? _summarizeToolArgs(String name, String rawArgs) {
+    if (rawArgs.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(rawArgs);
+      if (decoded is Map) {
+        for (final key in ['path', 'file', 'command', 'cmd', 'query', 'url', 'name']) {
+          final v = decoded[key];
+          if (v is String && v.trim().isNotEmpty) {
+            final clean = v.trim().replaceAll('\n', ' ');
+            return clean.length > 64 ? '${clean.substring(0, 61)}...' : clean;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   static String _formatAttemptFailure(Map<String, dynamic> data) {

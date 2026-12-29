@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ruyi（如意）桌面端使用指南</title>
-  <meta name="description" content="ruyi（如意）唯一官方客户端：Flutter macOS 桌面工作台。事件溯源、效应驱动、可控执行与回滚。" />
+  <title>ruyi（如意）文档中心</title>
+  <meta name="description" content="ruyi（如意）唯一官方客户端：Flutter macOS 桌面工作台。零 Node 静态文档入口。" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
@@ -13,120 +13,141 @@
     @media (prefers-color-scheme: dark) { :root { --bg:#0e1116; --card:#161b22; --ink:#e6edf3; --muted:#9aa4b2; --line:#2a313c; --accent:#6ea8fe; --code:#0b0f14; } }
     * { box-sizing:border-box; }
     body { margin:0; font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif; background:var(--bg); color:var(--ink); }
-    main { max-width:880px; margin:0 auto; padding:48px 20px 72px; }
-    header { display:flex; gap:16px; align-items:center; margin-bottom:28px; }
-    header img { width:64px; height:64px; border-radius:16px; box-shadow:0 4px 16px rgba(0,0,0,.12); }
-    h1 { margin:0 0 4px; font-size:28px; letter-spacing:-.02em; }
-    h2 { margin:34px 0 10px; font-size:19px; }
-    p, li { color:var(--muted); }
-    .lead { color:var(--ink); font-size:16px; }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin:14px 0; }
+    main { max-width:1040px; margin:0 auto; padding:36px 20px 64px; display:grid; grid-template-columns:240px 1fr; gap:28px; }
+    @media (max-width:820px) { main { grid-template-columns:1fr; } }
+    aside { position:sticky; top:24px; align-self:start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+    .brand { display:flex; gap:10px; align-items:center; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+    .brand img { width:36px; height:36px; border-radius:10px; }
+    .brand strong { display:block; font-size:15px; line-height:1.2; }
+    .brand span { font-size:12px; color:var(--muted); }
+    nav h3 { margin:14px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+    nav a { display:block; padding:5px 8px; border-radius:7px; color:var(--ink); text-decoration:none; font-size:13.5px; }
+    nav a:hover { background:var(--code); }
+    nav a.active { background:var(--code); color:var(--accent); font-weight:600; }
+    article { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:26px 28px; min-width:0; }
+    article h1 { margin:0 0 12px; font-size:24px; }
+    article h2 { margin:24px 0 8px; font-size:18px; }
+    article p, article li { color:var(--muted); }
+    article strong { color:var(--ink); }
+    article a { color:var(--accent); text-decoration:none; }
+    article a:hover { text-decoration:underline; }
     code, pre { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-    code { background:var(--code); padding:1px 5px; border-radius:5px; font-size:.92em; }
-    pre { background:var(--code); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; font-size:13px; line-height:1.55; }
-    a { color:var(--accent); text-decoration:none; }
-    a:hover { text-decoration:underline; }
-    .badges { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 4px; }
-    .badge { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:4px 10px; font-size:12.5px; color:var(--muted); }
-    table { width:100%; border-collapse:collapse; margin:10px 0; font-size:14px; }
+    code { background:var(--code); padding:1px 5px; border-radius:5px; font-size:.9em; }
+    pre { background:var(--code); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; font-size:13px; line-height:1.5; }
+    table { width:100%; border-collapse:collapse; margin:12px 0; font-size:14px; }
     th, td { text-align:left; border-bottom:1px solid var(--line); padding:8px 6px; vertical-align:top; }
     th { color:var(--ink); font-weight:600; }
-    footer { margin-top:42px; padding-top:18px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+    blockquote { margin:12px 0; padding:10px 14px; border-left:3px solid var(--accent); background:var(--code); border-radius:0 8px 8px 0; color:var(--muted); }
+    .meta { margin-top:20px; padding-top:12px; border-top:1px solid var(--line); font-size:12.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
   </style>
 </head>
 <body>
 <main>
-  <header>
-    <img src="./assets/brand/icon-512.png" alt="ruyi（如意）图标" />
-    <div>
-      <h1>ruyi（如意）桌面端使用指南</h1>
-      <div class="badges">
-        <span class="badge">唯一官方客户端：Flutter macOS 工作台</span>
-        <span class="badge">Go 宿主 · Blood 内核 · EHABI 21/21</span>
-        <span class="badge">追加式事件日志</span>
-      </div>
+  <aside>
+    <div class="brand">
+      <img src="./assets/brand/icon-512.png" alt="ruyi" />
+      <div><strong>ruyi（如意）</strong><span>v0.5.1 · 零 Node 文档站</span></div>
     </div>
-  </header>
-
-  <p class="lead"><strong>ruyi</strong> 是一个 DeepSeek 原生、效应驱动的编码 Agent 运行时。<code>clients/desktop/</code> 是唯一官方客户端：它托管或附着 <code>ruyi-host</code> / <code>ruyi_kernel</code>，提供会话时间线、审批/提问、Shadow-Git Diff 与 Undo/Redo、后台 PTY 任务和 Provider/Metrics 面板，本身不保存会话事实。</p>
-
-  <div class="card">
-    <strong>客户端收口说明：</strong>旧终端 TUI、命令行 <code>ruyi</code>、npm 启动器与 Web/IDE 客户端已按 <a href="./adr/0005-desktop-only-client-consolidation.md">ADR 0005</a> 退役移除。无头自动化请直接调用宿主 HTTP + SSE API（<code>GET /openapi.json</code>）。
-  </div>
-
-  <h2>1. 架构一览</h2>
-<pre><code>Flutter 桌面工作台 (clients/desktop/)
-        │  HTTP + SSE (loopback 127.0.0.1 + Bearer token)
-        ▼
-ruyi-host (host-go/, 唯一宿主) ── EHABI stdio ── ruyi_kernel (kernel/, Blood)
-        │
-        ├─ SQLite 追加式事件日志 (8 表 / 2 触发器)
-        ├─ BlobStore / Shadow-Git / OS 沙箱 (Seatbelt / bwrap)
-        └─ LLM SSE 适配器 / LSP / MCP / 后台 Jobs</code></pre>
-
-  <h2>2. 获取与运行</h2>
-  <div class="card">
-    <strong>Release DMG（推荐 · macOS 15+ Apple Silicon <code>arm64</code>）</strong><br />
-    从 <a href="https://github.com/ruyi-do/ruyi/releases">GitHub Releases</a> 下载 <code>Ruyi-&lt;version&gt;-darwin-arm64.dmg</code> 与 <code>.sha256</code>（当前仅提供 Apple Silicon 包），校验后拖入「应用程序」。应用内已内嵌 <code>ruyi-host</code> 与 <code>ruyi_kernel</code>。<br />
-    当前 Release 默认采用 ad-hoc 签名（未公证），首次打开若被 Gatekeeper 拦截，请运行 <code>xattr -cr /Applications/Ruyi.app</code>（或在「系统设置 → 隐私与安全性」点「仍要打开」）。
-  </div>
-<pre><code># 校验 DMG
-shasum -a 256 -c Ruyi-&lt;version&gt;-darwin-arm64.dmg.sha256
-
-# 从源码运行 / 打包（macOS 15+ arm64；需 Go 1.26、Flutter 3.50.3、Blood 0.0.25）
-bash scripts/install-blood.sh &amp;&amp; export PATH="$HOME/.blood/bin:$PATH"
-make kernel-build                       # 产出 .probe-out/ruyi_kernel
-
-cd clients/desktop &amp;&amp; flutter pub get &amp;&amp; flutter run -d macos
-
-# 或打包 Ruyi.app + DMG（内嵌 ruyi-host / ruyi_kernel）
-bash scripts/package-macos-desktop.sh 0.5.1</code></pre>
-  <p>桌面端按 <code>RUYI_HOST_BIN</code> / <code>RUYI_KERNEL_BIN</code> → <code>.app/Contents/Resources/bin/</code> → 仓库 <code>.probe-out/</code> → <code>PATH</code> 解析二进制；也可在连接对话框附着到手动启动的宿主（默认 <code>http://127.0.0.1:8787</code>）。</p>
-
-  <h2>3. 认证与模型</h2>
-  <ul>
-    <li>在桌面端 <strong>Provider Keys</strong> 对话框保存各 Provider 的 API Key，写入 <code>~/.ruyi/auth.json</code>（权限 <code>0600</code>，可用 <code>RUYI_AUTH_FILE</code> 覆盖），保存后调用 <code>POST /providers/reload</code> 热加载。</li>
-    <li>也可使用环境变量（如 <code>DEEPSEEK_API_KEY</code>、<code>OPENAI_API_KEY</code>）或内置 provider 预设。</li>
-    <li>会话内可切换 <code>provider/model</code>，对应 <code>POST /sessions/{id}/mode {"route":"provider/model"}</code>。</li>
-  </ul>
-
-  <h2>4. 工作台功能</h2>
-  <table>
-    <tr><th>面板</th><th>能力</th></tr>
-    <tr><td>工作区与会话</td><td>选择工作区目录；创建 <code>real</code> / <code>dry-run</code> / <code>replay</code> 会话；Resume / Fork / Archive / Delete 与多会话切换。</td></tr>
-    <tr><td>流式时间线</td><td>文本与 Reasoning、工具调用卡片与结果；历史由事件日志投影而来。</td></tr>
-    <tr><td>审批与提问</td><td>Allow once / Allow always（savedRule 预览）/ Reject；待处理项在界面与 Dock 提示。</td></tr>
-    <tr><td>Diff 与 Revert</td><td>Shadow-Git 快照差异（unified diff）、Stage / Commit / Cancel Revert / Redo；提交后的 Revert 在模型投影中隐藏对应区间。</td></tr>
-    <tr><td>Jobs &amp; PTY</td><td>查看后台任务输出、写入 stdin、Kill；单会话最多 4 个任务，输出 16 MiB 截断。</td></tr>
-    <tr><td>Policy &amp; Metrics</td><td>查看/删除保存规则，查看 tokens、缓存命中率、冷启动归因与费用估算。</td></tr>
-  </table>
-
-  <h2>5. 权限、模式与沙箱</h2>
-  <ul>
-    <li><code>build</code>（默认）按规则放行工作区读写与需审批 Shell；<code>plan</code> 禁止写类工具与 <code>shell.exec</code>。</li>
-    <li>审批策略 <code>ask</code> 弹窗询问；<code>never</code> 直接拒绝需审批动作，不触达 answerer。</li>
-    <li>硬边界不可放宽：工作区外路径、敏感目录（<code>.git</code>/<code>.ssh</code>/<code>.aws</code>/<code>.gnupg</code>/<code>.kube</code> 等）、<code>plan</code> 写操作、read-before-edit 新鲜度均由内核与宿主双重拒绝。</li>
-    <li>写/编辑/Shell/Snapshot 必须携带一次性 Capability Token，宿主二次校验并核验折叠的 <code>policyDigest</code>；Shell 在 Seatbelt（macOS）或 <code>bwrap</code>（Linux）沙箱中执行并清洗环境变量。</li>
-    <li><code>fs.patch</code> 默认关闭，仅宿主以 <code>--enable-patch</code> 启动时开放。</li>
-  </ul>
-
-  <h2>6. 存储、导出与排障</h2>
-  <ul>
-    <li>会话数据库、Blob 与快照位于宿主 <code>--db</code> / <code>--blobs</code> / <code>--snapshots</code> 指定路径（桌面托管模式可见宿主日志）。</li>
-    <li><code>GET /sessions/{id}/export?format=jsonl|json|otlp</code> 导出日志/快照/OTLP JSON spans；<code>GET /metrics</code> 与 <code>GET /sessions/{id}/metrics</code> 观测指标。</li>
-    <li>宿主/内核异常退出后，重新打开桌面端或调用 <code>POST /sessions/{id}/resume</code> 执行幂等恢复，不自动重派副作用。</li>
-    <li>找不到宿主/内核：确认 <code>.app/Contents/Resources/bin/</code> 或设置 <code>RUYI_HOST_BIN</code> / <code>RUYI_KERNEL_BIN</code>；模型 401：检查 <code>auth.json</code> 与热加载；审批不弹：确认会话为 <code>real</code> 模式且审批策略为 <code>ask</code>。</li>
-  </ul>
-
-  <h2>7. 更多文档</h2>
-  <ul>
-    <li><a href="./user-guide.md">Markdown 版使用指南</a></li>
-    <li><a href="./desktop-roadmap.md">Desktop 端产品与技术路线图</a></li>
-    <li><a href="./adr/0004-flutter-macos-desktop-client.md">ADR 0004：Flutter macOS-First 桌面客户端</a> · <a href="./adr/0005-desktop-only-client-consolidation.md">ADR 0005：桌面单端化收口</a></li>
-    <li><a href="../README.zh-CN.md">仓库 README（中文）</a> · <a href="../README.md">README (English)</a></li>
-  </ul>
-
-  <footer>ruyi（如意） · MIT + No Claude License (MITNC-1.0) · 桌面端唯一客户端 · 后端：Go host + Blood kernel</footer>
+    <nav id="nav">
+      <h3>操作指南</h3>
+      <a href="#user/index.zh.md" data-doc="user/index.zh.md">用户文档总览</a>
+      <a href="#user/guide/installation.zh.md" data-doc="user/guide/installation.zh.md">安装与运行</a>
+      <a href="#user/guide/quick-start.zh.md" data-doc="user/guide/quick-start.zh.md">快速开始</a>
+      <a href="#user/guide/troubleshooting.zh.md" data-doc="user/guide/troubleshooting.zh.md">常见排障</a>
+      <h3>核心功能</h3>
+      <a href="#user/features/workspace-sessions.zh.md" data-doc="user/features/workspace-sessions.zh.md">工作区与会话</a>
+      <a href="#user/features/approvals-sandbox.zh.md" data-doc="user/features/approvals-sandbox.zh.md">审批、模式与沙箱</a>
+      <a href="#user/features/diff-revert.zh.md" data-doc="user/features/diff-revert.zh.md">Diff 与 Revert</a>
+      <a href="#user/features/jobs-pty.zh.md" data-doc="user/features/jobs-pty.zh.md">后台任务 Jobs &amp; PTY</a>
+      <h3>配置与隐私</h3>
+      <a href="#user/providers/index.zh.md" data-doc="user/providers/index.zh.md">模型与认证</a>
+      <a href="#user/settings/index.zh.md" data-doc="user/settings/index.zh.md">设置与运维</a>
+      <a href="#privacy.zh.md" data-doc="privacy.zh.md">隐私与数据流</a>
+      <h3>工程索引</h3>
+      <a href="./llms.txt">llms.txt</a>
+      <a href="./README.md">docs/README.md</a>
+      <a href="./AGENTS.md">docs/AGENTS.md</a>
+    </nav>
+  </aside>
+  <article>
+    <div id="content">正在加载文档…</div>
+    <div class="meta">
+      <span id="source-link"></span>
+      <span>MITNC-1.0 · 单一事实来源（Markdown 直读，零构建）</span>
+    </div>
+  </article>
 </main>
+<script>
+(() => {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function inline(s) {
+    return esc(s)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, href) => {
+        if (/^https?:/.test(href)) return `<a href="${href}" target="_blank" rel="noreferrer">${text}</a>`;
+        return `<a href="${href}">${text}</a>`;
+      });
+  }
+  function renderMd(md) {
+    const lines = md.replace(/\r\n/g, "\n").split("\n");
+    let out = "", inCode = false, inList = false, inTable = false, tableHead = false;
+    const closeList = () => { if (inList) { out += "</ul>"; inList = false; } };
+    const closeTable = () => { if (inTable) { out += "</tbody></table>"; inTable = false; tableHead = false; } };
+    for (const raw of lines) {
+      if (raw.startsWith("```")) {
+        closeList(); closeTable();
+        out += inCode ? "</code></pre>" : "<pre><code>";
+        inCode = !inCode;
+        continue;
+      }
+      if (inCode) { out += esc(raw) + "\n"; continue; }
+      const line = raw.trim();
+      if (!line) { closeList(); closeTable(); continue; }
+      if (line.startsWith("|") && line.endsWith("|")) {
+        closeList();
+        const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+        if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
+        if (!inTable) { out += "<table><thead><tr>" + cells.map((c) => `<th>${inline(c)}</th>`).join("") + "</tr></thead><tbody>"; inTable = true; tableHead = true; }
+        else { out += "<tr>" + cells.map((c) => `<td>${inline(c)}</td>`).join("") + "</tr>"; }
+        continue;
+      } else { closeTable(); }
+      if (line.startsWith("# ")) { closeList(); out += `<h1>${inline(line.slice(2))}</h1>`; continue; }
+      if (line.startsWith("## ")) { closeList(); out += `<h2>${inline(line.slice(3))}</h2>`; continue; }
+      if (line.startsWith("### ")) { closeList(); out += `<h3>${inline(line.slice(4))}</h3>`; continue; }
+      if (line.startsWith("> ")) { closeList(); out += `<blockquote>${inline(line.slice(2))}</blockquote>`; continue; }
+      if (/^[-*] /.test(line) || /^\d+\. /.test(line)) {
+        if (!inList) { out += "<ul>"; inList = true; }
+        out += `<li>${inline(line.replace(/^([-*]|\d+\.)\s+/, ""))}</li>`;
+        continue;
+      }
+      closeList();
+      out += `<p>${inline(line)}</p>`;
+    }
+    closeList(); closeTable();
+    if (inCode) out += "</code></pre>";
+    return out;
+  }
+  const content = document.getElementById("content");
+  const sourceLink = document.getElementById("source-link");
+  async function loadDoc(path) {
+    const clean = (path || "user/index.zh.md").replace(/^#/, "");
+    document.querySelectorAll("#nav a[data-doc]").forEach((a) => {
+      a.classList.toggle("active", a.dataset.doc === clean);
+    });
+    try {
+      const res = await fetch("./" + clean);
+      if (!res.ok) throw new Error(res.statusText);
+      content.innerHTML = renderMd(await res.text());
+      sourceLink.innerHTML = `源文件：<a href="./${clean}">docs/${clean}</a>`;
+    } catch (e) {
+      content.innerHTML = `<h1>无法加载文档</h1><p>请通过本地 HTTP 服务或 GitHub Pages 访问（<code>python3 -m http.server 8080 --bind 127.0.0.1 -d docs</code>），或直接打开 <a href="./${clean}">docs/${clean}</a>。</p>`;
+      sourceLink.textContent = "";
+    }
+  }
+  window.addEventListener("hashchange", () => loadDoc(location.hash));
+  loadDoc(location.hash || "#user/index.zh.md");
+})();
+</script>
 </body>
 </html>

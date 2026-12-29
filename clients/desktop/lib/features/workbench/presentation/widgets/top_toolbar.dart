@@ -88,7 +88,8 @@ class TopToolbar extends StatelessWidget {
                       buildWhen: (prev, next) =>
                           prev.activeSessionId != next.activeSessionId ||
                           prev.sessions != next.sessions ||
-                          prev.turnRunning != next.turnRunning,
+                          prev.turnRunning != next.turnRunning ||
+                          prev.gitStatus != next.gitStatus,
                       builder: (context, wbState) {
                         SessionEntity? activeSession;
                         if (wbState.activeSessionId != null) {
@@ -134,6 +135,51 @@ class TopToolbar extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (wbState.gitStatus != null &&
+                                wbState.gitStatus!.isRepo &&
+                                wbState.gitStatus!.branch.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: palette.bgSubtle,
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: wbState.gitStatus!.dirty
+                                        ? palette.warningBorder
+                                        : palette.borderHairline,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.call_split,
+                                      size: 11,
+                                      color: wbState.gitStatus!.dirty
+                                          ? palette.warning
+                                          : palette.textMuted,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      wbState.gitStatus!.dirty
+                                          ? '${wbState.gitStatus!.branch} *${wbState.gitStatus!.changedCount}'
+                                          : wbState.gitStatus!.branch,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontFamily: 'Menlo',
+                                        color: wbState.gitStatus!.dirty
+                                            ? palette.warning
+                                            : palette.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             if (activeSession != null && activeSession.mode != 'real') ...[
                               const SizedBox(width: 6),
                               Container(

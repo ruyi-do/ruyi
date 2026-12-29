@@ -341,13 +341,146 @@ class TimelineCard extends Equatable {
     required this.kind,
     required this.title,
     required this.body,
+    this.callId,
+    this.toolName,
+    this.toolArgs,
+    this.toolOutput,
+    this.toolStatus,
+    this.meta,
   });
 
   final int seq;
   final TimelineCardKind kind;
   final String title;
   final String body;
+  final String? callId;
+  final String? toolName;
+  final String? toolArgs;
+  final String? toolOutput;
+  final String? toolStatus; // running | ok | error
+  final String? meta;
+
+  TimelineCard copyWith({
+    int? seq,
+    TimelineCardKind? kind,
+    String? title,
+    String? body,
+    String? callId,
+    String? toolName,
+    String? toolArgs,
+    String? toolOutput,
+    String? toolStatus,
+    String? meta,
+  }) {
+    return TimelineCard(
+      seq: seq ?? this.seq,
+      kind: kind ?? this.kind,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      callId: callId ?? this.callId,
+      toolName: toolName ?? this.toolName,
+      toolArgs: toolArgs ?? this.toolArgs,
+      toolOutput: toolOutput ?? this.toolOutput,
+      toolStatus: toolStatus ?? this.toolStatus,
+      meta: meta ?? this.meta,
+    );
+  }
 
   @override
-  List<Object?> get props => [seq, kind, title, body];
+  List<Object?> get props => [
+        seq,
+        kind,
+        title,
+        body,
+        callId,
+        toolName,
+        toolArgs,
+        toolOutput,
+        toolStatus,
+        meta,
+      ];
+}
+
+class SessionSummaryEntity extends Equatable {
+  const SessionSummaryEntity({
+    required this.sessionId,
+    this.turnRunning = false,
+    this.pendingApprovals = 0,
+    this.pendingQuestions = 0,
+    this.lastSeq = -1,
+    this.lastError,
+    this.updatedAt = 0,
+  });
+
+  final String sessionId;
+  final bool turnRunning;
+  final int pendingApprovals;
+  final int pendingQuestions;
+  final int lastSeq;
+  final String? lastError;
+  final int updatedAt;
+
+  int get pendingCount => pendingApprovals + pendingQuestions;
+
+  @override
+  List<Object?> get props => [
+        sessionId,
+        turnRunning,
+        pendingApprovals,
+        pendingQuestions,
+        lastSeq,
+        lastError,
+        updatedAt,
+      ];
+}
+
+class WorkspaceFileEntity extends Equatable {
+  const WorkspaceFileEntity({
+    required this.path,
+    required this.name,
+  });
+
+  final String path;
+  final String name;
+
+  @override
+  List<Object?> get props => [path, name];
+}
+
+class GitStatusEntity extends Equatable {
+  const GitStatusEntity({
+    this.isRepo = false,
+    this.branch = '',
+    this.dirty = false,
+    this.changedCount = 0,
+  });
+
+  final bool isRepo;
+  final String branch;
+  final bool dirty;
+  final int changedCount;
+
+  @override
+  List<Object?> get props => [isRepo, branch, dirty, changedCount];
+}
+
+class McpServerStatusEntity extends Equatable {
+  const McpServerStatusEntity({
+    required this.name,
+    this.transport = 'stdio',
+    this.target = '',
+    this.enabled = true,
+    this.status = 'configured_unattached',
+    this.toolCount = 0,
+  });
+
+  final String name;
+  final String transport;
+  final String target;
+  final bool enabled;
+  final String status;
+  final int toolCount;
+
+  @override
+  List<Object?> get props => [name, transport, target, enabled, status, toolCount];
 }

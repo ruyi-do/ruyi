@@ -70,14 +70,37 @@ class MacosBridge {
     }
   }
 
+  static void setNotificationClickHandler(void Function(String sessionId)? handler) {
+    if (handler == null) {
+      _channel.setMethodCallHandler(null);
+      return;
+    }
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'notificationClicked') {
+        final args = call.arguments;
+        if (args is Map) {
+          final sid = '${args['sessionId'] ?? ''}'.trim();
+          if (sid.isNotEmpty) {
+            handler(sid);
+          }
+        }
+      }
+    });
+  }
+
   static Future<void> postNotification({
     required String title,
     required String body,
+    String? sessionId,
   }) async {
     try {
       await _channel.invokeMethod<bool>(
         'postNotification',
-        <String, dynamic>{'title': title, 'body': body},
+        <String, dynamic>{
+          'title': title,
+          'body': body,
+          if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+        },
       );
     } on MissingPluginException {
       // Ignore in headless tests.

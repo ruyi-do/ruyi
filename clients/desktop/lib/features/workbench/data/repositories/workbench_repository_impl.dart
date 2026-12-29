@@ -377,4 +377,99 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
         .subscribeRaw(sessionId, afterSeq: afterSeq)
         .map(WorkbenchDtos.eventFromJson);
   }
+
+  static SessionSummaryEntity _summaryFromJson(Map<String, dynamic> raw) {
+    return SessionSummaryEntity(
+      sessionId: (raw['sessionId'] as String?) ?? '',
+      turnRunning: raw['turnRunning'] == true,
+      pendingApprovals: (raw['pendingApprovals'] as num?)?.toInt() ?? 0,
+      pendingQuestions: (raw['pendingQuestions'] as num?)?.toInt() ?? 0,
+      lastSeq: (raw['lastSeq'] as num?)?.toInt() ?? -1,
+      lastError: raw['lastError'] as String?,
+      updatedAt: (raw['updatedAt'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  Stream<List<SessionSummaryEntity>> subscribeSummaries() {
+    return _apiManager.requireClient().subscribeSummariesRaw().map((frame) {
+      if (frame.event == 'summary.snapshot') {
+        final raw = frame.data['summaries'] as List<dynamic>? ?? const [];
+        return raw
+            .whereType<Map>()
+            .map((e) => _summaryFromJson(Map<String, dynamic>.from(e)))
+            .where((s) => s.sessionId.isNotEmpty)
+            .toList(growable: false);
+      }
+      final single = _summaryFromJson(frame.data);
+      return single.sessionId.isEmpty ? const <SessionSummaryEntity>[] : [single];
+    });
+  }
+
+  @override
+  Future<List<WorkspaceFileEntity>> listWorkspaceFiles({
+    String? root,
+    String? query,
+    int limit = 40,
+  }) async {
+    final params = <String, String>{
+      if (root != null && root.isNotEmpty) 'root': root,
+      if (query != null && query.isNotEmpty) 'q': query,
+      'limit': '$limit',
+    };
+    final qs = params.entries
+        .map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
+        .join('&');
+    final data = await _apiManager.requireClient().requestJson(
+          'GET',
+          qs.isEmpty ? '/workspace/files' : '/workspace/files?$qs',
+        );
+    final raw = data['files'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkspaceFileEntity(
+              path: (e['path'] as String?) ?? '',
+              name: (e['name'] as String?) ?? '',
+            ))
+        .where((f) => f.path.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<GitStatusEntity> getWorkspaceGitStatus({String? root}) async {
+    final qs = (root != null && root.isNotEmpty)
+        ? '?root=${Uri.encodeQueryComponent(root)}'
+        : '';
+    final data = await _apiManager
+        .requireClient()
+        .requestJson('GET', '/workspace/git/status$qs');
+    return GitStatusEntity(
+      isRepo: data['isRepo'] == true,
+      branch: (data['branch'] as String?) ?? '',
+      dirty: data['dirty'] == true,
+      changedCount: (data['changedCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  Future<({bool runtimeAttached, List<McpServerStatusEntity> servers})>
+      listMcpServers() async {
+    final data = await _apiManager.requireClient().requestJson('GET', '/mcp/servers');
+    final raw = data['servers'] as List<dynamic>? ?? const [];
+    return (
+      runtimeAttached: data['runtimeAttached'] == true,
+      servers: raw
+          .whereType<Map>()
+          .map((e) => McpServerStatusEntity(
+                name: (e['name'] as String?) ?? '',
+                transport: (e['transport'] as String?) ?? 'stdio',
+                target: (e['target'] as String?) ?? '',
+                enabled: e['enabled'] != false,
+                status: (e['status'] as String?) ?? 'configured_unattached',
+                toolCount: (e['toolCount'] as num?)?.toInt() ?? 0,
+              ))
+          .where((s) => s.name.isNotEmpty)
+          .toList(growable: false),
+    );
+  }
 }

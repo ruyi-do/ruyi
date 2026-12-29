@@ -13,7 +13,7 @@
 | `workspace` | `realpath` confinement, symlink/traversal/sensitive-dir rejection, atomic write |
 | `capability` | Single-use capability token verifier (`session`, `effect`, `op`, `resource`, `write`, `plan`, `policyDigest`, expiry, replay) |
 | `framing` | EHABI stdio NDJSON frame encoder/decoder with byte cap |
-| `provider` | OpenCode-style `provider/model` registry, 8 built-in OpenAI-compatible presets, `ruyi.json`/`auth.json`/`{env:VAR}`, secret-free discovery |
+| `provider` | OpenCode-style `provider/model` registry, 2 built-in OpenAI-compatible presets (`deepseek`, `magpie` with `/v1/models` discovery), `ruyi.json`/`auth.json`/`{env:VAR}`, secret-free discovery |
 | `adapter` | Streaming `/chat/completions` SSE client (`deepseek-object` vs `none` thinking format, `authOptional`, `tools` forwarding, indexed streaming `toolCalls` assembly + clean EOF flush) |
 | `executil` | Seatbelt (macOS) / `bwrap` (Linux) sandboxed shell, env allowlist scrubbing, output cap, safe `pgid` kill guard |
 | `jobs` | Background job manager wired into `shell.exec` and `/sessions/{id}/jobs` (4-job cap, 16 MiB output cap, live `PeekOutput`, 64 KiB `WriteInput`, timeout `SIGKILL` / `timed-out`, FIFO eviction beyond 32 exited/session, `KillSession`) |
