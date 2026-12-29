@@ -12,7 +12,7 @@
 
 ### 1.1 核心目标
 - 提供**真正可双击运行的原生桌面客户端**（先打磨 macOS `.app` / `.dmg`，非套壳 Web 页面），作为 `ruyi` 面向普通开发者与早期用户的唯一官方客户端。
-- **技术栈收口**：按 ADR 0005/0006，非桌面客户端与 TypeScript/Node/pnpm 契约测试层均已退役；保留语言无关 `protocol/*.json` 黄金向量与 Go 测试（`tests/go` + `Makefile`），把研发重心集中在 `host-go` 与 Flutter macOS 桌面端。
+- **技术栈收口**：按 ADR 0005/0006/0007，非桌面客户端、TypeScript/Node/pnpm 契约测试层与跨语言 canonical JSON 黄金向量均已退役；保留语言无关 `protocol/*.json` 契约与 Go 测试（`tests/go` + `Makefile`），把研发重心集中在 `host-go` 与 Flutter macOS 桌面端。
 
 ### 1.2 产品定位边界
 - **定位**：**Effect 驱动的 Agent 桌面工作台**（多工作区/多会话管理、流式对话与工具卡片、权限审批与提问、Shadow-Git Diff 审查与 Undo/Redo/Commit 回滚、后台 PTY 终端查看、Provider/Auth/Metrics 面板）。

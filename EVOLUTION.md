@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` 4 contract + 7 invariant + 8 architecture subtests + 5 principle tests + 74 host-go (`-race`, 14 pkgs) + 41 Blood tests passing; `make eval` 24/24; `probe/run-p0.sh` 8/8; `go vet` clean; desktop Flutter checks run on macOS CI.
+- Health: 0 build errors; Go `tests/go` passing; `host-go` 14 pkgs (`-race` + `go vet`) passing; Blood 41/41 passing; Flutter desktop `flutter analyze` clean + 29/29 tests passing.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -25,8 +25,14 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
+- `[EV-142]` `[L2]` `host-go/blob/blob.go` | `CollectGarbage` ignores `Delete` errors and still reports failed deletions in `Deleted`/`ReclaimedBytes` | Propagate delete errors without misreporting reclaimed bytes + add unit tests | 高
+- `[EV-143]` `[L2]` `host-go/lsp/client.go` | `initialized`/`didOpen` send errors silently dropped; 22.5% test coverage | Return send errors on required notifications + add unit tests (mock stdio LSP script) | 高
+- `[EV-144]` `[L2]` `host-go/framing/framing.go` | `NdjsonDecoder.Push` slices `d.buf` without reclaiming backing array when drained/compacted | Reclaim empty buffer + add boundary tests (`Finish`, empty lines, max frame, backing array) | 中
+- `[EV-145]` `[L3]` `host-go/eventstore/store.go` | 43.8% test coverage | Add targeted deterministic tests for uncovered branches | 高
+- `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-141]` `docs/audit/remaining-deliverables.md`, `docs/desktop-roadmap.md` | `tests/go` PASS | round-1
 - `[EV-140]` single-writer identities (ADR 0007) | removed `host-go/canonical` + canonical vectors; host `policyDigest` = `pol.v2:<session>:<seq>` revision; kernel `requestHash` = `req.v2|` deterministic bytes; `headerId` reuse; Go 4 contract + host-go 74 + Blood 41 PASS | ADR 0007
 - `[EV-139]` TypeScript contract/test layer retired (ADR 0006) | removed TS/Node/pnpm files, probe/node, .mjs scripts; added Go `tests/go` (spec/invariants/architecture/principles/eval/goals/probe-tool), `Makefile`, `VERSION`; CI/release Node-free; eval 24/24; P0 8/8 | ADR 0006
 - `[EV-138]` desktop-only consolidation | removed `clients/tui`, `clients/cli`, `clients/web-ide`, `scripts/package-release.sh`; desktop release/CI/docs/guards updated; 21 protocol + 15 invariants/architecture + host-go 74 + Blood 43 PASS | ADR 0005
