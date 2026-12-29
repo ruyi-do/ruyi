@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"strconv"
 
 	"ruyi.local/host/eventstore"
@@ -73,7 +74,10 @@ func unixNano(ms int64) string {
 	if ms < 0 {
 		ms = 0
 	}
-	return strconv.FormatInt(ms*int64(1000000), 10)
+	if ms > math.MaxInt64/1_000_000 {
+		ms = math.MaxInt64 / 1_000_000
+	}
+	return strconv.FormatInt(ms*1_000_000, 10)
 }
 
 func otelStatusFor(ok bool, message string) otelStatus {
@@ -126,19 +130,17 @@ func buildOTLPTraces(ses eventstore.SessionSummary, events []eventstore.Event) o
 		}
 		return t, st
 	}
+	var evData struct {
+		Turn   *int   `json:"turn"`
+		Step   *int   `json:"step"`
+		Reason string `json:"reason"`
+	}
 	for _, ev := range events {
-		var data map[string]any
-		_ = json.Unmarshal(ev.Data, &data)
-		asInt := func(key string) (int, bool) {
-			v, ok := data[key].(float64)
-			if !ok {
-				return 0, false
-			}
-			return int(v), true
-		}
 		switch ev.Type {
 		case "turn/start":
-			if n, ok := asInt("turn"); ok {
+			evData.Turn, evData.Step, evData.Reason = nil, nil, ""
+			if json.Unmarshal(ev.Data, &evData) == nil && evData.Turn != nil {
+				n := *evData.Turn
 				t := ensureTurn(n, ev.Seq, ev.Time)
 				lastTurn = n
 				if ev.Time > t.endMs {
@@ -146,20 +148,21 @@ func buildOTLPTraces(ses eventstore.SessionSummary, events []eventstore.Event) o
 				}
 			}
 		case "turn/end":
-			if n, ok := asInt("turn"); ok {
-				t := ensureTurn(n, ev.Seq, ev.Time)
+			evData.Turn, evData.Step, evData.Reason = nil, nil, ""
+			if json.Unmarshal(ev.Data, &evData) == nil && evData.Turn != nil {
+				t := ensureTurn(*evData.Turn, ev.Seq, ev.Time)
 				t.ended = true
-				if r, ok := data["reason"].(string); ok {
-					t.reason = r
+				if evData.Reason != "" {
+					t.reason = evData.Reason
 				}
 				if ev.Time > t.endMs {
 					t.endMs = ev.Time
 				}
 			}
 		case "step/start":
-			turnN, ok1 := asInt("turn")
-			stepN, ok2 := asInt("step")
-			if ok1 && ok2 {
+			evData.Turn, evData.Step, evData.Reason = nil, nil, ""
+			if json.Unmarshal(ev.Data, &evData) == nil && evData.Turn != nil && evData.Step != nil {
+				turnN, stepN := *evData.Turn, *evData.Step
 				_, st := ensureStep(turnN, stepN, ev.Seq, ev.Time)
 				lastTurn = turnN
 				lastStepKey = [2]int{turnN, stepN}
@@ -168,21 +171,19 @@ func buildOTLPTraces(ses eventstore.SessionSummary, events []eventstore.Event) o
 				}
 			}
 		case "step/end":
-			turnN, ok1 := asInt("turn")
-			stepN, ok2 := asInt("step")
-			if ok1 && ok2 {
-				_, st := ensureStep(turnN, stepN, ev.Seq, ev.Time)
+			evData.Turn, evData.Step, evData.Reason = nil, nil, ""
+			if json.Unmarshal(ev.Data, &evData) == nil && evData.Turn != nil && evData.Step != nil {
+				_, st := ensureStep(*evData.Turn, *evData.Step, ev.Seq, ev.Time)
 				st.ended = true
 				if ev.Time > st.endMs {
 					st.endMs = ev.Time
 				}
 			}
 		case "tool/call":
-			turnN, ok1 := asInt("turn")
-			stepN, ok2 := asInt("step")
+			evData.Turn, evData.Step, evData.Reason = nil, nil, ""
 			key := lastStepKey
-			if ok1 && ok2 {
-				key = [2]int{turnN, stepN}
+			if json.Unmarshal(ev.Data, &evData) == nil && evData.Turn != nil && evData.Step != nil {
+				key = [2]int{*evData.Turn, *evData.Step}
 			}
 			if t, ok := turns[key[0]]; ok {
 				if st, ok := t.stepByKey[key]; ok {
