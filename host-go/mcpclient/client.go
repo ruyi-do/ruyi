@@ -477,26 +477,51 @@ func envMatchesID(raw json.RawMessage, want int64) bool {
 	return false
 }
 
+var sseDataPrefix = []byte("data:")
+
 func sseDataFrames(raw []byte) [][]byte {
-	norm := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	blocks := strings.Split(norm, "\n\n")
-	out := make([][]byte, 0, len(blocks))
-	for _, block := range blocks {
-		var dataLines []string
-		for _, line := range strings.Split(block, "\n") {
-			if strings.HasPrefix(line, ":") {
-				continue
-			}
-			if strings.HasPrefix(line, "data:") {
-				val := strings.TrimPrefix(line, "data:")
-				val = strings.TrimPrefix(val, " ")
-				dataLines = append(dataLines, val)
-			}
+	var out [][]byte
+	var dataLines [][]byte
+	flush := func() {
+		switch len(dataLines) {
+		case 0:
+			return
+		case 1:
+			out = append(out, dataLines[0])
+		default:
+			out = append(out, bytes.Join(dataLines, []byte("\n")))
 		}
-		if len(dataLines) > 0 {
-			out = append(out, []byte(strings.Join(dataLines, "\n")))
+		dataLines = dataLines[:0]
+	}
+	for len(raw) > 0 {
+		idx := bytes.IndexByte(raw, '\n')
+		var line []byte
+		if idx < 0 {
+			line = raw
+			raw = nil
+		} else {
+			line = raw[:idx]
+			raw = raw[idx+1:]
+		}
+		if len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+		}
+		if len(line) == 0 {
+			flush()
+			continue
+		}
+		if line[0] == ':' {
+			continue
+		}
+		if bytes.HasPrefix(line, sseDataPrefix) {
+			val := line[len(sseDataPrefix):]
+			if len(val) > 0 && val[0] == ' ' {
+				val = val[1:]
+			}
+			dataLines = append(dataLines, val)
 		}
 	}
+	flush()
 	return out
 }
 

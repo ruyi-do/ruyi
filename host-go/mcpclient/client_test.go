@@ -141,3 +141,33 @@ func TestHTTPTransportDefaultsAndSizeCap(t *testing.T) {
 		t.Fatalf("expected errFrameTooLarge on oversized HTTP body, got %v", err)
 	}
 }
+
+func TestSSEDataFramesCRLFAndMultiline(t *testing.T) {
+	raw := []byte(": keepalive\r\nevent: message\r\ndata: {\"id\":1}\r\n\r\ndata: line1\ndata:line2\n\n")
+	frames := sseDataFrames(raw)
+	if len(frames) != 2 {
+		t.Fatalf("expected 2 frames, got %d (%q)", len(frames), frames)
+	}
+	if string(frames[0]) != `{"id":1}` {
+		t.Fatalf("unexpected frame 0: %q", string(frames[0]))
+	}
+	if string(frames[1]) != "line1\nline2" {
+		t.Fatalf("unexpected frame 1: %q", string(frames[1]))
+	}
+}
+
+func BenchmarkSSEDataFrames(b *testing.B) {
+	var buf bytes.Buffer
+	for i := 0; i < 64; i++ {
+		buf.WriteString("event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\r\n\r\n")
+	}
+	raw := buf.Bytes()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		frames := sseDataFrames(raw)
+		if len(frames) != 64 {
+			b.Fatalf("expected 64 frames, got %d", len(frames))
+		}
+	}
+}
