@@ -61,6 +61,18 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 	}
 	openApprovals := map[string]bool{}
 	openQuestions := map[string]bool{}
+	var attemptData struct {
+		Failure *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"failure"`
+	}
+	var approvalData struct {
+		ApprovalID string `json:"approvalId"`
+	}
+	var questionData struct {
+		QuestionID string `json:"questionId"`
+	}
 	for _, ev := range events {
 		if ev.Seq > sum.LastSeq {
 			sum.LastSeq = ev.Seq
@@ -75,49 +87,39 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 		case "turn/end":
 			sum.TurnRunning = false
 		case "assistant/attempt":
-			var data map[string]any
-			if err := json.Unmarshal(ev.Data, &data); err == nil {
-				if f, ok := data["failure"].(map[string]any); ok {
-					msg, _ := f["message"].(string)
-					code, _ := f["code"].(string)
-					if msg != "" && code != "" {
-						sum.LastError = code + ": " + msg
-					} else if msg != "" {
-						sum.LastError = msg
-					} else if code != "" {
-						sum.LastError = code
-					}
+			attemptData.Failure = nil
+			if err := json.Unmarshal(ev.Data, &attemptData); err == nil && attemptData.Failure != nil {
+				msg := attemptData.Failure.Message
+				code := attemptData.Failure.Code
+				if msg != "" && code != "" {
+					sum.LastError = code + ": " + msg
+				} else if msg != "" {
+					sum.LastError = msg
+				} else if code != "" {
+					sum.LastError = code
 				}
 			}
 		case "assistant/message":
 			sum.LastError = ""
 		case "approval/asked":
-			var data map[string]any
-			if err := json.Unmarshal(ev.Data, &data); err == nil {
-				if id, _ := data["approvalId"].(string); id != "" {
-					openApprovals[id] = true
-				}
+			approvalData.ApprovalID = ""
+			if err := json.Unmarshal(ev.Data, &approvalData); err == nil && approvalData.ApprovalID != "" {
+				openApprovals[approvalData.ApprovalID] = true
 			}
 		case "approval/decided":
-			var data map[string]any
-			if err := json.Unmarshal(ev.Data, &data); err == nil {
-				if id, _ := data["approvalId"].(string); id != "" {
-					delete(openApprovals, id)
-				}
+			approvalData.ApprovalID = ""
+			if err := json.Unmarshal(ev.Data, &approvalData); err == nil && approvalData.ApprovalID != "" {
+				delete(openApprovals, approvalData.ApprovalID)
 			}
 		case "question/asked":
-			var data map[string]any
-			if err := json.Unmarshal(ev.Data, &data); err == nil {
-				if id, _ := data["questionId"].(string); id != "" {
-					openQuestions[id] = true
-				}
+			questionData.QuestionID = ""
+			if err := json.Unmarshal(ev.Data, &questionData); err == nil && questionData.QuestionID != "" {
+				openQuestions[questionData.QuestionID] = true
 			}
 		case "question/answered":
-			var data map[string]any
-			if err := json.Unmarshal(ev.Data, &data); err == nil {
-				if id, _ := data["questionId"].(string); id != "" {
-					delete(openQuestions, id)
-				}
+			questionData.QuestionID = ""
+			if err := json.Unmarshal(ev.Data, &questionData); err == nil && questionData.QuestionID != "" {
+				delete(openQuestions, questionData.QuestionID)
 			}
 		}
 	}
@@ -207,18 +209,23 @@ func (s *Server) handleSessionsSummaryStream(w http.ResponseWriter, r *http.Requ
 		defer unsub()
 	}
 
-	sendSummary := func(eventName string, payload any) {
+	sendSummary := func(eventName string, payload any) bool {
 		b, err := json.Marshal(payload)
 		if err != nil {
-			return
+			return true
 		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventName, string(b))
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", eventName, string(b)); err != nil {
+			return false
+		}
 		flusher.Flush()
+		return true
 	}
 
-	sendSummary("summary.snapshot", map[string]any{
+	if !sendSummary("summary.snapshot", map[string]any{
 		"summaries": s.listSessionSummaries(),
-	})
+	}) {
+		return
+	}
 
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
@@ -247,10 +254,14 @@ func (s *Server) handleSessionsSummaryStream(w http.ResponseWriter, r *http.Requ
 			debounceActive = false
 			for sid := range dirty {
 				delete(dirty, sid)
-				sendSummary("session.summary", s.computeSessionSummary(sid, 0))
+				if !sendSummary("session.summary", s.computeSessionSummary(sid, 0)) {
+					return
+				}
 			}
 		case <-heartbeat.C:
-			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
+			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}
