@@ -163,15 +163,32 @@ class WorkbenchDtos {
 
   static MetricsEntity metricsFromJson(Map<String, dynamic> json) {
     final quality = json['quality'] as Map? ?? const {};
+    final tokens = json['tokens'] as Map? ?? const {};
     final cache = json['cache'] as Map? ?? const {};
     final cost = json['cost'] as Map? ?? const {};
     return MetricsEntity(
       turns: (quality['turns'] as num?)?.toInt() ?? (json['turns'] as num?)?.toInt() ?? 0,
       steps: (quality['steps'] as num?)?.toInt() ?? (json['steps'] as num?)?.toInt() ?? 0,
-      inputTokens: (cache['inputTokens'] as num?)?.toInt() ?? (json['inputTokens'] as num?)?.toInt() ?? 0,
-      outputTokens: (cache['outputTokens'] as num?)?.toInt() ?? (json['outputTokens'] as num?)?.toInt() ?? 0,
-      cacheHitRate: (cache['hitRate'] as num?)?.toDouble() ?? (json['cacheHitRate'] as num?)?.toDouble() ?? 0.0,
-      totalCostUsd: (cost['totalUsd'] as num?)?.toDouble() ?? (json['totalCostUsd'] as num?)?.toDouble() ?? 0.0,
+      eventCount: (json['eventCount'] as num?)?.toInt() ?? 0,
+      toolResults: (json['toolResults'] as num?)?.toInt() ?? 0,
+      errors: (json['errors'] as num?)?.toInt() ?? 0,
+      inputTokens: (tokens['input'] as num?)?.toInt() ??
+          (cache['inputTokens'] as num?)?.toInt() ??
+          (json['inputTokens'] as num?)?.toInt() ??
+          0,
+      outputTokens: (tokens['output'] as num?)?.toInt() ??
+          (cache['outputTokens'] as num?)?.toInt() ??
+          (json['outputTokens'] as num?)?.toInt() ??
+          0,
+      cacheReadTokens: (tokens['cacheRead'] as num?)?.toInt() ??
+          (cache['cacheReadTokens'] as num?)?.toInt() ??
+          0,
+      cacheHitRate: (cache['hitRate'] as num?)?.toDouble() ??
+          (json['cacheHitRate'] as num?)?.toDouble() ??
+          0.0,
+      totalCostUsd: (cost['totalUsd'] as num?)?.toDouble() ??
+          (json['totalCostUsd'] as num?)?.toDouble() ??
+          0.0,
     );
   }
 }

@@ -119,6 +119,48 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
+          name: g1-macos-arm64
+          path: .probe-out/G1-macos-arm64.md
+          retention-days: 14
+
+  desktop-macos:
+    name: Flutter Desktop (macos-arm64)
+    if: github.repository == 'ruyi-do/ruyi'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          cache-dependency-path: host-go/go.mod
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Build ruyi-host for live daemon test
+        working-directory: host-go
+        run: CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host
+
+      - name: Analyze and test Flutter desktop
+        working-directory: clients/desktop
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build Release macOS app and DMG
+        run: bash scripts/package-macos-desktop.sh "${{ github.ref_name }}"
+        with:
           name: g1-probe-macos-arm64
           path: |
             .probe-out/G1-macos-arm64.md

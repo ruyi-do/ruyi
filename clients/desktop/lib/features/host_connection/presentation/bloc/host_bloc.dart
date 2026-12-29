@@ -10,11 +10,19 @@ class HostBloc extends Bloc<HostEvent, HostState> {
   HostBloc({
     required this._repository,
     String? initialWorkspaceRoot,
-  }) : super(HostState(workspaceRoot: initialWorkspaceRoot ?? Directory.current.path)) {
+  }) : super(HostState(workspaceRoot: initialWorkspaceRoot ?? _defaultWorkspaceRoot())) {
     on<HostStartManagedRequested>(_onStartManaged);
     on<HostAttachExternalRequested>(_onAttachExternal);
     on<HostWorkspacePicked>(_onWorkspacePicked);
     on<HostStopRequested>(_onStopRequested);
+  }
+
+  static String _defaultWorkspaceRoot() {
+    final cwd = Directory.current.path;
+    if (cwd.isNotEmpty && cwd != '/') return cwd;
+    final home = Platform.environment['HOME'];
+    if (home != null && home.isNotEmpty) return home;
+    return cwd;
   }
 
   final HostRepository _repository;

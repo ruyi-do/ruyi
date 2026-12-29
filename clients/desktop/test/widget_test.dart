@@ -103,6 +103,18 @@ void main() {
     await tester.pump();
     expect(find.text('Approval Policy'), findsOneWidget);
 
+    // Switch back to Diff tab, load diff, and test Split toggle.
+    await tester.tap(find.text('Diff'));
+    await tester.pump();
+    await tester.tap(find.text('Diff').last);
+    await tester.pump();
+    expect(find.text('Unified'), findsOneWidget);
+    expect(find.text('Split'), findsOneWidget);
+    await tester.tap(find.text('Split'));
+    await tester.pump();
+    expect(find.text('-oldLine'), findsOneWidget);
+    expect(find.text('+newLine'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     await tester.runAsync(() async {
@@ -161,7 +173,30 @@ class _TestRepo implements WorkbenchRepository {
   Future<List<QuestionEntity>> listQuestions(String sessionId) async => const [];
 
   @override
-  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async => const [];
+  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async => const [
+        SnapshotEntity(
+          snapshotId: 'snap_1',
+          sessionId: 'ses_demo',
+          turn: 1,
+          step: 1,
+          phase: 'pre',
+          repoOid: 'abcdef1234567',
+        ),
+      ];
+
+  @override
+  Future<SnapshotDiffEntity> getSnapshotDiff(
+    String sessionId, {
+    required String fromSnapshotId,
+    String? toSnapshotId,
+  }) async =>
+      const SnapshotDiffEntity(
+        fromSnapshotId: 'snap_1',
+        toSnapshotId: 'snap_2',
+        paths: ['a.dart'],
+        diff: 'diff --git a/a.dart b/a.dart\n--- a/a.dart\n+++ b/a.dart\n@@ -1 +1 @@\n-oldLine\n+newLine',
+        truncated: false,
+      );
 
   @override
   Future<List<RevertEntity>> listReverts(String sessionId) async => const [];
@@ -173,9 +208,13 @@ class _TestRepo implements WorkbenchRepository {
   Future<MetricsEntity> getMetrics(String sessionId) async => const MetricsEntity(
         turns: 1,
         steps: 1,
+        eventCount: 4,
+        toolResults: 1,
+        errors: 0,
         inputTokens: 100,
         outputTokens: 50,
-        cacheHitRate: 0.5,
+        cacheReadTokens: 40,
+        cacheHitRate: 0.4,
         totalCostUsd: 0.001,
       );
 

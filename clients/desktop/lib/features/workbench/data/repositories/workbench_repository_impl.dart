@@ -338,6 +338,14 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Future<String> exportSessionJsonl(String sessionId) {
+    return _apiManager.requireClient().requestText(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/export?format=jsonl',
+    );
+  }
+
+  @override
   Future<MetricsEntity> getMetrics(String sessionId) async {
     final data = await _apiManager.requireClient().requestJson(
       'GET',

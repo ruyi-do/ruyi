@@ -41,6 +41,7 @@ abstract interface class WorkbenchRepository {
   Future<JobOutputEntity> getJobOutput(String sessionId, String jobId, {int offset = 0, int limit = 65536});
   Future<void> sendJobInput(String sessionId, String jobId, String data);
   Future<void> killJob(String sessionId, String jobId);
+  Future<String> exportSessionJsonl(String sessionId);
   Future<MetricsEntity> getMetrics(String sessionId);
   Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1});
 }

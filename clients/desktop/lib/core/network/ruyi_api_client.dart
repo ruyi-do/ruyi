@@ -60,6 +60,24 @@ class RuyiApiClient {
     return <String, dynamic>{};
   }
 
+  Future<String> requestText(
+    String method,
+    String path, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final req = await _http.openUrl(method, uri).timeout(timeout);
+    if (clientToken != null && clientToken!.isNotEmpty) {
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
+    }
+    final res = await req.close().timeout(timeout);
+    final text = await utf8.decodeStream(res).timeout(timeout);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw RuyiApiException(res.statusCode, path, text);
+    }
+    return text;
+  }
+
   Future<Map<String, dynamic>> health() =>
       requestJson('GET', '/health', timeout: const Duration(seconds: 3));
 

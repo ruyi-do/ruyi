@@ -55,6 +55,26 @@ class MainFlutterWindow: NSWindow {
         NSWorkspace.shared.activateFileViewerSelecting([url])
         result(true)
 
+      case "saveFile":
+        let panel = NSSavePanel()
+        if let args = call.arguments as? [String: Any],
+           let suggestedName = args["suggestedName"] as? String,
+           !suggestedName.isEmpty {
+          panel.nameFieldStringValue = suggestedName
+        }
+        panel.canCreateDirectories = true
+        guard let window = self else {
+          result(nil)
+          return
+        }
+        panel.beginSheetModal(for: window) { response in
+          if response == .OK, let url = panel.url {
+            result(url.path)
+          } else {
+            result(nil)
+          }
+        }
+
       case "setDockBadge":
         let args = call.arguments as? [String: Any]
         let label = args?["label"] as? String

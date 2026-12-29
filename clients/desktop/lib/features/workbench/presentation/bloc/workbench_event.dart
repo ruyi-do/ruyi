@@ -211,6 +211,19 @@ final class WorkbenchJobKilled extends WorkbenchEvent {
   List<Object?> get props => [jobId];
 }
 
+final class WorkbenchExportSessionRequested extends WorkbenchEvent {
+  const WorkbenchExportSessionRequested({
+    required this.sessionId,
+    required this.outputPath,
+  });
+
+  final String sessionId;
+  final String outputPath;
+
+  @override
+  List<Object?> get props => [sessionId, outputPath];
+}
+
 final class WorkbenchInspectorToggled extends WorkbenchEvent {
   const WorkbenchInspectorToggled();
 }

@@ -31,6 +31,19 @@ class MacosBridge {
     }
   }
 
+  static Future<String?> saveFile({String? suggestedName}) async {
+    try {
+      return await _channel.invokeMethod<String>(
+        'saveFile',
+        <String, dynamic>{'suggestedName': ?suggestedName},
+      );
+    } on MissingPluginException {
+      return null;
+    } on FlutterError {
+      return null;
+    }
+  }
+
   static Future<void> setDockBadge(int count) async {
     try {
       await _channel.invokeMethod<bool>(

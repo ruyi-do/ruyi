@@ -12,7 +12,65 @@ class DiffLine extends Equatable {
   List<Object?> get props => [kind, text];
 }
 
-/// Parses unified diff text into styled line entries for inspection.
+class SplitDiffRow extends Equatable {
+  const SplitDiffRow({this.left, this.right, this.isHunk = false});
+
+  final DiffLine? left;
+  final DiffLine? right;
+  final bool isHunk;
+
+  @override
+  List<Object?> get props => [left, right, isHunk];
+}
+
+class DiffFileSection extends Equatable {
+  const DiffFileSection({required this.path, required this.lines});
+
+  final String path;
+  final List<DiffLine> lines;
+
+  List<SplitDiffRow> toSplitRows() {
+    final rows = <SplitDiffRow>[];
+    final removedBuf = <DiffLine>[];
+    final addedBuf = <DiffLine>[];
+
+    void flushPending() {
+      final count = removedBuf.length > addedBuf.length ? removedBuf.length : addedBuf.length;
+      for (var i = 0; i < count; i++) {
+        rows.add(SplitDiffRow(
+          left: i < removedBuf.length ? removedBuf[i] : null,
+          right: i < addedBuf.length ? addedBuf[i] : null,
+        ));
+      }
+      removedBuf.clear();
+      addedBuf.clear();
+    }
+
+    for (final line in lines) {
+      switch (line.kind) {
+        case DiffLineKind.fileHeader:
+          continue;
+        case DiffLineKind.hunk:
+          flushPending();
+          rows.add(SplitDiffRow(left: line, right: line, isHunk: true));
+        case DiffLineKind.removed:
+          removedBuf.add(line);
+        case DiffLineKind.added:
+          addedBuf.add(line);
+        case DiffLineKind.context:
+          flushPending();
+          rows.add(SplitDiffRow(left: line, right: line));
+      }
+    }
+    flushPending();
+    return rows;
+  }
+
+  @override
+  List<Object?> get props => [path, lines];
+}
+
+/// Parses unified diff text into typed lines and file-grouped sections.
 class UnifiedDiffParser {
   const UnifiedDiffParser();
 
@@ -37,5 +95,38 @@ class UnifiedDiffParser {
       }
     }
     return out;
+  }
+
+  List<DiffFileSection> parseSections(String rawDiff) {
+    final all = parse(rawDiff);
+    if (all.isEmpty) return const [];
+
+    final sections = <DiffFileSection>[];
+    var currentPath = '';
+    var currentLines = <DiffLine>[];
+
+    void flush() {
+      if (currentLines.isEmpty) return;
+      sections.add(DiffFileSection(
+        path: currentPath.isEmpty ? 'changes' : currentPath,
+        lines: List<DiffLine>.unmodifiable(currentLines),
+      ));
+      currentLines = <DiffLine>[];
+    }
+
+    for (final line in all) {
+      if (line.kind == DiffLineKind.fileHeader && line.text.startsWith('diff --git ')) {
+        flush();
+        final match = RegExp(r'^diff --git a/(.+?) b/(.+)$').firstMatch(line.text);
+        currentPath = match?.group(2) ?? line.text;
+      } else if (line.kind == DiffLineKind.fileHeader &&
+          line.text.startsWith('+++ ') &&
+          currentPath.isEmpty) {
+        currentPath = line.text.substring(4).replaceFirst(RegExp(r'^b/'), '');
+      }
+      currentLines.add(line);
+    }
+    flush();
+    return sections;
   }
 }

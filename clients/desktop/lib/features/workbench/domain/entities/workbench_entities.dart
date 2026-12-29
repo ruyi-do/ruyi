@@ -265,21 +265,40 @@ class MetricsEntity extends Equatable {
   const MetricsEntity({
     required this.turns,
     required this.steps,
+    required this.eventCount,
+    required this.toolResults,
+    required this.errors,
     required this.inputTokens,
     required this.outputTokens,
+    required this.cacheReadTokens,
     required this.cacheHitRate,
     required this.totalCostUsd,
   });
 
   final int turns;
   final int steps;
+  final int eventCount;
+  final int toolResults;
+  final int errors;
   final int inputTokens;
   final int outputTokens;
+  final int cacheReadTokens;
   final double cacheHitRate;
   final double totalCostUsd;
 
   @override
-  List<Object?> get props => [turns, steps, inputTokens, outputTokens, cacheHitRate, totalCostUsd];
+  List<Object?> get props => [
+        turns,
+        steps,
+        eventCount,
+        toolResults,
+        errors,
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheHitRate,
+        totalCostUsd,
+      ];
 }
 
 enum TimelineCardKind {

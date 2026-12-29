@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/platform/macos_bridge.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
@@ -141,7 +142,7 @@ class SessionsSidebar extends StatelessWidget {
                       trailing: PopupMenuButton<String>(
                         iconSize: 15,
                         padding: EdgeInsets.zero,
-                        onSelected: (act) {
+                        onSelected: (act) async {
                           if (act == 'archive') {
                             context.read<WorkbenchBloc>().add(
                                   WorkbenchArchiveSessionRequested(
@@ -149,6 +150,19 @@ class SessionsSidebar extends StatelessWidget {
                                     archived: !isArchived,
                                   ),
                                 );
+                          } else if (act == 'export') {
+                            final wb = context.read<WorkbenchBloc>();
+                            final outPath = await MacosBridge.saveFile(
+                              suggestedName: '${s.sessionId}.jsonl',
+                            );
+                            if (outPath != null && outPath.isNotEmpty) {
+                              wb.add(
+                                WorkbenchExportSessionRequested(
+                                  sessionId: s.sessionId,
+                                  outputPath: outPath,
+                                ),
+                              );
+                            }
                           } else if (act == 'delete') {
                             _confirmDelete(context, s.sessionId);
                           }
@@ -158,6 +172,7 @@ class SessionsSidebar extends StatelessWidget {
                             value: 'archive',
                             child: Text(isArchived ? 'Unarchive' : 'Archive'),
                           ),
+                          const PopupMenuItem(value: 'export', child: Text('Export JSONL…')),
                           const PopupMenuItem(value: 'delete', child: Text('Delete')),
                         ],
                       ),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -40,6 +41,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchJobOutputRequested>(_onJobOutput);
     on<WorkbenchJobInputSent>(_onJobInput);
     on<WorkbenchJobKilled>(_onJobKilled);
+    on<WorkbenchExportSessionRequested>(_onExportSession);
     on<WorkbenchInspectorToggled>(_onInspectorToggled);
     on<WorkbenchErrorCleared>(_onErrorCleared);
     on<WorkbenchEventsReceived>(_onEventsReceived);
@@ -52,6 +54,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   StreamSubscription<EventEntity>? _sseSub;
   Timer? _flushTimer;
   Timer? _reconnectTimer;
+  Timer? _jobPollTimer;
   final List<EventEntity> _pendingEvents = <EventEntity>[];
 
   Future<void> _onHostConnected(
@@ -574,6 +577,37 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       final out = await _repo.getJobOutput(sid, event.jobId);
       emit(state.copyWith(activeJobId: event.jobId, activeJobOutput: out));
+      _syncJobPollTimer(sid, event.jobId);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  void _syncJobPollTimer(String sessionId, String jobId) {
+    _jobPollTimer?.cancel();
+    final isRunning = state.jobs.any((j) => j.jobId == jobId && j.status == 'running');
+    if (!isRunning) return;
+    _jobPollTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+      if (isClosed || state.activeSessionId != sessionId || state.activeJobId != jobId) {
+        _jobPollTimer?.cancel();
+        return;
+      }
+      final stillRunning = state.jobs.any((j) => j.jobId == jobId && j.status == 'running');
+      if (!stillRunning) {
+        _jobPollTimer?.cancel();
+        return;
+      }
+      add(WorkbenchJobOutputRequested(jobId));
+    });
+  }
+
+  Future<void> _onExportSession(
+    WorkbenchExportSessionRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    try {
+      final content = await _repo.exportSessionJsonl(event.sessionId);
+      await File(event.outputPath).writeAsString(content, flush: true);
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
     }
@@ -627,6 +661,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     _flushTimer = null;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _jobPollTimer?.cancel();
+    _jobPollTimer = null;
     _pendingEvents.clear();
     await _sseSub?.cancel();
     _sseSub = null;

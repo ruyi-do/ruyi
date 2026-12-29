@@ -70,10 +70,11 @@ class HostDaemonManager {
     Map<String, String>? env,
     String? executablePath,
     String? workingDirectory,
+    String? workspaceRoot,
   }) {
     final environment = env ?? Platform.environment;
-    final execDir = p.dirname(executablePath ?? Platform.resolvedExecutable);
-    final cwd = workingDirectory ?? Directory.current.path;
+    final execDir = p.dirname(p.normalize(executablePath ?? Platform.resolvedExecutable));
+    final cwd = p.normalize(workingDirectory ?? Directory.current.path);
 
     String? findBin(String envKey, String name) {
       final explicit = environment[envKey]?.trim();
@@ -85,10 +86,19 @@ class HostDaemonManager {
         p.join(execDir, name),
       ];
 
-      // Walk up from executable or cwd to locate repo .probe-out/
-      for (final start in <String>[cwd, execDir]) {
-        var dir = Directory(start);
-        for (var i = 0; i < 6; i++) {
+      final starts = <String>[
+        if (workspaceRoot != null && workspaceRoot.isNotEmpty && workspaceRoot != '/')
+          p.normalize(workspaceRoot),
+        cwd,
+        execDir,
+      ];
+
+      // Walk up from workspaceRoot, cwd, and executable to locate repo .probe-out/
+      // (macOS .app bundles under build/macos/Build/Products/... can be 10+ levels deep).
+      for (final start in starts) {
+        if (start.isEmpty || start == '/') continue;
+        var dir = Directory(start).absolute;
+        for (var i = 0; i < 32; i++) {
           candidates.add(p.join(dir.path, '.probe-out', name));
           candidates.add(p.join(dir.path, 'bin', name));
           final parent = dir.parent;
@@ -102,8 +112,17 @@ class HostDaemonManager {
       }
 
       final pathVar = environment['PATH'] ?? '';
-      for (final dir in pathVar.split(Platform.isWindows ? ';' : ':')) {
-        if (dir.isEmpty) continue;
+      final searchDirs = <String>[
+        for (final dir in pathVar.split(Platform.isWindows ? ';' : ':'))
+          if (dir.isNotEmpty) dir,
+        if (Platform.isMacOS) ...[
+          '/opt/homebrew/bin',
+          '/usr/local/bin',
+          if ((environment['HOME'] ?? '').isNotEmpty)
+            p.join(environment['HOME']!, '.local', 'bin'),
+        ],
+      ];
+      for (final dir in searchDirs) {
         final c = p.join(dir, name);
         if (_isExecutable(c)) return c;
       }
@@ -149,7 +168,7 @@ class HostDaemonManager {
     String? snapRoot,
   }) async {
     await stop();
-    final resolved = resolveBinaries();
+    final resolved = resolveBinaries(workspaceRoot: workspaceRoot);
     final hostBin = hostBinary ?? resolved.hostBinary;
     if (hostBin == null || !_isExecutable(hostBin)) {
       throw StateError(

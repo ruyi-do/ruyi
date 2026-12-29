@@ -56,10 +56,17 @@ class InspectorPane extends StatelessWidget {
   }
 }
 
-class _DiffInspector extends StatelessWidget {
+class _DiffInspector extends StatefulWidget {
   const _DiffInspector();
 
+  @override
+  State<_DiffInspector> createState() => _DiffInspectorState();
+}
+
+class _DiffInspectorState extends State<_DiffInspector> {
   static const _parser = UnifiedDiffParser();
+  String? _selectedFile;
+  bool _splitMode = false;
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +79,11 @@ class _DiffInspector extends StatelessWidget {
           p.activeDiff != n.activeDiff,
       builder: (context, state) {
         final diff = state.activeDiff;
-        final parsedLines = diff == null ? const <DiffLine>[] : _parser.parse(diff.diff);
+        final sections = diff == null ? const <DiffFileSection>[] : _parser.parseSections(diff.diff);
+        final visibleSections = (_selectedFile == null ||
+                !sections.any((s) => s.path == _selectedFile))
+            ? sections
+            : sections.where((s) => s.path == _selectedFile).toList(growable: false);
 
         return Column(
           children: [
@@ -142,48 +153,82 @@ class _DiffInspector extends StatelessWidget {
                     ),
                   if (diff != null) ...[
                     const Divider(),
-                    Text(
-                      'Diff ${diff.fromSnapshotId} -> ${diff.toSnapshotId}',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Diff ${diff.fromSnapshotId} -> ${diff.toSnapshotId}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                          ),
+                        ),
+                        SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment(value: false, label: Text('Unified', style: TextStyle(fontSize: 10))),
+                            ButtonSegment(value: true, label: Text('Split', style: TextStyle(fontSize: 10))),
+                          ],
+                          selected: <bool>{_splitMode},
+                          onSelectionChanged: (sel) {
+                            if (sel.isNotEmpty) setState(() => _splitMode = sel.first);
+                          },
+                        ),
+                      ],
                     ),
-                    if (diff.paths.isNotEmpty) ...[
+                    if (sections.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          for (final path in diff.paths)
-                            Chip(
+                          ChoiceChip(
+                            label: Text('All (${sections.length})', style: const TextStyle(fontSize: 10)),
+                            selected: _selectedFile == null,
+                            onSelected: (_) => setState(() => _selectedFile = null),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          for (final sec in sections)
+                            ChoiceChip(
                               label: Text(
-                                path,
+                                sec.path,
                                 style: const TextStyle(fontSize: 10, fontFamily: 'Menlo'),
                               ),
+                              selected: _selectedFile == sec.path,
+                              onSelected: (_) => setState(() => _selectedFile = sec.path),
                               visualDensity: VisualDensity.compact,
                             ),
                         ],
                       ),
                     ],
                     const SizedBox(height: 8),
-                    if (parsedLines.isEmpty)
+                    if (visibleSections.isEmpty)
                       const Text(
                         '(no file differences)',
                         style: TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
                       )
                     else
                       SelectionArea(
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0B0E14),
-                            border: Border.all(color: const Color(0xFF272D38)),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (final line in parsedLines) _DiffLineRow(line: line),
-                            ],
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final sec in visibleSections)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0B0E14),
+                                  border: Border.all(color: const Color(0xFF272D38)),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: _splitMode
+                                    ? _SplitDiffView(section: sec)
+                                    : Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          for (final line in sec.lines) _DiffLineRow(line: line),
+                                        ],
+                                      ),
+                              ),
+                          ],
                         ),
                       ),
                   ],
@@ -193,6 +238,45 @@ class _DiffInspector extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _SplitDiffView extends StatelessWidget {
+  const _SplitDiffView({required this.section});
+
+  final DiffFileSection section;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = section.toSplitRows();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            section.path,
+            style: const TextStyle(fontSize: 11, fontFamily: 'Menlo', fontWeight: FontWeight.w600),
+          ),
+        ),
+        for (final row in rows)
+          if (row.isHunk && row.left != null)
+            _DiffLineRow(line: row.left!)
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: row.left != null ? _DiffLineRow(line: row.left!) : const SizedBox.shrink(),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: row.right != null ? _DiffLineRow(line: row.right!) : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+      ],
     );
   }
 }
@@ -457,7 +541,10 @@ class _InfoLogsInspector extends StatelessWidget {
           const Text('Metrics', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
           const SizedBox(height: 6),
           Text(
-            'Turns: ${metrics.turns}  Steps: ${metrics.steps}\nInput tokens: ${metrics.inputTokens}  Cache hit: ${(metrics.cacheHitRate * 100).toStringAsFixed(1)}%\nCost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
+            'Turns: ${metrics.turns}  Steps: ${metrics.steps}  Events: ${metrics.eventCount}\n'
+            'Tools: ${metrics.toolResults}  Errors: ${metrics.errors}\n'
+            'Tokens in/out/cache: ${metrics.inputTokens} / ${metrics.outputTokens} / ${metrics.cacheReadTokens}\n'
+            'Cache hit: ${(metrics.cacheHitRate * 100).toStringAsFixed(1)}%  Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
             style: const TextStyle(fontSize: 12, fontFamily: 'Menlo'),
           ),
           const Divider(),

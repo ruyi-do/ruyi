@@ -87,6 +87,26 @@ void main() {
         await req.response.close();
         return;
       }
+      if (req.uri.path == '/sessions/ses_1/export') {
+        req.response.headers.contentType = ContentType.text;
+        req.response.write('{"seq":0,"type":"turn/start"}\n');
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/sessions/ses_1/metrics') {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode({
+          'eventCount': 12,
+          'toolResults': 3,
+          'errors': 1,
+          'tokens': {'input': 500, 'output': 120, 'cacheRead': 250},
+          'cache': {'inputTokens': 500, 'cacheReadTokens': 250, 'hitRate': 0.5},
+          'cost': {'totalUsd': 0.0123},
+          'quality': {'turns': 2, 'steps': 4},
+        }));
+        await req.response.close();
+        return;
+      }
       req.response.statusCode = 404;
       await req.response.close();
     });
@@ -113,6 +133,16 @@ void main() {
     );
     expect(diff.paths, ['lib/main.dart']);
     expect(diff.diff, contains('+new'));
+
+    final metrics = await wbRepo.getMetrics('ses_1');
+    expect(metrics.eventCount, 12);
+    expect(metrics.toolResults, 3);
+    expect(metrics.errors, 1);
+    expect(metrics.outputTokens, 120);
+    expect(metrics.cacheReadTokens, 250);
+
+    final exported = await wbRepo.exportSessionJsonl('ses_1');
+    expect(exported, contains('turn/start'));
 
     final events = await wbRepo.subscribe('ses_1', afterSeq: -1).toList();
     expect(events.map((e) => e.seq), [0, 1]);
@@ -204,19 +234,19 @@ void main() {
     ],
   );
 
-  test('UnifiedDiffParser classifies headers, hunks, added, and removed lines', () {
+  test('UnifiedDiffParser groups sections and builds side-by-side split rows', () {
     const parser = UnifiedDiffParser();
-    final lines = parser.parse(
-      '--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1,2 +1,2 @@\n-old\n+new\n unchanged',
+    final sections = parser.parseSections(
+      'diff --git a/lib/main.dart b/lib/main.dart\n--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1,2 +1,2 @@\n-old\n+new\n unchanged',
     );
-    expect(lines.map((l) => l.kind), [
-      DiffLineKind.fileHeader,
-      DiffLineKind.fileHeader,
-      DiffLineKind.hunk,
-      DiffLineKind.removed,
-      DiffLineKind.added,
-      DiffLineKind.context,
-    ]);
+    expect(sections.length, 1);
+    expect(sections.single.path, 'lib/main.dart');
+    final split = sections.single.toSplitRows();
+    expect(split.length, 3);
+    expect(split[0].isHunk, true);
+    expect(split[1].left?.text, '-old');
+    expect(split[1].right?.text, '+new');
+    expect(split[2].left?.text, ' unchanged');
   });
 
   blocTest<WorkbenchBloc, WorkbenchState>(
@@ -285,8 +315,12 @@ class _FakeJobAndSessionRepo implements WorkbenchRepository {
   Future<MetricsEntity> getMetrics(String sessionId) async => const MetricsEntity(
         turns: 0,
         steps: 0,
+        eventCount: 0,
+        toolResults: 0,
+        errors: 0,
         inputTokens: 0,
         outputTokens: 0,
+        cacheReadTokens: 0,
         cacheHitRate: 0,
         totalCostUsd: 0,
       );
