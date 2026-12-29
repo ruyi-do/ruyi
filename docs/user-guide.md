@@ -20,9 +20,21 @@ ruyi-host (host-go/, 唯一宿主) ── EHABI stdio ── ruyi_kernel (kernel
 
 ## 2. 获取与运行
 
-### 方式一：Release DMG（推荐）
+### 方式一：Release DMG（推荐，macOS 15+ Apple Silicon `arm64`）
 
-从 <https://github.com/ruyi-do/ruyi/releases> 下载 `Ruyi-<version>-darwin-arm64.dmg` 与对应 `.sha256`，校验后拖入「应用程序」。`.app` 的 `Contents/Resources/bin/` 内已内嵌 `ruyi-host` 与 `ruyi_kernel`。
+从 <https://github.com/ruyi-do/ruyi/releases> 下载 `Ruyi-<version>-darwin-arm64.dmg` 与对应 `.sha256`（当前仅提供 Apple Silicon 安装包，暂无 Intel `x86_64` 包），校验后打开 DMG 并拖入「应用程序」：
+
+```sh
+shasum -a 256 -c Ruyi-<version>-darwin-arm64.dmg.sha256
+```
+
+`.app` 的 `Contents/Resources/bin/` 内已内嵌 `ruyi-host` 与 `ruyi_kernel`。
+
+> **首次打开提示（Gatekeeper）**：当前 Release 构建默认使用 ad-hoc 签名、尚未经过 Apple 公证（Notarization）。若首次双击提示「无法验证开发者」或「已损坏」，请执行以下命令移除隔离属性后重新打开（或在「系统设置 → 隐私与安全性」中点击「仍要打开」）：
+>
+> ```sh
+> xattr -cr /Applications/Ruyi.app
+> ```
 
 ### 方式二：从源码运行 / 打包（需要 macOS 15+ arm64）
 

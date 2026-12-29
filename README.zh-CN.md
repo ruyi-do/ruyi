@@ -116,7 +116,7 @@ sequenceDiagram
     autonumber
     actor User as 用户（桌面端 / HTTP API）
     participant Desktop as clients/desktop（Flutter）
-    participant HTTP as host-go HTTP + SSE（39 路由）
+    participant HTTP as host-go HTTP + SSE（41 路由）
     participant DB as SQLite EventStore（8 表 / 2 触发器）
     participant EHABI as host-go/ehabi（21/21）
     participant Kernel as Blood ruyi_kernel

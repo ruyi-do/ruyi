@@ -62,7 +62,7 @@ flowchart TB
     end
 
     subgraph L2["L2 · Transport & Contracts (Protocols & Golden Vectors)"]
-        P1["Host HTTP + SSE API\n39 Routes · Bearer · Origin Guard"]
+        P1["Host HTTP + SSE API\n41 Routes · Bearer · Origin Guard"]
         P2["protocol/\nLanguage-neutral JSON · catalog · rules · EHABI schema"]
         P3["EHABI v1 (21/21)\nJSON-RPC 2.0 NDJSON over stdio"]
     end
@@ -116,7 +116,7 @@ sequenceDiagram
     autonumber
     actor User as User (Desktop / HTTP API)
     participant Desktop as clients/desktop (Flutter)
-    participant HTTP as host-go HTTP + SSE (39 Routes)
+    participant HTTP as host-go HTTP + SSE (41 Routes)
     participant DB as SQLite EventStore (8 tables / 2 triggers)
     participant EHABI as host-go/ehabi (21/21)
     participant Kernel as Blood ruyi_kernel

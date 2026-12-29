@@ -66,10 +66,14 @@ ruyi-host (host-go/, 唯一宿主) ── EHABI stdio ── ruyi_kernel (kernel
 
   <h2>2. 获取与运行</h2>
   <div class="card">
-    <strong>Release DMG（推荐）</strong><br />
-    从 <a href="https://github.com/ruyi-do/ruyi/releases">GitHub Releases</a> 下载 <code>Ruyi-&lt;version&gt;-darwin-arm64.dmg</code> 与 <code>.sha256</code>，校验后拖入「应用程序」。应用内已内嵌 <code>ruyi-host</code> 与 <code>ruyi_kernel</code>。
+    <strong>Release DMG（推荐 · macOS 15+ Apple Silicon <code>arm64</code>）</strong><br />
+    从 <a href="https://github.com/ruyi-do/ruyi/releases">GitHub Releases</a> 下载 <code>Ruyi-&lt;version&gt;-darwin-arm64.dmg</code> 与 <code>.sha256</code>（当前仅提供 Apple Silicon 包），校验后拖入「应用程序」。应用内已内嵌 <code>ruyi-host</code> 与 <code>ruyi_kernel</code>。<br />
+    当前 Release 默认采用 ad-hoc 签名（未公证），首次打开若被 Gatekeeper 拦截，请运行 <code>xattr -cr /Applications/Ruyi.app</code>（或在「系统设置 → 隐私与安全性」点「仍要打开」）。
   </div>
-<pre><code># 从源码运行 / 打包（macOS 15+ arm64；需 Go 1.26、Flutter 3.50.3、Node 24+、Blood 0.0.25）
+<pre><code># 校验 DMG
+shasum -a 256 -c Ruyi-&lt;version&gt;-darwin-arm64.dmg.sha256
+
+# 从源码运行 / 打包（macOS 15+ arm64；需 Go 1.26、Flutter 3.50.3、Blood 0.0.25）
 bash scripts/install-blood.sh &amp;&amp; export PATH="$HOME/.blood/bin:$PATH"
 make kernel-build                       # 产出 .probe-out/ruyi_kernel
 
