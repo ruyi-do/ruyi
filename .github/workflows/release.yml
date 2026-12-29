@@ -22,7 +22,7 @@ jobs:
   package-macos:
     name: Package Ruyi Desktop (macos-arm64)
     if: github.repository == 'ruyi-do/ruyi'
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 40
     env:
       BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
