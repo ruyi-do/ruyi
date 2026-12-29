@@ -29,6 +29,7 @@
 _(No open items from prior baseline; active 50-round roadmap in progress: EventStore, ShadowGit, Adapter, Framing, Capability, Workspace, Executil, Jobs, Provider, EHABI, HTTPAPI, Desktop, Kernel, Bench.)_
 
 ## Done
+- `[EV-197]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race -bench=BenchmarkShadowGitRestore40Files ./snapshot` (37.4 ms/40 files, 2 subprocesses) + `go vet` PASS | round-17
 - `[EV-196]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-16
 - `[EV-195]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race -bench=BenchmarkEventStoreAppend ./eventstore && go vet` PASS | round-15
 - `[EV-194]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` PASS | round-14

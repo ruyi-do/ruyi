@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -272,44 +273,106 @@ func confinedAncestor(realRoot, target string) error {
 	return nil
 }
 
+type treeEntry struct {
+	mode    string
+	blobOid string
+}
+
+// batchReadBlobs fetches unique git blob OIDs via a single `git cat-file --batch` invocation.
+func (s *ShadowGit) batchReadBlobs(repoDir, worktree string, oids []string) (map[string][]byte, error) {
+	out := make(map[string][]byte, len(oids))
+	if len(oids) == 0 {
+		return out, nil
+	}
+	stdin := strings.Join(oids, "\n") + "\n"
+	raw, err := s.gitCmd(repoDir, worktree, []string{"cat-file", "--batch"}, []byte(stdin), false)
+	if err != nil {
+		return nil, err
+	}
+	pos := 0
+	for _, wantOid := range oids {
+		nl := bytes.IndexByte(raw[pos:], '\n')
+		if nl < 0 {
+			return nil, fmt.Errorf("cat-file batch truncated for %s", wantOid)
+		}
+		header := string(raw[pos : pos+nl])
+		pos += nl + 1
+		fields := strings.Split(header, " ")
+		if len(fields) < 3 || fields[1] != "blob" {
+			return nil, fmt.Errorf("cat-file batch missing blob %s: %s", wantOid, header)
+		}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil || size < 0 || pos+size > len(raw) {
+			return nil, fmt.Errorf("cat-file batch invalid size for %s: %s", wantOid, header)
+		}
+		data := make([]byte, size)
+		copy(data, raw[pos:pos+size])
+		out[wantOid] = data
+		pos += size
+		if pos < len(raw) && raw[pos] == '\n' {
+			pos++
+		}
+	}
+	return out, nil
+}
+
 // RestorePaths restores only requested paths safely (dangling symlink delete,
-// ancestor realpath check before MkdirAll/delete, dir replacement).
+// ancestor realpath check before MkdirAll/delete, dir replacement) using batched
+// ls-tree and cat-file calls (2 git subprocesses regardless of path count).
 func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []string) (restored, deleted []string, err error) {
 	if !isValidOid(repoOid) {
 		return nil, nil, fmt.Errorf("invalid snapshot oid")
+	}
+	if len(paths) == 0 {
+		return nil, nil, nil
 	}
 	realRoot, err := filepath.EvalSymlinks(worktree)
 	if err != nil {
 		return nil, nil, err
 	}
-	repoDir := s.repoDir(sessionID, realRoot)
+	safePaths := make([]string, 0, len(paths))
 	for _, raw := range paths {
 		rel, ok := safeRelPath(raw)
 		if !ok {
-			return restored, deleted, fmt.Errorf("%w: %s", ErrPathDenied, raw)
+			return nil, nil, fmt.Errorf("%w: %s", ErrPathDenied, raw)
 		}
+		safePaths = append(safePaths, rel)
+	}
+	repoDir := s.repoDir(sessionID, realRoot)
+	lsArgs := append([]string{"ls-tree", "-z", repoOid, "--"}, safePaths...)
+	lsOut, err := s.gitCmd(repoDir, realRoot, lsArgs, nil, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := make(map[string]treeEntry, len(safePaths))
+	var uniqueOids []string
+	seenOid := make(map[string]bool, len(safePaths))
+	for _, entry := range strings.Split(string(lsOut), "\x00") {
+		if entry == "" {
+			continue
+		}
+		tab := strings.IndexByte(entry, '\t')
+		if tab < 0 {
+			continue
+		}
+		rel := entry[tab+1:]
+		fields := strings.Split(entry[:tab], " ")
+		if len(fields) == 3 && fields[1] == "blob" {
+			entries[rel] = treeEntry{mode: fields[0], blobOid: fields[2]}
+			if !seenOid[fields[2]] {
+				seenOid[fields[2]] = true
+				uniqueOids = append(uniqueOids, fields[2])
+			}
+		}
+	}
+	blobs, err := s.batchReadBlobs(repoDir, realRoot, uniqueOids)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, rel := range safePaths {
 		target := filepath.Join(realRoot, rel)
-		lsOut, err := s.gitCmd(repoDir, realRoot, []string{"ls-tree", "-z", repoOid, "--", rel}, nil, false)
-		if err != nil {
-			return restored, deleted, err
-		}
-		var blobOid, mode string
-		for _, entry := range strings.Split(string(lsOut), "\x00") {
-			if entry == "" {
-				continue
-			}
-			tab := strings.IndexByte(entry, '\t')
-			if tab < 0 || entry[tab+1:] != rel {
-				continue
-			}
-			fields := strings.Split(entry[:tab], " ")
-			if len(fields) == 3 && fields[1] == "blob" {
-				mode = fields[0]
-				blobOid = fields[2]
-				break
-			}
-		}
-		if blobOid == "" {
+		ent, exists := entries[rel]
+		if !exists {
 			if info, lErr := os.Lstat(target); lErr == nil {
 				if cErr := confinedAncestor(realRoot, target); cErr != nil {
 					return restored, deleted, fmt.Errorf("%w: %s", cErr, rel)
@@ -334,10 +397,7 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return restored, deleted, err
 		}
-		blobData, err := s.gitCmd(repoDir, realRoot, []string{"cat-file", "blob", blobOid}, nil, false)
-		if err != nil {
-			return restored, deleted, err
-		}
+		blobData := blobs[ent.blobOid]
 		if info, lErr := os.Lstat(target); lErr == nil {
 			if info.IsDir() {
 				_ = os.RemoveAll(target)
@@ -345,13 +405,13 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 				_ = os.Remove(target)
 			}
 		}
-		if mode == "120000" {
+		if ent.mode == "120000" {
 			if err := os.Symlink(string(blobData), target); err != nil {
 				return restored, deleted, err
 			}
 		} else {
 			perm := os.FileMode(0o644)
-			if mode == "100755" {
+			if ent.mode == "100755" {
 				perm = 0o755
 			}
 			tmp := target + ".ruyi-restore-tmp"

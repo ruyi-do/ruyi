@@ -3,6 +3,7 @@ package snapshot
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,4 +138,71 @@ func containsAll(haystack string, needles ...string) bool {
 		}
 	}
 	return true
+}
+
+func TestShadowGitBatchedRestoreManyFiles(t *testing.T) {
+	ws := t.TempDir()
+	store := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	const count = 40
+	paths := make([]string, 0, count+1)
+	for i := 0; i < count; i++ {
+		rel := fmt.Sprintf("dir/file_%02d.txt", i)
+		full := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(fmt.Sprintf("orig-%02d", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, rel)
+	}
+	sg := New(store)
+	oid, err := sg.CreateSnapshot("ses_batch", root, "batch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < count; i++ {
+		_ = os.WriteFile(filepath.Join(root, paths[i]), []byte("dirty"), 0o644)
+	}
+	extra := filepath.Join(root, "extra.txt")
+	_ = os.WriteFile(extra, []byte("remove-me"), 0o644)
+	paths = append(paths, "extra.txt")
+
+	restored, deleted, err := sg.RestorePaths("ses_batch", root, oid, paths)
+	if err != nil || len(restored) != count || len(deleted) != 1 {
+		t.Fatalf("RestorePaths got restored=%d deleted=%d err=%v", len(restored), len(deleted), err)
+	}
+	for i := 0; i < count; i++ {
+		raw, err := os.ReadFile(filepath.Join(root, paths[i]))
+		if err != nil || string(raw) != fmt.Sprintf("orig-%02d", i) {
+			t.Fatalf("file %d mismatch: %q err=%v", i, string(raw), err)
+		}
+	}
+	if _, err := os.Lstat(extra); !os.IsNotExist(err) {
+		t.Fatal("expected extra.txt deleted")
+	}
+}
+
+func BenchmarkShadowGitRestore40Files(b *testing.B) {
+	ws := b.TempDir()
+	store := b.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	paths := make([]string, 0, 40)
+	for i := 0; i < 40; i++ {
+		rel := fmt.Sprintf("f_%02d.txt", i)
+		_ = os.WriteFile(filepath.Join(root, rel), []byte(fmt.Sprintf("content-%02d", i)), 0o644)
+		paths = append(paths, rel)
+	}
+	sg := New(store)
+	oid, err := sg.CreateSnapshot("ses_bench", root, "base")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, _, err := sg.RestorePaths("ses_bench", root, oid, paths); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
