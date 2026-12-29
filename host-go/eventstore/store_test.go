@@ -450,3 +450,43 @@ func TestLatestFsObservedHashPushdown(t *testing.T) {
 		t.Fatalf("expected missing=false, got ok=%v err=%v", ok, err)
 	}
 }
+
+func TestAppendRejectsInvalidSurfaceOpJSON(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("s_badmeta", []string{"/tmp"}, "real"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append("s_badmeta", []EventInput{
+		{Type: "user/message", Data: map[string]any{}, SurfaceOp: json.RawMessage(`{broken`)},
+	}); err == nil || !strings.Contains(err.Error(), "INVALID_EVENT_METADATA_JSON") {
+		t.Fatalf("expected INVALID_EVENT_METADATA_JSON, got %v", err)
+	}
+	if _, err := s.Append("s_badmeta", []EventInput{
+		{Type: "user/message", Data: map[string]any{}, SourceEventSeqs: json.RawMessage(`[1,`)},
+	}); err == nil || !strings.Contains(err.Error(), "INVALID_EVENT_METADATA_JSON") {
+		t.Fatalf("expected INVALID_EVENT_METADATA_JSON, got %v", err)
+	}
+}
+
+func BenchmarkEventStoreAppend(b *testing.B) {
+	s, err := Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("s_bench", []string{"/tmp"}, "real"); err != nil {
+		b.Fatal(err)
+	}
+	ev := []EventInput{{Type: "turn/delta", Data: map[string]any{"text": "hello world"}}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Append("s_bench", ev); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

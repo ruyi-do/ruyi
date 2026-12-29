@@ -692,8 +692,14 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 		if len(dataBytes) == 0 || string(dataBytes) == "null" {
 			dataBytes = []byte("{}")
 		}
-		surfaceOp := compactRawJSON(in.SurfaceOp)
-		sourceSeqs := compactRawJSON(in.SourceEventSeqs)
+		surfaceOp, err := compactRawJSON(in.SurfaceOp)
+		if err != nil {
+			return nil, fmt.Errorf("surfaceOp: %w", err)
+		}
+		sourceSeqs, err := compactRawJSON(in.SourceEventSeqs)
+		if err != nil {
+			return nil, fmt.Errorf("sourceEventSeqs: %w", err)
+		}
 		if _, err := insertStmt.Exec(
 			sessionID, nextSeq, in.Type, ts, string(dataBytes), boolToInt(in.Ignorable), nullableJSON(surfaceOp), nullableJSON(sourceSeqs),
 		); err != nil {
@@ -801,12 +807,16 @@ func boolToInt(v bool) int {
 	return 0
 }
 
-func compactRawJSON(raw json.RawMessage) json.RawMessage {
+func compactRawJSON(raw json.RawMessage) (json.RawMessage, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
-		return nil
+		return nil, nil
 	}
-	return json.RawMessage(trimmed)
+	b := []byte(trimmed)
+	if !json.Valid(b) {
+		return nil, errors.New("INVALID_EVENT_METADATA_JSON")
+	}
+	return json.RawMessage(b), nil
 }
 
 func nullableJSON(raw json.RawMessage) any {
