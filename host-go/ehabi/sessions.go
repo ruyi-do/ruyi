@@ -110,7 +110,8 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		WorkspaceRoots: roots,
 		OnStream:       m.EmitStream,
 	})
-	m.sessions[sessionID] = &liveEntry{cancel: cancel, server: srv}
+	entry := &liveEntry{cancel: cancel, server: srv}
+	m.sessions[sessionID] = entry
 	m.mu.Unlock()
 
 	args := []string{"serve", sessionID}
@@ -123,7 +124,9 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		defer func() {
 			srv.Close()
 			m.mu.Lock()
-			delete(m.sessions, sessionID)
+			if m.sessions[sessionID] == entry {
+				delete(m.sessions, sessionID)
+			}
 			m.mu.Unlock()
 		}()
 		_, _ = RunKernel(ctx, m.KernelBinary, args, srv)
