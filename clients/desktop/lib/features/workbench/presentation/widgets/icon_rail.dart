@@ -48,53 +48,39 @@ class IconRail extends StatelessWidget {
         final hasUnconfiguredProvider = state.blockingUnconfiguredProvider != null;
 
         return Container(
-          width: 48,
-          decoration: BoxDecoration(
-            color: palette.bgRail,
-            border: Border(right: BorderSide(color: palette.borderHairline)),
-          ),
+          width: 52,
+          color: palette.bgSidebar,
           child: Column(
             children: [
-              const SizedBox(height: 10),
-              Tooltip(
-                message: l10n.appTitle,
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: palette.borderHairline),
-                    boxShadow: context.tokens.elevationLow,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Image.asset(
-                    'macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(
-                      color: palette.accentSoft,
-                      child: Icon(
-                        Icons.auto_awesome,
-                        size: 15,
-                        color: palette.accent,
-                      ),
+              const SizedBox(height: 8),
+              Container(
+                width: 36,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: BoxDecoration(
+                  color: palette.bgCanvas,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: palette.borderHairline),
+                  boxShadow: context.tokens.elevationLow,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _RailButton(
+                      tooltip: l10n.sessionsAndWorkspaces,
+                      icon: HugeIcons.strokeRoundedBubbleChat,
+                      active: !pluginsActive && sidebarOpen,
+                      onTap: onToggleSidebar,
                     ),
-                  ),
+                    if (onOpenPlugins != null)
+                      _RailButton(
+                        tooltip: l10n.pluginsTitle,
+                        icon: HugeIcons.strokeRoundedPuzzle,
+                        active: pluginsActive,
+                        onTap: onOpenPlugins!,
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 14),
-              _RailButton(
-                tooltip: l10n.sessionsAndWorkspaces,
-                icon: HugeIcons.strokeRoundedBubbleChat,
-                active: !pluginsActive && sidebarOpen,
-                onTap: onToggleSidebar,
-              ),
-              if (onOpenPlugins != null)
-                _RailButton(
-                  tooltip: l10n.pluginsTitle,
-                  icon: HugeIcons.strokeRoundedPuzzle,
-                  active: pluginsActive,
-                  onTap: onOpenPlugins!,
-                ),
               const Spacer(),
               if (pendingCount > 0)
                 Padding(
@@ -103,13 +89,13 @@ class IconRail extends StatelessWidget {
                     message: l10n.pendingInteractionsTooltip(pendingCount),
                     child: InkWell(
                       onTap: () => onSelectInspectorTab(0),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(14),
                       child: Container(
-                        width: 28,
-                        height: 28,
+                        width: 26,
+                        height: 26,
                         decoration: BoxDecoration(
                           color: palette.warningBg,
-                          borderRadius: BorderRadius.circular(8),
+                          shape: BoxShape.circle,
                           border: Border.all(color: palette.warningBorder),
                         ),
                         child: Center(
@@ -136,7 +122,7 @@ class IconRail extends StatelessWidget {
                       : palette.accent,
                   showWarningDot: hasUnconfiguredProvider,
                 ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
             ],
           ),
         );
@@ -218,76 +204,51 @@ class _RailButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: SizedBox(
-          width: 48,
-          child: Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              Positioned(
-                left: 0,
-                child: AnimatedContainer(
-                  duration: RuyiMotion.effective(context, RuyiMotion.instant),
-                  curve: RuyiMotion.curve,
-                  width: active ? 2.5 : 0,
-                  height: active ? 18 : 6,
-                  decoration: BoxDecoration(
-                    color: active ? palette.accent : Colors.transparent,
-                    borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(2),
-                      bottomRight: Radius.circular(2),
+          width: 36,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(16),
+              hoverColor: palette.bgHover,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedContainer(
+                    duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                    curve: RuyiMotion.curve,
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: active ? palette.bgSubtle : Colors.transparent,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: HugeIcon(
+                        icon: icon,
+                        size: 18,
+                        color: active ? palette.textPrimary : palette.textSecondary,
+                      ),
                     ),
                   ),
-                ),
-              ),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: onTap,
-                  borderRadius: BorderRadius.circular(8),
-                  hoverColor: palette.bgHover,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      AnimatedContainer(
-                        duration: RuyiMotion.effective(context, RuyiMotion.instant),
-                        curve: RuyiMotion.curve,
-                        width: 34,
-                        height: 34,
+                  if (showDot)
+                    Positioned(
+                      right: 3,
+                      top: 3,
+                      child: Container(
+                        width: 7,
+                        height: 7,
                         decoration: BoxDecoration(
-                          color: active ? palette.bgCanvas : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          border: active
-                              ? Border.all(color: palette.borderHairline)
-                              : null,
-                          boxShadow: active ? context.tokens.elevationLow : null,
-                        ),
-                        child: Center(
-                          child: HugeIcon(
-                            icon: icon,
-                            size: 18,
-                            color: active ? palette.textPrimary : palette.textSecondary,
-                          ),
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: palette.bgRail, width: 1),
                         ),
                       ),
-                      if (showDot)
-                        Positioned(
-                          right: 3,
-                          top: 3,
-                          child: Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: dotColor,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: palette.bgRail, width: 1),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                    ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

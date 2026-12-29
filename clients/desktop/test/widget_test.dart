@@ -127,7 +127,8 @@ void main() {
     // Workspace-grouped sessions sidebar renders folder name 'ws'.
     expect(find.text('ws'), findsOneWidget);
 
-    // Switch to Policy tab.
+    // Switch to Policy tab (let inspector slide-in animation finish).
+    await tester.pump(const Duration(milliseconds: 250));
     await tester.tap(find.text('Policy').first);
     await tester.pump();
     expect(find.text('Approval Policy'), findsOneWidget);
@@ -247,7 +248,7 @@ void main() {
     expect(repo.resumedSessionIds, contains('ses_demo'));
     expect(find.text('Allow Once'), findsOneWidget);
     expect(find.byTooltip('Stop turn'), findsOneWidget);
-    expect(find.text('8 turns 184 steps · 207 tok/s'), findsOneWidget);
+    expect(find.text('207 tok/s'), findsOneWidget);
     expect(find.text('48.2M tok · Cache 99%'), findsOneWidget);
     expect(find.text('39%'), findsOneWidget);
     expect(find.text('DRY-RUN'), findsWidgets);

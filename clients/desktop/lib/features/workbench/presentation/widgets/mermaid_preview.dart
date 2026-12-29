@@ -1,3 +1,4 @@
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
@@ -261,7 +262,7 @@ class MermaidPreview extends StatelessWidget {
           cols.add(Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.arrow_forward, size: 15, color: palette.textMuted),
+              HugeIcon(icon: HugeIcons.strokeRoundedArrowRight01, size: 15, color: palette.textMuted),
               if (labels.isNotEmpty)
                 Text(
                   labels,
@@ -296,7 +297,7 @@ class MermaidPreview extends StatelessWidget {
           children.add(Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.arrow_downward, size: 15, color: palette.textMuted),
+              HugeIcon(icon: HugeIcons.strokeRoundedArrowDown02, size: 15, color: palette.textMuted),
               if (labels.isNotEmpty)
                 Text(
                   labels,
@@ -327,7 +328,7 @@ class MermaidPreview extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.account_tree_outlined, size: 13, color: palette.accent),
+              HugeIcon(icon: HugeIcons.strokeRoundedGitBranch, size: 13, color: palette.accent),
               const SizedBox(width: 5),
               Text(
                 tr(context, en: 'Mermaid flowchart preview', zh: 'Mermaid 流程图预览'),

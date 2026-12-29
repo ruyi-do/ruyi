@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -79,17 +80,7 @@ class _TimelinePaneState extends State<TimelinePane> {
   void _scrollToBottom({bool animate = true}) {
     if (!widget.scrollController.hasClients) return;
     final pos = widget.scrollController.position;
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) == true ||
-        (MediaQuery.maybeOf(context)?.disableAnimations ?? false);
-    if (!animate || reduceMotion) {
-      pos.jumpTo(pos.maxScrollExtent);
-      return;
-    }
-    widget.scrollController.animateTo(
-      pos.maxScrollExtent,
-      duration: RuyiMotion.micro,
-      curve: RuyiMotion.curve,
-    );
+    pos.jumpTo(pos.maxScrollExtent);
   }
 
   @override
@@ -310,36 +301,50 @@ class _TimelinePaneState extends State<TimelinePane> {
                     children: [
                       Expanded(
                         child: SelectionArea(
-                          child: ListView.builder(
-                            controller: widget.scrollController,
-                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
-                            itemCount: visibleCards.length,
-                            itemBuilder: (context, index) {
-                              final card = visibleCards[index];
-                              final isTurnEnd = card.kind == TimelineCardKind.system &&
-                                  (card.title == 'turn/end' ||
-                                      card.title.startsWith('turn/abort') ||
-                                      card.title.startsWith('turn/cancel') ||
-                                      card.title.startsWith('turn/interrupt'));
-                              final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
-                              Widget cardWidget = _CardItem(
-                                key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
-                                card: card,
-                              );
-                              if (trust != null) {
-                                cardWidget = TurnTrustBar(
-                                  stats: trust,
-                                  onOpenDiffTab: widget.onOpenDiffTab,
-                                );
-                              }
-                              return Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 820),
-                                  child: SizedBox(
-                                    width: double.infinity,
-                                    child: RepaintBoundary(child: cardWidget),
-                                  ),
-                                ),
+                          child: Builder(
+                            builder: (context) {
+                              final grouped = _groupTimelineCards(visibleCards);
+                              return ListView.builder(
+                                controller: widget.scrollController,
+                                padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
+                                itemCount: grouped.length,
+                                itemBuilder: (context, index) {
+                                  final entry = grouped[index];
+                                  Widget cardWidget;
+                                  if (entry.length > 1) {
+                                    cardWidget = _ToolGroupCard(
+                                      key: ValueKey('${state.activeSessionId ?? ''}:grp:${entry.first.seq}:$index'),
+                                      cards: entry,
+                                    );
+                                  } else {
+                                    final card = entry.first;
+                                    final isTurnEnd = card.kind == TimelineCardKind.system &&
+                                        (card.title == 'turn/end' ||
+                                            card.title.startsWith('turn/abort') ||
+                                            card.title.startsWith('turn/cancel') ||
+                                            card.title.startsWith('turn/interrupt'));
+                                    final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
+                                    cardWidget = _CardItem(
+                                      key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
+                                      card: card,
+                                    );
+                                    if (trust != null) {
+                                      cardWidget = TurnTrustBar(
+                                        stats: trust,
+                                        onOpenDiffTab: widget.onOpenDiffTab,
+                                      );
+                                    }
+                                  }
+                                  return Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(maxWidth: 820),
+                                      child: SizedBox(
+                                        width: double.infinity,
+                                        child: RepaintBoundary(child: cardWidget),
+                                      ),
+                                    ),
+                                  );
+                                },
                               );
                             },
                           ),
@@ -708,21 +713,28 @@ class _CardItemState extends State<_CardItem> {
                             child: CircularProgressIndicator(strokeWidth: 1.7),
                           ),
                         )
+                      else if (isReasoning)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: HugeIcon(
+                            icon: HugeIcons.strokeRoundedBrain02,
+                            size: 13.5,
+                            color: palette.textMuted,
+                          ),
+                        )
                       else
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: Icon(
-                            isReasoning
-                                ? Icons.psychology_outlined
-                                : isErrorResult
-                                    ? Icons.error_outline
-                                    : isInterrupted
-                                        ? Icons.block
-                                        : isOk
-                                            ? Icons.check_circle_outline
-                                            : isToolResult
-                                                ? Icons.subdirectory_arrow_right
-                                                : Icons.terminal_outlined,
+                          child: HugeIcon(
+                            icon: isErrorResult
+                                ? HugeIcons.strokeRoundedAlertCircle
+                                : isInterrupted
+                                    ? HugeIcons.strokeRoundedCancelCircle
+                                    : isOk
+                                        ? HugeIcons.strokeRoundedCheckmarkCircle01
+                                        : isToolResult
+                                            ? HugeIcons.strokeRoundedArrowRight01
+                                            : HugeIcons.strokeRoundedCommandLine,
                             size: 13.5,
                             color: isErrorResult
                                 ? palette.error
@@ -778,8 +790,10 @@ class _CardItemState extends State<_CardItem> {
                           const Spacer(),
                       ],
                       const SizedBox(width: 6),
-                      Icon(
-                        _expanded ? Icons.expand_more : Icons.chevron_right,
+                      HugeIcon(
+                        icon: _expanded
+                            ? HugeIcons.strokeRoundedArrowDown01
+                            : HugeIcons.strokeRoundedArrowRight01,
                         size: 14,
                         color: isErrorResult
                             ? palette.error.withValues(alpha: 0.75)
@@ -1005,18 +1019,10 @@ class _CardItemState extends State<_CardItem> {
           border: Border.all(color: borderColor),
           borderRadius: BorderRadius.circular(8),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 3, color: accentColor),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
                       Row(
                         children: [
                           Icon(
@@ -1098,12 +1104,7 @@ class _CardItemState extends State<_CardItem> {
                               ),
                         ),
                       ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       );
     }
@@ -1219,8 +1220,10 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         ),
                       ),
-                      Icon(
-                        _expanded ? Icons.expand_more : Icons.chevron_right,
+                      HugeIcon(
+                        icon: _expanded
+                            ? HugeIcons.strokeRoundedArrowDown01
+                            : HugeIcons.strokeRoundedArrowRight01,
                         size: 13,
                         color: palette.textMuted,
                       ),
@@ -2065,6 +2068,105 @@ class _OnboardHint extends StatelessWidget {
           style: TextStyle(fontSize: 11, color: palette.textMuted),
         ),
       ],
+    );
+  }
+}
+
+List<List<TimelineCard>> _groupTimelineCards(List<TimelineCard> cards) {
+  final result = <List<TimelineCard>>[];
+  for (final card in cards) {
+    final isGroupable =
+        card.kind == TimelineCardKind.tool || card.kind == TimelineCardKind.reasoning;
+    if (isGroupable &&
+        result.isNotEmpty &&
+        (result.last.last.kind == TimelineCardKind.tool ||
+            result.last.last.kind == TimelineCardKind.reasoning)) {
+      result.last.add(card);
+    } else {
+      result.add([card]);
+    }
+  }
+  return result;
+}
+
+class _ToolGroupCard extends StatefulWidget {
+  const _ToolGroupCard({super.key, required this.cards});
+
+  final List<TimelineCard> cards;
+
+  @override
+  State<_ToolGroupCard> createState() => _ToolGroupCardState();
+}
+
+class _ToolGroupCardState extends State<_ToolGroupCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final count = widget.cards.length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HugeIcon(
+                    icon: _expanded
+                        ? HugeIcons.strokeRoundedArrowDown01
+                        : HugeIcons.strokeRoundedArrowRight01,
+                    size: 13,
+                    color: palette.textMuted,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    tr(
+                      context,
+                      en: 'Executed $count steps',
+                      zh: '执行工具 $count 次',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: palette.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded)
+            Container(
+              margin: const EdgeInsets.only(left: 10, top: 4),
+              padding: const EdgeInsets.only(left: 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: palette.borderHairline,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final card in widget.cards)
+                    _CardItem(
+                      key: ValueKey('grp:${card.seq}:${card.kind.name}'),
+                      card: card,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

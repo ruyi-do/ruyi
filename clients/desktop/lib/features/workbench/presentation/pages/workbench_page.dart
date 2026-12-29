@@ -769,11 +769,11 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
           child: Focus(
             autofocus: true,
             child: Scaffold(
-          backgroundColor: palette.bgCanvas,
+          backgroundColor: palette.bgSidebar,
           body: Column(
             children: [
               TopToolbar(
-                sidebarWidth: _sidebarOpen ? 48 + _sidebarWidth : 124,
+                sidebarWidth: _sidebarOpen ? 52 + _sidebarWidth : 124,
                 sidebarOpen: _sidebarOpen,
                 canGoBack: _historyIndex > 0,
                 canGoForward: _historyIndex + 1 < _history.length,
@@ -783,7 +783,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 onOpenAuth: _openAuthDialog,
                 onOpenHost: _openHostDialog,
               ),
-              const _ErrorBanner(),
               Expanded(
                 child: Row(
                   children: [
@@ -807,25 +806,50 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                         children: [
                           Row(
                             children: [
-                              if (_sidebarOpen) ...[
-                                SizedBox(
-                                  width: _sidebarWidth,
-                                  child: SessionsSidebar(width: _sidebarWidth),
+                              AnimatedSize(
+                                duration: RuyiMotion.effective(
+                                  context,
+                                  const Duration(milliseconds: 220),
                                 ),
-                                _PanelResizeHandle(
-                                  tooltip: tr(context, en: 'Resize sidebar', zh: '调整侧栏宽度'),
-                                  onDrag: (dx) => setState(() {
-                                    _sidebarWidth = (_sidebarWidth + dx).clamp(200.0, 360.0);
-                                  }),
-                                  onDragEnd: _saveLayoutPrefs,
-                                  onDoubleTap: () {
-                                    setState(() => _sidebarWidth = 240);
-                                    _saveLayoutPrefs();
-                                  },
-                                ),
-                              ],
+                                curve: Curves.easeOutCubic,
+                                alignment: Alignment.centerLeft,
+                                clipBehavior: Clip.hardEdge,
+                                child: _sidebarOpen
+                                    ? Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          SizedBox(
+                                            width: _sidebarWidth,
+                                            child: SessionsSidebar(width: _sidebarWidth),
+                                          ),
+                                          _PanelResizeHandle(
+                                            tooltip: tr(context, en: 'Resize sidebar', zh: '调整侧栏宽度'),
+                                            onDrag: (dx) => setState(() {
+                                              _sidebarWidth = (_sidebarWidth + dx).clamp(200.0, 360.0);
+                                            }),
+                                            onDragEnd: _saveLayoutPrefs,
+                                            onDoubleTap: () {
+                                              setState(() => _sidebarWidth = 240);
+                                              _saveLayoutPrefs();
+                                            },
+                                          ),
+                                        ],
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
                               Expanded(
-                                child: Builder(
+                                child: Container(
+                                  margin: const EdgeInsets.fromLTRB(0, 0, 8, 4),
+                                  decoration: BoxDecoration(
+                                    color: palette.bgCanvas,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: palette.borderHairline),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Builder(
                                   builder: (context) {
                                     final hasPending = context.select(
                                       (WorkbenchBloc b) =>
@@ -839,6 +863,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                 .clamp(120.0, 280.0);
                                         return Column(
                                           children: [
+                                            const _ErrorBanner(),
                                             const _ModeBanner(),
                                             Expanded(
                                               child: TimelinePane(
@@ -869,30 +894,44 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                 selector: (s) =>
                                     s.inspectorOpen && s.activeSessionId != null,
                                 builder: (context, open) {
-                                  if (!open) return const SizedBox.shrink();
-                                  return Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _PanelResizeHandle(
-                                        tooltip: tr(context, en: 'Resize inspector', zh: '调整检查器宽度'),
-                                        onDrag: (dx) => setState(() {
-                                          _inspectorWidth =
-                                              (_inspectorWidth - dx).clamp(260.0, 520.0);
-                                        }),
-                                        onDragEnd: _saveLayoutPrefs,
-                                        onDoubleTap: () {
-                                          setState(() => _inspectorWidth = 330);
-                                          _saveLayoutPrefs();
-                                        },
-                                      ),
-                                      InspectorPane(
-                                        width: _inspectorWidth,
-                                        selectedTab: _inspectorTab,
-                                        onSelectTab: (idx) => setState(() => _inspectorTab = idx),
-                                      ),
-                                    ],
+                                  return AnimatedSize(
+                                    duration: RuyiMotion.effective(
+                                      context,
+                                      const Duration(milliseconds: 220),
+                                    ),
+                                    curve: Curves.easeOutCubic,
+                                    alignment: Alignment.centerRight,
+                                    clipBehavior: Clip.hardEdge,
+                                    child: open
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              _PanelResizeHandle(
+                                                tooltip: tr(context, en: 'Resize inspector', zh: '调整检查器宽度'),
+                                                onDrag: (dx) => setState(() {
+                                                  _inspectorWidth =
+                                                      (_inspectorWidth - dx).clamp(260.0, 520.0);
+                                                }),
+                                                onDragEnd: _saveLayoutPrefs,
+                                                onDoubleTap: () {
+                                                  setState(() => _inspectorWidth = 330);
+                                                  _saveLayoutPrefs();
+                                                },
+                                              ),
+                                              InspectorPane(
+                                                width: _inspectorWidth,
+                                                selectedTab: _inspectorTab,
+                                                onSelectTab: (idx) => setState(() => _inspectorTab = idx),
+                                              ),
+                                            ],
+                                          )
+                                        : const SizedBox.shrink(),
                                   );
                                 },
+                              ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -1096,116 +1135,112 @@ class _ModeBanner extends StatelessWidget {
           _ => palette.accent,
         };
         final modeLabel = switch (mode) {
-          'dry-run' => 'DRY-RUN',
-          'replay' => 'REPLAY',
-          _ => 'REAL',
+          'dry-run' => tr(context, en: 'DRY-RUN', zh: '预演模式'),
+          'replay' => tr(context, en: 'REPLAY', zh: '回放模式'),
+          _ => tr(context, en: 'REAL', zh: '真实执行'),
         };
         final kernelMissing = !state.kernelAvailable;
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3.5),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
           decoration: BoxDecoration(
-            color: palette.bgSidebar.withValues(alpha: 0.5),
-            border: Border(bottom: BorderSide(color: palette.borderHairline.withValues(alpha: 0.7))),
+            color: palette.bgCanvas,
+            border: Border(
+              bottom: BorderSide(
+                color: palette.borderHairline.withValues(alpha: 0.45),
+              ),
+            ),
           ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Tooltip(
-                message: tr(
-                  context,
-                  en: 'Execution mode: real applies changes, dry-run simulates effects, replay reuses recorded outcomes.',
-                  zh: '执行模式：real 真实执行，dry-run 预演效应，replay 回放已记录结果。',
-                ),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: modeColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(color: modeColor.withValues(alpha: 0.35)),
-                  ),
+              Flexible(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        mode == 'replay'
-                            ? Icons.replay_circle_filled_outlined
-                            : mode == 'dry-run'
-                                ? Icons.science_outlined
-                                : Icons.bolt,
-                        size: 11.5,
-                        color: modeColor,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        modeLabel,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          fontFamily: 'Menlo',
-                          color: modeColor,
+                      Tooltip(
+                        message: tr(
+                          context,
+                          en: 'Execution mode: real applies changes, dry-run simulates effects, replay reuses recorded outcomes.',
+                          zh: '执行模式：真实执行会读写文件，预演模式仅模拟效应，回放模式复用已记录结果。',
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                          decoration: BoxDecoration(
+                            color: modeColor.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: modeColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                modeLabel,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: modeColor,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
+                      if (kernelMissing)
+                        _bannerChip(
+                          palette,
+                          Icons.warning_amber_rounded,
+                          context.l10n.kernelMissingTitle,
+                          palette.error,
+                        ),
+                      if (!state.summaryStreamConnected)
+                        _bannerChip(
+                          palette,
+                          Icons.sync_problem,
+                          tr(context, en: 'Reconnecting', zh: '重连中'),
+                          palette.warning,
+                        ),
                     ],
                   ),
                 ),
               ),
-              _bannerChip(
-                palette,
-                Icons.checklist,
-                '${tr(context, en: 'preset', zh: '预设')}: ${state.preset}',
-                palette.textSecondary,
-              ),
-              _bannerChip(
-                palette,
-                Icons.shield_outlined,
-                '${tr(context, en: 'approval', zh: '审批')}: ${state.approvalPolicy}',
-                palette.textSecondary,
-              ),
-              _bannerChip(
-                palette,
-                Icons.psychology_alt_outlined,
-                '${tr(context, en: 'thinking', zh: '推理')}: ${state.thinkingLevel}',
-                palette.textSecondary,
-              ),
-              if (kernelMissing)
-                _bannerChip(
-                  palette,
-                  Icons.warning_amber_rounded,
-                  context.l10n.kernelMissingTitle,
-                  palette.error,
-                ),
-              if (!state.summaryStreamConnected)
-                _bannerChip(
-                  palette,
-                  Icons.sync_problem,
-                  tr(context, en: 'Reconnecting', zh: '重连中'),
-                  palette.warning,
-                ),
-              const SizedBox(width: 4),
-              TextButton(
-                onPressed: () => context
+              const SizedBox(width: 8),
+              InkWell(
+                onTap: () => context
                     .read<WorkbenchBloc>()
                     .add(WorkbenchAuditVisibilityChanged(!state.showAuditCards)),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  state.showAuditCards
-                      ? tr(context, en: 'Hide audit trail', zh: '隐藏审计轨迹')
-                      : tr(context, en: 'Show audit trail', zh: '显示审计轨迹'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: state.showAuditCards ? palette.accent : palette.textMuted,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: state.showAuditCards
+                        ? palette.accent.withValues(alpha: 0.08)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    state.showAuditCards
+                        ? tr(context, en: 'Hide audit trail', zh: '隐藏审计轨迹')
+                        : tr(context, en: 'Show audit trail', zh: '显示审计轨迹'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: state.showAuditCards ? FontWeight.w500 : FontWeight.w400,
+                      color: state.showAuditCards ? palette.accent : palette.textMuted,
+                    ),
                   ),
                 ),
               ),
             ],
-          ),
           ),
         );
       },
@@ -2159,7 +2194,7 @@ class _PanelResizeHandleState extends State<_PanelResizeHandle> {
                 child: AnimatedContainer(
                   duration: RuyiMotion.instant,
                   width: active ? 2 : 1,
-                  color: active ? palette.accent : palette.borderHairline,
+                  color: active ? palette.accent : Colors.transparent,
                 ),
               ),
             ),

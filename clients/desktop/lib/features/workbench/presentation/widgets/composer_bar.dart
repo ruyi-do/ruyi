@@ -435,9 +435,6 @@ class _ComposerBarState extends State<ComposerBar> {
       builder: (context, state) {
         final hostState = context.watch<HostBloc>().state;
         final workspaceRoot = hostState.workspaceRoot;
-        final wsName = p.basename(workspaceRoot).isEmpty
-            ? workspaceRoot
-            : p.basename(workspaceRoot);
 
         // Restore failed prompt draft (must be synchronous with build listener).
         if (state.lastFailedPrompt != null && state.failedPromptNonce > 0) {
@@ -497,7 +494,7 @@ class _ComposerBarState extends State<ComposerBar> {
 
         return Container(
           color: palette.bgCanvas,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 820),
@@ -608,7 +605,7 @@ class _ComposerBarState extends State<ComposerBar> {
                             ),
                           ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                          padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
                           child: Focus(
                             onKeyEvent: _handleKey,
                             child: TextField(
@@ -795,7 +792,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 const SizedBox(width: 4),
                                                 Flexible(
                                                   child: Text(
-                                                    '${state.preset == 'plan' ? l10n.presetPlan : l10n.presetBuild} · ${state.approvalPolicy == 'never' ? l10n.approvalNever : l10n.approvalAsk}',
+                                                    '${state.preset == 'plan' ? 'plan' : 'build'} · ${state.approvalPolicy == 'never' ? tr(context, en: 'auto', zh: '自动') : tr(context, en: 'ask', zh: '询问')}',
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
                                                     style: TextStyle(
@@ -809,59 +806,6 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   Icons.keyboard_arrow_down,
                                                   size: 14,
                                                   color: palette.textMuted,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        PopupMenuButton<String>(
-                                          tooltip: tr(
-                                            context,
-                                            en: 'Reasoning effort',
-                                            zh: '推理强度',
-                                          ),
-                                          enabled: state.activeSessionId != null,
-                                          onSelected: (val) => context
-                                              .read<WorkbenchBloc>()
-                                              .add(WorkbenchThinkingLevelChanged(val)),
-                                          itemBuilder: (_) => [
-                                            for (final lvl in const ['auto', 'off', 'low', 'medium', 'high', 'max'])
-                                              PopupMenuItem(
-                                                value: lvl,
-                                                child: Text(
-                                                  '$lvl${state.thinkingLevel == lvl ? ' ✓' : ''}',
-                                                ),
-                                              ),
-                                          ],
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: palette.bgSidebar,
-                                              borderRadius: RuyiRadius.radiusSm,
-                                              border: Border.all(
-                                                color: palette.borderHairline,
-                                              ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                HugeIcon(
-                                                  icon: HugeIcons.strokeRoundedBrain02,
-                                                  size: 13,
-                                                  color: palette.textSecondary,
-                                                ),
-                                                const SizedBox(width: 3),
-                                                Text(
-                                                  state.thinkingLevel,
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: palette.textSecondary,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
                                                 ),
                                               ],
                                             ),
@@ -887,12 +831,20 @@ class _ComposerBarState extends State<ComposerBar> {
                                           ],
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 4,
+                                              horizontal: 6,
                                               vertical: 4,
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
+                                                HugeIcon(
+                                                  icon: widget.delivery == 'queue'
+                                                      ? HugeIcons.strokeRoundedTimer01
+                                                      : HugeIcons.strokeRoundedFlash,
+                                                  size: 13,
+                                                  color: palette.textSecondary,
+                                                ),
+                                                const SizedBox(width: 4),
                                                 Text(
                                                   widget.delivery == 'queue'
                                                       ? tr(context, en: 'Queue', zh: '排队')
@@ -900,8 +852,10 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   style: TextStyle(
                                                     fontSize: 11.5,
                                                     color: palette.textSecondary,
+                                                    fontWeight: FontWeight.w500,
                                                   ),
                                                 ),
+                                                const SizedBox(width: 2),
                                                 Icon(
                                                   Icons.keyboard_arrow_down,
                                                   size: 14,
@@ -913,33 +867,93 @@ class _ComposerBarState extends State<ComposerBar> {
                                         ),
                                       ],
                                     ),
-                                    if (state.models.isNotEmpty)
-                                      _ModelPickerButton(
-                                        models: state.models,
-                                        activeModelId: state.models.any((e) => e.id == state.activeModel)
-                                            ? state.activeModel
-                                            : state.models.first.id,
-                                        tooltip: l10n.selectModel,
-                                        onSelected: (val) => context
-                                            .read<WorkbenchBloc>()
-                                            .add(WorkbenchModelChanged(val)),
-                                      )
-                                    else if (state.activeModel.isNotEmpty)
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(maxWidth: 220),
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(right: 4),
-                                          child: Text(
-                                            state.activeModel,
-                                            overflow: TextOverflow.ellipsis,
-                                            maxLines: 1,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: palette.textMuted,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (state.models.isNotEmpty)
+                                          Flexible(
+                                            child: _ModelPickerButton(
+                                              models: state.models,
+                                              activeModelId: state.models.any((e) => e.id == state.activeModel)
+                                                  ? state.activeModel
+                                                  : state.models.first.id,
+                                              tooltip: l10n.selectModel,
+                                              onSelected: (val) => context
+                                                  .read<WorkbenchBloc>()
+                                                  .add(WorkbenchModelChanged(val)),
+                                            ),
+                                          )
+                                        else if (state.activeModel.isNotEmpty)
+                                          Flexible(
+                                            child: ConstrainedBox(
+                                              constraints: const BoxConstraints(maxWidth: 160),
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(right: 4),
+                                                child: Text(
+                                                  state.activeModel,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  maxLines: 1,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: palette.textMuted,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        PopupMenuButton<String>(
+                                          tooltip: tr(
+                                            context,
+                                            en: 'Reasoning effort',
+                                            zh: '推理强度',
+                                          ),
+                                          enabled: state.activeSessionId != null,
+                                          onSelected: (val) => context
+                                              .read<WorkbenchBloc>()
+                                              .add(WorkbenchThinkingLevelChanged(val)),
+                                          itemBuilder: (_) => [
+                                            for (final lvl in const ['auto', 'off', 'low', 'medium', 'high', 'max'])
+                                              PopupMenuItem(
+                                                value: lvl,
+                                                child: Text(
+                                                  '$lvl${state.thinkingLevel == lvl ? ' ✓' : ''}',
+                                                ),
+                                              ),
+                                          ],
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 4,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                HugeIcon(
+                                                  icon: HugeIcons.strokeRoundedBrain02,
+                                                  size: 13,
+                                                  color: palette.accent,
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  state.thinkingLevel,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: palette.accent,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 2),
+                                                Icon(
+                                                  Icons.keyboard_arrow_down,
+                                                  size: 14,
+                                                  color: palette.accent.withValues(alpha: 0.7),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
-                                      ),
+                                      ],
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1011,9 +1025,9 @@ class _ComposerBarState extends State<ComposerBar> {
                     child: SizedBox(
                       width: double.infinity,
                       child: Wrap(
-                        alignment: WrapAlignment.spaceBetween,
+                        alignment: WrapAlignment.center,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 12,
+                        spacing: 16,
                         runSpacing: 4,
                         children: [
                           Row(
@@ -1036,43 +1050,6 @@ class _ComposerBarState extends State<ComposerBar> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: palette.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 160),
-                                child: InkWell(
-                                  onTap: () async {
-                                    final picked = await MacosBridge.pickDirectory(
-                                      initialPath: workspaceRoot,
-                                    );
-                                    if (picked != null && picked.isNotEmpty && context.mounted) {
-                                      context.read<HostBloc>().add(HostWorkspacePicked(picked));
-                                    }
-                                  },
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      HugeIcon(
-                                        icon: HugeIcons.strokeRoundedFolder01,
-                                        size: 12,
-                                        color: palette.textMuted,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          wsName,
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 1,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: palette.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
                                 ),
                               ),
                               if (state.gitStatus != null &&
@@ -1148,7 +1125,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                       const SizedBox(width: 4),
                                       Flexible(
                                         child: Text(
-                                          l10n.turnsAndStepsTps(turnsCount, stepsCount, tpsText),
+                                          tpsText,
                                           overflow: TextOverflow.ellipsis,
                                           maxLines: 1,
                                           style: TextStyle(
@@ -1535,7 +1512,7 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                     children: [
                       Flexible(
                         child: Text(
-                          active.id,
+                          active.id.contains('/') ? active.id.split('/').last : active.id,
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                           style: TextStyle(

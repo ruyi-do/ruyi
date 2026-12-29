@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -38,10 +39,14 @@ class InspectorPane extends StatelessWidget {
     return SizedBox(
       width: width,
       child: Material(
-        color: palette.bgSidebar,
+        color: palette.bgCanvas,
         child: Container(
           decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: palette.borderHairline)),
+            border: Border(
+              left: BorderSide(
+                color: palette.borderHairline.withValues(alpha: 0.6),
+              ),
+            ),
           ),
           child: Column(
             children: [
@@ -180,9 +185,8 @@ class _OverviewInspector extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.borderHairline),
+                color: palette.bgSubtle,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -260,12 +264,7 @@ class _OverviewInspector extends StatelessWidget {
             const SizedBox(height: 6),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.borderHairline),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -363,12 +362,7 @@ class _OverviewInspector extends StatelessWidget {
             _SectionHeader(title: l10n.environmentSection),
             const SizedBox(height: 6),
             Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.borderHairline),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
               child: Column(
                 children: [
                   _EnvRow(
@@ -431,12 +425,7 @@ class _OverviewInspector extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.borderHairline),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
               child: state.jobs.isEmpty
                   ? Text(
                       l10n.noBackgroundJobs,
@@ -502,12 +491,7 @@ class _OverviewInspector extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.borderHairline),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
               child: diff == null || diff.paths.isEmpty
                   ? Text(
                       state.snapshots.isEmpty
@@ -591,8 +575,10 @@ class _CollapsibleHostLogsState extends State<_CollapsibleHostLogs> {
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: Row(
               children: [
-                Icon(
-                  _expanded ? Icons.expand_more : Icons.chevron_right,
+                HugeIcon(
+                  icon: _expanded
+                      ? HugeIcons.strokeRoundedArrowDown01
+                      : HugeIcons.strokeRoundedArrowRight01,
                   size: 14,
                   color: palette.textMuted,
                 ),
@@ -1389,8 +1375,10 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                   borderRadius: BorderRadius.circular(4),
                   child: Padding(
                     padding: const EdgeInsets.all(2),
-                    child: Icon(
-                      _collapsed ? Icons.chevron_right : Icons.expand_more,
+                    child: HugeIcon(
+                      icon: _collapsed
+                          ? HugeIcons.strokeRoundedArrowRight01
+                          : HugeIcons.strokeRoundedArrowDown01,
                       size: 15,
                       color: palette.textMuted,
                     ),

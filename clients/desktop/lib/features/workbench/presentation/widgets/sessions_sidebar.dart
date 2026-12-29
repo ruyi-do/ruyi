@@ -187,13 +187,9 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           width: widget.width,
           child: Material(
             color: palette.bgSidebar,
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border(right: BorderSide(color: palette.borderHairline)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
                     child: Column(
@@ -207,26 +203,31 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           onTap: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
                               ),
-                          trailing: PopupMenuButton<String>(
-                            enabled: state.connected,
-                            tooltip: l10n.newSession,
-                            icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedMoreHorizontal,
-                              size: 15,
-                              color: state.connected ? palette.textSecondary : palette.textMuted,
-                            ),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                            onSelected: (mode) => context.read<WorkbenchBloc>().add(
-                                  WorkbenchCreateSessionRequested(
-                                    workspaceRoot: workspaceRoot,
-                                    mode: mode,
+                          trailing: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: PopupMenuButton<String>(
+                              enabled: state.connected,
+                              tooltip: l10n.newSession,
+                              icon: HugeIcon(
+                                icon: HugeIcons.strokeRoundedMoreHorizontal,
+                                size: 14,
+                                color: state.connected ? palette.textMuted : palette.textMuted,
+                              ),
+                              iconSize: 14,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                              onSelected: (mode) => context.read<WorkbenchBloc>().add(
+                                    WorkbenchCreateSessionRequested(
+                                      workspaceRoot: workspaceRoot,
+                                      mode: mode,
+                                    ),
                                   ),
-                                ),
-                            itemBuilder: (_) => [
-                              PopupMenuItem(value: 'real', child: Text(l10n.newRealSession)),
-                              PopupMenuItem(value: 'dry-run', child: Text(l10n.newDryRunSession)),
-                            ],
+                              itemBuilder: (_) => [
+                                PopupMenuItem(value: 'real', child: Text(l10n.newRealSession)),
+                                PopupMenuItem(value: 'dry-run', child: Text(l10n.newDryRunSession)),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -292,7 +293,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                             suffixIcon: _query.isNotEmpty
                                 ? IconButton(
                                     tooltip: l10n.clearAction,
-                                    icon: const Icon(Icons.close, size: 14),
+                                    icon: HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 14, color: palette.textMuted),
                                     onPressed: () {
                                       _searchCtrl.clear();
                                       setState(() => _query = '');
@@ -423,7 +424,6 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                 ],
               ),
             ),
-          ),
         );
       },
     );
@@ -453,21 +453,14 @@ class _SidebarActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Material(
-      color: primary ? palette.bgCanvas : Colors.transparent,
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(8),
-        hoverColor: primary ? palette.bgHover.withValues(alpha: 0.6) : palette.bgHover,
+        hoverColor: palette.bgHover,
         child: Container(
-          decoration: primary
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: palette.borderHairline),
-                  boxShadow: context.tokens.elevationLow,
-                )
-              : null,
-          padding: EdgeInsets.symmetric(horizontal: 8, vertical: primary ? 5.5 : 5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5.5),
           child: Row(
             children: [
               HugeIcon(
@@ -587,10 +580,10 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                   child: Row(
                     children: [
-                      Icon(
-                        widget.collapsed
-                            ? Icons.chevron_right
-                            : Icons.expand_more,
+                      HugeIcon(
+                        icon: widget.collapsed
+                            ? HugeIcons.strokeRoundedArrowRight01
+                            : HugeIcons.strokeRoundedArrowDown01,
                         size: 14,
                         color: palette.textMuted,
                       ),
@@ -632,8 +625,8 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                             borderRadius: BorderRadius.circular(4),
                             child: Padding(
                               padding: const EdgeInsets.all(2),
-                              child: Icon(
-                                Icons.folder_open_outlined,
+                              child: HugeIcon(
+                                icon: HugeIcons.strokeRoundedFolder02,
                                 size: 13.5,
                                 color: palette.textMuted,
                               ),
@@ -787,30 +780,14 @@ class _SessionRowState extends State<_SessionRow> {
               duration: RuyiMotion.effective(context, RuyiMotion.instant),
               curve: RuyiMotion.curve,
               decoration: BoxDecoration(
+                color: widget.active ? palette.bgSubtle : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
-                border: widget.active
-                    ? Border.all(color: palette.borderHairline.withValues(alpha: 0.9))
-                    : null,
-                boxShadow: widget.active ? context.tokens.elevationLow : null,
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(7),
                 child: Stack(
                   alignment: Alignment.centerLeft,
                   children: [
-                    if (widget.active)
-                      Positioned(
-                        left: 0,
-                        top: 7,
-                        bottom: 7,
-                        child: Container(
-                          width: 2.5,
-                          decoration: BoxDecoration(
-                            color: palette.accent,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
                     Padding(
                       padding: EdgeInsets.fromLTRB(
                         widget.active ? 10 : 8,
@@ -864,8 +841,8 @@ class _SessionRowState extends State<_SessionRow> {
                   else if (isArchived)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: Icon(
-                        Icons.archive_outlined,
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedArchive,
                         size: 13,
                         color: palette.textMuted,
                       ),

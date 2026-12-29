@@ -41,23 +41,21 @@ class TopToolbar extends StatelessWidget {
     final palette = context.palette;
     final l10n = context.l10n;
     return Container(
-      height: 44,
-      decoration: BoxDecoration(
-        color: palette.bgCanvas,
-        border: Border(bottom: BorderSide(color: palette.borderHairline)),
-      ),
+      height: 52,
+      color: palette.bgSidebar,
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(
-            width: sidebarOpen ? sidebarWidth : 124,
-            height: double.infinity,
-            padding: const EdgeInsets.only(left: 74, right: 8),
-            decoration: BoxDecoration(
-              color: sidebarOpen ? palette.bgSidebar : palette.bgRail,
-              border: Border(
-                right: BorderSide(color: palette.borderHairline),
-              ),
+          AnimatedContainer(
+            duration: RuyiMotion.effective(
+              context,
+              const Duration(milliseconds: 220),
             ),
+            curve: Curves.easeOutCubic,
+            width: sidebarOpen ? sidebarWidth : 128,
+            height: double.infinity,
+            padding: const EdgeInsets.only(left: 88, right: 8),
+            color: palette.bgSidebar,
             child: Row(
               children: [
                 _HeaderIconBtn(
@@ -65,8 +63,8 @@ class TopToolbar extends StatelessWidget {
                   icon: HugeIcons.strokeRoundedSidebarLeft,
                   onPressed: onToggleSidebar,
                 ),
-                const Spacer(),
                 if (canGoBack || canGoForward) ...[
+                  const SizedBox(width: 6),
                   _HeaderIconBtn(
                     tooltip: l10n.previousSession,
                     icon: HugeIcons.strokeRoundedArrowLeft01,
@@ -83,7 +81,7 @@ class TopToolbar extends StatelessWidget {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.only(left: 10, right: 12),
               child: Row(
                 children: [
                   Expanded(
@@ -204,8 +202,13 @@ class TopToolbar extends StatelessWidget {
                                 tooltip: l10n.sessionActions,
                                 icon: HugeIcon(
                                   icon: HugeIcons.strokeRoundedMoreHorizontal,
-                                  size: 17,
-                                  color: palette.textSecondary,
+                                  size: 16,
+                                  color: palette.textMuted,
+                                ),
+                                iconSize: 16,
+                                constraints: const BoxConstraints(
+                                  minWidth: 24,
+                                  minHeight: 24,
                                 ),
                                 padding: EdgeInsets.zero,
                                 onSelected: (act) async {

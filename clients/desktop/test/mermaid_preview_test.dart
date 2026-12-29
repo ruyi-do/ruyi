@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/file_preview_dialog.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/mermaid_preview.dart';
@@ -83,7 +84,10 @@ graph LR
       expect(find.text('Input'), findsOneWidget);
       expect(find.text('Output'), findsOneWidget);
       expect(find.text('TD'), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_downward), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is HugeIcon && w.icon == HugeIcons.strokeRoundedArrowDown02),
+        findsOneWidget,
+      );
     });
 
     testWidgets('renders LR flowchart with horizontal arrow', (tester) async {
@@ -97,7 +101,10 @@ graph LR
       expect(find.text('Right'), findsOneWidget);
       expect(find.text('go'), findsOneWidget);
       expect(find.text('LR'), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_forward), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is HugeIcon && w.icon == HugeIcons.strokeRoundedArrowRight01),
+        findsOneWidget,
+      );
     });
 
     testWidgets('shows fallback text for unsupported diagram', (tester) async {

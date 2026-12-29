@@ -66,38 +66,6 @@ class TurnTrustBar extends StatelessWidget {
         color: palette.textSecondary,
       ));
     }
-    if (s.snapshotId != null && s.snapshotId!.isNotEmpty) {
-      chips.add(_chip(
-        context,
-        icon: HugeIcons.strokeRoundedCamera01,
-        label: _shortId(s.snapshotId!),
-        color: palette.textMuted,
-      ));
-    }
-    if (s.startsSeries && (s.seriesReason ?? '').isNotEmpty) {
-      chips.add(_chip(
-        context,
-        icon: HugeIcons.strokeRoundedUndo,
-        label: tr(
-          context,
-          en: 'New cache series: ${s.seriesReason}',
-          zh: '新缓存系列：${s.seriesReason}',
-        ),
-        color: palette.warning,
-      ));
-    }
-    if (s.observedFileCount > 0 || s.effectCount > 0) {
-      chips.add(_chip(
-        context,
-        icon: HugeIcons.strokeRoundedCheckmarkCircle01,
-        label: tr(
-          context,
-          en: 'Read ${s.observedFileCount} · Effects ${s.effectCount}',
-          zh: '读取 ${s.observedFileCount} · 效应 ${s.effectCount}',
-        ),
-        color: palette.textSecondary,
-      ));
-    }
 
     final summary = _summaryText(context, s);
 

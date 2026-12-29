@@ -19,6 +19,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     self.titleVisibility = .hidden
     self.titlebarAppearsTransparent = true
     self.styleMask.insert(.fullSizeContentView)
+    let titleToolbar = NSToolbar(identifier: "RuyiUnifiedToolbar")
+    titleToolbar.showsBaselineSeparator = false
+    self.toolbar = titleToolbar
+    self.toolbarStyle = .unified
     self.backgroundColor = NSColor.windowBackgroundColor
 
     RegisterGeneratedPlugins(registry: flutterViewController)

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
@@ -68,7 +69,7 @@ class InteractionDock extends StatelessWidget {
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.shield_outlined, size: 13.5, color: palette.warning),
+                              HugeIcon(icon: HugeIcons.strokeRoundedShield01, size: 13.5, color: palette.warning),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
@@ -191,7 +192,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
         children: [
           Row(
             children: [
-              Icon(Icons.gpp_maybe_outlined, size: 14.5, color: riskColor),
+              HugeIcon(icon: HugeIcons.strokeRoundedShield02, size: 14.5, color: riskColor),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -246,7 +247,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 1.5),
-                  child: Icon(Icons.info_outline, size: 12, color: palette.textMuted),
+                  child: HugeIcon(icon: HugeIcons.strokeRoundedInformationCircle, size: 12, color: palette.textMuted),
                 ),
                 const SizedBox(width: 5),
                 Expanded(
@@ -295,7 +296,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                           height: 11,
                           child: CircularProgressIndicator(strokeWidth: 1.6),
                         )
-                      : const Icon(Icons.check, size: 14),
+                      : const HugeIcon(icon: HugeIcons.strokeRoundedTick01, size: 14, color: Colors.white),
                   label: Text(l10n.allowOnce),
                 ),
               ),
@@ -372,7 +373,7 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
         children: [
           Row(
             children: [
-              Icon(Icons.help_outline, size: 14, color: palette.warning),
+              HugeIcon(icon: HugeIcons.strokeRoundedHelpCircle, size: 14, color: palette.warning),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -388,8 +389,10 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
                   tooltip: _multi
                       ? tr(context, en: 'Single choice', zh: '单选')
                       : tr(context, en: 'Multi-select', zh: '多选'),
-                  icon: Icon(
-                    _multi ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+                  icon: HugeIcon(
+                    icon: _multi
+                        ? HugeIcons.strokeRoundedCheckmarkSquare01
+                        : HugeIcons.strokeRoundedSquare,
                     size: 15,
                     color: _multi ? palette.accent : palette.textMuted,
                   ),
