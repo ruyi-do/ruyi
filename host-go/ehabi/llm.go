@@ -88,32 +88,26 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	var assembledCalls []adapter.AssembledToolCall
 	var promptTok, outTok, cacheRead int
 	finish := "stop"
+	emitDelta := func(deltaType, text string) {
+		s.mu.Lock()
+		notify := s.notify
+		s.mu.Unlock()
+		if notify != nil {
+			notify("$/stream", map[string]any{
+				"effectId": p.EffectID,
+				"chunk":    map[string]any{"type": deltaType, "text": text},
+			})
+		}
+		s.emitStreamDelta(sessionID, p.EffectID, deltaType, text)
+	}
 	err := client.Stream(callCtx, parsed.ModelID, p.Request.Messages, p.Request.Config.ThinkingMode, func(ch adapter.StreamChunk) {
 		if ch.Reasoning != "" {
 			reasonBuf.WriteString(ch.Reasoning)
-			s.mu.Lock()
-			notify := s.notify
-			s.mu.Unlock()
-			if notify != nil {
-				notify("$/stream", map[string]any{
-					"effectId": p.EffectID,
-					"chunk":    map[string]any{"type": "reasoning-delta", "text": ch.Reasoning},
-				})
-			}
-			s.emitStreamDelta(sessionID, p.EffectID, "reasoning-delta", ch.Reasoning)
+			emitDelta("reasoning-delta", ch.Reasoning)
 		}
 		if ch.Text != "" {
 			textBuf.WriteString(ch.Text)
-			s.mu.Lock()
-			notify := s.notify
-			s.mu.Unlock()
-			if notify != nil {
-				notify("$/stream", map[string]any{
-					"effectId": p.EffectID,
-					"chunk":    map[string]any{"type": "text-delta", "text": ch.Text},
-				})
-			}
-			s.emitStreamDelta(sessionID, p.EffectID, "text-delta", ch.Text)
+			emitDelta("text-delta", ch.Text)
 		}
 		if ch.FinishReason != "" {
 			finish = ch.FinishReason
