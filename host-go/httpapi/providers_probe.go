@@ -1,16 +1,23 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
-
-	"ruyi.local/host/provider"
 )
+
+var probeTransport = &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	MaxIdleConns:          16,
+	MaxIdleConnsPerHost:   4,
+	IdleConnTimeout:       60 * time.Second,
+	ResponseHeaderTimeout: 8 * time.Second,
+}
 
 type providerTestRequest struct {
 	Provider string `json:"provider"`
@@ -66,7 +73,8 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	client := &http.Client{
-		Timeout: 8 * time.Second,
+		Transport: probeTransport,
+		Timeout:   8 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return http.ErrUseLastResponse
@@ -101,27 +109,30 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		}
 		resp, err := client.Do(req)
 		if err != nil {
+			msg := sanitizeProbeError(err.Error())
+			if apiKey != "" {
+				msg = strings.ReplaceAll(msg, apiKey, "***")
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":        false,
-				"message":   sanitizeProbeError(err.Error()),
+				"message":   msg,
 				"latencyMs": time.Since(start).Milliseconds(),
 			})
 			return
 		}
-		buf := new(bytes.Buffer)
-		_, _ = buf.ReadFrom(http.MaxBytesReader(w, resp.Body, 1<<20))
+		rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			count := 0
 			var doc struct {
 				Data []json.RawMessage `json:"data"`
 			}
-			if json.Unmarshal(buf.Bytes(), &doc) == nil {
+			if json.Unmarshal(rawBody, &doc) == nil {
 				count = len(doc.Data)
 			}
 			msg := "Connected (HTTP " + http.StatusText(resp.StatusCode) + ")"
 			if count > 0 {
-				msg = "Connected · " + itoa(count) + " models"
+				msg = "Connected · " + strconv.Itoa(count) + " models"
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":         true,
@@ -132,7 +143,7 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lastStatus = resp.StatusCode
-		snippet := strings.TrimSpace(string(buf.Bytes()))
+		snippet := strings.TrimSpace(string(rawBody))
 		if len(snippet) > 200 {
 			snippet = snippet[:200]
 		}
@@ -145,7 +156,7 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		lastStatus = http.StatusBadGateway
 	}
 	key := apiKey
-	msg := "HTTP " + itoa(lastStatus) + ": " + lastDetail
+	msg := "HTTP " + strconv.Itoa(lastStatus) + ": " + lastDetail
 	if key != "" {
 		msg = strings.ReplaceAll(msg, key, "***")
 	}
@@ -178,14 +189,6 @@ func sanitizeProbeError(s string) string {
 	}
 	return s
 }
-
-func itoa(n int) string {
-	b, _ := json.Marshal(n)
-	return string(b)
-}
-
-// keep provider import referenced if registry helpers change in future
-var _ = provider.ProviderSummary{}
 
 func (s *Server) handleRenameSession(w http.ResponseWriter, r *http.Request) {
 	ses, ok := s.requireSession(w, r.PathValue("id"))
