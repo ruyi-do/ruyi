@@ -72,4 +72,12 @@ func TestRunSandboxedNonZeroAndTimeout(t *testing.T) {
 	if toRes.OK || !toRes.TimedOut {
 		t.Fatalf("expected timeout result, got %+v", toRes)
 	}
+	start := time.Now()
+	grandchildRes, err := RunSandboxed(context.Background(), []string{root}, root, "sleep 30 & wait", 150*time.Millisecond, 1024)
+	if err != nil {
+		t.Skipf("sandbox unavailable on this runner: %v", err)
+	}
+	if !grandchildRes.TimedOut || time.Since(start) > 3*time.Second {
+		t.Fatalf("grandchild timeout failed: res=%+v elapsed=%v", grandchildRes, time.Since(start))
+	}
 }

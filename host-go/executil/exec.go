@@ -188,6 +188,13 @@ func RunSandboxed(ctx context.Context, roots []string, workdir, command string, 
 	if err != nil {
 		return ShellResult{}, err
 	}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			KillGroup(cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return os.ErrProcessDone
+	}
+	cmd.WaitDelay = 500 * time.Millisecond
 	stdout := &cappedBuffer{max: maxOutput}
 	stderr := &cappedBuffer{max: maxOutput}
 	cmd.Stdout = stdout
