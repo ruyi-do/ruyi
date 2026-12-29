@@ -377,3 +377,31 @@ func TestSessionCancelAndInitDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerEvictIdle(t *testing.T) {
+	var nilMgr *Manager
+	if n := nilMgr.EvictIdle(time.Minute); n != 0 {
+		t.Fatalf("expected 0 from nil manager, got %d", n)
+	}
+	root := t.TempDir()
+	sample := filepath.Join(root, "a.go")
+	if err := os.WriteFile(sample, []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUYI_LSP_HELPER", "1")
+	mgr := NewManager([]ServerConfig{{
+		Command:    []string{os.Args[0], "-test.run=^TestHelperLSPServer$"},
+		Extensions: []string{".go"},
+	}})
+	defer mgr.Close()
+	if _, err := mgr.Query(context.Background(), []string{root}, QueryParams{Op: "hover", Path: sample}); err != nil {
+		t.Fatal(err)
+	}
+	if evicted := mgr.EvictIdle(time.Hour); evicted != 0 {
+		t.Fatalf("expected active session retained, evicted=%d", evicted)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if evicted := mgr.EvictIdle(time.Millisecond); evicted != 1 {
+		t.Fatalf("expected 1 idle session evicted, got %d", evicted)
+	}
+}

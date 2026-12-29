@@ -73,16 +73,17 @@ func (r *stderrRing) String() string {
 }
 
 type session struct {
-	mu     sync.Mutex
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	stderr *stderrRing
-	dec    *FrameDecoder
-	buf    []byte
-	nextID int
-	docs   map[string]openDocState
-	dead   bool
+	mu       sync.Mutex
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	stdout   io.ReadCloser
+	stderr   *stderrRing
+	dec      *FrameDecoder
+	buf      []byte
+	nextID   int
+	docs     map[string]openDocState
+	lastUsed time.Time
+	dead     bool
 }
 
 func startSession(root string, cfg ServerConfig) (*session, error) {
@@ -114,8 +115,9 @@ func startSession(root string, cfg ServerConfig) (*session, error) {
 		stderr: stderr,
 		dec:    &FrameDecoder{},
 		buf:    make([]byte, 32*1024),
-		nextID: 1,
-		docs:   make(map[string]openDocState),
+		nextID:   1,
+		docs:     make(map[string]openDocState),
+		lastUsed: time.Now(),
 	}
 	rootURI := ""
 	if root != "" {
@@ -272,6 +274,7 @@ func (s *session) query(ctx context.Context, method string, q QueryParams, src [
 	if s.dead {
 		return nil, io.EOF
 	}
+	s.lastUsed = time.Now()
 	uri := fileURI(q.Path)
 	if err := s.syncDocumentLocked(uri, languageIDFor(q.Path), src); err != nil {
 		return nil, err
@@ -360,6 +363,30 @@ func (m *Manager) Close() {
 	for _, s := range sessions {
 		s.close()
 	}
+}
+
+// EvictIdle closes and removes warm LSP sessions unused for longer than maxIdle.
+func (m *Manager) EvictIdle(maxIdle time.Duration) int {
+	if m == nil || maxIdle <= 0 {
+		return 0
+	}
+	cutoff := time.Now().Add(-maxIdle)
+	var stale []*session
+	m.mu.Lock()
+	for key, s := range m.sessions {
+		s.mu.Lock()
+		idle := s.dead || s.lastUsed.Before(cutoff)
+		s.mu.Unlock()
+		if idle {
+			stale = append(stale, s)
+			delete(m.sessions, key)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range stale {
+		s.close()
+	}
+	return len(stale)
 }
 
 func (m *Manager) configFor(path string) (ServerConfig, bool) {

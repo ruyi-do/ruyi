@@ -26,9 +26,10 @@
 - `host-go/lsp` is a strict zero-internal-dep leaf package (guard `A2`); keep OS helpers local instead of importing `executil`.
 
 ## Open
-_(No open items from prior baseline; active 50-round roadmap in progress: EventStore, ShadowGit, Adapter, Framing, Capability, Workspace, Executil, Jobs, Provider, EHABI, HTTPAPI, Desktop, Kernel, Bench.)_
+- `[EV-215b]` `[L2]` `host-go/cmd/ruyi-host/main.go` (protected at cold start) | Call `if lspMgr != nil { defer lspMgr.Close() }` on graceful host shutdown | Warm LSP child processes exit cleanly on SIGTERM | 中
 
 ## Done
+- `[EV-215]` `host-go/lsp/client.go`, `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` PASS | round-35
 - `[EV-214]` `host-go/ehabi/patch.go`, `host-go/ehabi/patch_test.go` | `go test -race -run TestHandleFsPatch ./ehabi && go vet` PASS | round-34
 - `[EV-213]` `host-go/ehabi/compact.go`, `host-go/ehabi/compact_test.go` | `go test -race -run 'TestBuildMechanicalSummary|TestTruncateRunes' ./ehabi && go vet` PASS | round-33
 - `[EV-212]` `host-go/provider/registry.go`, `host-go/provider/registry_test.go` | `go test -race ./provider && go vet` PASS | round-32
