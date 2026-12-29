@@ -119,6 +119,7 @@ type Manager struct {
 	maxOut            int
 	maxRetainedExited int
 	active            map[string]*ActiveJob
+	activeCounts      map[string]int
 	exitedOrder       map[string][]string
 	hook              Hook
 }
@@ -129,6 +130,7 @@ func NewManager() *Manager {
 		maxOut:            MaxOutputBytes,
 		maxRetainedExited: MaxRetainedExited,
 		active:            map[string]*ActiveJob{},
+		activeCounts:      map[string]int{},
 		exitedOrder:       map[string][]string{},
 	}
 }
@@ -151,13 +153,7 @@ func (m *Manager) emit(event LifecycleEvent, summary JobSummary) {
 func (m *Manager) ActiveCount(sessionID string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	count := 0
-	for _, j := range m.active {
-		if j.SessionID == sessionID && !j.closed {
-			count++
-		}
-	}
-	return count
+	return m.activeCounts[sessionID]
 }
 
 func (m *Manager) Register(id, sessionID, kind string, pgid int, stdin io.WriteCloser) (*ActiveJob, error) {
@@ -165,13 +161,7 @@ func (m *Manager) Register(id, sessionID, kind string, pgid int, stdin io.WriteC
 		return nil, fmt.Errorf("%w: %d", ErrInvalidPGID, pgid)
 	}
 	m.mu.Lock()
-	count := 0
-	for _, j := range m.active {
-		if j.SessionID == sessionID && !j.closed {
-			count++
-		}
-	}
-	if count >= m.maxJobs {
+	if m.activeCounts[sessionID] >= m.maxJobs {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("%w: session already has %d active jobs", ErrJobLimit, m.maxJobs)
 	}
@@ -184,6 +174,7 @@ func (m *Manager) Register(id, sessionID, kind string, pgid int, stdin io.WriteC
 		stdin:     stdin,
 	}
 	m.active[id] = job
+	m.activeCounts[sessionID]++
 	summary := job.summaryLocked()
 	m.mu.Unlock()
 	m.emit(LifecycleStarted, summary)
@@ -361,6 +352,7 @@ func (m *Manager) Kill(jobID string) bool {
 	sid := j.SessionID
 	killedSummary := j.summaryLocked()
 	j.mu.Unlock()
+	m.decActiveLocked(sid)
 	m.retainExitedLocked(sid, jobID)
 	m.mu.Unlock()
 	executil.KillGroup(pgid, syscall.SIGTERM)
@@ -399,11 +391,20 @@ func (m *Manager) markFinished(jobID string, exitCode int, status string) {
 	j.mu.Unlock()
 
 	if newlyClosed {
+		m.decActiveLocked(j.SessionID)
 		m.retainExitedLocked(j.SessionID, jobID)
 	}
 	m.mu.Unlock()
 	if newlyClosed {
 		m.emit(LifecycleExited, exitSummary)
+	}
+}
+
+func (m *Manager) decActiveLocked(sessionID string) {
+	if c := m.activeCounts[sessionID]; c <= 1 {
+		delete(m.activeCounts, sessionID)
+	} else {
+		m.activeCounts[sessionID] = c - 1
 	}
 }
 
@@ -479,6 +480,7 @@ func (m *Manager) KillSession(sessionID string) {
 		j.mu.Unlock()
 	}
 	delete(m.exitedOrder, sessionID)
+	delete(m.activeCounts, sessionID)
 	m.mu.Unlock()
 	for _, pgid := range pgids {
 		executil.KillGroup(pgid, syscall.SIGTERM)
@@ -487,12 +489,11 @@ func (m *Manager) KillSession(sessionID string) {
 		m.emit(LifecycleKilled, sum)
 	}
 	if len(pgids) > 0 {
-		grace := killGrace
-		go func(list []int, delay time.Duration) {
-			time.Sleep(delay)
+		list := pgids
+		time.AfterFunc(killGrace, func() {
 			for _, pgid := range list {
 				executil.KillGroup(pgid, syscall.SIGKILL)
 			}
-		}(pgids, grace)
+		})
 	}
 }
