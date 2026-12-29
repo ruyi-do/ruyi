@@ -1,7 +1,7 @@
 namespace ruyi_kernel
 
 // Deterministic policy snapshot folding (§3.2).
-// Mirrors protocol/src/policy.ts: folds `policy/set`, `permission/rule-added`,
+// Mirrors host-go/ehabi/policy.go and protocol/rules vectors: folds `policy/set`, `permission/rule-added`,
 // and `permission/rule-removed` from the append-only event log into canonical state.
 
 @derive(Eq, Show)

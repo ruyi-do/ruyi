@@ -1,7 +1,7 @@
 namespace ruyi_kernel
 
 // Parity tests against the shared golden vectors in protocol/rules.
-// Kept in sync with protocol/test/contracts.test.ts.
+// Kept in sync with tests/go contract tests and protocol/rules/precedence-vectors.json.
 
 @derive(std.Json)
 struct RuleJson {

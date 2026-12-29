@@ -9,7 +9,7 @@
 - **内核（Blood `0.0.25`）**：确定性 `AgentLoop`、策略引擎、上下文压缩、反死循环保护与日志投影（4,496 行，43 项测试）。
 - **宿主（Go `1.26`，`host-go/` — 唯一宿主）**：**EHABI v1 21/21**（含 `log.read`）、**39 个 HTTP 路由**、持久化 `surfaceOp` 元数据的纯 Go SQLite `EventStore`、`Real/DryRun/Replay` 三模式、幂等 `RecoverSession`、GC/Revert 与 OS 沙箱（8,894 行，74 个 `-race` 测试函数）。
 - **桌面客户端（Flutter `3.50` / Dart `3.14`，`clients/desktop/`）**：macOS 优先的原生工作台（Feature Clean Architecture + `flutter_bloc` + `get_it`，零本地会话数据库）；托管或附着 `ruyi-host`，选择工作区、运行会话、审批/提问、审查 Shadow-Git Diff 与 Undo/Redo、查看 PTY 后台任务并管理 Provider 凭证。
-- **共享契约（`protocol/`）**：TypeScript 版 RFC 8785 canonical JSON、事件目录、EHABI 方法 schema、权限/效应/requestHash 黄金向量与跨语言一致性测试（1,146 行，21 项测试）。
+- **共享契约（`protocol/`）**：语言无关 JSON — 事件目录、权限/效应向量、EHABI 方法 schema 与 DeepSeek profile；由 Go 契约测试与 Blood 内核测试强制执行。`policyDigest` 为宿主拥有的策略 revision，`requestHash` 为内核拥有的确定性请求字节哈希（ADR 0007）。
 
 > 旧的非桌面客户端（`clients/tui/`、`clients/cli/` npm 启动器、`clients/web-ide/`）以及命令行压缩包与 npm 分发已按 [ADR 0005](./docs/adr/0005-desktop-only-client-consolidation.md) 退役移除；无头自动化请直接使用宿主 HTTP + SSE API（`GET /openapi.json`）。
 
@@ -44,11 +44,11 @@ bash scripts/package-macos-desktop.sh 0.3.0
 
 | 层 | 目录 | 语言 / 运行时 | 非测试规模 | 构建 / 测试 |
 | :--- | :--- | :--- | ---: | :--- |
-| **确定性内核** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 行 | `pnpm kernel:test`（43 项） |
-| **Go 原生宿主（唯一）** | [`host-go/`](./host-go) | Go `1.26`（`CGO_ENABLED=0`）+ `modernc.org/sqlite v1.64.0` | 8,894 行 / 14 包 | `go test -race ./...`（74 项，含零 TS E2E） |
+| **确定性内核** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 行 | `make kernel-test`（41 项） |
+| **Go 原生宿主（唯一）** | [`host-go/`](./host-go) | Go `1.26`（`CGO_ENABLED=0`）+ `modernc.org/sqlite v1.64.0` | 9,123 行 / 14 包 | `go test -race ./...`（74 项，含零 TS E2E） |
 | **桌面工作台（唯一客户端）** | [`clients/desktop/`](./clients/desktop) | Flutter `3.50` / Dart `3.14` | `lib/` + `macos/` | `flutter analyze && flutter test` |
-| **共享契约** | [`protocol/`](./protocol) | TypeScript（零运行时依赖） | 1,146 行 | RFC 8785 黄金向量 · `pnpm test`（21 项） |
-| **架构守护与不变量** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants`（7）+ `architecture`（8，守护退役客户端不复活） |
+| **共享契约** | [`protocol/`](./protocol) | 语言无关 JSON（目录 / 规则 / EHABI schema / profile） | — | Go 契约测试 · `cd tests/go && go test ./...` |
+| **契约、不变量与架构测试** | [`tests/go/`](./tests/go) | Go `1.26`（Go module `ruyi.local/tests`） | — | `go test ./...`（契约 4 + 不变量 7 + 架构 8 + 原则 5） |
 | **CI / macOS 发布** | [`.github/workflows/`](./.github/workflows) | GitHub Actions | — | Linux 合并闸门 + macOS 原生/桌面 DMG |
 
 ---
@@ -63,7 +63,7 @@ flowchart TB
 
     subgraph L2["L2 · 传输与契约（协议与黄金向量）"]
         P1["宿主 HTTP + SSE API\n39 个路由 · Bearer · Origin Guard"]
-        P2["protocol/\nRFC 8785 Canonical JSON · Vectors"]
+        P2["protocol/\n语言无关 JSON · 目录 · 规则 · EHABI schema"]
         P3["EHABI v1（21/21）\nJSON-RPC 2.0 NDJSON over stdio"]
     end
 
@@ -85,8 +85,8 @@ flowchart TB
     end
 
     subgraph L6["L6 · 质量闸门与交付"]
-        G1["architecture.test.ts\nDAG · 21/21 EHABI · no host/ · A7 退役客户端"]
-        G2["零 TS E2E 与 Eval\nBlood serve + 24 本地 oracle"]
+        G1["tests/go architecture_test.go\nDAG · 21/21 EHABI · no host/ · A7 退役客户端 · A1 TS 退役"]
+        G2["Go 契约测试与 Eval\nJSON 黄金向量 + 24 本地 oracle"]
         G3["macOS 桌面 DMG\nRuyi.app + ruyi-host + ruyi_kernel"]
     end
 
@@ -145,7 +145,7 @@ sequenceDiagram
         Kernel->>EHABI: permission.ask / question.ask
         EHABI->>DB: approval/asked 或 question/asked
         User->>HTTP: POST /approvals/{id}/respond 或 /questions/{id}/answer
-        HTTP->>EHABI: 校验 savedRule 并更新 RFC 8785 policyDigest
+        HTTP->>EHABI: 校验 savedRule 并推进策略 revision
         EHABI->>DB: approval/decided（+ permission/rule-added）
         EHABI-->>Kernel: ApprovalResult / QuestionResult
     end
@@ -168,7 +168,7 @@ sequenceDiagram
 
 ---
 
-## `host-go` 分层依赖 DAG（由 `architecture.test.ts` 守护）
+## `host-go` 分层依赖 DAG（由 `tests/go/architecture_test.go` 守护）
 
 ```mermaid
 flowchart LR
@@ -212,42 +212,34 @@ flowchart LR
 | 快照与模型 | `snapshot.create`, `snapshot.restore`, `llm.call`（流式 + `toolCalls`） | ✓ | ✓ |
 | 工作区工具 | `fs.read`, `fs.write`, `fs.edit`, `fs.patch`, `shell.exec`（含 `background` + timeout）, `lsp.query` | ✓ | ✓ |
 | 扩展（MCP） | `mcp.list`, `mcp.call` | ✓ | ✓ |
-| **合计** | — | **20/20** | **21/21（100%）** |
+| **合计** | — | **20/20 RPC** | **20/20 RPC + `$/cancelRequest`（21）** |
 
 ---
 
 ## 开发者快速开始（构建与验证）
 
 ```sh
-# 1. 构建并测试 Go 原生宿主（纯 Go SQLite + 跨宿主 policyDigest 黄金测试）
-cd host-go
-go test -race -count=1 ./...
-go vet ./...
-CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host
+# 1. 构建并测试 Go 原生宿主（纯 Go SQLite + 规范策略摘要）
+make host-test          # cd host-go && go test -race -count=1 ./... && go vet ./...
 
-# 2. 契约、不变量、架构守护与 24 项评估 oracle
-cd ..
-pnpm install
-pnpm typecheck && pnpm build && pnpm test
-node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
-pnpm eval
+# 2. 契约向量、不变量、架构/原则守护与 24 项评估 oracle
+make contract-test      # cd tests/go && go test -count=1 ./...
+make eval               # cd tests/go && go run ./cmd/ruyi-eval
 
 # 3. Blood 内核与 Go 宿主端到端集成（产出 .probe-out/ruyi_kernel）
 bash scripts/install-blood.sh
 export PATH="$HOME/.blood/bin:$PATH"
-pnpm kernel:test
-pnpm kernel:integration
-pnpm kernel:build
+make kernel-test
+make kernel-integration
 
 # 4. Flutter 桌面工作台（macOS）
-cd clients/desktop
-flutter pub get
-flutter analyze
-flutter test
+make desktop-test       # flutter analyze && flutter test
 
 # 5. 打包 Ruyi.app + DMG（内嵌 ruyi-host 与 ruyi_kernel）
-cd ../..
 bash scripts/package-macos-desktop.sh 0.3.0
+
+# 一键验证 / 记分卡
+make verify && make goals
 ```
 
 ---
@@ -256,12 +248,12 @@ bash scripts/package-macos-desktop.sh 0.3.0
 
 | 路径 | 职责 |
 | :--- | :--- |
-| [`host-go/`](./host-go) | **唯一宿主**（Go 1.26，14 包，8,894 行，21/21 EHABI，39 个 HTTP 路由） |
+| [`host-go/`](./host-go) | **唯一宿主**（Go 1.26，14 包，9,123 行，21/21 EHABI，39 个 HTTP 路由，宿主策略 revision） |
 | [`kernel/`](./kernel) | **确定性内核**（Blood 0.0.25，4,496 行，`AgentLoop`、策略、恢复矩阵、压缩、反死循环、日志投影） |
 | [`clients/desktop/`](./clients/desktop) | **唯一客户端** — Flutter macOS 工作台（无状态 HTTP+SSE、宿主生命周期、时间线、审批、Diff/Revert、PTY 任务、Provider 认证） |
-| [`protocol/`](./protocol) | 共享契约与 RFC 8785 黄金向量 |
-| [`tests/`](./tests) | SSE 夹具、24 任务评估映射、7 项核心不变量与 8 项架构守护 |
-| [`scripts/`](./scripts) | 桌面 DMG 打包（`package-macos-desktop.sh`）、评估（`run-eval.mjs`）、基准（`bench-perf.mjs`）、Blood 安装器（`install-blood.sh`） |
+| [`protocol/`](./protocol) | 语言无关 JSON 契约：事件目录、权限/效应向量、EHABI schema、DeepSeek profile |
+| [`tests/`](./tests) | Go 契约/不变量/架构/原则测试（`tests/go`）、SSE 夹具、24 任务评估映射 |
+| [`scripts/`](./scripts) | 桌面 DMG 打包（`package-macos-desktop.sh`）、基准包装（`bench-perf.sh`）、Blood 安装器（`install-blood.sh`）；评估/记分卡位于 `tests/go/cmd` 与 `Makefile` |
 | [`docs/`](./docs) | 使用指南站点（GitHub Pages）、桌面路线图、ADR、闸门报告、审计 |
 
 ---
@@ -271,7 +263,7 @@ bash scripts/package-macos-desktop.sh 0.3.0
 - [在线使用指南（GitHub Pages，中文）](https://ruyi-do.github.io/ruyi/) · [中文 Markdown 使用指南](./docs/user-guide.md)
 - [Desktop 端产品与技术路线图（中文）](./docs/desktop-roadmap.md)
 - [ADR 0004：Flutter macOS-First 桌面客户端](./docs/adr/0004-flutter-macos-desktop-client.md)
-- [ADR 0005：桌面单端化收口](./docs/adr/0005-desktop-only-client-consolidation.md)
+- [ADR 0005：桌面单端化收口](./docs/adr/0005-desktop-only-client-consolidation.md) · [ADR 0006：退役 TypeScript 契约/测试层](./docs/adr/0006-retire-typescript-contract-layer.md) · [ADR 0007：单写者请求/策略身份](./docs/adr/0007-single-writer-identities.md)
 - [设计规范 v3（中文）](./deepseek_native_effect_driven_harness.md) — 后端/契约基线；客户端交付以 ADR 0005 为准
 - [G1 可行性探针报告](./docs/gates/G1.md) · [文档索引](./docs/README.md)
 - 模块 README：[host-go](./host-go/README.md) · [kernel](./kernel/README.md) · [clients](./clients/README.md) · [tests](./tests/README.md) · [docs](./docs/README.md)

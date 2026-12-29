@@ -1,7 +1,8 @@
 namespace ruyi_kernel
 
-// canonicalJson (§1.8) shared with protocol/src/canonical.ts: UTF-16 code unit
-// key order, RFC 8785 subset, ES6 number formatting, output UTF-8.
+// Kernel-internal deterministic JSON renderer for projected message objects;
+// there is no cross-language canonical JSON contract (ADR 0007). UTF-16 key
+// order and ES6 number formatting keep kernel output byte-stable.
 
 const HEX: str = "0123456789abcdef"
 

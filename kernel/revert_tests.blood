@@ -32,7 +32,7 @@ test "fold_revert_ranges only commits revert/committed and preserves non-convers
     assert is_visible_after_revert(13, "assistant/message", ranges)
 }
 
-test "is_conversation_event_type matches protocol/src/revert.ts catalog" {
+test "is_conversation_event_type matches shared revert catalog" {
     assert is_conversation_event_type("turn/start")
     assert is_conversation_event_type("turn/end")
     assert is_conversation_event_type("step/start")

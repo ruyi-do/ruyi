@@ -453,11 +453,7 @@ func TestEhabiLlmCallStreamingToolCalls(t *testing.T) {
 	}
 }
 
-func TestPolicyDigestMatchesTSCanonicalDigest(t *testing.T) {
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not installed; skipping cross-host digest golden test")
-	}
+func TestPolicyDigestMatchesPolicyRevision(t *testing.T) {
 	store, err := eventstore.Open(":memory:")
 	if err != nil {
 		t.Fatalf("eventstore open failed: %v", err)
@@ -465,47 +461,41 @@ func TestPolicyDigestMatchesTSCanonicalDigest(t *testing.T) {
 	defer store.Close()
 
 	_, _ = store.OpenSession("ses_golden", []string{"/ws/z", "/ws/a"}, "real")
-	events := []eventstore.EventInput{
+	digest, preset, approval, rules := FoldPolicy(store, "ses_golden", []string{"/ws/z", "/ws/a"})
+	if digest != "pol.v2:ses_golden:-1" || preset != "build" || approval != "ask" || len(rules) != 0 {
+		t.Fatalf("unexpected genesis policy: digest=%s preset=%s approval=%s rules=%+v", digest, preset, approval, rules)
+	}
+
+	// Non-policy events do not advance the revision.
+	if _, err := store.Append("ses_golden", []eventstore.EventInput{{Type: "turn/start", Data: map[string]any{"turn": 1}}}); err != nil {
+		t.Fatalf("append turn/start failed: %v", err)
+	}
+	if d, _, _, _ := FoldPolicy(store, "ses_golden", []string{"/ws/z", "/ws/a"}); d != digest {
+		t.Fatalf("non-policy append changed digest: %s -> %s", digest, d)
+	}
+
+	if _, err := store.Append("ses_golden", []eventstore.EventInput{
 		{Type: "policy/set", Data: map[string]any{"key": "preset", "value": "plan"}},
 		{Type: "policy/set", Data: map[string]any{"key": "approval", "value": "never"}},
 		{Type: "policy/set", Data: map[string]any{"key": "workspace-roots", "value": []string{"/ws/c", "/ws/b"}}},
 		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_b", "action": "shell", "resource": "go test *"}},
 		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_a", "action": "edit", "resource": "/ws/b/src/*"}},
-		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_html", "action": "shell", "resource": "echo a && cat <in >out"}},
-		{Type: "permission/rule-added", Data: map[string]any{"ruleId": "rule_drop", "action": "read", "resource": "/ws/b/tmp/*"}},
-		{Type: "permission/rule-removed", Data: map[string]any{"ruleId": "rule_drop"}},
+		{Type: "permission/rule-removed", Data: map[string]any{"ruleId": "rule_b"}},
+	}); err != nil {
+		t.Fatalf("append policy events failed: %v", err)
 	}
-	if _, err := store.Append("ses_golden", events); err != nil {
-		t.Fatalf("append events failed: %v", err)
+	newDigest, newPreset, newApproval, newRules := FoldPolicy(store, "ses_golden", []string{"/ws/z", "/ws/a"})
+	if newDigest != "pol.v2:ses_golden:6" {
+		t.Fatalf("revision digest = %s, want pol.v2:ses_golden:6", newDigest)
 	}
-	goDigest, goPreset, goApproval, goRules := FoldPolicy(store, "ses_golden", []string{"/ws/z", "/ws/a"})
-
-	jsScript := `
-import { foldPolicySnapshot, policyDigestOf } from './protocol/src/policy.ts';
-const evs = [
-  { type: 'policy/set', data: { key: 'preset', value: 'plan' } },
-  { type: 'policy/set', data: { key: 'approval', value: 'never' } },
-  { type: 'policy/set', data: { key: 'workspace-roots', value: ['/ws/c', '/ws/b'] } },
-  { type: 'permission/rule-added', data: { ruleId: 'rule_b', action: 'shell', resource: 'go test *' } },
-  { type: 'permission/rule-added', data: { ruleId: 'rule_a', action: 'edit', resource: '/ws/b/src/*' } },
-  { type: 'permission/rule-added', data: { ruleId: 'rule_html', action: 'shell', resource: 'echo a && cat <in >out' } },
-  { type: 'permission/rule-added', data: { ruleId: 'rule_drop', action: 'read', resource: '/ws/b/tmp/*' } },
-  { type: 'permission/rule-removed', data: { ruleId: 'rule_drop' } },
-];
-const snap = foldPolicySnapshot(['/ws/z', '/ws/a'], evs);
-console.log(policyDigestOf(snap));
-`
-	repoRoot, _ := filepath.Abs(filepath.Join("..", ".."))
-	cmd := exec.Command(nodePath, "--experimental-strip-types", "--input-type=module", "-e", jsScript)
-	cmd.Dir = repoRoot
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("node digest check failed: %v output=%s", err, string(out))
+	if newPreset != "plan" || newApproval != "never" || len(newRules) != 1 || newRules[0].RuleID != "rule_a" {
+		t.Fatalf("unexpected folded policy: preset=%s approval=%s rules=%+v", newPreset, newApproval, newRules)
 	}
-	tsDigest := strings.TrimSpace(string(out))
-	if goDigest != tsDigest {
-		t.Fatalf("cross-host policyDigest mismatch!\n  go=%s\n  ts=%s\n  preset=%s approval=%s rules=%+v",
-			goDigest, tsDigest, goPreset, goApproval, goRules)
+	if newDigest == digest {
+		t.Fatal("policy changes must advance the digest")
+	}
+	if d, _, _, _ := FoldPolicy(store, "ses_golden", []string{"/ws/z", "/ws/a"}); d != newDigest {
+		t.Fatalf("digest must be stable across recomputation: %s vs %s", d, newDigest)
 	}
 }
 

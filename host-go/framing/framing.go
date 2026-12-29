@@ -22,7 +22,7 @@ func EncodeFrame(v any, maxBytes int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(data)+1 > maxBytes {
+	if len(data) > maxBytes {
 		return nil, ErrFrameTooLarge
 	}
 	return append(data, '\n'), nil
@@ -70,4 +70,12 @@ func (d *NdjsonDecoder) Push(chunk []byte) ([]json.RawMessage, error) {
 		out = append(out, json.RawMessage(cp))
 	}
 	return out, nil
+}
+
+// Finish verifies no incomplete trailing frame bytes remain after the last Push.
+func (d *NdjsonDecoder) Finish() error {
+	if len(bytes.TrimSpace(d.buf)) > 0 {
+		return ErrFrameDecode
+	}
+	return nil
 }

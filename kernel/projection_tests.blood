@@ -59,48 +59,6 @@ test "invalid replace ranges are rejected" {
 }
 
 @derive(std.Json)
-struct RequestHashCaseJson {
-    name: str
-    payload: std.json.Value
-    requestHash: str
-}
-
-@derive(std.Json)
-struct RequestHashVectorsJson {
-    version: str
-    description: str
-    cases: Vec<RequestHashCaseJson>
-}
-
-test "requestHash matches shared golden vectors" {
-    provide { std.sys.Host } {
-        let path = std.sys.Env.var("RUYI_REQUEST_HASH_VECTORS") ?? "../protocol/events/canonical/request-hash-vectors.json"
-        let text = std.sys.Fs.read_text(path)?
-        let vectors = std.json.decode_bytes<RequestHashVectorsJson>(std.bytes.of_str(text))?
-        assert vectors.version == "0"
-        assert vectors.cases.len() >= 3
-        let failures = Vec.new<str>()
-        for case in move vectors.cases {
-            let name = case.name.clone()
-            let expected = case.requestHash.clone()
-            match request_hash_hex(case.payload) {
-                .Some(actual) => {
-                    if actual != expected {
-                        failures.push("${name}: expected ${expected}, got ${actual}")
-                    }
-                }
-                .None => failures.push("${name}: request_hash_hex returned None")
-            }
-        }
-        if failures.len() > 0 {
-            for item in move failures {
-                std.test.fail_msg(item)
-            }
-        }
-    }
-}
-
-@derive(std.Json)
 struct LogEventsFixture {
     events: Vec<LogEventJson>
 }
@@ -114,7 +72,7 @@ fn decode_log_events(raw: str) -> Option<Vec<LogEventJson>> {
 }
 
 test "project_log rebuilds multi-turn surface history and header metadata" {
-    let raw = "{\"events\":[{\"seq\":0,\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"seq\":1,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}]},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn one\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"request/header\",\"data\":{\"header\":{\"config\":{\"model\":\"m\"},\"tools\":[],\"adapterVersion\":\"a\",\"projectionVersion\":\"0\"},\"reason\":\"initial\",\"startsSeries\":true}},{\"seq\":4,\"type\":\"request/dispatch\",\"data\":{\"turn\":1,\"step\":1,\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":3,\"requestHash\":\"h\"}},{\"seq\":5,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]},\"stream\":[]},\"surfaceOp\":\"append\"},{\"seq\":6,\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}},{\"seq\":7,\"type\":\"turn/start\",\"data\":{\"turn\":2}},{\"seq\":8,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn two\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}]}"
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"seq\":1,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}]},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn one\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"request/header\",\"data\":{\"header\":{\"config\":{\"model\":\"m\"},\"tools\":[],\"adapterVersion\":\"a\",\"projectionVersion\":\"0\"},\"headerId\":\"h1\",\"reason\":\"initial\",\"startsSeries\":true}},{\"seq\":4,\"type\":\"request/dispatch\",\"data\":{\"turn\":1,\"step\":1,\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":3,\"requestHash\":\"h\"}},{\"seq\":5,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]},\"stream\":[]},\"surfaceOp\":\"append\"},{\"seq\":6,\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}},{\"seq\":7,\"type\":\"turn/start\",\"data\":{\"turn\":2}},{\"seq\":8,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn two\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}]}"
     let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
     assert events.len() == 9
     let projected = project_log(events)
@@ -127,6 +85,7 @@ test "project_log rebuilds multi-turn surface history and header metadata" {
     assert (projected.nodes.get(3) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 8
     assert projected.header_count == 1
     assert projected.last_header_seq == 3
+    assert projected.last_header_id == "h1"
     assert projected.last_series_id == "s1"
     assert projected.max_turn == 2
 }

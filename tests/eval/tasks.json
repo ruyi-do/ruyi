@@ -17,7 +17,7 @@
     { "id": "dev-13", "split": "dev", "category": "antiloop", "title": "Block 3rd identical repeated tool call", "oracle": "integration-test" },
     { "id": "dev-14", "split": "dev", "category": "antiloop", "title": "Pause via AskUser after 3 identical failures", "oracle": "integration-test" },
     { "id": "dev-15", "split": "dev", "category": "policy", "title": "Reject bare shell wildcard savedRule", "oracle": "unit-test" },
-    { "id": "dev-16", "split": "dev", "category": "docs", "title": "Update CLI flags reference from source", "oracle": "rubric" },
+    { "id": "dev-16", "split": "dev", "category": "docs", "title": "Verify broker policy and snapshot endpoints", "oracle": "rubric" },
     { "id": "hold-01", "split": "holdout", "category": "bugfix", "title": "Fix concurrent edit ordering conflict", "oracle": "unit-test" },
     { "id": "hold-02", "split": "holdout", "category": "security", "title": "Block Unicode normalization traversal", "oracle": "security-test" },
     { "id": "hold-03", "split": "holdout", "category": "recovery", "title": "Terminate orphaned background job pgid", "oracle": "integration-test" },

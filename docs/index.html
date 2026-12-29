@@ -71,8 +71,7 @@ ruyi-host (host-go/, 唯一宿主) ── EHABI stdio ── ruyi_kernel (kernel
   </div>
 <pre><code># 从源码运行 / 打包（macOS 15+ arm64；需 Go 1.26、Flutter 3.50.3、Node 24+、Blood 0.0.25）
 bash scripts/install-blood.sh &amp;&amp; export PATH="$HOME/.blood/bin:$PATH"
-pnpm install --frozen-lockfile
-pnpm kernel:build                       # 产出 .probe-out/ruyi_kernel
+make kernel-build                       # 产出 .probe-out/ruyi_kernel
 
 cd clients/desktop &amp;&amp; flutter pub get &amp;&amp; flutter run -d macos
 

@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  typescript:
-    name: TypeScript protocol (typecheck & tests)
+  spec:
+    name: Contract vectors & guards (ubuntu-24.04)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,36 +29,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
       - name: Setup Go 1.26
         uses: actions/setup-go@v7
         with:
           go-version: '1.26'
-          cache-dependency-path: host-go/go.mod
+          cache-dependency-path: |
+            tests/go/go.sum
+            host-go/go.sum
 
-      - name: Install Linux sandbox dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          bwrap --ro-bind / / --dev-bind /dev /dev --unshare-net /bin/true
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Run protocol, invariant, and architecture tests
-        run: pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
+      - name: Run Go contract, invariant, architecture, and principle tests
+        run: cd tests/go && go test -count=1 ./...
 
   go-host:
     name: Go Host (${{ matrix.os }})
@@ -115,20 +95,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
       - name: Setup Go 1.26
         uses: actions/setup-go@v7
         with:
           go-version: '1.26'
-          cache-dependency-path: host-go/go.mod
+          cache-dependency-path: |
+            tests/go/go.sum
+            host-go/go.sum
 
       - name: Install Linux sandbox dependencies
         if: runner.os == 'Linux'
@@ -137,9 +110,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
       - name: Install Blood v0.0.25 if missing
         run: |
           if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
@@ -147,7 +117,13 @@ jobs:
           fi
 
       - name: Run Blood check and unit tests
-        run: pnpm kernel:test
+        run: |
+          cd kernel
+          "$BLOOD_BIN" check .
+          "$BLOOD_BIN" test .
 
       - name: Build Blood kernel and run integration suites
-        run: pnpm kernel:integration
+        run: |
+          mkdir -p .probe-out
+          (cd kernel && "$BLOOD_BIN" build . -o ../.probe-out/ruyi_kernel)
+          (cd host-go && go test -v -race -count=1 ./ehabi -run 'TestRunRealBloodKernelEhabiSelftest|TestRealBloodKernelServeTurnWithGoHost')

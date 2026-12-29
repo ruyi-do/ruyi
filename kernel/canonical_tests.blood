@@ -1,52 +1,5 @@
 namespace ruyi_kernel
 
-@derive(std.Json)
-struct CanonicalVectorJson {
-    name: str
-    input: std.json.Value
-    canonical: str
-    digest: str
-}
-
-@derive(std.Json)
-struct CanonicalVectorsJson {
-    version: str
-    description: str
-    cases: Vec<CanonicalVectorJson>
-}
-
-test "canonicalJson matches shared golden vectors and digests" {
-    provide { std.sys.Host } {
-        let path = std.sys.Env.var("RUYI_CANONICAL_VECTORS") ?? "../protocol/events/canonical/vectors.json"
-        let text = std.sys.Fs.read_text(path)?
-        let vectors = std.json.decode_bytes<CanonicalVectorsJson>(std.bytes.of_str(text))?
-        assert vectors.version == "0"
-        assert vectors.cases.len() >= 8
-        let failures = Vec.new<str>()
-        for case in move vectors.cases {
-            let name = case.name.clone()
-            let expected = case.canonical.clone()
-            let expected_digest = case.digest.clone()
-            match canonical_json_bytes(case.input) {
-                .Some(actual) => {
-                    if actual != expected {
-                        failures.push("${name}: canonical mismatch; expected ${expected} got ${actual}")
-                    }
-                    if sha256_hex_text(actual) != expected_digest {
-                        failures.push("${name}: digest mismatch")
-                    }
-                }
-                .None => failures.push("${name}: canonicalization returned None")
-            }
-        }
-        if failures.len() > 0 {
-            for item in move failures {
-                std.test.fail_msg(item)
-            }
-        }
-    }
-}
-
 test "canonicalJson handles -0, integral floats, malformed input" {
     assert canonical_json_text("{\"x\":-0}") == .Some("{\"x\":0}")
     assert canonical_json_text("[1.0,2.5,100000000000000000000,0.000001]") == .Some("[1,2.5,100000000000000000000,0.000001]")

@@ -6,10 +6,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-RAW_VERSION="${1:-$(node -p "require('./package.json').version")}"
+RAW_VERSION="${1:-$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.0.0)}"
 VERSION="${RAW_VERSION#v}"
 IDENTITY="${CODESIGN_IDENTITY:--}"
 FLUTTER_BIN="${FLUTTER_BIN:-$(command -v flutter || echo "$HOME/fvm/default/bin/flutter")}"
+
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 if [ ! -x "$FLUTTER_BIN" ]; then
   echo "error: flutter binary not found (set FLUTTER_BIN)" >&2
@@ -44,7 +46,7 @@ echo "Building Flutter macOS Release app..."
 (
   cd "$ROOT/clients/desktop"
   "$FLUTTER_BIN" pub get
-  "$FLUTTER_BIN" build macos --release
+  "$FLUTTER_BIN" build macos --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
 )
 
 BUILT_APP="$ROOT/clients/desktop/build/macos/Build/Products/Release/Ruyi.app"

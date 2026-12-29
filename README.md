@@ -9,7 +9,7 @@ A **DeepSeek-native, effect-driven** coding agent runtime with a native **Flutte
 - **Kernel (Blood `0.0.25`)**: deterministic `AgentLoop`, policy engine, context compaction, anti-loop guards, and log-derived state projection (4,496 LOC, 43 tests).
 - **Host (Go `1.26`, `host-go/` — sole host)**: **21/21 EHABI v1** (incl. `log.read`), **39 HTTP routes**, pure-Go SQLite `EventStore` with persisted `surfaceOp` metadata, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (8,894 LOC, 74 `-race` test functions).
 - **Desktop client (Flutter `3.50` / Dart `3.14`, `clients/desktop/`)**: macOS-first native workbench (Feature Clean Architecture + `flutter_bloc` + `get_it`) with no local session database; manages or attaches to `ruyi-host`, lets users pick workspaces, runs sessions, approves permissions, reviews Shadow-Git diffs/undo/redo, watches PTY jobs, and edits provider credentials.
-- **Shared contracts (`protocol/`)**: TypeScript RFC 8785 canonical JSON, event catalog, EHABI method schemas, permission/effect/requestHash golden vectors, and cross-language parity tests (1,146 LOC, 21 tests).
+- **Shared contracts (`protocol/`)**: language-neutral JSON — event catalog, permission/effect vectors, EHABI method schemas, and DeepSeek profile — enforced by Go contract tests and Blood kernel tests. `policyDigest` is a host-owned revision token and `requestHash` is a kernel-owned hash over deterministic request bytes (ADR 0007).
 
 > Legacy non-desktop clients (`clients/tui/`, `clients/cli/` npm launcher, `clients/web-ide/`) and CLI tarball/npm publishing are retired; see [ADR 0005](./docs/adr/0005-desktop-only-client-consolidation.md). Headless automation uses the host HTTP + SSE API (`GET /openapi.json`).
 
@@ -44,11 +44,11 @@ The desktop app appears as the sole client: configure provider keys in the Provi
 
 | Layer | Directory | Language / Runtime | Non-test size | Build / Test |
 | :--- | :--- | :--- | ---: | :--- |
-| **Deterministic kernel** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 LOC | `pnpm kernel:test` (43 tests) |
-| **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 8,894 LOC / 14 pkgs | `go test -race ./...` (74 tests, zero-TS E2E) |
+| **Deterministic kernel** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 LOC | `make kernel-test` (41 tests) |
+| **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 9,123 LOC / 14 pkgs | `go test -race ./...` (74 tests, zero-TS E2E) |
 | **Desktop workbench (sole client)** | [`clients/desktop/`](./clients/desktop) | Flutter `3.50` / Dart `3.14` | `lib/` + `macos/` | `flutter analyze && flutter test` |
-| **Shared contracts** | [`protocol/`](./protocol) | TypeScript (zero runtime deps) | 1,146 LOC | RFC 8785 golden vectors · `pnpm test` (21 tests) |
-| **Architecture guards & invariants** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants` (7) + `architecture` (8, retired client dirs stay absent) |
+| **Shared contracts** | [`protocol/`](./protocol) | Language-neutral JSON (catalog, rules, EHABI schema, profile) | — | Go contract tests · `cd tests/go && go test ./...` |
+| **Contract, invariant & architecture tests** | [`tests/go/`](./tests/go) | Go `1.26` (Go module `ruyi.local/tests`) | — | `go test ./...` (contract 4 + invariant 7 + architecture 8 + principles 5) |
 | **CI / macOS release** | [`.github/workflows/`](./.github/workflows) | GitHub Actions | — | Linux merge gate + macOS native/desktop DMG |
 
 ---
@@ -63,7 +63,7 @@ flowchart TB
 
     subgraph L2["L2 · Transport & Contracts (Protocols & Golden Vectors)"]
         P1["Host HTTP + SSE API\n39 Routes · Bearer · Origin Guard"]
-        P2["protocol/\nRFC 8785 Canonical JSON · Vectors"]
+        P2["protocol/\nLanguage-neutral JSON · catalog · rules · EHABI schema"]
         P3["EHABI v1 (21/21)\nJSON-RPC 2.0 NDJSON over stdio"]
     end
 
@@ -85,8 +85,8 @@ flowchart TB
     end
 
     subgraph L6["L6 · Quality Gates & Delivery"]
-        G1["architecture.test.ts\nDAG · 21/21 EHABI · no host/ · A7 retired clients"]
-        G2["Zero-TS E2E & Eval\nBlood serve + 24 local oracles"]
+        G1["tests/go architecture_test.go\nDAG · 21/21 EHABI · no host/ · A7 retired clients · A1 TS retired"]
+        G2["Go contract tests & Eval\nJSON golden vectors + 24 local oracles"]
         G3["macOS Desktop DMG\nRuyi.app + ruyi-host + ruyi_kernel"]
     end
 
@@ -145,7 +145,7 @@ sequenceDiagram
         Kernel->>EHABI: permission.ask / question.ask
         EHABI->>DB: approval/asked or question/asked
         User->>HTTP: POST /approvals/{id}/respond or /questions/{id}/answer
-        HTTP->>EHABI: Validate savedRule & update RFC 8785 policyDigest
+        HTTP->>EHABI: Validate savedRule & advance policy revision
         EHABI->>DB: approval/decided (+ permission/rule-added)
         EHABI-->>Kernel: ApprovalResult / QuestionResult
     end
@@ -168,7 +168,7 @@ sequenceDiagram
 
 ---
 
-## `host-go` Layered Dependency DAG (enforced by `architecture.test.ts`)
+## `host-go` Layered Dependency DAG (enforced by `tests/go/architecture_test.go`)
 
 ```mermaid
 flowchart LR
@@ -212,42 +212,34 @@ flowchart LR
 | Snapshots & model | `snapshot.create`, `snapshot.restore`, `llm.call` (streaming + `toolCalls`) | ✓ | ✓ |
 | Workspace tools | `fs.read`, `fs.write`, `fs.edit`, `fs.patch`, `shell.exec` (incl. `background` + timeout), `lsp.query` | ✓ | ✓ |
 | Extensions (MCP) | `mcp.list`, `mcp.call` | ✓ | ✓ |
-| **Total** | — | **20/20** | **21/21 (100%)** |
+| **Total** | — | **20/20 RPC** | **20/20 RPC + `$/cancelRequest` (21)** |
 
 ---
 
 ## Developer Quick Start (Build & Verify)
 
 ```sh
-# 1. Build & test the Go native host (pure-Go SQLite + cross-host policyDigest golden tests)
-cd host-go
-go test -race -count=1 ./...
-go vet ./...
-CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host
+# 1. Build & test the Go native host (pure-Go SQLite + canonical policy digest)
+make host-test          # cd host-go && go test -race -count=1 ./... && go vet ./...
 
-# 2. Contracts, invariants, architecture guards & 24 eval oracles
-cd ..
-pnpm install
-pnpm typecheck && pnpm build && pnpm test
-node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
-pnpm eval
+# 2. Contract vectors, invariants, architecture/principle guards & 24 eval oracles
+make contract-test      # cd tests/go && go test -count=1 ./...
+make eval               # cd tests/go && go run ./cmd/ruyi-eval
 
 # 3. Blood kernel & Go host end-to-end integration (produces .probe-out/ruyi_kernel)
 bash scripts/install-blood.sh
 export PATH="$HOME/.blood/bin:$PATH"
-pnpm kernel:test
-pnpm kernel:integration
-pnpm kernel:build
+make kernel-test
+make kernel-integration
 
 # 4. Flutter desktop workbench (macOS)
-cd clients/desktop
-flutter pub get
-flutter analyze
-flutter test
+make desktop-test       # flutter analyze && flutter test
 
 # 5. Package Ruyi.app + DMG (embeds ruyi-host and ruyi_kernel)
-cd ../..
 bash scripts/package-macos-desktop.sh 0.3.0
+
+# One-shot verification / scorecard
+make verify && make goals
 ```
 
 ---
@@ -256,12 +248,12 @@ bash scripts/package-macos-desktop.sh 0.3.0
 
 | Path | Responsibility |
 | :--- | :--- |
-| [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 8,894 LOC, 21/21 EHABI, 39 HTTP routes) |
+| [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 9,123 LOC, 21/21 EHABI, 39 HTTP routes, host-owned policy revision) |
 | [`kernel/`](./kernel) | **Deterministic kernel** (Blood 0.0.25, 4,496 LOC, `AgentLoop`, policy, recovery matrix, compaction, anti-loop, log projection) |
 | [`clients/desktop/`](./clients/desktop) | **Sole client** — Flutter macOS workbench (stateless HTTP+SSE, daemon manager, timeline, approvals, diff/revert, PTY jobs, provider auth) |
-| [`protocol/`](./protocol) | Shared contracts and RFC 8785 golden vectors |
-| [`tests/`](./tests) | SSE fixtures, 24-task eval mapping, 7 core invariants & 8 architecture guards |
-| [`scripts/`](./scripts) | Desktop DMG packaging (`package-macos-desktop.sh`), eval (`run-eval.mjs`), benchmarks (`bench-perf.mjs`), Blood installer (`install-blood.sh`) |
+| [`protocol/`](./protocol) | Language-neutral JSON contracts: event catalog, permission/effect vectors, EHABI schemas, DeepSeek profile |
+| [`tests/`](./tests) | Go contract/invariant/architecture/principle suite (`tests/go`), SSE fixtures, 24-task eval mapping |
+| [`scripts/`](./scripts) | Desktop DMG packaging (`package-macos-desktop.sh`), benchmark wrapper (`bench-perf.sh`), Blood installer (`install-blood.sh`); eval/goals live in `tests/go/cmd` and `Makefile` |
 | [`docs/`](./docs) | User guide site (GitHub Pages), desktop roadmap, ADRs, gate reports, audit |
 
 ---
@@ -271,7 +263,7 @@ bash scripts/package-macos-desktop.sh 0.3.0
 - [Online user guide (GitHub Pages, 中文)](https://ruyi-do.github.io/ruyi/) · [中文 Markdown 使用指南](./docs/user-guide.md)
 - [Desktop roadmap (中文)](./docs/desktop-roadmap.md)
 - [ADR 0004: Flutter macOS-first desktop client](./docs/adr/0004-flutter-macos-desktop-client.md)
-- [ADR 0005: Desktop-only client consolidation](./docs/adr/0005-desktop-only-client-consolidation.md)
+- [ADR 0005: Desktop-only client consolidation](./docs/adr/0005-desktop-only-client-consolidation.md) · [ADR 0006: Retire TypeScript contract & test layer](./docs/adr/0006-retire-typescript-contract-layer.md) · [ADR 0007: Single-writer request and policy identities](./docs/adr/0007-single-writer-identities.md)
 - [Design specification v3 (中文)](./deepseek_native_effect_driven_harness.md) — backend/contract baseline; client delivery follows ADR 0005
 - [G1 feasibility probe report](./docs/gates/G1.md) · [Docs index](./docs/README.md)
 - Module READMEs: [host-go](./host-go/README.md) · [kernel](./kernel/README.md) · [clients](./clients/README.md) · [tests](./tests/README.md) · [docs](./docs/README.md)

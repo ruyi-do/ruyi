@@ -49,10 +49,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
+      - name: Setup Go 1.26
+        uses: actions/setup-go@v7
         with:
-          node-version: 24
+          go-version: '1.26'
+          cache-dependency-path: |
+            tests/go/go.sum
+            host-go/go.sum
 
       - name: Install Linux sandbox dependencies
         if: runner.os == 'Linux'

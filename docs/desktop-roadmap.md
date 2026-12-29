@@ -12,7 +12,7 @@
 
 ### 1.1 核心目标
 - 提供**真正可双击运行的原生桌面客户端**（先打磨 macOS `.app` / `.dmg`，非套壳 Web 页面），作为 `ruyi` 面向普通开发者与早期用户的唯一官方客户端。
-- **不折腾现有 TS 栈**：现阶段保留仓库已有 `protocol/`、`tests/invariants/`、`scripts/run-eval.mjs` 稳定运行，把全部研发重心投入到 `host-go` 必要支撑与 Flutter macOS 桌面产品闭环上。
+- **技术栈收口**：按 ADR 0005/0006，非桌面客户端与 TypeScript/Node/pnpm 契约测试层均已退役；保留语言无关 `protocol/*.json` 黄金向量与 Go 测试（`tests/go` + `Makefile`），把研发重心集中在 `host-go` 与 Flutter macOS 桌面端。
 
 ### 1.2 产品定位边界
 - **定位**：**Effect 驱动的 Agent 桌面工作台**（多工作区/多会话管理、流式对话与工具卡片、权限审批与提问、Shadow-Git Diff 审查与 Undo/Redo/Commit 回滚、后台 PTY 终端查看、Provider/Auth/Metrics 面板）。
@@ -95,4 +95,4 @@ clients/desktop/                     # 无状态 Flutter Desktop 客户端（Fea
 ### Phase 4：打包分发与 CI 集成
 - 将 `darwin-arm64` 版 `ruyi-host` + `ruyi_kernel` 打入 `ruyi.app/Contents/Resources/bin/`，产出标准 `.dmg`/`.zip`；
 - 接入 [`.github/workflows/macos-ci.yml`](../.github/workflows/macos-ci.yml) 运行 `flutter analyze`、`flutter test` 与 Release 构建验证；
-- **已执行（ADR 0005）**：非桌面客户端（`clients/tui/`、`clients/cli/`、`clients/web-ide/`）与 CLI/npm 分发已移除，架构守护 `A7` 防止回归；`protocol/` 契约与 `tests/invariants/`、`scripts/run-eval.mjs` 暂保留，后续可选择迁至 Dart/Go。
+- **已执行（ADR 0005 + ADR 0006）**：非桌面客户端与 CLI/npm 分发已移除（守护 `A7`）；TypeScript 契约/测试层已退役，契约 JSON 保留在 `protocol/`，Go 契约/守护/评估/记分卡/探针工具位于 `tests/go`，通过 `make` 目标执行；Dart DTO 契约测试为后续可选增强。

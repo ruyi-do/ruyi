@@ -26,13 +26,12 @@ ruyi-host (host-go/, 唯一宿主) ── EHABI stdio ── ruyi_kernel (kernel
 
 ### 方式二：从源码运行 / 打包（需要 macOS 15+ arm64）
 
-前置工具：Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Node.js `24+` 与 pnpm `12.16.1`；Blood `0.0.25`（若 `.probe-out/ruyi_kernel` 已构建则打包时可省略）。
+前置工具：Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.25`（若 `.probe-out/ruyi_kernel` 已构建则打包时可省略）。Node/pnpm/TypeScript 工具链已按 [ADR 0006](./adr/0006-retire-typescript-contract-layer.md) 退役。
 
 ```sh
 # 1. 构建 Blood 内核
 bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
-pnpm install --frozen-lockfile
-pnpm kernel:build                      # 产出 .probe-out/ruyi_kernel
+make kernel-build                      # 产出 .probe-out/ruyi_kernel
 
 # 2. 开发模式运行桌面端
 cd clients/desktop
@@ -95,4 +94,4 @@ CGO_ENABLED=0 go build -trimpath -o .probe-out/ruyi-host ./host-go/cmd/ruyi-host
 - **模型调用 401/未配置**：在 Provider Keys 中保存 Key，或确认 `auth.json` 与 `RUYI_AUTH_FILE` 路径正确，保存后会触发热重载。
 - **审批一直不弹**：确认会话为 `real` 模式且审批策略为 `ask`；`plan` 模式会直接拒绝写/Shell。
 - **Revert 未立即生效**：Revert 需先 Stage，再 Commit（新 prompt 提交也会自动 commit 已暂存的 revert）。
-- **CI / 本地验证命令**：`pnpm typecheck`、`pnpm test`、`node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`、`cd host-go && go test -race ./... && go vet ./...`、`pnpm kernel:test`、`cd clients/desktop && flutter analyze && flutter test`。
+- **CI / 本地验证命令**：`make test`、`make eval`、`make goals`、`make kernel-test`、`make kernel-integration`、`make desktop-test`；原始入口为 `cd tests/go && go test -count=1 ./...`、`cd host-go && go test -race ./... && go vet ./...`。

@@ -323,8 +323,8 @@ fn ev_control_applied(input_id: str, control: str, outcome: str) -> str {
     "{\"type\":\"control/applied\",\"data\":{\"inputId\":\"${json_escape(input_id)}\",\"control\":\"${json_escape(control)}\",\"outcome\":\"${json_escape(outcome)}\"}}"
 }
 
-fn ev_request_header_with_reason(header_json: str, reason: str) -> str {
-    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"${json_escape(reason)}\",\"startsSeries\":true}}"
+fn ev_request_header_with_reason(header_json: str, header_id: str, reason: str) -> str {
+    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"headerId\":\"${json_escape(header_id)}\",\"reason\":\"${json_escape(reason)}\",\"startsSeries\":true}}"
 }
 
 fn ev_request_dispatch(turn: u64, step: u64, header_seq: u64, request_hash: str, series_id: str) -> str {
@@ -524,7 +524,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
     let prior_events = log_read(read_id, mut pending)?
     let projection = project_log(prior_events)
     let prior_header_count = projection.header_count
-    let prior_last_header_json = projection.last_header_json.clone()
+    let prior_last_header_id = projection.last_header_id.clone()
     let prior_last_header_seq = projection.last_header_seq
     let prior_last_series_id = projection.last_series_id.clone()
     let prior_last_dispatch_seq = projection.last_dispatch_seq
@@ -580,9 +580,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
     let mcp_suffix_json = mcp_tools_suffix_json(mcp_tools)
     let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}${lsp_tool_json}${mcp_suffix_json}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"1-verified\"}"
-    let header_canon = canonical_json_text(header_json) ?? ""
+    let header_id = sha256_hex_text("hdr.v2|${header_json}")
     let series_broken = prior_last_revert_seq > prior_last_dispatch_seq || prior_last_replace_seq > prior_last_dispatch_seq
-    let reuse_prior = prior_header_count > 0 && header_canon == prior_last_header_json && !series_broken
+    let reuse_prior = prior_header_count > 0 && header_id == prior_last_header_id && !series_broken
     let header_reason = if prior_header_count == 0 {
         "initial".clone()
     } else if series_broken {
@@ -734,7 +734,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
             }
             if !header_logged {
                 let reason = if force_new_series { "series".clone() } else { header_reason.clone() }
-                header_seq = log_one(ev_request_header_with_reason(header_json, reason), next_id, mut pending)?
+                header_seq = log_one(ev_request_header_with_reason(header_json, header_id.clone(), reason), next_id, mut pending)?
                 series_id = "s${series_num}"
                 series_num = series_num + 1
                 force_new_series = false
@@ -751,8 +751,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                 let _ = step_snapshot(session_id, workspace_root, policy_preset, policy_digest, turn, cur_step, "pre", now_ms, mut pending, mut next_id, mut eff_counter)?
             }
             let request_source = "{\"header\":${header_json},\"messages\":[${history_json}],\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\"}"
-            let request_canonical = canonical_json_text(request_source)?
-            let request_hash = sha256_hex_text(request_canonical)
+            let request_hash = sha256_hex_text("req.v2|${request_source}")
             let _ = log_ok(ev_request_dispatch(turn, cur_step, header_seq, request_hash, series_id.clone()), next_id, mut pending)?
             next_id = next_id + 1
 

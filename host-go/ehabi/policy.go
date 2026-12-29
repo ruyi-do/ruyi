@@ -2,16 +2,15 @@ package ehabi
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"sort"
+	"strconv"
 
 	"ruyi.local/host/eventstore"
 )
 
-// PolicyRule field order MUST stay alphabetically sorted (action, resource, ruleId)
-// to match RFC 8785 canonical JSON in protocol/src/policy.ts.
+// PolicyRule field order is stable for host JSON responses; policyDigest is a
+// host-owned revision token derived from the append-only policy event sequence.
 type PolicyRule struct {
 	Action   string `json:"action"`
 	Resource string `json:"resource"`
@@ -22,6 +21,7 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 	approval = "ask"
 	preset = "build"
 	rulesMap := map[string]PolicyRule{}
+	lastPolicySeq := -1
 	roots := append([]string(nil), workspaceRoots...)
 	sort.Strings(roots)
 
@@ -29,6 +29,9 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 		events, err := store.ReadAfter(sessionID, -1)
 		if err == nil {
 			for _, ev := range events {
+				if ev.Type == "policy/set" || ev.Type == "permission/rule-added" || ev.Type == "permission/rule-removed" {
+					lastPolicySeq = ev.Seq
+				}
 				var data map[string]any
 				if err := json.Unmarshal(ev.Data, &data); err != nil {
 					continue
@@ -87,17 +90,10 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 	for _, k := range keys {
 		rules = append(rules, rulesMap[k])
 	}
-	// Deterministic SHA-256 digest matching RFC 8785 canonical JSON (no HTML escaping).
-	snap := map[string]any{
-		"approval":       approval,
-		"preset":         preset,
-		"rules":          []any{},
-		"savedRules":     rules,
-		"workspaceRoots": roots,
-	}
-	raw, _ := marshalNoEscapeHTML(snap)
-	sum := sha256.Sum256(raw)
-	digest = hex.EncodeToString(sum[:])
+	// Host-owned monotonic revision: any policy-affecting append advances it, so
+	// capability tokens bound to this digest go stale on the next policy change.
+	// The kernel treats the value as opaque.
+	digest = "pol.v2:" + sessionID + ":" + strconv.Itoa(lastPolicySeq)
 	return
 }
 

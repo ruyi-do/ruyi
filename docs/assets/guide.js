@@ -86,7 +86,7 @@
   }
 
   // Lightweight syntax highlighting; rebuilds only text nodes so copy text stays identical.
-  const SH_RE = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'[^']*')|(--[a-zA-Z][\w-]*)|(\b(?:export|cd|cp|ls|tar|shasum|mkdir|curl|sudo|apt-get|dnf|corepack|pnpm|go|npm|python3)\b)|(\b\d+\b)/g;
+  const SH_RE = /(#[^\n]*)|("(?:\\.|[^"\\])*"|'[^']*')|(--[a-zA-Z][\w-]*)|(\b(?:export|cd|cp|ls|tar|shasum|mkdir|curl|sudo|apt-get|dnf|go|python3)\b)|(\b\d+\b)/g;
   const TS_RE = /(\/\/[^\n]*)|("(?:\\.|[^"\\])*"|'[^']*')|(\b(?:import|from|const|let|await|async|new|function|return)\b)|(\b\d+\b)/g;
 
   function highlightCode(codeEl, mode) {

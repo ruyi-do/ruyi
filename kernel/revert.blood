@@ -1,7 +1,7 @@
 namespace ruyi_kernel
 
 // Revert projection semantics (§5.7).
-// Mirrors protocol/src/revert.ts: the event log is append-only; only
+// Mirrors tests/go/spec revert semantics: the event log is append-only; only
 // `revert/committed` hides conversation events with target_seq < seq < committed_seq.
 
 @derive(Copy, Eq, Show)
@@ -17,7 +17,7 @@ pub struct RevertEvent {
     pub target_seq: u64,
 }
 
-/// Pure interval membership check matching protocol/src/revert.ts.
+/// Pure interval membership check matching the shared revert contract.
 pub fn is_hidden_by_revert(seq: u64, ranges: Vec<RevertRange>) -> bool {
     for r in ranges {
         if seq > r.target_seq && seq < r.committed_seq {

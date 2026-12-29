@@ -23,8 +23,7 @@ To establish a complete desktop product form—**not a browser web page**—we e
 4. **Distribute outside macOS App Sandbox**:
    - Direct `.app`/`.dmg` builds set `com.apple.security.app-sandbox = false` (using Hardened Runtime + signing/notarization instead) so `ruyi.app` can spawn `ruyi-host` / `ruyi_kernel`, access `~/.local/share/ruyi/`, and execute Seatbelt-confined workspace tools across user-selected folders.
 5. **Defer TypeScript Removal (No Premature Rewrite)**:
-   - Existing TypeScript protocol contracts, invariant guards, and eval scripts (`protocol/`, `tests/invariants/`, `scripts/run-eval.mjs`) remain in place while the desktop runtime stabilizes.
-   - The former npm launcher and other non-desktop clients are retired by [ADR 0005](./0005-desktop-only-client-consolidation.md); migrating `protocol/` contracts to Dart and `invariants`/`eval` to Go remains a later optional cleanup.
+   - The former npm launcher and other non-desktop clients are retired by [ADR 0005](./0005-desktop-only-client-consolidation.md); the TypeScript contract/test layer itself was subsequently retired by [ADR 0006](./0006-retire-typescript-contract-layer.md) (Go contract tests + language-neutral JSON vectors; Dart contract tests remain a follow-up).
 
 ## Consequences
 

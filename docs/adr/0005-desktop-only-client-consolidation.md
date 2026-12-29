@@ -17,10 +17,10 @@ Each additional client multiplies tests, CI jobs, release artifacts, docs, and c
 ## Decision
 
 1. **Retire non-desktop first-party clients**: remove `clients/tui/`, `clients/cli/`, and `clients/web-ide/`. `clients/desktop/` is the sole first-party client. Architecture guard `A7` in `tests/invariants/architecture.test.ts` fails if these directories reappear.
-2. **Keep the runtime/contract stack unchanged**: `host-go/` remains the sole production host, `kernel/` remains the Blood deterministic kernel, and `protocol/` continues to hold RFC 8785 canonical JSON, event catalog, EHABI method schemas, and golden vectors consumed by TS/Go/Blood tests.
+2. **Keep the runtime/contract stack unchanged**: `host-go/` remains the sole production host, `kernel/` remains the Blood deterministic kernel, and `protocol/` continues to hold the event catalog, EHABI method schemas, permission/effect vectors, and DeepSeek profile consumed by Go/Blood tests. Canonical JSON was later removed by ADR 0007.
 3. **Drop CLI and npm distribution**: delete the CLI release tarball script and npm publish pipeline; remove `bin`/`exports`/`publishConfig` from the root package (mark it private tooling for contracts/tests). Release packaging is macOS desktop only via `scripts/package-macos-desktop.sh` (`.app` + `.dmg` with embedded `ruyi-host` / `ruyi_kernel`).
 4. **Headless automation uses HTTP + SSE**: scripts and automation call `host-go`'s HTTP API directly (`GET /openapi.json`); no bundled CLI binary is shipped.
-5. **Docs and CI follow the desktop-only product**: README, user guide, roadmap, audit, tests docs, and GitHub workflows describe and test only the desktop client. Migrating `protocol/` contracts to Dart and `tests/invariants/` / `scripts/run-eval.mjs` to Go remains an optional later cleanup, not part of this decision.
+5. **Docs and CI follow the desktop-only product**: README, user guide, roadmap, audit, tests docs, and GitHub workflows describe and test only the desktop client. Migrating `protocol/` contracts to Dart and `tests/invariants/` / `scripts/run-eval.mjs` to Go was later executed by [ADR 0006](./0006-retire-typescript-contract-layer.md).
 
 ## Consequences
 

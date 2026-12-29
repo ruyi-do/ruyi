@@ -1,16 +1,16 @@
 # EVOLUTION.md
 
 ## Baseline
-- Tech stack: Go 1.26 `host-go/` (sole host, pure-Go SQLite `modernc.org/sqlite`), Blood 0.0.25 `kernel/`, TypeScript/Node 24 `protocol/` contracts, Flutter 3.50 / Dart 3.14 `clients/desktop/` (sole first-party client), static guide `docs/`; retired `host/` and non-desktop clients (`clients/tui`, `clients/cli`, `clients/web-ide`) must stay absent.
+- Tech stack: Go 1.26 `host-go/` (sole host, 14 pkgs, pure-Go SQLite `modernc.org/sqlite`, host-owned policy revision), Blood 0.0.25 `kernel/` (41 tests), Flutter 3.50 / Dart 3.14 `clients/desktop/` (sole first-party client), Go `tests/go` contract/guard/eval/goals/probe tools, language-neutral `protocol/*.json`; retired `host/`, non-desktop clients (`clients/tui`, `clients/cli`, `clients/web-ide`), TypeScript/Node/pnpm toolchain and cross-language canonical JSON contract must stay absent.
 - Protected uncommitted files at cold start: none (the earlier guide CSS/JS/HTML work is committed; do not revert unrelated desktop-track changes).
-- Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood`, pnpm 12.16.1 / Node 26.
+- Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood`; desktop checks use Flutter `~/fvm/default/bin/flutter` (3.50.3). No Node/pnpm required.
 - Check chain (fast -> slow):
-  1. `pnpm typecheck`
+  1. `cd tests/go && go test -count=1 ./...` (contract/invariant/architecture/principle)
   2. targeted `cd host-go && go test ./<pkg>` or `cd clients/desktop && flutter analyze && flutter test`
-  3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
-  4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
-  5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 15 invariants/architecture + 74 host-go (`-race`, 14 pkgs) + 43 Blood tests passing; `go vet` clean; desktop Flutter checks run on macOS CI.
+  3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
+  4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
+  5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
+- Health: 0 build errors; Go `tests/go` 4 contract + 7 invariant + 8 architecture subtests + 5 principle tests + 74 host-go (`-race`, 14 pkgs) + 41 Blood tests passing; `make eval` 24/24; `probe/run-p0.sh` 8/8; `go vet` clean; desktop Flutter checks run on macOS CI.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -19,14 +19,16 @@
 - Path confinement denies traversal/symlink escapes/sensitive dirs (.git/.ssh/.aws/.gnupg/.kube) for reads, writes, patches, and snapshot restores; edits must preserve file modes.
 - Approval/question brokers are fail-closed: savedRule must equal suggested pattern and pass width guards; audit pair atomic; resolve each pending entry at most once.
 - Background jobs: 4/session hard cap, 16 MiB retained output cap, block-free stdin writes, kill escalation TERM->KILL, and lifecycle events must survive host restart reconciliation.
-- `policyDigest` must match protocol RFC 8785 canonical JSON (alphabetical keys, no HTML escaping); policy fold parity with `protocol/src/policy.ts`.
+- Single-writer identities (ADR 0007): `policyDigest` is the host-owned policy revision `pol.v2:<sessionId>:<lastPolicyEventSeq>` (kernel treats it opaque, never recomputes); `requestHash` is kernel-owned `sha256("req.v2|" + deterministic request bytes)`; `headerId = sha256("hdr.v2|" + header_json)` replaces header JSON normalization. No cross-language canonical JSON contract and no third-party canonical JSON dependency.
 - Model-visible history is rebuilt from the persisted log on every turn (`kernel/projection.blood` + host `log.read`); the host must persist `surfaceOp`/`sourceEventSeqs`; `kind=control` inputs log `control/applied` and are promoted without starting a model turn; `request/header` is inherited within a series and re-logged only on change/compaction/revert.
-- Desktop-only topology: `clients/desktop/` is the sole first-party client; headless automation uses `host-go` HTTP+SSE (`/openapi.json`); removed clients (`clients/tui`, `clients/cli`, `clients/web-ide`) and CLI/npm distribution must not return (guard `A7`).
+- Desktop-only topology: `clients/desktop/` is the sole first-party client; headless automation uses `host-go` HTTP+SSE (`/openapi.json`); removed clients (`clients/tui`, `clients/cli`, `clients/web-ide`) and CLI/npm distribution must not return (guard `A7`). TypeScript/Node/pnpm toolchain is retired (guard A1 + principle guard); `protocol/` is JSON-only.
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
 
 ## Done
+- `[EV-140]` single-writer identities (ADR 0007) | removed `host-go/canonical` + canonical vectors; host `policyDigest` = `pol.v2:<session>:<seq>` revision; kernel `requestHash` = `req.v2|` deterministic bytes; `headerId` reuse; Go 4 contract + host-go 74 + Blood 41 PASS | ADR 0007
+- `[EV-139]` TypeScript contract/test layer retired (ADR 0006) | removed TS/Node/pnpm files, probe/node, .mjs scripts; added Go `tests/go` (spec/invariants/architecture/principles/eval/goals/probe-tool), `Makefile`, `VERSION`; CI/release Node-free; eval 24/24; P0 8/8 | ADR 0006
 - `[EV-138]` desktop-only consolidation | removed `clients/tui`, `clients/cli`, `clients/web-ide`, `scripts/package-release.sh`; desktop release/CI/docs/guards updated; 21 protocol + 15 invariants/architecture + host-go 74 + Blood 43 PASS | ADR 0005
 - `[EV-137]` `host-go/{eventstore/store.go,ehabi/server.go}`, `kernel/{projection,ehabi,runtime}.blood`, `protocol/{events.ts,methods.json}` | multi-turn log projection + `log.read` + control handling + header series reuse; host-go 74 + Blood 43 + invariants 14 PASS | d0e5171 / 856c447
 - `[EV-136]` `clients/web-ide/index.html` | headless browser contract test PASS (stage snapshotId / commit / cancel) | round-5-of-5
@@ -47,8 +49,8 @@
 - _(Historical archive: earlier `EV-000`–`EV-112` rounds completed; see `git log` for full commit trail.)_
 
 ## Blocked & Proposals
-- `RFC-101`: Full Web-IDE browser E2E automation harness (needs headless browser in CI; out of current Go/Node stdlib scope).
+- `RFC-101`: Full Web-IDE browser E2E automation harness (Web-IDE client retired per ADR 0005; out of scope).
 - `RFC-102`: 100k-file shadow-git snapshot perf benchmark (§7.2 remaining).
 - Known gap: §5.3 parallel tool-call batching remains sequential in `kernel/runtime.blood` (I9 safety holds; read-only concurrency and conflict-graph scheduling not implemented).
 - Known gap: MCP concrete transports, subagents/skills/attachments, and declarative extension registry are still `[~]` in `docs/audit/remaining-deliverables.md`.
-- Optional follow-up: migrate `protocol/` contracts to Dart and `tests/invariants` + `scripts/run-eval.mjs` to Go; not required by ADR 0005.
+- Optional follow-up: migrate `tests/go` contract coverage into Dart DTO tests and validate `/openapi.json` in `clients/desktop/test/`; not required by ADR 0005/0007.

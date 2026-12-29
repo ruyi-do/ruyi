@@ -62,7 +62,7 @@ pub fn fold_surface(ops: Vec<SurfaceOp>) -> Vec<u64> fails { FoldError } {
     nodes
 }
 
-/// requestHash (§1.8): sha256 over canonicalJson({header, messages, adapterVersion, projectionVersion}).
+/// Kernel-internal deterministic JSON digest helper (kept for unit tests).
 pub fn request_hash_hex(value: std.json.Value) -> Option<str> {
     canonical_digest_hex(value)
 }
@@ -90,7 +90,7 @@ pub struct LogProjection {
     pub nodes: Vec<ModelNode>
     pub header_count: u64
     pub last_header_seq: u64
-    pub last_header_json: str
+    pub last_header_id: str
     pub last_series_id: str
     pub last_dispatch_seq: u64
     pub last_revert_seq: u64
@@ -233,7 +233,7 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
     let ranges = Vec.new<HiddenRange>()
     let header_count: u64 = 0
     let last_header_seq: u64 = 0
-    let last_header_json: str = ""
+    let last_header_id: str = ""
     let last_series_id: str = ""
     let last_dispatch_seq: u64 = 0
     let last_revert_seq: u64 = 0
@@ -253,10 +253,7 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         } else if event_type == "request/header" {
             header_count = header_count + 1
             last_header_seq = ev.seq
-            last_header_json = match json_field(ev.data.clone(), "header") {
-                .Some(header) => canonical_json_bytes(header) ?? ""
-                .None => "".clone()
-            }
+            last_header_id = json_field_str(ev.data.clone(), "headerId") ?? ""
         } else if event_type == "request/dispatch" {
             last_dispatch_seq = ev.seq
             last_series_id = json_field_str(ev.data.clone(), "seriesId") ?? ""
@@ -367,7 +364,7 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         nodes: nodes,
         header_count: header_count,
         last_header_seq: last_header_seq,
-        last_header_json: last_header_json,
+        last_header_id: last_header_id,
         last_series_id: last_series_id,
         last_dispatch_seq: last_dispatch_seq,
         last_revert_seq: last_revert_seq,

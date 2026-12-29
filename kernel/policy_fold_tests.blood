@@ -1,6 +1,6 @@
 namespace ruyi_kernel
 
-test "base_folded_policy matches protocol/src/policy.ts defaults" {
+test "base_folded_policy matches host-go/ehabi/policy.go defaults" {
     let snap = base_folded_policy()
     assert snap.approval == "ask"
     assert snap.preset == "build"
