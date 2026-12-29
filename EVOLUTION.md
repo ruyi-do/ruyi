@@ -25,11 +25,11 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-144]` `[L2]` `host-go/framing/framing.go` | `NdjsonDecoder.Push` slices `d.buf` without reclaiming backing array when drained/compacted | Reclaim empty buffer + add boundary tests (`Finish`, empty lines, max frame, backing array) | 中
 - `[EV-145]` `[L3]` `host-go/eventstore/store.go` | 43.8% test coverage | Add targeted deterministic tests for uncovered branches | 高
 - `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-144]` `host-go/framing/{framing.go,framing_test.go}` | `go test -race -cover ./framing` + `go vet` PASS | round-4
 - `[EV-143]` `host-go/lsp/{client.go,client_test.go}` | `go test -race -cover ./lsp` + `go vet` PASS | round-3
 - `[EV-142]` `host-go/blob/{blob.go,blob_test.go}` | `go test -race -cover ./blob` + `go vet` PASS | round-2
 - `[EV-141]` `docs/audit/remaining-deliverables.md`, `docs/desktop-roadmap.md` | `tests/go` PASS | round-1

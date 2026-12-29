@@ -33,3 +33,30 @@ func TestNdjsonRoundTripAndLimits(t *testing.T) {
 		t.Fatalf("expected ErrFrameTooLarge, got %v", err)
 	}
 }
+
+func TestNdjsonEncodeLimitFinishAndReclaim(t *testing.T) {
+	if _, err := EncodeFrame(map[string]any{"msg": "too-long-payload"}, 8); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("expected ErrFrameTooLarge from EncodeFrame, got %v", err)
+	}
+	dec := NewNdjsonDecoder(0)
+	msgs, err := dec.Push([]byte("\n   \n{\"ok\":true}\n"))
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 message skipping blanks, got %d err=%v", len(msgs), err)
+	}
+	if cap(dec.buf) != 0 {
+		t.Fatalf("expected drained buffer to release backing array, cap=%d", cap(dec.buf))
+	}
+	if err := dec.Finish(); err != nil {
+		t.Fatalf("expected clean Finish, got %v", err)
+	}
+	if _, err := dec.Push([]byte("{\"partial\":")); err != nil {
+		t.Fatalf("unexpected Push error on partial frame: %v", err)
+	}
+	if err := dec.Finish(); !errors.Is(err, ErrFrameDecode) {
+		t.Fatalf("expected ErrFrameDecode on trailing bytes, got %v", err)
+	}
+	dec2 := NewNdjsonDecoder(32)
+	if _, err := dec2.Push(append(make([]byte, 40), '\n')); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("expected ErrFrameTooLarge on oversized line, got %v", err)
+	}
+}

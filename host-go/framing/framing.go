@@ -69,6 +69,13 @@ func (d *NdjsonDecoder) Push(chunk []byte) ([]json.RawMessage, error) {
 		copy(cp, line)
 		out = append(out, json.RawMessage(cp))
 	}
+	if len(d.buf) == 0 {
+		d.buf = nil
+	} else if cap(d.buf) > 4096 && len(d.buf)*4 < cap(d.buf) {
+		rem := make([]byte, len(d.buf))
+		copy(rem, d.buf)
+		d.buf = rem
+	}
 	return out, nil
 }
 
