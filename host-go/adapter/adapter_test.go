@@ -119,3 +119,30 @@ func TestOpenAICompatibleAdapterEmitsToolCallsOnCleanEOFWithoutDONE(t *testing.T
 		t.Fatalf("expected tool calls flushed on clean EOF, sawDone=%v calls=%+v", sawDone, gotCalls)
 	}
 }
+
+func TestOpenAICompatibleAdapterErrorAndEdgeCases(t *testing.T) {
+	noKey := &Client{ProviderName: "DeepSeek", BaseURL: "http://127.0.0.1:1"}
+	if err := noKey.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {}); err == nil || !strings.HasPrefix(err.Error(), "AUTH:") {
+		t.Fatalf("expected AUTH error when key missing, got %v", err)
+	}
+	ds := &Client{ProviderName: "DeepSeek", ThinkingFormat: provider.ThinkingDeepSeekObject}
+	body := ds.BuildBody("deepseek-flash", nil, "off")
+	if body.Thinking == nil || body.Thinking.Type != "disabled" {
+		t.Fatalf("expected thinking disabled for off mode, got %+v", body.Thinking)
+	}
+	asm := NewToolCallAssembler()
+	asm.Push([]ToolCallDelta{{Index: 0, ID: "c0", Name: "noop"}})
+	res := asm.Result()
+	if len(res) != 1 || res[0].ArgumentsRaw != "{}" {
+		t.Fatalf("expected empty arguments defaulted to {}, got %+v", res)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte("rate limited"))
+	}))
+	defer srv.Close()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x"}
+	if err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {}); err == nil || !strings.Contains(err.Error(), "HTTP_429") || !strings.Contains(err.Error(), "rate limited") {
+		t.Fatalf("expected HTTP_429 rate limited error, got %v", err)
+	}
+}
