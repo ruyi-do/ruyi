@@ -5,6 +5,8 @@
   const themeIconMoon = themeBtn?.querySelector('.icon-moon');
 
   const themeMeta = document.getElementById('theme-color-meta');
+  const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const prefersReducedMotion = () => reduceMotionQuery.matches;
 
   function syncThemeButton() {
     const isDark = root.dataset.theme === 'dark';
@@ -17,8 +19,9 @@
 
   syncThemeButton();
 
-  themeBtn?.addEventListener('click', () => {
-    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  let themeFadeTimer = 0;
+
+  function applyTheme(next) {
     root.dataset.theme = next;
     try {
       localStorage.setItem('ruyi-guide-theme', next);
@@ -26,6 +29,33 @@
       // Storage may be unavailable in private browsing contexts.
     }
     syncThemeButton();
+  }
+
+  themeBtn?.addEventListener('click', () => {
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    if (prefersReducedMotion()) {
+      applyTheme(next);
+      return;
+    }
+    if (typeof document.startViewTransition === 'function') {
+      const rect = themeBtn.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const radius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+      root.style.setProperty('--theme-origin-x', `${x.toFixed(1)}px`);
+      root.style.setProperty('--theme-origin-y', `${y.toFixed(1)}px`);
+      root.style.setProperty('--theme-origin-r', `${Math.ceil(radius)}px`);
+      const transition = document.startViewTransition(() => applyTheme(next));
+      transition?.ready?.catch(() => {});
+    } else {
+      root.classList.add('theme-fade');
+      window.clearTimeout(themeFadeTimer);
+      themeFadeTimer = window.setTimeout(() => root.classList.remove('theme-fade'), 420);
+      applyTheme(next);
+    }
   });
 
   async function copyText(text) {
@@ -148,14 +178,125 @@
     .map((link) => document.getElementById(decodeURIComponent(link.getAttribute('href').slice(1))))
     .filter(Boolean);
 
+  const sidebarNavEl = document.querySelector('.sidebar nav');
+  let liquidLayer = null;
+  let liquidBlob = null;
+  let liquidGhost = null;
+  let liquidBar = null;
+  let liquidRect = null;
+  let ghostTimer = 0;
+  let gooTimer = 0;
+  let activeLinkId = null;
+
+  function ensureLiquid() {
+    if (!sidebarNavEl || liquidBlob) return;
+    liquidLayer = document.createElement('span');
+    liquidLayer.className = 'sidebar-liquid';
+    liquidLayer.setAttribute('aria-hidden', 'true');
+    liquidGhost = document.createElement('span');
+    liquidGhost.className = 'liquid-ghost';
+    liquidBlob = document.createElement('span');
+    liquidBlob.className = 'liquid-blob';
+    liquidLayer.append(liquidGhost, liquidBlob);
+    liquidBar = document.createElement('span');
+    liquidBar.className = 'sidebar-liquid-bar';
+    liquidBar.setAttribute('aria-hidden', 'true');
+    sidebarNavEl.prepend(liquidLayer);
+    sidebarNavEl.prepend(liquidBar);
+  }
+
+  function rectInNav(link) {
+    const navRect = sidebarNavEl.getBoundingClientRect();
+    const r = link.getBoundingClientRect();
+    return {
+      x: r.left - navRect.left + sidebarNavEl.scrollLeft,
+      y: r.top - navRect.top + sidebarNavEl.scrollTop,
+      w: r.width,
+      h: r.height,
+    };
+  }
+
+  function moveLiquid(link, animate = true) {
+    if (!sidebarNavEl || !link) return;
+    ensureLiquid();
+    const next = rectInNav(link);
+    if (!next.w || !next.h) return;
+    const prev = liquidRect;
+    const moving = prev && (Math.abs(prev.y - next.y) > 1 || Math.abs(prev.h - next.h) > 1);
+    if (animate && moving && !prefersReducedMotion()) {
+      if (liquidLayer) {
+        liquidLayer.classList.add('moving');
+        window.clearTimeout(gooTimer);
+        gooTimer = window.setTimeout(() => liquidLayer.classList.remove('moving'), 700);
+      }
+      if (liquidGhost) {
+        liquidGhost.style.width = `${prev.w}px`;
+        liquidGhost.style.height = `${prev.h}px`;
+        liquidGhost.style.transform = `translate3d(${prev.x}px, ${prev.y}px, 0)`;
+        liquidGhost.classList.remove('fade');
+        void liquidGhost.offsetWidth;
+        liquidGhost.classList.add('fade');
+        window.clearTimeout(ghostTimer);
+        ghostTimer = window.setTimeout(() => liquidGhost.classList.remove('fade'), 560);
+      }
+    } else if (!animate && liquidLayer) {
+      liquidLayer.classList.remove('moving');
+      liquidGhost?.classList.remove('fade');
+    }
+    if (!animate) {
+      liquidBlob.classList.add('no-anim');
+      liquidBar.classList.add('no-anim');
+    }
+    liquidBlob.style.width = `${next.w}px`;
+    liquidBlob.style.height = `${next.h}px`;
+    liquidBlob.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+    liquidBar.style.height = `${Math.max(12, next.h - 16)}px`;
+    liquidBar.style.transform = `translate3d(${next.x}px, ${next.y + 8}px, 0)`;
+    liquidBar.style.opacity = '1';
+    if (!animate) {
+      window.requestAnimationFrame(() => {
+        liquidBlob.classList.remove('no-anim');
+        liquidBar.classList.remove('no-anim');
+      });
+    }
+    liquidRect = next;
+  }
+
+  function refreshLiquid() {
+    if (!sidebarNavEl) return;
+    const activeLink = sidebarLinks.find((link) => link.classList.contains('active'));
+    if (!activeLink) return;
+    liquidRect = null;
+    moveLiquid(activeLink, false);
+  }
+
   function setActiveLink(id) {
+    let activeLink = null;
     sidebarLinks.forEach((link) => {
       const active = link.getAttribute('href') === `#${id}`;
       link.classList.toggle('active', active);
-      if (active) link.setAttribute('aria-current', 'true');
-      else link.removeAttribute('aria-current');
+      if (active) {
+        link.setAttribute('aria-current', 'true');
+        activeLink = link;
+      } else {
+        link.removeAttribute('aria-current');
+      }
     });
+    if (activeLink && id !== activeLinkId) {
+      const hadPrevious = activeLinkId !== null;
+      activeLinkId = id;
+      moveLiquid(activeLink, hadPrevious);
+    }
   }
+
+  let resizeTick = 0;
+  window.addEventListener('resize', () => {
+    if (resizeTick) return;
+    resizeTick = window.requestAnimationFrame(() => {
+      resizeTick = 0;
+      refreshLiquid();
+    });
+  }, { passive: true });
 
 
 
@@ -212,6 +353,7 @@
       if (searchEmpty) searchEmpty.style.display = 'none';
       if (searchNav) searchNav.hidden = false;
       if (searchSidebarEmpty) searchSidebarEmpty.style.display = 'none';
+      refreshLiquid();
       return;
     }
 
@@ -309,8 +451,7 @@
   updateOnScroll();
 
   backTopBtn?.addEventListener('click', () => {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   });
 
   function openDetailsForHash() {
@@ -330,8 +471,7 @@
   window.addEventListener('hashchange', openDetailsForHash);
   openDetailsForHash();
 
-  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if ('IntersectionObserver' in window && !prefersReducedMotion) {
+  if ('IntersectionObserver' in window && !prefersReducedMotion()) {
     const revealSections = Array.from(document.querySelectorAll('.doc-section'));
     revealSections.forEach((section) => section.classList.add('reveal'));
     const observer = new IntersectionObserver((entries) => {
