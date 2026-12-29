@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/theme/ruyi_theme.dart';
 import '../features/host_connection/presentation/bloc/host_bloc.dart';
 import '../features/host_connection/presentation/bloc/host_event.dart';
 import '../features/host_connection/presentation/bloc/host_state.dart';
@@ -46,13 +47,7 @@ class RuyiDesktopApp extends StatelessWidget {
         child: MaterialApp(
           title: 'ruyi',
           debugShowCheckedModeBanner: false,
-          theme: ThemeData.dark(useMaterial3: true).copyWith(
-            scaffoldBackgroundColor: const Color(0xFF0F1115),
-            colorScheme: const ColorScheme.dark(
-              primary: Color(0xFF5B9DFF),
-              surface: Color(0xFF171B22),
-            ),
-          ),
+          theme: buildRuyiLightTheme(),
           home: const WorkbenchPage(),
         ),
       ),

@@ -1,14 +1,33 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/macos_bridge.dart';
+import '../../../../core/theme/ruyi_theme.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
+import '../../../host_connection/presentation/bloc/host_event.dart';
+import '../../domain/entities/workbench_entities.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 
-class SessionsSidebar extends StatelessWidget {
+class SessionsSidebar extends StatefulWidget {
   const SessionsSidebar({super.key});
+
+  @override
+  State<SessionsSidebar> createState() => _SessionsSidebarState();
+}
+
+class _SessionsSidebarState extends State<SessionsSidebar> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+  bool _searching = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _confirmDelete(BuildContext context, String sessionId) async {
     final wbBloc = context.read<WorkbenchBloc>();
@@ -37,180 +56,497 @@ class SessionsSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
-      buildWhen: (p, n) =>
-          p.connected != n.connected ||
-          p.sessions != n.sessions ||
-          p.activeSessionId != n.activeSessionId ||
-          p.turnRunning != n.turnRunning ||
-          p.showArchived != n.showArchived,
+      buildWhen: (pState, nState) =>
+          pState.connected != nState.connected ||
+          pState.sessions != nState.sessions ||
+          pState.activeSessionId != nState.activeSessionId ||
+          pState.turnRunning != nState.turnRunning ||
+          pState.showArchived != nState.showArchived,
       builder: (context, state) {
         final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
-        final visibleSessions = state.showArchived
-            ? state.sessions
-            : state.sessions.where((s) => s.archivedAt == null).toList(growable: false);
+        final query = _query.trim().toLowerCase();
+        final visibleSessions = state.sessions.where((s) {
+          if (!state.showArchived && s.archivedAt != null) return false;
+          if (query.isEmpty) return true;
+          final ws = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : '';
+          return s.sessionId.toLowerCase().contains(query) ||
+              ws.toLowerCase().contains(query);
+        }).toList(growable: false);
+
+        // Group sessions by workspace root while preserving order and always showing current workspace.
+        final grouped = <String, List<SessionEntity>>{};
+        if (workspaceRoot.isNotEmpty && query.isEmpty) {
+          grouped[workspaceRoot] = <SessionEntity>[];
+        }
+        for (final s in visibleSessions) {
+          final root = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : workspaceRoot;
+          grouped.putIfAbsent(root, () => <SessionEntity>[]).add(s);
+        }
 
         return SizedBox(
-          width: 250,
+          width: 240,
           child: Material(
-            color: const Color(0xFF12161D),
-            child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: state.connected
-                            ? () => context.read<WorkbenchBloc>().add(
+            color: RuyiColors.bgSidebar,
+            child: Container(
+              decoration: const BoxDecoration(
+                border: Border(right: BorderSide(color: RuyiColors.borderHairline)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                    child: Column(
+                      children: [
+                        _SidebarActionRow(
+                          icon: Icons.add,
+                          label: 'New Session',
+                          enabled: state.connected,
+                          onTap: () => context.read<WorkbenchBloc>().add(
+                                WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
+                              ),
+                          trailing: PopupMenuButton<String>(
+                            tooltip: 'Session mode',
+                            icon: const Icon(
+                              Icons.more_horiz,
+                              size: 15,
+                              color: RuyiColors.textSecondary,
+                            ),
+                            padding: EdgeInsets.zero,
+                            onSelected: (mode) => context.read<WorkbenchBloc>().add(
                                   WorkbenchCreateSessionRequested(
                                     workspaceRoot: workspaceRoot,
+                                    mode: mode,
                                   ),
+                                ),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'real', child: Text('New Real Session')),
+                              PopupMenuItem(value: 'dry-run', child: Text('New Dry-Run Session')),
+                            ],
+                          ),
+                        ),
+                        _SidebarActionRow(
+                          icon: Icons.create_new_folder_outlined,
+                          label: 'Open Workspace…',
+                          onTap: () async {
+                            final picked = await MacosBridge.pickDirectory(
+                              initialPath: workspaceRoot,
+                            );
+                            if (picked != null && picked.isNotEmpty && context.mounted) {
+                              context.read<HostBloc>().add(HostWorkspacePicked(picked));
+                            }
+                          },
+                        ),
+                        _SidebarActionRow(
+                          icon: Icons.search,
+                          label: _searching ? 'Hide Search' : 'Search',
+                          onTap: () => setState(() {
+                            _searching = !_searching;
+                            if (!_searching) {
+                              _searchCtrl.clear();
+                              _query = '';
+                            }
+                          }),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_searching)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+                      child: TextField(
+                        controller: _searchCtrl,
+                        autofocus: true,
+                        onChanged: (v) => setState(() => _query = v),
+                        style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: 'Filter sessions…',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 7,
+                          ),
+                          suffixIcon: _query.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 14),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
                                 )
-                            : null,
-                        icon: const Icon(Icons.add, size: 16),
-                        label: const Text('New Session'),
+                              : null,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    PopupMenuButton<String>(
-                      tooltip: 'Session options',
-                      icon: const Icon(Icons.more_horiz, size: 18),
-                      onSelected: (action) {
-                        if (action == 'toggle_archived') {
-                          context
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+                    child: Row(
+                      children: [
+                        const Text(
+                          'Workspaces',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: RuyiColors.textMuted,
+                          ),
+                        ),
+                        const Spacer(),
+                        InkWell(
+                          onTap: () => context
                               .read<WorkbenchBloc>()
-                              .add(const WorkbenchArchivedFilterToggled());
-                        } else {
-                          context.read<WorkbenchBloc>().add(
-                                WorkbenchCreateSessionRequested(
-                                  workspaceRoot: workspaceRoot,
-                                  mode: action,
-                                ),
-                              );
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'real', child: Text('New Real Session')),
-                        const PopupMenuItem(value: 'dry-run', child: Text('New Dry-Run Session')),
-                        const PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: 'toggle_archived',
-                          child: Text(
-                            state.showArchived ? 'Hide Archived' : 'Show Archived',
+                              .add(const WorkbenchArchivedFilterToggled()),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: state.showArchived
+                                  ? RuyiColors.bgSubtle
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              state.showArchived ? 'Archived: On' : 'Archived',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: state.showArchived
+                                    ? RuyiColors.textPrimary
+                                    : RuyiColors.textMuted,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: visibleSessions.length,
-                  itemBuilder: (context, index) {
-                    final s = visibleSessions[index];
-                    final active = s.sessionId == state.activeSessionId;
-                    final isArchived = s.archivedAt != null;
-                    return ListTile(
-                      key: ValueKey(s.sessionId),
-                      dense: true,
-                      selected: active,
-                      selectedTileColor: const Color(0xFF1D2636),
-                      leading: active && state.turnRunning
-                          ? const SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              isArchived ? Icons.archive_outlined : Icons.chat_bubble_outline,
-                              size: 14,
-                              color: const Color(0xFF8B95A7),
-                            ),
-                      title: Text(
-                        s.sessionId,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, fontFamily: 'Menlo'),
-                      ),
-                      subtitle: Text(
-                        s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : '-',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
-                      ),
-                      trailing: PopupMenuButton<String>(
-                        iconSize: 15,
-                        padding: EdgeInsets.zero,
-                        onSelected: (act) async {
-                          if (act == 'archive') {
-                            context.read<WorkbenchBloc>().add(
-                                  WorkbenchArchiveSessionRequested(
-                                    s.sessionId,
-                                    archived: !isArchived,
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+                      children: [
+                        for (final entry in grouped.entries)
+                          _WorkspaceGroup(
+                            workspacePath: entry.key,
+                            sessions: entry.value,
+                            activeSessionId: state.activeSessionId,
+                            turnRunning: state.turnRunning,
+                            connected: state.connected,
+                            onCreateInWorkspace: () => context.read<WorkbenchBloc>().add(
+                                  WorkbenchCreateSessionRequested(workspaceRoot: entry.key),
+                                ),
+                            onSelectSession: (sid) => context
+                                .read<WorkbenchBloc>()
+                                .add(WorkbenchSelectSessionRequested(sid)),
+                            onArchiveSession: (sid, archived) => context
+                                .read<WorkbenchBloc>()
+                                .add(WorkbenchArchiveSessionRequested(sid, archived: archived)),
+                            onExportSession: (sid) async {
+                              final wb = context.read<WorkbenchBloc>();
+                              final outPath = await MacosBridge.saveFile(
+                                suggestedName: '$sid.jsonl',
+                              );
+                              if (outPath != null && outPath.isNotEmpty) {
+                                wb.add(
+                                  WorkbenchExportSessionRequested(
+                                    sessionId: sid,
+                                    outputPath: outPath,
                                   ),
                                 );
-                          } else if (act == 'export') {
-                            final wb = context.read<WorkbenchBloc>();
-                            final outPath = await MacosBridge.saveFile(
-                              suggestedName: '${s.sessionId}.jsonl',
-                            );
-                            if (outPath != null && outPath.isNotEmpty) {
-                              wb.add(
-                                WorkbenchExportSessionRequested(
-                                  sessionId: s.sessionId,
-                                  outputPath: outPath,
-                                ),
-                              );
-                            }
-                          } else if (act == 'delete') {
-                            _confirmDelete(context, s.sessionId);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'archive',
-                            child: Text(isArchived ? 'Unarchive' : 'Archive'),
+                              }
+                            },
+                            onDeleteSession: (sid) => _confirmDelete(context, sid),
                           ),
-                          const PopupMenuItem(value: 'export', child: Text('Export JSONL…')),
-                          const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      ],
+                    ),
+                  ),
+                  if (state.activeSessionId != null) ...[
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextButton(
+                              onPressed: () => context
+                                  .read<WorkbenchBloc>()
+                                  .add(const WorkbenchResumeRequested()),
+                              child: const Text('Resume', style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: TextButton(
+                              onPressed: () => context
+                                  .read<WorkbenchBloc>()
+                                  .add(const WorkbenchForkRequested()),
+                              child: const Text('Fork', style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
                         ],
                       ),
-                      onTap: () => context
-                          .read<WorkbenchBloc>()
-                          .add(WorkbenchSelectSessionRequested(s.sessionId)),
-                    );
-                  },
-                ),
+                    ),
+                  ],
+                ],
               ),
-              if (state.activeSessionId != null) ...[
-                const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      TextButton(
-                        onPressed: () => context
-                            .read<WorkbenchBloc>()
-                            .add(const WorkbenchResumeRequested()),
-                        child: const Text('Resume', style: TextStyle(fontSize: 12)),
-                      ),
-                      TextButton(
-                        onPressed: () => context
-                            .read<WorkbenchBloc>()
-                            .add(const WorkbenchForkRequested()),
-                        child: const Text('Fork', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
         );
       },
+    );
+  }
+}
+
+class _SidebarActionRow extends StatelessWidget {
+  const _SidebarActionRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.enabled = true,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool enabled;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: enabled ? RuyiColors.textPrimary : RuyiColors.textMuted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: enabled ? RuyiColors.textPrimary : RuyiColors.textMuted,
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceGroup extends StatelessWidget {
+  const _WorkspaceGroup({
+    required this.workspacePath,
+    required this.sessions,
+    required this.activeSessionId,
+    required this.turnRunning,
+    required this.connected,
+    required this.onCreateInWorkspace,
+    required this.onSelectSession,
+    required this.onArchiveSession,
+    required this.onExportSession,
+    required this.onDeleteSession,
+  });
+
+  final String workspacePath;
+  final List<SessionEntity> sessions;
+  final String? activeSessionId;
+  final bool turnRunning;
+  final bool connected;
+  final VoidCallback onCreateInWorkspace;
+  final ValueChanged<String> onSelectSession;
+  final void Function(String sessionId, bool archived) onArchiveSession;
+  final ValueChanged<String> onExportSession;
+  final ValueChanged<String> onDeleteSession;
+
+  @override
+  Widget build(BuildContext context) {
+    final folderName = p.basename(workspacePath).isEmpty
+        ? workspacePath
+        : p.basename(workspacePath);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Tooltip(
+            message: workspacePath,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.folder_outlined,
+                    size: 14,
+                    color: RuyiColors.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      folderName,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: RuyiColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (connected)
+                    InkWell(
+                      onTap: onCreateInWorkspace,
+                      borderRadius: BorderRadius.circular(4),
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.add,
+                          size: 14,
+                          color: RuyiColors.textMuted,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (sessions.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(left: 24, top: 2, bottom: 4),
+              child: Text(
+                'No sessions yet',
+                style: TextStyle(fontSize: 11, color: RuyiColors.textMuted),
+              ),
+            )
+          else
+            for (final s in sessions)
+              _SessionRow(
+                key: ValueKey(s.sessionId),
+                session: s,
+                active: s.sessionId == activeSessionId,
+                running: s.sessionId == activeSessionId && turnRunning,
+                onTap: () => onSelectSession(s.sessionId),
+                onArchive: () => onArchiveSession(s.sessionId, s.archivedAt == null),
+                onExport: () => onExportSession(s.sessionId),
+                onDelete: () => onDeleteSession(s.sessionId),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SessionRow extends StatelessWidget {
+  const _SessionRow({
+    super.key,
+    required this.session,
+    required this.active,
+    required this.running,
+    required this.onTap,
+    required this.onArchive,
+    required this.onExport,
+    required this.onDelete,
+  });
+
+  final SessionEntity session;
+  final bool active;
+  final bool running;
+  final VoidCallback onTap;
+  final VoidCallback onArchive;
+  final VoidCallback onExport;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final isArchived = session.archivedAt != null;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8, bottom: 2),
+      child: Material(
+        color: active ? RuyiColors.bgSubtle : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          hoverColor: RuyiColors.bgHover,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              children: [
+                if (running)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: SizedBox(
+                      width: 11,
+                      height: 11,
+                      child: CircularProgressIndicator(strokeWidth: 1.8),
+                    ),
+                  )
+                else if (isArchived)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: Icon(
+                      Icons.archive_outlined,
+                      size: 13,
+                      color: RuyiColors.textMuted,
+                    ),
+                  ),
+                Expanded(
+                  child: Text(
+                    session.sessionId,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      color: isArchived
+                          ? RuyiColors.textMuted
+                          : RuyiColors.textPrimary,
+                    ),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'More',
+                  icon: const Icon(
+                    Icons.more_horiz,
+                    size: 14,
+                    color: RuyiColors.textMuted,
+                  ),
+                  iconSize: 14,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                  onSelected: (act) {
+                    switch (act) {
+                      case 'archive':
+                        onArchive();
+                      case 'export':
+                        onExport();
+                      case 'delete':
+                        onDelete();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'archive',
+                      child: Text(isArchived ? 'Unarchive' : 'Archive'),
+                    ),
+                    const PopupMenuItem(value: 'export', child: Text('Export JSONL…')),
+                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,6 +1,9 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
+import '../../../../core/platform/macos_bridge.dart';
+import '../../../../core/theme/ruyi_theme.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
@@ -20,38 +23,532 @@ class InspectorPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 380,
+      width: 330,
       child: Material(
-        color: const Color(0xFF12161D),
-        child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 0, label: Text('Diff')),
-                ButtonSegment(value: 1, label: Text('Jobs')),
-                ButtonSegment(value: 2, label: Text('Policy')),
-                ButtonSegment(value: 3, label: Text('Info')),
-              ],
-              selected: <int>{selectedTab},
-              onSelectionChanged: (s) {
-                if (s.isNotEmpty) onSelectTab(s.first);
-              },
+        color: RuyiColors.bgSidebar,
+        child: Container(
+          decoration: const BoxDecoration(
+            border: Border(left: BorderSide(color: RuyiColors.borderHairline)),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: RuyiColors.bgSubtle,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      _TabChip(
+                        label: 'Overview',
+                        selected: selectedTab == 0,
+                        onTap: () => onSelectTab(0),
+                      ),
+                      _TabChip(
+                        label: 'Diff',
+                        selected: selectedTab == 1,
+                        onTap: () => onSelectTab(1),
+                      ),
+                      _TabChip(
+                        label: 'Jobs',
+                        selected: selectedTab == 2,
+                        onTap: () => onSelectTab(2),
+                      ),
+                      _TabChip(
+                        label: 'Policy',
+                        selected: selectedTab == 3,
+                        onTap: () => onSelectTab(3),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: switch (selectedTab) {
+                  0 => _OverviewInspector(onSelectTab: onSelectTab),
+                  1 => const _DiffInspector(),
+                  2 => const _JobsInspector(),
+                  _ => const _PolicyInspector(),
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabChip extends StatelessWidget {
+  const _TabChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? RuyiColors.bgCanvas : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+            boxShadow: selected
+                ? const [
+                    BoxShadow(
+                      color: Color(0x0D000000),
+                      blurRadius: 2,
+                      offset: Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? RuyiColors.textPrimary : RuyiColors.textSecondary,
             ),
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: switch (selectedTab) {
-              0 => const _DiffInspector(),
-              1 => const _JobsInspector(),
-              2 => const _PolicyInspector(),
-              _ => const _InfoLogsInspector(),
-            },
+        ),
+      ),
+    );
+  }
+}
+
+class _OverviewInspector extends StatelessWidget {
+  const _OverviewInspector({required this.onSelectTab});
+
+  static const _parser = UnifiedDiffParser();
+  final ValueChanged<int> onSelectTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final hostState = context.watch<HostBloc>().state;
+    return BlocBuilder<WorkbenchBloc, WorkbenchState>(
+      builder: (context, state) {
+        final metrics = state.metrics;
+        final diff = state.activeDiff;
+        final sections = diff == null
+            ? const <DiffFileSection>[]
+            : _parser.parseSections(diff.diff);
+        final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
+        final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+
+        String? latestAssistant;
+        for (final card in state.cards.reversed) {
+          if (card.kind.name == 'assistant' && card.body.trim().isNotEmpty) {
+            latestAssistant = card.body.trim();
+            break;
+          }
+        }
+
+        final wsName = p.basename(hostState.workspaceRoot).isEmpty
+            ? hostState.workspaceRoot
+            : p.basename(hostState.workspaceRoot);
+
+        return ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: RuyiColors.bgCanvas,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: RuyiColors.borderHairline),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.auto_awesome,
+                        size: 14,
+                        color: RuyiColors.accent,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        state.activeSessionId == null
+                            ? 'No Active Session'
+                            : state.turnRunning
+                                ? 'Running · Turn ${state.turn}'
+                                : 'Turn ${state.turn} · Step ${state.step}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: RuyiColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    latestAssistant ??
+                        (state.activeSessionId == null
+                            ? 'Create or select a session from the sidebar to start.'
+                            : 'Ready for your next instruction.'),
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: RuyiColors.textSecondary,
+                    ),
+                  ),
+                  if (metrics != null) ...[
+                    const SizedBox(height: 10),
+                    const Divider(height: 1),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _MiniMetric(label: 'Turns', value: '${metrics.turns}'),
+                        _MiniMetric(label: 'Tools', value: '${metrics.toolResults}'),
+                        _MiniMetric(
+                          label: 'Cache',
+                          value: '${(metrics.cacheHitRate * 100).toStringAsFixed(0)}%',
+                        ),
+                        _MiniMetric(
+                          label: 'Cost',
+                          value: '\$${metrics.totalCostUsd.toStringAsFixed(3)}',
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            const _SectionHeader(title: 'Environment'),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: RuyiColors.bgCanvas,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: RuyiColors.borderHairline),
+              ),
+              child: Column(
+                children: [
+                  _EnvRow(
+                    icon: Icons.difference_outlined,
+                    label: diff != null
+                        ? '+$totalAdded  -$totalRemoved (${diff.paths.length} files)'
+                        : '${state.snapshots.length} snapshots',
+                    trailing: TextButton(
+                      onPressed: () => onSelectTab(1),
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Diff', style: TextStyle(fontSize: 11)),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  _EnvRow(
+                    icon: Icons.computer_outlined,
+                    label: hostState.endpoint == null
+                        ? 'Disconnected'
+                        : '${hostState.endpoint!.managed ? "Local" : "Remote"} · ${hostState.endpoint!.baseUrl.replaceFirst("http://", "")}',
+                  ),
+                  const SizedBox(height: 6),
+                  _EnvRow(
+                    icon: Icons.folder_outlined,
+                    label: wsName,
+                    trailing: InkWell(
+                      onTap: () => MacosBridge.revealInFinder(hostState.workspaceRoot),
+                      child: const Icon(
+                        Icons.open_in_new,
+                        size: 13,
+                        color: RuyiColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  _EnvRow(
+                    icon: Icons.shield_outlined,
+                    label: '${state.preset} · ${state.approvalPolicy}',
+                    trailing: TextButton(
+                      onPressed: () => onSelectTab(3),
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Policy', style: TextStyle(fontSize: 11)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            _SectionHeader(
+              title: 'Background Jobs',
+              actionLabel: state.jobs.isEmpty ? null : 'View all',
+              onAction: state.jobs.isEmpty ? null : () => onSelectTab(2),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: RuyiColors.bgCanvas,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: RuyiColors.borderHairline),
+              ),
+              child: state.jobs.isEmpty
+                  ? const Text(
+                      'No background jobs',
+                      style: TextStyle(fontSize: 12, color: RuyiColors.textMuted),
+                    )
+                  : Column(
+                      children: [
+                        for (final job in state.jobs.take(5))
+                          InkWell(
+                            onTap: () {
+                              context
+                                  .read<WorkbenchBloc>()
+                                  .add(WorkbenchJobOutputRequested(job.jobId));
+                              onSelectTab(2);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: job.status == 'running'
+                                          ? RuyiColors.warning
+                                          : job.status == 'exited'
+                                              ? RuyiColors.success
+                                              : RuyiColors.textMuted,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      job.command,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontFamily: 'Menlo',
+                                        color: RuyiColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    job.status,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: RuyiColors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+            const SizedBox(height: 16),
+            _SectionHeader(
+              title: 'Artifacts & Changes',
+              actionLabel: diff != null ? 'Open Diff' : null,
+              onAction: diff != null ? () => onSelectTab(1) : null,
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: RuyiColors.bgCanvas,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: RuyiColors.borderHairline),
+              ),
+              child: diff == null || diff.paths.isEmpty
+                  ? Text(
+                      state.snapshots.isEmpty
+                          ? 'No file diffs loaded yet'
+                          : '${state.snapshots.length} snapshot(s) recorded — open Diff tab to inspect',
+                      style: const TextStyle(fontSize: 12, color: RuyiColors.textMuted),
+                    )
+                  : Column(
+                      children: [
+                        for (final filePath in diff.paths.take(8))
+                          InkWell(
+                            onTap: () => onSelectTab(1),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.description_outlined,
+                                    size: 13,
+                                    color: RuyiColors.blue,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      filePath,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontFamily: 'Menlo',
+                                        color: RuyiColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+            if (hostState.logs.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const _SectionHeader(title: 'Host Logs'),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: RuyiColors.bgCanvas,
+                  border: Border.all(color: RuyiColors.borderHairline),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: SelectableText(
+                  hostState.logs.reversed.take(12).toList().reversed.join('\n'),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'Menlo',
+                    color: RuyiColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.title,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: RuyiColors.textSecondary,
           ),
-        ],
-      ),
-      ),
+        ),
+        const Spacer(),
+        if (actionLabel != null && onAction != null)
+          InkWell(
+            onTap: onAction,
+            child: Text(
+              actionLabel!,
+              style: const TextStyle(
+                fontSize: 11,
+                color: RuyiColors.blue,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _MiniMetric extends StatelessWidget {
+  const _MiniMetric({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 10, color: RuyiColors.textMuted),
+        ),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            fontFamily: 'Menlo',
+            color: RuyiColors.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EnvRow extends StatelessWidget {
+  const _EnvRow({
+    required this.icon,
+    required this.label,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String label;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: RuyiColors.textMuted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              color: RuyiColors.textPrimary,
+            ),
+          ),
+        ),
+        ?trailing,
+      ],
     );
   }
 }
@@ -71,15 +568,17 @@ class _DiffInspectorState extends State<_DiffInspector> {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
-      buildWhen: (p, n) =>
-          p.stagedRevertSeq != n.stagedRevertSeq ||
-          p.lastPreSnapId != n.lastPreSnapId ||
-          p.lastPreSnapSeq != n.lastPreSnapSeq ||
-          p.snapshots != n.snapshots ||
-          p.activeDiff != n.activeDiff,
+      buildWhen: (pState, nState) =>
+          pState.stagedRevertSeq != nState.stagedRevertSeq ||
+          pState.lastPreSnapId != nState.lastPreSnapId ||
+          pState.lastPreSnapSeq != nState.lastPreSnapSeq ||
+          pState.snapshots != nState.snapshots ||
+          pState.activeDiff != nState.activeDiff,
       builder: (context, state) {
         final diff = state.activeDiff;
-        final sections = diff == null ? const <DiffFileSection>[] : _parser.parseSections(diff.diff);
+        final sections = diff == null
+            ? const <DiffFileSection>[]
+            : _parser.parseSections(diff.diff);
         final visibleSections = (_selectedFile == null ||
                 !sections.any((s) => s.path == _selectedFile))
             ? sections
@@ -87,60 +586,79 @@ class _DiffInspectorState extends State<_DiffInspector> {
 
         return Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  if (state.stagedRevertSeq == null && state.lastPreSnapId != null)
-                    FilledButton.tonal(
-                      onPressed: () => context.read<WorkbenchBloc>().add(
-                            WorkbenchStageRevertRequested(
-                              snapshotId: state.lastPreSnapId,
-                              targetSeq: state.lastPreSnapSeq,
+            if (state.lastPreSnapId != null || state.stagedRevertSeq != null) ...[
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (state.stagedRevertSeq == null && state.lastPreSnapId != null)
+                      FilledButton.tonal(
+                        onPressed: () => context.read<WorkbenchBloc>().add(
+                              WorkbenchStageRevertRequested(
+                                snapshotId: state.lastPreSnapId,
+                                targetSeq: state.lastPreSnapSeq,
+                              ),
                             ),
-                          ),
-                      child: const Text('Stage Undo'),
-                    ),
-                  if (state.stagedRevertSeq != null) ...[
-                    FilledButton(
-                      onPressed: () => context
-                          .read<WorkbenchBloc>()
-                          .add(const WorkbenchCommitRevertRequested()),
-                      child: const Text('Commit Revert'),
-                    ),
-                    OutlinedButton(
-                      onPressed: () => context
-                          .read<WorkbenchBloc>()
-                          .add(const WorkbenchCancelRevertRequested()),
-                      child: const Text('Redo (Cancel)'),
-                    ),
+                        child: const Text('Stage Undo'),
+                      ),
+                    if (state.stagedRevertSeq != null) ...[
+                      FilledButton(
+                        onPressed: () => context
+                            .read<WorkbenchBloc>()
+                            .add(const WorkbenchCommitRevertRequested()),
+                        child: const Text('Commit Revert'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => context
+                            .read<WorkbenchBloc>()
+                            .add(const WorkbenchCancelRevertRequested()),
+                        child: const Text('Redo (Cancel)'),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
+              const Divider(height: 1),
+            ],
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.all(10),
                 children: [
                   const Text(
                     'Snapshots',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: RuyiColors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 6),
+                  if (state.snapshots.isEmpty)
+                    const Text(
+                      'No snapshots recorded',
+                      style: TextStyle(fontSize: 12, color: RuyiColors.textMuted),
+                    ),
                   for (final snap in state.snapshots.reversed.take(12))
                     ListTile(
                       key: ValueKey(snap.snapshotId),
                       dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                       title: Text(
                         't${snap.turn} · s${snap.step} (${snap.phase})',
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: RuyiColors.textPrimary,
+                        ),
                       ),
                       subtitle: Text(
                         snap.snapshotId,
-                        style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'Menlo',
+                          color: RuyiColors.textSecondary,
+                        ),
                       ),
                       trailing: TextButton(
                         onPressed: () => context.read<WorkbenchBloc>().add(
@@ -159,13 +677,22 @@ class _DiffInspectorState extends State<_DiffInspector> {
                           child: Text(
                             'Diff ${diff.fromSnapshotId} -> ${diff.toSnapshotId}',
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: RuyiColors.textSecondary,
+                            ),
                           ),
                         ),
                         SegmentedButton<bool>(
                           segments: const [
-                            ButtonSegment(value: false, label: Text('Unified', style: TextStyle(fontSize: 10))),
-                            ButtonSegment(value: true, label: Text('Split', style: TextStyle(fontSize: 10))),
+                            ButtonSegment(
+                              value: false,
+                              label: Text('Unified', style: TextStyle(fontSize: 10)),
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              label: Text('Split', style: TextStyle(fontSize: 10)),
+                            ),
                           ],
                           selected: <bool>{_splitMode},
                           onSelectionChanged: (sel) {
@@ -181,7 +708,10 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         runSpacing: 4,
                         children: [
                           ChoiceChip(
-                            label: Text('All (${sections.length})', style: const TextStyle(fontSize: 10)),
+                            label: Text(
+                              'All (${sections.length})',
+                              style: const TextStyle(fontSize: 10),
+                            ),
                             selected: _selectedFile == null,
                             onSelected: (_) => setState(() => _selectedFile = null),
                             visualDensity: VisualDensity.compact,
@@ -203,7 +733,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     if (visibleSections.isEmpty)
                       const Text(
                         '(no file differences)',
-                        style: TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                        style: TextStyle(fontSize: 11, color: RuyiColors.textMuted),
                       )
                     else
                       SelectionArea(
@@ -215,9 +745,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 margin: const EdgeInsets.only(bottom: 8),
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0B0E14),
-                                  border: Border.all(color: const Color(0xFF272D38)),
-                                  borderRadius: BorderRadius.circular(6),
+                                  color: RuyiColors.bgCanvas,
+                                  border: Border.all(color: RuyiColors.borderHairline),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: _splitMode
                                     ? _SplitDiffView(section: sec)
@@ -257,7 +787,12 @@ class _SplitDiffView extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 4),
           child: Text(
             section.path,
-            style: const TextStyle(fontSize: 11, fontFamily: 'Menlo', fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              fontSize: 11,
+              fontFamily: 'Menlo',
+              fontWeight: FontWeight.w600,
+              color: RuyiColors.textPrimary,
+            ),
           ),
         ),
         for (final row in rows)
@@ -268,11 +803,15 @@ class _SplitDiffView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: row.left != null ? _DiffLineRow(line: row.left!) : const SizedBox.shrink(),
+                  child: row.left != null
+                      ? _DiffLineRow(line: row.left!)
+                      : const SizedBox.shrink(),
                 ),
                 const SizedBox(width: 4),
                 Expanded(
-                  child: row.right != null ? _DiffLineRow(line: row.right!) : const SizedBox.shrink(),
+                  child: row.right != null
+                      ? _DiffLineRow(line: row.right!)
+                      : const SizedBox.shrink(),
                 ),
               ],
             ),
@@ -289,11 +828,11 @@ class _DiffLineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (bg, fg) = switch (line.kind) {
-      DiffLineKind.added => (const Color(0xFF132E22), const Color(0xFF7CE8B0)),
-      DiffLineKind.removed => (const Color(0xFF33181C), const Color(0xFFFF9CA3)),
-      DiffLineKind.hunk => (const Color(0xFF14243B), const Color(0xFF7CC0FF)),
-      DiffLineKind.fileHeader => (Colors.transparent, const Color(0xFFE6EBF2)),
-      DiffLineKind.context => (Colors.transparent, const Color(0xFFA0AABB)),
+      DiffLineKind.added => (RuyiColors.bgDiffAdded, RuyiColors.diffAddedText),
+      DiffLineKind.removed => (RuyiColors.bgDiffRemoved, RuyiColors.diffRemovedText),
+      DiffLineKind.hunk => (RuyiColors.bgDiffHunk, RuyiColors.diffHunkText),
+      DiffLineKind.fileHeader => (Colors.transparent, RuyiColors.textPrimary),
+      DiffLineKind.context => (Colors.transparent, RuyiColors.textSecondary),
     };
     return Container(
       width: double.infinity,
@@ -340,10 +879,10 @@ class _JobsInspectorState extends State<_JobsInspector> {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
-      buildWhen: (p, n) =>
-          p.jobs != n.jobs ||
-          p.activeJobId != n.activeJobId ||
-          p.activeJobOutput != n.activeJobOutput,
+      buildWhen: (pState, nState) =>
+          pState.jobs != nState.jobs ||
+          pState.activeJobId != nState.activeJobId ||
+          pState.activeJobOutput != nState.activeJobOutput,
       builder: (context, state) {
         final activeId = state.activeJobId;
         return Column(
@@ -355,18 +894,23 @@ class _JobsInspectorState extends State<_JobsInspector> {
                   if (state.jobs.isEmpty)
                     const Text(
                       'No background jobs',
-                      style: TextStyle(color: Color(0xFF8B95A7)),
+                      style: TextStyle(fontSize: 12, color: RuyiColors.textMuted),
                     ),
                   for (final job in state.jobs)
                     ListTile(
                       key: ValueKey(job.jobId),
                       dense: true,
                       selected: job.jobId == activeId,
+                      selectedTileColor: RuyiColors.bgSubtle,
                       title: Text(
                         '${job.jobId} · ${job.status}',
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
                       ),
-                      subtitle: Text(job.command, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        job.command,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -392,7 +936,10 @@ class _JobsInspectorState extends State<_JobsInspector> {
                       children: [
                         Text(
                           'Output (${activeId ?? ''})',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: RuyiColors.textSecondary,
+                          ),
                         ),
                         const Spacer(),
                         if (activeId != null)
@@ -408,15 +955,19 @@ class _JobsInspectorState extends State<_JobsInspector> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0B0E14),
-                        border: Border.all(color: const Color(0xFF272D38)),
-                        borderRadius: BorderRadius.circular(6),
+                        color: RuyiColors.bgCanvas,
+                        border: Border.all(color: RuyiColors.borderHairline),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: SelectableText(
                         state.activeJobOutput!.content.isEmpty
                             ? '(empty output)'
                             : state.activeJobOutput!.content,
-                        style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'Menlo',
+                          color: RuyiColors.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -436,7 +987,6 @@ class _JobsInspectorState extends State<_JobsInspector> {
                         decoration: const InputDecoration(
                           hintText: 'Send stdin to job…',
                           isDense: true,
-                          border: OutlineInputBorder(),
                         ),
                       ),
                     ),
@@ -462,21 +1012,28 @@ class _PolicyInspector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
-      buildWhen: (p, n) =>
-          p.activeSessionId != n.activeSessionId ||
-          p.approvalPolicy != n.approvalPolicy ||
-          p.policyDigest != n.policyDigest ||
-          p.savedRules != n.savedRules,
+      buildWhen: (pState, nState) =>
+          pState.activeSessionId != nState.activeSessionId ||
+          pState.approvalPolicy != nState.approvalPolicy ||
+          pState.policyDigest != nState.policyDigest ||
+          pState.savedRules != nState.savedRules,
       builder: (context, state) {
         if (state.activeSessionId == null) {
           return const Center(
-            child: Text('No active session', style: TextStyle(color: Color(0xFF8B95A7))),
+            child: Text('No active session', style: TextStyle(color: RuyiColors.textMuted)),
           );
         }
         return ListView(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           children: [
-            const Text('Approval Policy', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            const Text(
+              'Approval Policy',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: RuyiColors.textPrimary,
+              ),
+            ),
             const SizedBox(height: 6),
             SegmentedButton<String>(
               segments: const [
@@ -495,20 +1052,42 @@ class _PolicyInspector extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               'Digest: ${state.policyDigest.isEmpty ? "-" : state.policyDigest}',
-              style: const TextStyle(fontSize: 10, fontFamily: 'Menlo', color: Color(0xFF8B95A7)),
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontFamily: 'Menlo',
+                color: RuyiColors.textSecondary,
+              ),
             ),
             const Divider(),
-            const Text('Saved Rules', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            const Text(
+              'Saved Rules',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: RuyiColors.textPrimary,
+              ),
+            ),
             const SizedBox(height: 6),
             if (state.savedRules.isEmpty)
-              const Text('No saved rules', style: TextStyle(color: Color(0xFF8B95A7), fontSize: 12)),
+              const Text(
+                'No saved rules',
+                style: TextStyle(color: RuyiColors.textMuted, fontSize: 12),
+              ),
             for (final rule in state.savedRules)
               ListTile(
                 dense: true,
-                title: Text(rule.action, style: const TextStyle(fontSize: 12)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                title: Text(
+                  rule.action,
+                  style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
+                ),
                 subtitle: Text(
                   rule.resource,
-                  style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'Menlo',
+                    color: RuyiColors.textSecondary,
+                  ),
                 ),
                 trailing: rule.ruleId == null
                     ? null
@@ -523,39 +1102,6 @@ class _PolicyInspector extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _InfoLogsInspector extends StatelessWidget {
-  const _InfoLogsInspector();
-
-  @override
-  Widget build(BuildContext context) {
-    final metrics = context.select((WorkbenchBloc b) => b.state.metrics);
-    final logs = context.select((HostBloc b) => b.state.logs);
-    return ListView(
-      padding: const EdgeInsets.all(10),
-      children: [
-        if (metrics != null) ...[
-          const Text('Metrics', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-          const SizedBox(height: 6),
-          Text(
-            'Turns: ${metrics.turns}  Steps: ${metrics.steps}  Events: ${metrics.eventCount}\n'
-            'Tools: ${metrics.toolResults}  Errors: ${metrics.errors}\n'
-            'Tokens in/out/cache: ${metrics.inputTokens} / ${metrics.outputTokens} / ${metrics.cacheReadTokens}\n'
-            'Cache hit: ${(metrics.cacheHitRate * 100).toStringAsFixed(1)}%  Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
-            style: const TextStyle(fontSize: 12, fontFamily: 'Menlo'),
-          ),
-          const Divider(),
-        ],
-        const Text('Host Logs', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-        const SizedBox(height: 6),
-        SelectableText(
-          logs.join('\n'),
-          style: const TextStyle(fontSize: 11, fontFamily: 'Menlo', color: Color(0xFF9AA5B8)),
-        ),
-      ],
     );
   }
 }

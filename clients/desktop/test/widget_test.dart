@@ -58,7 +58,7 @@ void main() {
           BlocProvider<WorkbenchBloc>.value(value: wbBloc),
         ],
         child: MaterialApp(
-          theme: ThemeData.dark(useMaterial3: true),
+          theme: ThemeData.light(useMaterial3: true),
           home: const WorkbenchPage(),
         ),
       ),
@@ -98,22 +98,43 @@ void main() {
     // Missing API key banner appears for unconfigured deepseek provider.
     expect(find.text('Configure Key'), findsOneWidget);
 
+    // Overview tab is active by default with Environment & Background Jobs sections.
+    expect(find.text('Overview'), findsOneWidget);
+    expect(find.text('Environment'), findsOneWidget);
+    expect(find.text('Background Jobs'), findsOneWidget);
+    expect(find.text('Artifacts & Changes'), findsOneWidget);
+
+    // Workspace-grouped sessions sidebar renders folder name 'ws'.
+    expect(find.text('ws'), findsOneWidget);
+
     // Switch to Policy tab.
-    await tester.tap(find.text('Policy'));
+    await tester.tap(find.text('Policy').first);
     await tester.pump();
     expect(find.text('Approval Policy'), findsOneWidget);
 
-    // Switch back to Diff tab, load diff, and test Split toggle.
-    await tester.tap(find.text('Diff'));
+    // Switch to Diff tab, load diff, and test Split toggle + floating diff pill.
+    await tester.tap(find.text('Diff').first);
     await tester.pump();
     await tester.tap(find.text('Diff').last);
     await tester.pump();
     expect(find.text('Unified'), findsOneWidget);
     expect(find.text('Split'), findsOneWidget);
+    expect(find.text('1 file changed'), findsOneWidget);
+    expect(find.text('+1'), findsOneWidget);
+    expect(find.text('-1'), findsOneWidget);
     await tester.tap(find.text('Split'));
     await tester.pump();
     expect(find.text('-oldLine'), findsOneWidget);
     expect(find.text('+newLine'), findsOneWidget);
+
+    // Toggle sidebar via top header button hides and restores 'Workspaces'.
+    expect(find.text('Workspaces'), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide Sidebar'));
+    await tester.pump();
+    expect(find.text('Workspaces'), findsNothing);
+    await tester.tap(find.byTooltip('Show Sidebar'));
+    await tester.pump();
+    expect(find.text('Workspaces'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

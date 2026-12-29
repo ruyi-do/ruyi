@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
+import '../../../../core/theme/ruyi_theme.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 import '../../../auth/presentation/widgets/provider_auth_dialog.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
@@ -13,6 +14,7 @@ import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 import '../widgets/composer_bar.dart';
+import '../widgets/icon_rail.dart';
 import '../widgets/inspector_pane.dart';
 import '../widgets/interaction_dock.dart';
 import '../widgets/sessions_sidebar.dart';
@@ -29,7 +31,12 @@ class WorkbenchPage extends StatefulWidget {
 class _WorkbenchPageState extends State<WorkbenchPage> {
   final TextEditingController _promptCtrl = TextEditingController();
   final ScrollController _timelineScroll = ScrollController();
+  final List<String> _history = <String>[];
+  int _historyIndex = -1;
+  bool _navigatingHistory = false;
+
   String _delivery = 'steer';
+  bool _sidebarOpen = true;
   int _inspectorTab = 0;
 
   @override
@@ -37,6 +44,51 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     _promptCtrl.dispose();
     _timelineScroll.dispose();
     super.dispose();
+  }
+
+  void _recordSessionVisit(String? sessionId) {
+    if (sessionId == null || sessionId.isEmpty) return;
+    if (_navigatingHistory) {
+      _navigatingHistory = false;
+      return;
+    }
+    if (_historyIndex >= 0 &&
+        _historyIndex < _history.length &&
+        _history[_historyIndex] == sessionId) {
+      return;
+    }
+    if (_historyIndex + 1 < _history.length) {
+      _history.removeRange(_historyIndex + 1, _history.length);
+    }
+    _history.add(sessionId);
+    _historyIndex = _history.length - 1;
+    setState(() {});
+  }
+
+  void _goBack() {
+    if (_historyIndex <= 0) return;
+    _historyIndex -= 1;
+    _navigatingHistory = true;
+    final sid = _history[_historyIndex];
+    setState(() {});
+    context.read<WorkbenchBloc>().add(WorkbenchSelectSessionRequested(sid));
+  }
+
+  void _goForward() {
+    if (_historyIndex + 1 >= _history.length) return;
+    _historyIndex += 1;
+    _navigatingHistory = true;
+    final sid = _history[_historyIndex];
+    setState(() {});
+    context.read<WorkbenchBloc>().add(WorkbenchSelectSessionRequested(sid));
+  }
+
+  void _openInspectorTab(int tab) {
+    final wb = context.read<WorkbenchBloc>();
+    if (!wb.state.inspectorOpen) {
+      wb.add(const WorkbenchInspectorToggled());
+    }
+    setState(() => _inspectorTab = tab);
   }
 
   void _submitPrompt() {
@@ -87,107 +139,129 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
     final activeSessionId = context.select((WorkbenchBloc b) => b.state.activeSessionId);
 
-    return PlatformMenuBar(
-      menus: [
-        PlatformMenu(
-          label: 'File',
-          menus: [
-            PlatformMenuItem(
-              label: 'New Session',
-              shortcut: const SingleActivator(LogicalKeyboardKey.keyN, meta: true),
-              onSelected: () => wbBloc.add(
-                WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
+    return BlocListener<WorkbenchBloc, WorkbenchState>(
+      listenWhen: (p, n) => p.activeSessionId != n.activeSessionId,
+      listener: (context, state) => _recordSessionVisit(state.activeSessionId),
+      child: PlatformMenuBar(
+        menus: [
+          PlatformMenu(
+            label: 'File',
+            menus: [
+              PlatformMenuItem(
+                label: 'New Session',
+                shortcut: const SingleActivator(LogicalKeyboardKey.keyN, meta: true),
+                onSelected: () => wbBloc.add(
+                  WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
+                ),
               ),
-            ),
-            PlatformMenuItem(
-              label: 'Open Workspace…',
-              shortcut: const SingleActivator(LogicalKeyboardKey.keyO, meta: true),
-              onSelected: () async {
-                final picked = await MacosBridge.pickDirectory(initialPath: workspaceRoot);
-                if (picked != null && picked.isNotEmpty) {
-                  hostBloc.add(HostWorkspacePicked(picked));
-                }
-              },
-            ),
-            PlatformMenuItem(
-              label: 'Provider Keys…',
-              shortcut: const SingleActivator(LogicalKeyboardKey.comma, meta: true),
-              onSelected: _openAuthDialog,
-            ),
-          ],
-        ),
-        PlatformMenu(
-          label: 'Session',
-          menus: [
-            PlatformMenuItem(
-              label: 'Interrupt Turn',
-              shortcut: const SingleActivator(LogicalKeyboardKey.period, meta: true),
-              onSelected: activeSessionId == null
-                  ? null
-                  : () => wbBloc.add(const WorkbenchInterruptRequested()),
-            ),
-            PlatformMenuItem(
-              label: 'Toggle Inspector',
-              shortcut: const SingleActivator(
-                LogicalKeyboardKey.keyI,
-                meta: true,
-                shift: true,
+              PlatformMenuItem(
+                label: 'Open Workspace…',
+                shortcut: const SingleActivator(LogicalKeyboardKey.keyO, meta: true),
+                onSelected: () async {
+                  final picked = await MacosBridge.pickDirectory(
+                    initialPath: workspaceRoot,
+                  );
+                  if (picked != null && picked.isNotEmpty) {
+                    hostBloc.add(HostWorkspacePicked(picked));
+                  }
+                },
               ),
-              onSelected: () => wbBloc.add(const WorkbenchInspectorToggled()),
-            ),
-          ],
-        ),
-      ],
-      child: Scaffold(
-        body: Column(
-          children: [
-            TopToolbar(
-              onOpenAuth: _openAuthDialog,
-              onOpenHost: _openHostDialog,
-            ),
-            _MissingAuthBanner(onConfigure: _openAuthDialog),
-            const _ErrorBanner(),
-            Expanded(
-              child: Row(
-                children: [
-                  const SessionsSidebar(),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: TimelinePane(scrollController: _timelineScroll),
-                        ),
-                        const InteractionDock(),
-                        const Divider(height: 1),
-                        ComposerBar(
-                          promptController: _promptCtrl,
-                          delivery: _delivery,
-                          onDeliveryChanged: (v) => setState(() => _delivery = v),
-                          onSubmit: _submitPrompt,
-                        ),
-                      ],
+              PlatformMenuItem(
+                label: 'Provider Keys…',
+                shortcut: const SingleActivator(LogicalKeyboardKey.comma, meta: true),
+                onSelected: _openAuthDialog,
+              ),
+            ],
+          ),
+          PlatformMenu(
+            label: 'Session',
+            menus: [
+              PlatformMenuItem(
+                label: 'Interrupt Turn',
+                shortcut: const SingleActivator(LogicalKeyboardKey.period, meta: true),
+                onSelected: activeSessionId == null
+                    ? null
+                    : () => wbBloc.add(const WorkbenchInterruptRequested()),
+              ),
+              PlatformMenuItem(
+                label: 'Toggle Sidebar',
+                shortcut: const SingleActivator(LogicalKeyboardKey.backslash, meta: true),
+                onSelected: () => setState(() => _sidebarOpen = !_sidebarOpen),
+              ),
+              PlatformMenuItem(
+                label: 'Toggle Inspector',
+                shortcut: const SingleActivator(
+                  LogicalKeyboardKey.keyI,
+                  meta: true,
+                  shift: true,
+                ),
+                onSelected: () => wbBloc.add(const WorkbenchInspectorToggled()),
+              ),
+            ],
+          ),
+        ],
+        child: Scaffold(
+          backgroundColor: RuyiColors.bgCanvas,
+          body: Column(
+            children: [
+              TopToolbar(
+                sidebarOpen: _sidebarOpen,
+                canGoBack: _historyIndex > 0,
+                canGoForward: _historyIndex + 1 < _history.length,
+                onToggleSidebar: () => setState(() => _sidebarOpen = !_sidebarOpen),
+                onGoBack: _goBack,
+                onGoForward: _goForward,
+                onOpenAuth: _openAuthDialog,
+                onOpenHost: _openHostDialog,
+              ),
+              _MissingAuthBanner(onConfigure: _openAuthDialog),
+              const _ErrorBanner(),
+              Expanded(
+                child: Row(
+                  children: [
+                    IconRail(
+                      sidebarOpen: _sidebarOpen,
+                      inspectorTab: _inspectorTab,
+                      onToggleSidebar: () => setState(() => _sidebarOpen = !_sidebarOpen),
+                      onSelectInspectorTab: _openInspectorTab,
+                      onOpenAuth: _openAuthDialog,
+                      onOpenHost: _openHostDialog,
                     ),
-                  ),
-                  BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
-                    selector: (s) => s.inspectorOpen,
-                    builder: (context, open) {
-                      if (!open) return const SizedBox.shrink();
-                      return Row(
+                    if (_sidebarOpen) const SessionsSidebar(),
+                    Expanded(
+                      child: Column(
                         children: [
-                          const VerticalDivider(width: 1),
-                          InspectorPane(
-                            selectedTab: _inspectorTab,
-                            onSelectTab: (idx) => setState(() => _inspectorTab = idx),
+                          Expanded(
+                            child: TimelinePane(
+                              scrollController: _timelineScroll,
+                              onOpenDiffTab: () => _openInspectorTab(1),
+                            ),
+                          ),
+                          const InteractionDock(),
+                          ComposerBar(
+                            promptController: _promptCtrl,
+                            delivery: _delivery,
+                            onDeliveryChanged: (v) => setState(() => _delivery = v),
+                            onSubmit: _submitPrompt,
                           ),
                         ],
-                      );
-                    },
-                  ),
-                ],
+                      ),
+                    ),
+                    BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
+                      selector: (s) => s.inspectorOpen,
+                      builder: (context, open) {
+                        if (!open) return const SizedBox.shrink();
+                        return InspectorPane(
+                          selectedTab: _inspectorTab,
+                          onSelectTab: (idx) => setState(() => _inspectorTab = idx),
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -219,16 +293,19 @@ class _MissingAuthBanner extends StatelessWidget {
         }
         return Container(
           width: double.infinity,
-          color: const Color(0xFF2B2415),
+          decoration: const BoxDecoration(
+            color: RuyiColors.warningBg,
+            border: Border(bottom: BorderSide(color: RuyiColors.warningBorder)),
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           child: Row(
             children: [
-              const Icon(Icons.key_off_outlined, size: 16, color: Color(0xFFF0B44C)),
+              const Icon(Icons.key_off_outlined, size: 16, color: RuyiColors.warning),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'No API key configured for ${match.first.name}. Configure your key in auth.json to run real turns.',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFFF3D9A4)),
+                  style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
                 ),
               ),
               TextButton(
@@ -254,21 +331,24 @@ class _ErrorBanner extends StatelessWidget {
     if (message == null) return const SizedBox.shrink();
     return Container(
       width: double.infinity,
-      color: const Color(0xFF3A1B1E),
+      decoration: const BoxDecoration(
+        color: RuyiColors.errorBg,
+        border: Border(bottom: BorderSide(color: RuyiColors.errorBorder)),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: 16, color: Color(0xFFF06767)),
+          const Icon(Icons.error_outline, size: 16, color: RuyiColors.error),
           const SizedBox(width: 8),
           Expanded(
             child: SelectableText(
               message,
-              style: const TextStyle(fontSize: 12, color: Color(0xFFFFC5C8)),
+              style: const TextStyle(fontSize: 12, color: RuyiColors.error),
             ),
           ),
           if (wbError != null)
             IconButton(
-              icon: const Icon(Icons.close, size: 14),
+              icon: const Icon(Icons.close, size: 14, color: RuyiColors.error),
               onPressed: () => context.read<WorkbenchBloc>().add(const WorkbenchErrorCleared()),
             ),
         ],

@@ -6,10 +6,14 @@ class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
-    self.setContentSize(NSSize(width: 1280, height: 840))
-    self.minSize = NSSize(width: 960, height: 620)
+    self.setContentSize(NSSize(width: 1360, height: 860))
+    self.minSize = NSSize(width: 980, height: 640)
     self.center()
     self.title = "ruyi"
+    self.titleVisibility = .hidden
+    self.titlebarAppearsTransparent = true
+    self.styleMask.insert(.fullSizeContentView)
+    self.backgroundColor = NSColor(calibratedRed: 0.965, green: 0.969, blue: 0.976, alpha: 1.0)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 

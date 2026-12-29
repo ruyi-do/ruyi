@@ -29,6 +29,9 @@ class DiffFileSection extends Equatable {
   final String path;
   final List<DiffLine> lines;
 
+  int get addedCount => lines.where((l) => l.kind == DiffLineKind.added).length;
+  int get removedCount => lines.where((l) => l.kind == DiffLineKind.removed).length;
+
   List<SplitDiffRow> toSplitRows() {
     final rows = <SplitDiffRow>[];
     final removedBuf = <DiffLine>[];
