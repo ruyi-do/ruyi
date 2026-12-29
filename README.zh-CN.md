@@ -6,9 +6,9 @@
 
 一个 **DeepSeek 原生、效应驱动（Effect-Driven）** 的编码 Agent 运行时。会话事实全部存储在**只追加（append-only）SQLite 事件日志**中；确定性内核通过 EHABI 协议发出效应意图，唯一的 Go 原生宿主 `host-go/` 负责受控执行、权限裁决、快照回滚、崩溃恢复与沙箱隔离。
 
-- **Kernel（Blood `0.0.25`）**：确定性 `AgentLoop`、策略引擎、上下文压缩、反死循环保护与状态投影（4,013 行）。
-- **Host（Go `1.26` `host-go/` — 唯一宿主）**：**EHABI v1 20/20**、**39 个 HTTP 路由**、纯 Go SQLite `EventStore`、`Real/DryRun/Replay` 三模式、幂等 `RecoverSession`、GC/Revert 与 OS 沙箱（7,295 行，38 项 `-race` 测试）。
-- **Clients（Go `1.24` `clients/tui/` & TS `clients/web-ide/`）**：统一单二进制 CLI+TUI（`ruyi` / `ruyi-tui`，2,444 行）、npm 薄启动器 `@ruyido/ruyi` 与纯 HTTP+SSE Web/IDE 客户端。
+- **Kernel（Blood `0.0.25`）**：确定性 `AgentLoop`、策略引擎、上下文压缩、反死循环保护与状态投影（4,496 行）。
+- **Host（Go `1.26` `host-go/` — 唯一宿主）**：**EHABI v1 21/21**、**39 个 HTTP 路由**、纯 Go SQLite `EventStore`、`Real/DryRun/Replay` 三模式、幂等 `RecoverSession`、GC/Revert 与 OS 沙箱（8,894 行，74 项 `-race` 测试）。
+- **Clients（Go `1.24` `clients/tui/` & TS `clients/web-ide/`）**：统一单二进制 CLI+TUI（`ruyi` / `ruyi-tui`，2,601 行）、npm 薄启动器 `@ruyido/ruyi` 与纯 HTTP+SSE Web/IDE 客户端。
 
 > 原 TS 参考宿主 `host/` 已归档至 Git 标签 `archive/ts-host` 并从主干移除（见 [ADR 0003](./docs/adr/0003-dual-host-and-unified-go-cli.md)）。
 
@@ -44,10 +44,10 @@ ruyi
 
 | 层级 | 目录 | 语言 / 运行时 | 规模（非测试） | 构建 / 测试 |
 | :--- | :--- | :--- | ---: | :--- |
-| **确定性内核** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,013 行 | `pnpm kernel:test`（40 项） |
-| **Go 原生宿主（唯一）** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 7,295 行 / 14 包 | `go test -race ./...`（38 项，含零 TS E2E） |
+| **确定性内核** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 行 | `pnpm kernel:test`（43 项） |
+| **Go 原生宿主（唯一）** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 8,894 行 / 14 包 | `go test -race ./...`（74 项，含零 TS E2E） |
 | **共享契约层** | [`protocol/`](./protocol) | TypeScript（零运行时依赖） | 1,144 行 | RFC 8785 黄金向量 · `pnpm test`（21 项） |
-| **统一 CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, 纯 stdlib) | 2,444 行 | `go test ./...`（15 项） |
+| **统一 CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, 纯 stdlib) | 2,601 行 | `go test ./...`（18 项） |
 | **npm 薄启动器** | [`clients/cli/`](./clients/cli) | Node.js `24+`（~65 行薄壳） | ~65 行 | 分发/启动原生 Go `ruyi` 二进制 |
 | **Web / IDE 客户端** | [`clients/web-ide/`](./clients/web-ide) | TypeScript / HTML | 540 行 | 纯 HTTP + SSE 客户端 |
 | **架构守护与不变量** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants`（7 项）+ `architecture`（7 项，含 `host/` 禁止复活） |
@@ -70,12 +70,12 @@ flowchart TB
         direction LR
         P1["Host HTTP + SSE API\n39 Routes · Bearer · Origin Guard"]
         P2["protocol/\nRFC 8785 Canonical JSON · Vectors"]
-        P3["EHABI v1 (20/20 Methods)\nJSON-RPC 2.0 NDJSON over stdio"]
+        P3["EHABI v1 (21/21 Methods)\nJSON-RPC 2.0 NDJSON over stdio"]
     end
 
     subgraph L3["L3 · 唯一宿主执行层 (Single Go Host)"]
         direction LR
-        H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n20/20 EHABI · DryRun/Replay · Recovery"]
+        H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n21/21 EHABI · DryRun/Replay · Recovery"]
     end
 
     subgraph L4["L4 · 确定性内核层 (Deterministic Kernel)"]
@@ -95,7 +95,7 @@ flowchart TB
 
     subgraph L6["L6 · 质量守护与交付层 (CI Gates & Lean Release)"]
         direction LR
-        G1["architecture.test.ts\nDAG · 20/20 EHABI · A0 禁 host/"]
+        G1["architecture.test.ts\nDAG · 21/21 EHABI · A0 禁 host/"]
         G2["Zero-TS E2E & Eval\nBlood serve + 24 Eval Tasks"]
         G3["Lean Release Tarball\nruyi · ruyi-tui · ruyi-host · ruyi_kernel"]
     end
@@ -128,7 +128,7 @@ sequenceDiagram
     actor User as Client (TUI / CLI / Web)
     participant HTTP as host-go HTTP + SSE (39 Routes)
     participant DB as SQLite EventStore (8 表 / 2 触发器)
-    participant EHABI as host-go/ehabi (20/20)
+    participant EHABI as host-go/ehabi (21/21)
     participant Kernel as Blood ruyi_kernel
     participant LLM as LLM Provider (SSE)
     participant Tool as Sandbox / Shadow-Git / LSP / MCP
@@ -212,16 +212,16 @@ flowchart LR
 
 ---
 
-## EHABI 方法覆盖矩阵（20/20）
+## EHABI 方法覆盖矩阵（21/21）
 
 | 分类 | 方法 | Blood 内核 | Go `host-go/` |
 | :--- | :--- | :---: | :---: |
-| 会话与日志 | `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `$/cancelRequest` | ✓ | ✓ |
+| 会话与日志 | `ehabi.initialize`, `log.append`, `log.read`, `clock.now`, `policy.get`, `inbox.claim`, `$/cancelRequest` | ✓ | ✓ |
 | 交互与压缩 | `permission.ask`, `question.ask`, `compact.summarize` | ✓ | ✓ |
 | 快照与模型 | `snapshot.create`, `snapshot.restore`, `llm.call` (streaming + `toolCalls`) | ✓ | ✓ |
 | 工作区工具 | `fs.read`, `fs.write`, `fs.edit`, `fs.patch`, `shell.exec` (含 `background` + timeout), `lsp.query` | ✓ | ✓ |
 | 扩展（MCP） | `mcp.list`, `mcp.call` | ✓ | ✓ |
-| **合计** | — | **19/19** | **20/20 (100%)** |
+| **合计** | — | **20/20** | **21/21 (100%)** |
 
 ---
 
@@ -263,9 +263,9 @@ bash scripts/package-release.sh
 
 | 路径 | 职责 |
 | :--- | :--- |
-| [`host-go/`](./host-go) | **唯一宿主**（Go 1.26，14 包，7,295 行，20/20 EHABI，39 个 HTTP 路由） |
-| [`kernel/`](./kernel) | **确定性内核**（Blood 0.0.25，4,013 行，`AgentLoop`、策略、恢复矩阵、压缩、反死循环） |
-| [`clients/tui/`](./clients/tui) | **统一 Go CLI + TUI**（Go 1.24 零依赖，2,444 行，`ruyi` / `ruyi-tui`） |
+| [`host-go/`](./host-go) | **唯一宿主**（Go 1.26，14 包，8,894 行，21/21 EHABI，39 个 HTTP 路由） |
+| [`kernel/`](./kernel) | **确定性内核**（Blood 0.0.25，4,496 行，`AgentLoop`、策略、恢复矩阵、压缩、反死循环、日志投影） |
+| [`clients/tui/`](./clients/tui) | **统一 Go CLI + TUI**（Go 1.24 零依赖，2,601 行，`ruyi` / `ruyi-tui`） |
 | [`clients/cli/`](./clients/cli) | `@ruyido/ruyi` npm 薄启动器（调用原生 Go `ruyi` 二进制） |
 | [`clients/web-ide/`](./clients/web-ide) | 纯 HTTP + SSE 的 Web / IDE 客户端 |
 | [`protocol/`](./protocol) | 共享契约与 RFC 8785 黄金向量 |

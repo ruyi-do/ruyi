@@ -2,7 +2,7 @@
 
 ## Baseline
 - Tech stack: Go 1.24 `clients/tui/` (unified CLI+TUI), Go 1.26 `host-go/` (sole host, pure-Go SQLite `modernc.org/sqlite`), Blood 0.0.25 `kernel/`, TypeScript/Node 24 `protocol/` + `clients/web-ide/`, static guide `docs/`; retired TS `host/` must stay absent.
-- Protected uncommitted files at cold start: `docs/assets/guide.css`, `docs/assets/guide.js`, `docs/index.html` (guide beautification in progress; never modify/revert/commit in these rounds).
+- Protected uncommitted files at cold start: none (the earlier guide CSS/JS/HTML work is committed; do not revert unrelated desktop-track changes).
 - Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood`, pnpm 12.16.1 / Node 26.
 - Check chain (fast -> slow):
   1. `pnpm typecheck`
@@ -10,7 +10,7 @@
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
   4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 14 invariants/architecture + 69 host-go + 18 tui (`-race`, 14 pkgs) + 15 Go CLI/TUI + 40 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 2 web-ide + 14 invariants/architecture + 74 host-go (`-race`, 14 pkgs) + 18 TUI + 43 Blood tests passing; `go vet` clean.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -20,11 +20,13 @@
 - Approval/question brokers are fail-closed: savedRule must equal suggested pattern and pass width guards; audit pair atomic; resolve each pending entry at most once.
 - Background jobs: 4/session hard cap, 16 MiB retained output cap, block-free stdin writes, kill escalation TERM->KILL, and lifecycle events must survive host restart reconciliation.
 - `policyDigest` must match protocol RFC 8785 canonical JSON (alphabetical keys, no HTML escaping); policy fold parity with `protocol/src/policy.ts`.
+- Model-visible history is rebuilt from the persisted log on every turn (`kernel/projection.blood` + host `log.read`); the host must persist `surfaceOp`/`sourceEventSeqs`; `kind=control` inputs log `control/applied` and are promoted without starting a model turn; `request/header` is inherited within a series and re-logged only on change/compaction/revert.
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
 
 ## Done
+- `[EV-137]` `host-go/{eventstore/store.go,ehabi/server.go}`, `kernel/{projection,ehabi,runtime}.blood`, `protocol/{events.ts,methods.json}` | multi-turn log projection + `log.read` + control handling + header series reuse; host-go 74 + Blood 43 + invariants 14 PASS | d0e5171 / 856c447
 - `[EV-136]` `clients/web-ide/index.html` | headless browser contract test PASS (stage snapshotId / commit / cancel) | round-5-of-5
 - `[EV-135]` `host-go/ehabi/{recovery.go,phase1_test.go}` | ehabi race tests PASS | round-4-of-5
 - `[EV-134]` `host-go/httpapi/{otel.go,server.go,server_test.go}` | httpapi race tests PASS | round-3-of-5
@@ -43,6 +45,7 @@
 - _(Historical archive: earlier `EV-000`–`EV-112` rounds completed; see `git log` for full commit trail.)_
 
 ## Blocked & Proposals
-- `RFC-103`: Manual `/compact`/`revert` control inputs are admitted as `kind=control` and the Blood kernel does not yet apply forced compaction or skip control turns; host-side `mode.set` policy updates work independently. Follow-up: interpret `kind=control` in `kernel/runtime.blood` and promote/acknowledge control inputs without running a model turn.
 - `RFC-101`: Full Web-IDE browser E2E automation harness (needs headless browser in CI; out of current Go/Node stdlib scope).
 - `RFC-102`: 100k-file shadow-git snapshot perf benchmark (§7.2 remaining).
+- Known gap: §5.3 parallel tool-call batching remains sequential in `kernel/runtime.blood` (I9 safety holds; read-only concurrency and conflict-graph scheduling not implemented).
+- Known gap: MCP concrete transports, subagents/skills/attachments, and declarative extension registry are still `[~]` in `docs/audit/remaining-deliverables.md`.

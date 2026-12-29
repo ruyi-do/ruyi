@@ -6,9 +6,9 @@
 
 A **DeepSeek-native, effect-driven** coding agent runtime. All session facts live in an **append-only SQLite event log**; a deterministic kernel emits effect intents over the EHABI protocol, and a single production Go host (`host-go/`) handles controlled execution, permission arbitration, snapshot revert, crash recovery, and OS sandboxing.
 
-- **Kernel (Blood `0.0.25`)**: deterministic `AgentLoop`, policy engine, context compaction, anti-loop guards, and state projection (4,013 LOC).
-- **Host (Go `1.26`, `host-go/` — sole host)**: **20/20 EHABI v1** methods, **39 HTTP routes**, pure-Go SQLite `EventStore`, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (7,295 LOC, 38 `-race` tests).
-- **Clients (Go `1.24` `clients/tui/` & TS `clients/web-ide/`)**: unified single-binary CLI + TUI (`ruyi` / `ruyi-tui`, 2,444 LOC), thin npm launcher `@ruyido/ruyi`, and pure HTTP + SSE Web/IDE clients.
+- **Kernel (Blood `0.0.25`)**: deterministic `AgentLoop`, policy engine, context compaction, anti-loop guards, and log-derived state projection (4,496 LOC).
+- **Host (Go `1.26`, `host-go/` — sole host)**: **21/21 EHABI v1** methods, **39 HTTP routes**, pure-Go SQLite `EventStore`, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (8,894 LOC, 74 `-race` test functions).
+- **Clients (Go `1.24` `clients/tui/` & TS `clients/web-ide/`)**: unified single-binary CLI + TUI (`ruyi` / `ruyi-tui`, 2,601 LOC), thin npm launcher `@ruyido/ruyi`, and pure HTTP + SSE Web/IDE clients.
 
 > The legacy TypeScript reference host `host/` was archived to Git tag `archive/ts-host` and removed from `main` (see [ADR 0003](./docs/adr/0003-dual-host-and-unified-go-cli.md)).
 
@@ -44,12 +44,12 @@ ruyi
 
 | Layer | Directory | Language / Runtime | Non-test size | Build / Test |
 | :--- | :--- | :--- | ---: | :--- |
-| **Deterministic kernel** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,013 LOC | `pnpm kernel:test` (40 tests) |
-| **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 7,295 LOC / 14 pkgs | `go test -race ./...` (38 tests, zero-TS E2E) |
-| **Shared contracts** | [`protocol/`](./protocol) | TypeScript (zero runtime deps) | 1,144 LOC | RFC 8785 golden vectors · `pnpm test` (21 tests) |
-| **Unified CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, stdlib only) | 2,444 LOC | `go test ./...` (15 tests) |
+| **Deterministic kernel** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 LOC | `pnpm kernel:test` (43 tests) |
+| **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 8,894 LOC / 14 pkgs | `go test -race ./...` (74 tests, zero-TS E2E) |
+| **Shared contracts** | [`protocol/`](./protocol) | TypeScript (zero runtime deps) | 1,146 LOC | RFC 8785 golden vectors · `pnpm test` (21 tests) |
+| **Unified CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, stdlib only) | 2,601 LOC | `go test ./...` (18 tests) |
 | **npm thin launcher** | [`clients/cli/`](./clients/cli) | Node.js `24+` (~65-line shell) | ~65 LOC | Spawns native Go `ruyi` binary |
-| **Web / IDE client** | [`clients/web-ide/`](./clients/web-ide) | TypeScript / HTML | 540 LOC | Pure HTTP + SSE client |
+| **Web / IDE client** | [`clients/web-ide/`](./clients/web-ide) | TypeScript / HTML | 575 LOC | Pure HTTP + SSE client |
 | **Architecture guards & invariants** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants` (7) + `architecture` (7, bans `host/` resurrection) |
 | **CI / lean release tarballs** | [`.github/workflows/`](./.github/workflows) | GitHub Actions (Node 24) | — | `darwin-arm64` / `linux-amd64` / `linux-arm64` |
 
@@ -70,12 +70,12 @@ flowchart TB
         direction LR
         P1["Host HTTP + SSE API\n39 Routes · Bearer · Origin Guard"]
         P2["protocol/\nRFC 8785 Canonical JSON · Vectors"]
-        P3["EHABI v1 (20/20 Methods)\nJSON-RPC 2.0 NDJSON over stdio"]
+        P3["EHABI v1 (21/21 Methods)\nJSON-RPC 2.0 NDJSON over stdio"]
     end
 
     subgraph L3["L3 · Sole Execution Host (Single Go Host)"]
         direction LR
-        H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n20/20 EHABI · DryRun/Replay · Recovery"]
+        H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n21/21 EHABI · DryRun/Replay · Recovery"]
     end
 
     subgraph L4["L4 · Deterministic Kernel"]
@@ -95,7 +95,7 @@ flowchart TB
 
     subgraph L6["L6 · Quality Gates & Delivery"]
         direction LR
-        G1["architecture.test.ts\nDAG · 20/20 EHABI · no host/"]
+        G1["architecture.test.ts\nDAG · 21/21 EHABI · no host/"]
         G2["Zero-TS E2E & Eval\nBlood serve + 24 Eval Tasks"]
         G3["Lean Release Tarball\nruyi · ruyi-tui · ruyi-host · ruyi_kernel"]
     end
@@ -128,7 +128,7 @@ sequenceDiagram
     actor User as Client (TUI / CLI / Web)
     participant HTTP as host-go HTTP + SSE (39 Routes)
     participant DB as SQLite EventStore (8 tables / 2 triggers)
-    participant EHABI as host-go/ehabi (20/20)
+    participant EHABI as host-go/ehabi (21/21)
     participant Kernel as Blood ruyi_kernel
     participant LLM as LLM Provider (SSE)
     participant Tool as Sandbox / Shadow-Git / LSP / MCP
@@ -212,16 +212,16 @@ flowchart LR
 
 ---
 
-## EHABI Method Coverage Matrix (20/20)
+## EHABI Method Coverage Matrix (21/21)
 
 | Category | Methods | Blood kernel | Go `host-go/` |
 | :--- | :--- | :---: | :---: |
-| Session & log | `ehabi.initialize`, `log.append`, `clock.now`, `policy.get`, `inbox.claim`, `$/cancelRequest` | ✓ | ✓ |
+| Session & log | `ehabi.initialize`, `log.append`, `log.read`, `clock.now`, `policy.get`, `inbox.claim`, `$/cancelRequest` | ✓ | ✓ |
 | Interaction & compaction | `permission.ask`, `question.ask`, `compact.summarize` | ✓ | ✓ |
 | Snapshots & model | `snapshot.create`, `snapshot.restore`, `llm.call` (streaming + `toolCalls`) | ✓ | ✓ |
 | Workspace tools | `fs.read`, `fs.write`, `fs.edit`, `fs.patch`, `shell.exec` (incl. `background` + timeout), `lsp.query` | ✓ | ✓ |
 | Extensions (MCP) | `mcp.list`, `mcp.call` | ✓ | ✓ |
-| **Total** | — | **19/19** | **20/20 (100%)** |
+| **Total** | — | **20/20** | **21/21 (100%)** |
 
 ---
 
@@ -263,9 +263,9 @@ bash scripts/package-release.sh
 
 | Path | Responsibility |
 | :--- | :--- |
-| [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 7,295 LOC, 20/20 EHABI, 39 HTTP routes) |
-| [`kernel/`](./kernel) | **Deterministic kernel** (Blood 0.0.25, 4,013 LOC, `AgentLoop`, policy, recovery matrix, compaction, anti-loop) |
-| [`clients/tui/`](./clients/tui) | **Unified Go CLI + TUI** (Go 1.24 zero deps, 2,444 LOC, `ruyi` / `ruyi-tui`) |
+| [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 8,894 LOC, 21/21 EHABI, 39 HTTP routes) |
+| [`kernel/`](./kernel) | **Deterministic kernel** (Blood 0.0.25, 4,496 LOC, `AgentLoop`, policy, recovery matrix, compaction, anti-loop, log-derived projection) |
+| [`clients/tui/`](./clients/tui) | **Unified Go CLI + TUI** (Go 1.24 zero deps, 2,601 LOC, `ruyi` / `ruyi-tui`) |
 | [`clients/cli/`](./clients/cli) | `@ruyido/ruyi` thin npm launcher (spawns native Go `ruyi` binary) |
 | [`clients/web-ide/`](./clients/web-ide) | Pure HTTP + SSE Web / IDE client |
 | [`protocol/`](./protocol) | Shared contracts and RFC 8785 golden vectors |

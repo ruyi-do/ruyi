@@ -12,7 +12,7 @@
 | `update.go` | `update` / `upgrade` 自更新检查与下载 |
 | `client.go` | 宿主 HTTP + SSE 客户端封装 |
 | `model.go` | MVU 状态机、视口与斜杠命令处理 |
-| `cli_test.go` / `model_test.go` | 15 项单元测试（CLI 参数、auth、MVU 状态转移） |
+| `cli_test.go` / `model_test.go` | 18 项单元测试（CLI 参数、auth、MVU 状态转移） |
 
 ## 常用用法
 
