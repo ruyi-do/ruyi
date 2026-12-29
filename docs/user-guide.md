@@ -1,6 +1,6 @@
 # ruyi（如意）桌面端使用指南
 
-> 对应版本：`v0.6.0`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
+> 对应版本：`v0.6.1`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
 
 ## 1. 架构与工作方式
 
@@ -52,7 +52,7 @@ flutter run -d macos
 
 # 3. 或直接打包 Ruyi.app + DMG（自动内嵌 ruyi-host 与 ruyi_kernel）
 cd ../..
-bash scripts/package-macos-desktop.sh 0.6.0
+bash scripts/package-macos-desktop.sh 0.6.1
 ```
 
 桌面端查找二进制顺序：`RUYI_HOST_BIN` / `RUYI_KERNEL_BIN` 环境变量 → `.app/Contents/Resources/bin/` → 工作区/当前目录向上查找 `.probe-out/` 或 `bin/` → `PATH`。
