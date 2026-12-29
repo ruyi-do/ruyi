@@ -5,7 +5,7 @@
 | 路径 | 覆盖内容 | 用例数 | 运行命令 |
 | :--- | :--- | :---: | :--- |
 | [`go/contract_test.go`](./go/contract_test.go) | 事件目录与输入校验、effects 词表、权限向量合法性、DeepSeek profile、EHABI 常量、宿主 policy revision、策略折叠与通配符、limits、revert 投影 | 4 | `cd tests/go && go test -count=1 . -run 'TestContracts\|TestPolicyRevision\|TestPolicyFold\|TestLimitsAndRevert'` |
-| [`go/invariants_test.go`](./go/invariants_test.go) | 只追加事件触发器、路径 confine、canonical 确定性、通配符硬限制、恢复幂等、Blob 去重配额、revert 投影 | 7 | `cd tests/go && go test -count=1 . -run '^TestInvariant'` |
+| [`go/invariants_test.go`](./go/invariants_test.go) | 只追加事件触发器、路径 confine、policy revision 稳定单调性、通配符硬限制、恢复幂等、Blob 去重配额、revert 投影 | 7 | `cd tests/go && go test -count=1 . -run '^TestInvariant'` |
 | [`go/architecture_test.go`](./go/architecture_test.go) | `A0` 禁止 `host/` 复活、`A1` TypeScript 工具链退役与桌面无本地 DB、`A2` `host-go` DAG 无环、`A3` 21/21 EHABI、`A4` SQLite 8 表 2 触发器、`A5` 零孤立包、`A6` `MITNC-1.0`、`A7` 退役客户端（tui/cli/web-ide）不得复活 | 1（8 子测试） | `cd tests/go && go test -count=1 . -run '^TestArchitectureGuards$'` |
 | [`go/principles_test.go`](./go/principles_test.go) | 持久设计原则（极简依赖、内核隔离、三模式/REPLAY_MISMATCH、桌面无状态、TS/Node 退役） | 5 | `cd tests/go && go test -count=1 . -run '^TestPrinciple'` |
 | [`go/spec/spec.go`](./go/spec/spec.go) | 纯 Go 契约参考助手（硬上限表、通配符、revert 投影） | — | 共享包 |
@@ -16,6 +16,6 @@
 
 - `protocol/**/*.json`：语言无关 catalog / 规则向量 / EHABI schema / DeepSeek profile，由 `tests/go/contract_test.go` 与 `kernel/*_tests.blood` 消费；`policyDigest` 为宿主 revision，`requestHash` 为内核请求字节哈希（ADR 0007）。
 - `kernel/*_tests.blood`（41 项）：`make kernel-test`（`cd kernel && blood check . && blood test .`）。
-- `host-go/**/*_test.go`（14 包，74 个 `Test` 函数 `-race`，含策略 revision 单调性、零 TS Blood `serve` 多轮投影/控制输入 E2E）：`cd host-go && go test -race -count=1 ./...`。
+- `host-go/**/*_test.go`（14 包，85 个 `Test` 函数 `-race`，含策略 revision 单调性、零 TS Blood `serve` 多轮投影/控制输入 E2E）：`cd host-go && go test -race -count=1 ./...`。
 - `clients/desktop/`（Flutter 桌面端，唯一官方客户端）：`cd clients/desktop && flutter analyze && flutter test`。
 - 一键记分卡：`make goals` / `make goals-full`（Go 实现见 [`tests/go/cmd/ruyi-goals`](./go/cmd/ruyi-goals/main.go)）。
