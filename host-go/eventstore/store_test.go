@@ -367,3 +367,24 @@ func TestEventStoreUsesCompositeIndexes(t *testing.T) {
 		}
 	}
 }
+
+func TestEventStoreCorePragmasApplied(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer s.Close()
+	var fk, busy, tempStore, cacheSize int
+	if err := s.DB().QueryRow(`PRAGMA foreign_keys;`).Scan(&fk); err != nil || fk != 1 {
+		t.Fatalf("expected foreign_keys=1, got %d err=%v", fk, err)
+	}
+	if err := s.DB().QueryRow(`PRAGMA busy_timeout;`).Scan(&busy); err != nil || busy != 5000 {
+		t.Fatalf("expected busy_timeout=5000, got %d err=%v", busy, err)
+	}
+	if err := s.DB().QueryRow(`PRAGMA temp_store;`).Scan(&tempStore); err != nil || tempStore != 2 {
+		t.Fatalf("expected temp_store=2 (MEMORY), got %d err=%v", tempStore, err)
+	}
+	if err := s.DB().QueryRow(`PRAGMA cache_size;`).Scan(&cacheSize); err != nil || cacheSize != -16000 {
+		t.Fatalf("expected cache_size=-16000, got %d err=%v", cacheSize, err)
+	}
+}

@@ -203,11 +203,17 @@ func Open(dsn string) (*Store, error) {
 	}
 	// Single writer connection guarantees deterministic seq ordering and zero SQLITE_BUSY races.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
-		// :memory: may not support WAL; fall back cleanly.
-		if _, err2 := db.Exec(`PRAGMA busy_timeout=5000;`); err2 != nil {
+	// Apply WAL best-effort (:memory: does not support WAL) while always enforcing core pragmas.
+	_, _ = db.Exec(`PRAGMA journal_mode=WAL;`)
+	for _, pragma := range []string{
+		`PRAGMA foreign_keys=ON;`,
+		`PRAGMA busy_timeout=5000;`,
+		`PRAGMA temp_store=MEMORY;`,
+		`PRAGMA cache_size=-16000;`,
+	} {
+		if _, err := db.Exec(pragma); err != nil {
 			_ = db.Close()
-			return nil, err2
+			return nil, err
 		}
 	}
 	if _, err := db.Exec(SchemaSQL); err != nil {
