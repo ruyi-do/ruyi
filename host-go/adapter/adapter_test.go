@@ -303,3 +303,43 @@ func TestToolCallAssemblerSortsOutOfOrderIndices(t *testing.T) {
 		t.Fatalf("expected sorted indices [c0,c1,c2], got %+v", res)
 	}
 }
+
+func TestStreamSanitizesErrorAndSurfacesRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "12")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte("line1\nline2\t" + strings.Repeat("x", 900)))
+	}))
+	defer srv.Close()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x"}
+	err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "HTTP_429 (retry-after=12):") || strings.Contains(msg, "\n") || len(msg) > 600 {
+		t.Fatalf("unexpected sanitized error (len=%d): %q", len(msg), msg)
+	}
+}
+
+func BenchmarkStreamSSE(b *testing.B) {
+	var payload strings.Builder
+	for i := 0; i < 64; i++ {
+		payload.WriteString("data: {\"choices\":[{\"delta\":{\"content\":\"tok\"}}]}\n\n")
+	}
+	payload.WriteString("data: [DONE]\n\n")
+	bodyBytes := []byte(payload.String())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write(bodyBytes)
+	}))
+	defer srv.Close()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", HTTPClient: srv.Client()}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

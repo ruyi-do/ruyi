@@ -247,6 +247,14 @@ func normalizeMessages(messages []Message) []Message {
 	return out
 }
 
+func sanitizeErrorSnippet(raw string, maxLen int) string {
+	s := strings.Join(strings.Fields(raw), " ")
+	if len(s) > maxLen {
+		s = s[:maxLen]
+	}
+	return s
+}
+
 func (c *Client) BuildBody(model string, messages []Message, thinkingMode string, tools ...ToolSchema) RequestBody {
 	body := RequestBody{
 		Model:    model,
@@ -306,7 +314,11 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("HTTP_%d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		msg := sanitizeErrorSnippet(string(body), 512)
+		if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
+			return fmt.Errorf("HTTP_%d (retry-after=%s): %s", resp.StatusCode, sanitizeErrorSnippet(ra, 64), msg)
+		}
+		return fmt.Errorf("HTTP_%d: %s", resp.StatusCode, msg)
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
