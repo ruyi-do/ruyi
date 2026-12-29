@@ -39,7 +39,9 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
 
   @override
   Future<List<SessionEntity>> listSessions() async {
-    final data = await _apiManager.requireClient().requestJson('GET', '/sessions');
+    final data = await _apiManager
+        .requireClient()
+        .requestJson('GET', '/sessions?includeArchived=true');
     final raw = data['sessions'] as List<dynamic>? ?? const [];
     return raw
         .whereType<Map>()

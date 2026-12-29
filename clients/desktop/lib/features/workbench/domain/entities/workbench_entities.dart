@@ -273,6 +273,9 @@ class MetricsEntity extends Equatable {
     required this.cacheReadTokens,
     required this.cacheHitRate,
     required this.totalCostUsd,
+    this.contextTokens = 0,
+    this.llmDurationMs = 0,
+    this.tps = 0.0,
   });
 
   final int turns;
@@ -285,6 +288,11 @@ class MetricsEntity extends Equatable {
   final int cacheReadTokens;
   final double cacheHitRate;
   final double totalCostUsd;
+  final int contextTokens;
+  final int llmDurationMs;
+  final double tps;
+
+  int get totalTokens => inputTokens + outputTokens;
 
   @override
   List<Object?> get props => [
@@ -298,6 +306,9 @@ class MetricsEntity extends Equatable {
         cacheReadTokens,
         cacheHitRate,
         totalCostUsd,
+        contextTokens,
+        llmDurationMs,
+        tps,
       ];
 }
 

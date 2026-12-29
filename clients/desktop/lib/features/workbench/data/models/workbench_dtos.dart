@@ -83,11 +83,45 @@ class WorkbenchDtos {
   }
 
   static QuestionEntity questionFromJson(Map<String, dynamic> json) {
-    final rawOpts = json['options'] as List<dynamic>? ?? const [];
+    Map<String, dynamic> firstQuestion = json;
+    final nested = json['questions'];
+    if (nested is List && nested.isNotEmpty && nested.first is Map) {
+      firstQuestion = Map<String, dynamic>.from(nested.first as Map);
+    }
+
+    final header = (firstQuestion['header'] as String?)?.trim() ?? '';
+    final body = (firstQuestion['prompt'] as String?) ??
+        (firstQuestion['question'] as String?) ??
+        (json['prompt'] as String?) ??
+        (json['question'] as String?) ??
+        '';
+    final prompt = header.isNotEmpty && body.isNotEmpty
+        ? '$header: $body'
+        : (body.isNotEmpty ? body : header);
+
+    final rawOpts = (firstQuestion['options'] as List<dynamic>?) ??
+        (json['options'] as List<dynamic>?) ??
+        const [];
+    final options = <String>[];
+    for (final opt in rawOpts) {
+      if (opt is String) {
+        if (opt.trim().isNotEmpty) options.add(opt.trim());
+      } else if (opt is Map) {
+        final label = (opt['label'] as String?) ??
+            (opt['text'] as String?) ??
+            (opt['value'] as String?) ??
+            '';
+        if (label.trim().isNotEmpty) options.add(label.trim());
+      } else {
+        final s = opt.toString().trim();
+        if (s.isNotEmpty) options.add(s);
+      }
+    }
+
     return QuestionEntity(
       questionId: (json['questionId'] as String?) ?? '',
-      prompt: (json['prompt'] as String?) ?? (json['question'] as String?) ?? '',
-      options: rawOpts.map((e) => e.toString()).toList(growable: false),
+      prompt: prompt,
+      options: options,
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
     );
   }
@@ -141,10 +175,18 @@ class WorkbenchDtos {
   }
 
   static JobEntity jobFromJson(Map<String, dynamic> json) {
+    final jobId = (json['jobId'] as String?) ?? '';
+    final kind = (json['kind'] as String?) ?? '';
+    final rawCmd = (json['command'] as String?)?.trim() ?? '';
+    final label = rawCmd.isNotEmpty
+        ? rawCmd
+        : (kind.isNotEmpty && jobId.isNotEmpty
+            ? '$kind · $jobId'
+            : (kind.isNotEmpty ? kind : jobId));
     return JobEntity(
-      jobId: (json['jobId'] as String?) ?? '',
+      jobId: jobId,
       sessionId: (json['sessionId'] as String?) ?? '',
-      command: (json['command'] as String?) ?? '',
+      command: label,
       status: (json['status'] as String?) ?? '',
       exitCode: (json['exitCode'] as num?)?.toInt(),
     );
@@ -165,21 +207,36 @@ class WorkbenchDtos {
     final quality = json['quality'] as Map? ?? const {};
     final tokens = json['tokens'] as Map? ?? const {};
     final cache = json['cache'] as Map? ?? const {};
+    final throughput = json['throughput'] as Map? ?? const {};
     final cost = json['cost'] as Map? ?? const {};
+    final inputTokens = (tokens['input'] as num?)?.toInt() ??
+        (cache['inputTokens'] as num?)?.toInt() ??
+        (json['inputTokens'] as num?)?.toInt() ??
+        0;
+    final outputTokens = (tokens['output'] as num?)?.toInt() ??
+        (cache['outputTokens'] as num?)?.toInt() ??
+        (json['outputTokens'] as num?)?.toInt() ??
+        0;
+    final contextTokens = (tokens['context'] as num?)?.toInt() ??
+        (json['contextTokens'] as num?)?.toInt() ??
+        inputTokens;
+    final llmDurationMs = (throughput['llmDurationMs'] as num?)?.toInt() ??
+        (json['llmDurationMs'] as num?)?.toInt() ??
+        0;
+    var tps = (throughput['tps'] as num?)?.toDouble() ??
+        (json['tps'] as num?)?.toDouble() ??
+        0.0;
+    if (tps <= 0 && llmDurationMs > 0 && outputTokens > 0) {
+      tps = outputTokens / (llmDurationMs / 1000.0);
+    }
     return MetricsEntity(
       turns: (quality['turns'] as num?)?.toInt() ?? (json['turns'] as num?)?.toInt() ?? 0,
       steps: (quality['steps'] as num?)?.toInt() ?? (json['steps'] as num?)?.toInt() ?? 0,
       eventCount: (json['eventCount'] as num?)?.toInt() ?? 0,
       toolResults: (json['toolResults'] as num?)?.toInt() ?? 0,
       errors: (json['errors'] as num?)?.toInt() ?? 0,
-      inputTokens: (tokens['input'] as num?)?.toInt() ??
-          (cache['inputTokens'] as num?)?.toInt() ??
-          (json['inputTokens'] as num?)?.toInt() ??
-          0,
-      outputTokens: (tokens['output'] as num?)?.toInt() ??
-          (cache['outputTokens'] as num?)?.toInt() ??
-          (json['outputTokens'] as num?)?.toInt() ??
-          0,
+      inputTokens: inputTokens,
+      outputTokens: outputTokens,
       cacheReadTokens: (tokens['cacheRead'] as num?)?.toInt() ??
           (cache['cacheReadTokens'] as num?)?.toInt() ??
           0,
@@ -189,6 +246,9 @@ class WorkbenchDtos {
       totalCostUsd: (cost['totalUsd'] as num?)?.toDouble() ??
           (json['totalCostUsd'] as num?)?.toDouble() ??
           0.0,
+      contextTokens: contextTokens,
+      llmDurationMs: llmDurationMs,
+      tps: tps,
     );
   }
 }

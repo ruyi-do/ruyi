@@ -26,12 +26,30 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
   void _syncControllers(Map<String, String> entries) {
     if (_initialized) return;
     _initialized = true;
-    final ids = widget.providers.isEmpty
-        ? const ['deepseek', 'openai', 'openrouter']
-        : widget.providers.map((p) => p.id).toList();
+    final ids = <String>{
+      ...(widget.providers.isEmpty
+          ? const ['deepseek', 'openai', 'openrouter']
+          : widget.providers.map((p) => p.id)),
+      ...entries.keys,
+    }.toList()
+      ..sort();
     for (final id in ids) {
       _controllers[id] = TextEditingController(text: entries[id] ?? '');
     }
+  }
+
+  String _hintFor(String id) {
+    for (final p in widget.providers) {
+      if (p.id == id) {
+        if (p.configured && p.authSource == 'env') {
+          return 'Configured via environment variable (optional override)';
+        }
+        if (p.authOptional) {
+          return 'Optional for local provider';
+        }
+      }
+    }
+    return 'Leave blank to remove or use env var';
   }
 
   @override
@@ -86,7 +104,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               obscureText: true,
                               decoration: InputDecoration(
                                 labelText: entry.key,
-                                hintText: 'Leave blank to remove or use env var',
+                                hintText: _hintFor(entry.key),
                                 border: const OutlineInputBorder(),
                                 isDense: true,
                               ),

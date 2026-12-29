@@ -707,6 +707,48 @@ func TestServerSessionMetricsNestedContract(t *testing.T) {
 	if body.Cost.TotalUSD < wantCost-1e-9 || body.Cost.TotalUSD > wantCost+1e-9 {
 		t.Fatalf("expected cost %.8f, got %.8f", wantCost, body.Cost.TotalUSD)
 	}
+
+	// Verify assistant/message usage + LLMCall intent/outcome timing -> tps & contextTokens.
+	_, err = store.Append("ses_met", []eventstore.EventInput{
+		{Type: "effect/intent", Time: 1000, Data: map[string]any{"effectId": "eff_llm_2", "kind": "LLMCall"}},
+		{Type: "effect/outcome", Time: 2000, Data: map[string]any{"effectId": "eff_llm_2", "status": "ok"}},
+		{Type: "assistant/message", Time: 2001, Data: map[string]any{
+			"message": map[string]any{"id": "m2", "role": "assistant", "content": []any{}},
+			"usage":   map[string]any{"inputTokens": 2000, "outputTokens": 300, "cacheReadTokens": 1500},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append assistant usage events: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_met/metrics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("metrics 2 failed: %d %s", w.Code, w.Body.String())
+	}
+	var body2 struct {
+		ContextTokens int64   `json:"contextTokens"`
+		LlmDurationMs int64   `json:"llmDurationMs"`
+		Tps           float64 `json:"tps"`
+		Tokens        struct {
+			Input     int64 `json:"input"`
+			Output    int64 `json:"output"`
+			CacheRead int64 `json:"cacheRead"`
+			Context   int64 `json:"context"`
+			Total     int64 `json:"total"`
+		} `json:"tokens"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body2); err != nil {
+		t.Fatalf("decode metrics 2: %v", err)
+	}
+	if body2.Tokens.Input != 3000 || body2.Tokens.Output != 500 || body2.Tokens.CacheRead != 1900 {
+		t.Fatalf("unexpected aggregated tokens: %+v", body2.Tokens)
+	}
+	if body2.ContextTokens != 2000 || body2.Tokens.Context != 2000 || body2.Tokens.Total != 3500 {
+		t.Fatalf("unexpected context/total tokens: %+v", body2)
+	}
+	if body2.LlmDurationMs != 1000 || body2.Tps < 499.9 || body2.Tps > 500.1 {
+		t.Fatalf("expected llmDurationMs=1000 and tps=500, got %+v", body2)
+	}
 }
 
 func TestServerJobLifecyclePersistedToLogAndTable(t *testing.T) {
@@ -934,6 +976,26 @@ func TestServerJobOutputParameterValidationAndKernelStartError(t *testing.T) {
 	}
 	if _, ok, _ := store.GetSession("ses_keep"); !ok {
 		t.Fatal("resume failure must keep persisted session")
+	}
+
+	// Resume on a live session returns alreadyLive without running recovery.
+	fakeKernel := filepath.Join(t.TempDir(), "fake-live-kernel.sh")
+	if err := os.WriteFile(fakeKernel, []byte("#!/bin/sh\nsleep 5\n"), 0o755); err != nil {
+		t.Fatalf("write fake kernel failed: %v", err)
+	}
+	liveSessions := ehabi.NewSessionManager(store, nil, nil, fakeKernel, "")
+	defer liveSessions.StopAll()
+	srvLive := New(Options{Store: store, Sessions: liveSessions, DefaultRoots: []string{"/tmp"}})
+	if _, err := store.OpenSession("ses_live_ok", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("seed ses_live_ok: %v", err)
+	}
+	if err := liveSessions.StartSession(context.Background(), "ses_live_ok", []string{"/tmp"}, ""); err != nil {
+		t.Fatalf("StartSession failed: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srvLive.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_live_ok/resume", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"alreadyLive":true`) {
+		t.Fatalf("expected alreadyLive on live resume, got %d %s", w.Code, w.Body.String())
 	}
 }
 

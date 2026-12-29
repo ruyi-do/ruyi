@@ -105,10 +105,17 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     try {
+      final desiredRoute = state.activeModel.isNotEmpty &&
+              state.activeModel != state.defaultModel
+          ? state.activeModel
+          : null;
       final created = await _repo.createSession(
         workspaceRoots: <String>[event.workspaceRoot],
         mode: event.mode,
       );
+      if (created.sessionId.isNotEmpty && desiredRoute != null) {
+        await _repo.setMode(created.sessionId, route: desiredRoute);
+      }
       await _refreshCatalogAndSessions(emit);
       if (created.sessionId.isNotEmpty) {
         add(WorkbenchSelectSessionRequested(created.sessionId));
@@ -146,6 +153,15 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       clearMetrics: true,
       clearError: true,
     ));
+
+    try {
+      await _repo.resumeSession(sid);
+    } catch (e) {
+      if (state.activeSessionId == sid) {
+        emit(state.copyWith(errorMessage: e.toString()));
+      }
+    }
+    if (state.activeSessionId != sid) return;
 
     await _refreshSessionAuxiliary(sid, emit);
     _subscribeStream(sid, afterSeq: -1);
@@ -186,7 +202,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         preset: pol.preset,
         approvalPolicy: pol.approval,
         policyDigest: pol.policyDigest,
-        activeModel: pol.route.isNotEmpty ? pol.route : state.activeModel,
+        activeModel: pol.route.isNotEmpty
+            ? pol.route
+            : (state.defaultModel.isNotEmpty ? state.defaultModel : state.activeModel),
         savedRules: pol.savedRules,
         pendingApprovals: approvals,
         pendingQuestions: questions,
@@ -281,17 +299,18 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       cards: nextCards,
     ));
 
-    if (outcome.notifyUser) {
+    final sid = state.activeSessionId;
+    if (outcome.refreshAux && sid != null) {
+      await _refreshSessionAuxiliary(sid, emit);
+    }
+    if (outcome.notifyUser &&
+        (state.pendingApprovals.isNotEmpty || state.pendingQuestions.isNotEmpty)) {
       unawaited(
         MacosBridge.postNotification(
           title: 'ruyi needs your input',
           body: 'An approval or question is waiting in the active session.',
         ),
       );
-    }
-    final sid = state.activeSessionId;
-    if (outcome.refreshAux && sid != null) {
-      await _refreshSessionAuxiliary(sid, emit);
     }
   }
 
@@ -338,7 +357,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     final sid = state.activeSessionId;
-    if (sid == null) return;
+    if (sid == null) {
+      emit(state.copyWith(activeModel: event.route));
+      return;
+    }
     try {
       await _repo.setMode(sid, route: event.route);
       emit(state.copyWith(activeModel: event.route));

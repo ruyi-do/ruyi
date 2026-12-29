@@ -98,6 +98,7 @@ class EventProjector {
             body: _extractContentText(data['content']),
           ));
         case 'assistant/message':
+          refreshAux = true;
           final msgObj = data['message'];
           if (msgObj is Map) {
             final reasoning = _extractTypedBlocks(msgObj['content'], 'reasoning', 'thinking');
@@ -124,7 +125,7 @@ class EventProjector {
             seq: ev.seq,
             kind: TimelineCardKind.error,
             title: 'assistant/attempt',
-            body: jsonEncode(data),
+            body: _formatAttemptFailure(data),
           ));
         case 'tool/call':
           final name = (data['name'] as String?) ?? 'tool';
@@ -136,11 +137,16 @@ class EventProjector {
             body: args,
           ));
         case 'tool/result':
+          final msg = data['message'];
+          final isErr = (msg is Map && msg['isError'] == true) || data['error'] != null;
+          final text = msg is Map ? _extractContentText(msg['content']) : '';
           cards.add(TimelineCard(
             seq: ev.seq,
             kind: TimelineCardKind.tool,
-            title: 'tool/result',
-            body: const JsonEncoder.withIndent('  ').convert(data),
+            title: isErr ? 'tool/result (error)' : 'tool/result',
+            body: text.isNotEmpty
+                ? text
+                : const JsonEncoder.withIndent('  ').convert(data),
           ));
         case 'policy/set':
           final key = data['key'] as String?;
@@ -221,7 +227,7 @@ class EventProjector {
             seq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'question/asked',
-            body: (data['prompt'] as String?) ?? jsonEncode(data),
+            body: _extractQuestionPrompt(data),
           ));
       }
     }
@@ -240,6 +246,33 @@ class EventProjector {
       refreshAux: refreshAux,
       notifyUser: notifyUser,
     );
+  }
+
+  static String _formatAttemptFailure(Map<String, dynamic> data) {
+    final failure = data['failure'];
+    if (failure is Map) {
+      final code = (failure['code'] as String?)?.trim() ?? '';
+      final msg = (failure['message'] as String?)?.trim() ?? '';
+      if (code.isNotEmpty && msg.isNotEmpty) return '$code: $msg';
+      if (msg.isNotEmpty) return msg;
+      if (code.isNotEmpty) return code;
+    }
+    return jsonEncode(data);
+  }
+
+  static String _extractQuestionPrompt(Map<String, dynamic> data) {
+    final direct = (data['prompt'] as String?) ?? (data['question'] as String?);
+    if (direct != null && direct.trim().isNotEmpty) return direct.trim();
+    final rawQuestions = data['questions'];
+    if (rawQuestions is List && rawQuestions.isNotEmpty && rawQuestions.first is Map) {
+      final q = rawQuestions.first as Map;
+      final hdr = (q['header'] as String?)?.trim() ?? '';
+      final body = ((q['question'] as String?) ?? (q['prompt'] as String?) ?? '').trim();
+      if (hdr.isNotEmpty && body.isNotEmpty) return '$hdr: $body';
+      if (body.isNotEmpty) return body;
+      if (hdr.isNotEmpty) return hdr;
+    }
+    return jsonEncode(data);
   }
 
   static String _extractContentText(dynamic content) {

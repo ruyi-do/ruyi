@@ -11,6 +11,7 @@ import 'package:ruyi_desktop/features/auth/data/datasources/auth_local_datasourc
 import 'package:ruyi_desktop/features/auth/domain/repositories/auth_repository.dart';
 import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_cubit.dart';
 import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_state.dart';
+import 'package:ruyi_desktop/features/workbench/data/models/workbench_dtos.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 import 'package:ruyi_desktop/features/workbench/domain/usecases/diff_parser.dart';
@@ -265,6 +266,105 @@ void main() {
     },
   );
 
+  test('WorkbenchDtos parses host-go nested question and job payloads', () {
+    final q = WorkbenchDtos.questionFromJson({
+      'questionId': 'q_1',
+      'questions': [
+        {
+          'header': 'Loop guard',
+          'question': 'Continue?',
+          'options': [
+            {'label': 'Continue'},
+            {'label': 'Abort'},
+          ],
+        },
+      ],
+      'createdAt': 42,
+    });
+    expect(q.questionId, 'q_1');
+    expect(q.prompt, 'Loop guard: Continue?');
+    expect(q.options, ['Continue', 'Abort']);
+
+    final job = WorkbenchDtos.jobFromJson({
+      'jobId': 'job_1',
+      'sessionId': 'ses_1',
+      'kind': 'shell',
+      'status': 'running',
+    });
+    expect(job.command, 'shell · job_1');
+
+    final met = WorkbenchDtos.metricsFromJson({
+      'turns': 8,
+      'steps': 184,
+      'tokens': {
+        'input': 48000000,
+        'output': 200000,
+        'cacheRead': 47520000,
+        'context': 50000,
+      },
+      'cache': {'hitRate': 0.99},
+      'throughput': {'llmDurationMs': 966183, 'tps': 207.0},
+      'cost': {'totalUsd': 1.23},
+    });
+    expect(met.totalTokens, 48200000);
+    expect(met.contextTokens, 50000);
+    expect(met.tps, 207.0);
+    expect(met.llmDurationMs, 966183);
+  });
+
+  test('EventProjector formats assistant/attempt, tool/result, and question/asked cleanly', () {
+    const projector = EventProjector();
+    final out = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 0,
+          time: 10,
+          type: 'assistant/attempt',
+          data: {
+            'failure': {'code': 'PROVIDER_ERROR', 'message': 'AUTH missing'},
+          },
+        ),
+        EventEntity(
+          seq: 1,
+          time: 11,
+          type: 'tool/result',
+          data: {
+            'message': {
+              'content': [
+                {'type': 'text', 'text': 'file content'},
+              ],
+            },
+          },
+        ),
+        EventEntity(
+          seq: 2,
+          time: 12,
+          type: 'question/asked',
+          data: {
+            'questionId': 'q_1',
+            'questions': [
+              {'header': 'Confirm', 'question': 'Proceed?'},
+            ],
+          },
+        ),
+      ],
+      lastSeq: -1,
+      turnRunning: false,
+      turn: 0,
+      step: 0,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: '',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+
+    expect(out.newCards[0].body, 'PROVIDER_ERROR: AUTH missing');
+    expect(out.newCards[1].body, 'file content');
+    expect(out.newCards[2].body, 'Confirm: Proceed?');
+  });
+
   registerLiveDaemonTest();
 }
 
@@ -286,6 +386,9 @@ class _StubWorkbenchRepo implements WorkbenchRepository {
 
 class _FakeJobAndSessionRepo implements WorkbenchRepository {
   String _output = '';
+
+  @override
+  Future<void> resumeSession(String sessionId) async {}
 
   @override
   Future<PolicyEntity> getPolicy(String sessionId) async => const PolicyEntity(

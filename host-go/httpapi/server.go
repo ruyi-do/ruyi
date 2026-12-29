@@ -423,6 +423,14 @@ func (s *Server) handleResumeSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.sessions != nil && s.sessions.IsLive(ses.SessionID) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"alreadyLive": true,
+			"session":     ses,
+		})
+		return
+	}
 	report, err := ehabi.RecoverSession(s.store, ses.SessionID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "RECOVERY_ERROR", err.Error())
@@ -682,7 +690,26 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var turns, steps, toolResults, approvalsAsked, approvalsDecided, errorsCount int
-	var inputTokens, outputTokens, cacheReadTokens int64
+	var inputTokens, outputTokens, cacheReadTokens, contextTokens, llmDurationMs int64
+	llmStartByEffect := map[string]int64{}
+	recordUsage := func(u map[string]any) {
+		if v, ok := u["inputTokens"].(float64); ok {
+			iv := int64(v)
+			inputTokens += iv
+			if iv > 0 {
+				contextTokens = iv
+			}
+		}
+		if v, ok := u["outputTokens"].(float64); ok {
+			outputTokens += int64(v)
+		}
+		if v, ok := u["cacheReadTokens"].(float64); ok {
+			cacheReadTokens += int64(v)
+		}
+		if v, ok := u["durationMs"].(float64); ok && v > 0 {
+			llmDurationMs += int64(v)
+		}
+	}
 	for _, ev := range events {
 		var data map[string]any
 		_ = json.Unmarshal(ev.Data, &data)
@@ -697,20 +724,33 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			approvalsAsked++
 		case "approval/decided":
 			approvalsDecided++
+		case "effect/intent":
+			if kind, _ := data["kind"].(string); kind == "LLMCall" {
+				if effID, _ := data["effectId"].(string); effID != "" {
+					llmStartByEffect[effID] = ev.Time
+				}
+			}
 		case "effect/outcome":
-			if st, _ := data["status"].(string); st == "error" {
+			st, _ := data["status"].(string)
+			if st == "error" {
 				errorsCount++
 			}
 			if u, ok := data["usage"].(map[string]any); ok {
-				if v, ok := u["inputTokens"].(float64); ok {
-					inputTokens += int64(v)
+				recordUsage(u)
+			}
+			if effID, _ := data["effectId"].(string); effID != "" {
+				if startMs, ok := llmStartByEffect[effID]; ok {
+					delete(llmStartByEffect, effID)
+					if d, ok := data["durationMs"].(float64); ok && d > 0 {
+						llmDurationMs += int64(d)
+					} else if st == "ok" && ev.Time > startMs {
+						llmDurationMs += ev.Time - startMs
+					}
 				}
-				if v, ok := u["outputTokens"].(float64); ok {
-					outputTokens += int64(v)
-				}
-				if v, ok := u["cacheReadTokens"].(float64); ok {
-					cacheReadTokens += int64(v)
-				}
+			}
+		case "assistant/message":
+			if u, ok := data["usage"].(map[string]any); ok {
+				recordUsage(u)
 			}
 		}
 	}
@@ -720,6 +760,10 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		if hitRate > 1 {
 			hitRate = 1
 		}
+	}
+	tps := 0.0
+	if llmDurationMs > 0 && outputTokens > 0 {
+		tps = float64(outputTokens) / (float64(llmDurationMs) / 1000.0)
 	}
 	totalCost := s.estimateCostUSD(inputTokens, outputTokens, cacheReadTokens)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -731,15 +775,24 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		"approvalsAsked":   approvalsAsked,
 		"approvalsDecided": approvalsDecided,
 		"errors":           errorsCount,
+		"contextTokens":    contextTokens,
+		"llmDurationMs":    llmDurationMs,
+		"tps":              tps,
 		"tokens": map[string]int64{
 			"input":     inputTokens,
 			"output":    outputTokens,
 			"cacheRead": cacheReadTokens,
+			"context":   contextTokens,
+			"total":     inputTokens + outputTokens,
 		},
 		"cache": map[string]any{
 			"inputTokens":     inputTokens,
 			"cacheReadTokens": cacheReadTokens,
 			"hitRate":         hitRate,
+		},
+		"throughput": map[string]any{
+			"llmDurationMs": llmDurationMs,
+			"tps":           tps,
 		},
 		"cost": map[string]any{
 			"totalUsd": totalCost,

@@ -143,9 +143,97 @@ void main() {
       await hostBloc.close();
     });
   });
+
+  testWidgets('WorkbenchPage fits 980x640 min window with long model ids and pending approval without overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(980, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repo = _TestRepo(
+      models: const [
+        ModelEntity(
+          id: 'openrouter/anthropic/claude-sonnet-4',
+          providerId: 'openrouter',
+          modelId: 'anthropic/claude-sonnet-4',
+          name: 'Claude Sonnet 4',
+          configured: true,
+          contextLimit: 200000,
+          reasoning: true,
+          toolCall: true,
+        ),
+      ],
+      approvals: const [
+        ApprovalEntity(
+          approvalId: 'apr_1',
+          toolName: 'shell',
+          action: 'shell',
+          resource: 'git status',
+          suggestedRule: RuleEntity(action: 'shell', resource: 'git *'),
+          createdAt: 1,
+        ),
+      ],
+    );
+    final wbBloc = WorkbenchBloc(repository: repo);
+    final hostBloc = sl<HostBloc>();
+
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<HostBloc>.value(value: hostBloc),
+          BlocProvider<WorkbenchBloc>.value(value: wbBloc),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.light(useMaterial3: true),
+          home: const WorkbenchPage(),
+        ),
+      ),
+    );
+
+    wbBloc.add(const WorkbenchHostConnected());
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    // Also verify zero overflow while a turn is actively running (Stop + Send buttons).
+    wbBloc.add(const WorkbenchEventsReceived([
+      EventEntity(seq: 0, time: 1, type: 'turn/start', data: {'turn': 1}),
+    ]));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(tester.takeException(), isNull);
+    expect(repo.resumedSessionIds, contains('ses_demo'));
+    expect(find.text('Allow Once'), findsOneWidget);
+    expect(find.byTooltip('Stop turn'), findsOneWidget);
+    expect(find.text('8 turns 184 steps · 207 tok/s'), findsOneWidget);
+    expect(find.text('48.2M tok · Cache 99%'), findsOneWidget);
+    expect(find.text('39%'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.runAsync(() async {
+      await wbBloc.close();
+      await hostBloc.close();
+    });
+  });
 }
 
 class _TestRepo implements WorkbenchRepository {
+  _TestRepo({
+    this.models = const <ModelEntity>[],
+    this.approvals = const <ApprovalEntity>[],
+  });
+
+  final List<ModelEntity> models;
+  final List<ApprovalEntity> approvals;
+  final List<String> resumedSessionIds = <String>[];
+
+  @override
+  Future<void> resumeSession(String sessionId) async {
+    resumedSessionIds.add(sessionId);
+  }
+
   @override
   Future<({String defaultModel, List<ProviderEntity> providers})> listProviders() async => (
         defaultModel: 'deepseek/deepseek-flash',
@@ -164,8 +252,8 @@ class _TestRepo implements WorkbenchRepository {
 
   @override
   Future<({String defaultModel, List<ModelEntity> models})> listModels({String? provider}) async => (
-        defaultModel: 'deepseek/deepseek-flash',
-        models: const <ModelEntity>[],
+        defaultModel: models.isNotEmpty ? models.first.id : 'deepseek/deepseek-flash',
+        models: models,
       );
 
   @override
@@ -188,7 +276,7 @@ class _TestRepo implements WorkbenchRepository {
       );
 
   @override
-  Future<List<ApprovalEntity>> listApprovals(String sessionId) async => const [];
+  Future<List<ApprovalEntity>> listApprovals(String sessionId) async => approvals;
 
   @override
   Future<List<QuestionEntity>> listQuestions(String sessionId) async => const [];
@@ -227,16 +315,19 @@ class _TestRepo implements WorkbenchRepository {
 
   @override
   Future<MetricsEntity> getMetrics(String sessionId) async => const MetricsEntity(
-        turns: 1,
-        steps: 1,
-        eventCount: 4,
-        toolResults: 1,
+        turns: 8,
+        steps: 184,
+        eventCount: 400,
+        toolResults: 90,
         errors: 0,
-        inputTokens: 100,
-        outputTokens: 50,
-        cacheReadTokens: 40,
-        cacheHitRate: 0.4,
-        totalCostUsd: 0.001,
+        inputTokens: 48000000,
+        outputTokens: 200000,
+        cacheReadTokens: 47520000,
+        cacheHitRate: 0.99,
+        totalCostUsd: 1.23,
+        contextTokens: 50000,
+        llmDurationMs: 966183,
+        tps: 207.0,
       );
 
   @override

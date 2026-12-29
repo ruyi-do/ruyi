@@ -40,70 +40,69 @@ class InteractionDock extends StatelessWidget {
                     for (final a in state.pendingApprovals)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Approval required · ${a.toolName} (${a.action})',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: RuyiColors.warning,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    a.resource,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontFamily: 'Menlo',
-                                      color: RuyiColors.textPrimary,
-                                    ),
-                                  ),
-                                  if (a.suggestedRule != null)
-                                    Text(
-                                      'Save rule: ${a.suggestedRule!.action} ${a.suggestedRule!.resource}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: RuyiColors.textSecondary,
-                                      ),
-                                    ),
-                                ],
+                            Text(
+                              'Approval required · ${a.toolName} (${a.action})',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: RuyiColors.warning,
                               ),
                             ),
-                            FilledButton(
-                              onPressed: () => context.read<WorkbenchBloc>().add(
-                                    WorkbenchApprovalResponded(
-                                      approval: a,
-                                      decision: 'allow',
-                                    ),
-                                  ),
-                              child: const Text('Allow Once'),
+                            const SizedBox(height: 2),
+                            Text(
+                              a.resource,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontFamily: 'Menlo',
+                                color: RuyiColors.textPrimary,
+                              ),
                             ),
-                            const SizedBox(width: 6),
                             if (a.suggestedRule != null)
-                              OutlinedButton(
-                                onPressed: () => context.read<WorkbenchBloc>().add(
-                                      WorkbenchApprovalResponded(
-                                        approval: a,
-                                        decision: 'allow',
-                                        saveRule: true,
-                                      ),
-                                    ),
-                                child: const Text('Allow Always'),
+                              Text(
+                                'Save rule: ${a.suggestedRule!.action} ${a.suggestedRule!.resource}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: RuyiColors.textSecondary,
+                                ),
                               ),
-                            const SizedBox(width: 6),
-                            TextButton(
-                              onPressed: () => context.read<WorkbenchBloc>().add(
-                                    WorkbenchApprovalResponded(
-                                      approval: a,
-                                      decision: 'deny',
-                                    ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                FilledButton(
+                                  onPressed: () => context.read<WorkbenchBloc>().add(
+                                        WorkbenchApprovalResponded(
+                                          approval: a,
+                                          decision: 'allow',
+                                        ),
+                                      ),
+                                  child: const Text('Allow Once'),
+                                ),
+                                if (a.suggestedRule != null)
+                                  OutlinedButton(
+                                    onPressed: () => context.read<WorkbenchBloc>().add(
+                                          WorkbenchApprovalResponded(
+                                            approval: a,
+                                            decision: 'allow',
+                                            saveRule: true,
+                                          ),
+                                        ),
+                                    child: const Text('Allow Always'),
                                   ),
-                              child: const Text('Reject'),
+                                TextButton(
+                                  onPressed: () => context.read<WorkbenchBloc>().add(
+                                        WorkbenchApprovalResponded(
+                                          approval: a,
+                                          decision: 'deny',
+                                        ),
+                                      ),
+                                  child: const Text('Reject'),
+                                ),
+                              ],
                             ),
                           ],
                         ),
