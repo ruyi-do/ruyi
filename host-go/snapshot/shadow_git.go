@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 const DefaultMaxFileBytes int64 = 5 * 1024 * 1024
@@ -231,7 +232,11 @@ func (s *ShadowGit) DiffUnified(sessionID, worktree, fromOid, toOid string, maxB
 		return "", false, err
 	}
 	if len(out) > maxBytes {
-		return string(out[:maxBytes]), true, nil
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		return string(out[:cut]), true, nil
 	}
 	return string(out), false, nil
 }
@@ -296,10 +301,14 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 				if cErr := confinedAncestor(realRoot, target); cErr != nil {
 					return restored, deleted, fmt.Errorf("%w: %s", cErr, rel)
 				}
+				var rmErr error
 				if info.IsDir() {
-					_ = os.RemoveAll(target)
+					rmErr = os.RemoveAll(target)
 				} else {
-					_ = os.Remove(target)
+					rmErr = os.Remove(target)
+				}
+				if rmErr != nil {
+					return restored, deleted, rmErr
 				}
 				deleted = append(deleted, rel)
 			}

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestShadowGitCreateRestoreAndSymlinkGuards(t *testing.T) {
@@ -105,6 +107,20 @@ func TestShadowGitDiffUnifiedAndValidation(t *testing.T) {
 
 	if _, _, err := sg.DiffUnified("ses_diff", root, "--help", oid2, 1024); err == nil {
 		t.Fatal("expected invalid oid error")
+	}
+
+	// Verify UTF-8 multi-byte diff truncation never splits a rune.
+	_ = os.WriteFile(filepath.Join(root, "cjk.txt"), []byte(strings.Repeat("你好世界", 20)+"\n"), 0o644)
+	oid3, err := sg.CreateSnapshot("ses_diff", root, "cjk")
+	if err != nil {
+		t.Fatalf("CreateSnapshot 3 failed: %v", err)
+	}
+	cjkDiff, cjkTrunc, err := sg.DiffUnified("ses_diff", root, oid2, oid3, 180)
+	if err != nil || !cjkTrunc {
+		t.Fatalf("expected truncated CJK diff, trunc=%v err=%v", cjkTrunc, err)
+	}
+	if !utf8.ValidString(cjkDiff) {
+		t.Fatalf("truncated CJK diff must remain valid UTF-8")
 	}
 }
 
