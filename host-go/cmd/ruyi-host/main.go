@@ -22,6 +22,17 @@ import (
 	"ruyi.local/host/snapshot"
 )
 
+func defaultStatePath(explicit, fallback string, rel ...string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		parts := append([]string{home}, rel...)
+		return filepath.Join(parts...)
+	}
+	return fallback
+}
+
 func main() {
 	host := flag.String("host", "127.0.0.1", "Bind address")
 	port := flag.Int("port", 8788, "Listen port")
@@ -36,36 +47,23 @@ func main() {
 	watchParentStdin := flag.Bool("watch-parent-stdin", false, "Shut down cleanly when stdin reaches EOF (for desktop sidecar supervision)")
 	flag.Parse()
 
-	bRoot := *blobRoot
-	if bRoot == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			bRoot = filepath.Join(home, ".local", "state", "ruyi", "blobs")
-		} else {
-			bRoot = ".ruyi-blobs"
-		}
-	}
-	sRoot := *snapRoot
-	if sRoot == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			sRoot = filepath.Join(home, ".local", "state", "ruyi", "snapshots")
-		} else {
-			sRoot = ".ruyi-snapshots"
-		}
-	}
-	dbFile := *dbPath
-	if dbFile == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			dbFile = filepath.Join(home, ".local", "share", "ruyi", "sessions.db")
-		} else {
-			dbFile = ":memory:"
-		}
-	}
+	bRoot := defaultStatePath(*blobRoot, ".ruyi-blobs", ".local", "state", "ruyi", "blobs")
+	sRoot := defaultStatePath(*snapRoot, ".ruyi-snapshots", ".local", "state", "ruyi", "snapshots")
+	dbFile := defaultStatePath(*dbPath, ":memory:", ".local", "share", "ruyi", "sessions.db")
 	if dbFile != ":memory:" {
-		_ = os.MkdirAll(filepath.Dir(dbFile), 0o700)
+		if err := os.MkdirAll(filepath.Dir(dbFile), 0o700); err != nil {
+			fmt.Fprintf(os.Stderr, "[ruyi-host-go] failed to create database directory %s: %v\n", filepath.Dir(dbFile), err)
+			os.Exit(1)
+		}
 	}
 	ws := *workspaceRoot
 	if ws == "" {
-		ws, _ = os.Getwd()
+		var err error
+		ws, err = os.Getwd()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[ruyi-host-go] failed to determine working directory: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	store, err := eventstore.Open(dbFile)
