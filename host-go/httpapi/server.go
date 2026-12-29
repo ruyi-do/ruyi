@@ -34,7 +34,7 @@ type SnapshotService interface {
 	RestorePaths(sessionID, worktree, repoOid string, paths []string) ([]string, []string, error)
 }
 
-const HostVersion = "0.6.2"
+const HostVersion = "0.6.3"
 
 type Options struct {
 	ClientToken  string
