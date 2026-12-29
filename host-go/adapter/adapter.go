@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -130,8 +131,10 @@ func (a *ToolCallAssembler) Push(deltas []ToolCallDelta) {
 }
 
 func (a *ToolCallAssembler) Result() []AssembledToolCall {
-	out := make([]AssembledToolCall, 0, len(a.order))
-	for _, idx := range a.order {
+	order := append([]int(nil), a.order...)
+	sort.Ints(order)
+	out := make([]AssembledToolCall, 0, len(order))
+	for _, idx := range order {
 		b := a.calls[idx]
 		raw := b.args.String()
 		if raw == "" {

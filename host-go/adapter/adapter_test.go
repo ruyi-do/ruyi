@@ -290,3 +290,16 @@ func TestStreamSkipsNoOpEmptyChunks(t *testing.T) {
 		t.Fatalf("expected 2 callbacks (text + done), got %d", count)
 	}
 }
+
+func TestToolCallAssemblerSortsOutOfOrderIndices(t *testing.T) {
+	asm := NewToolCallAssembler()
+	asm.Push([]ToolCallDelta{
+		{Index: 2, ID: "c2", Name: "write", ArgumentsRaw: `{"a":2}`},
+		{Index: 0, ID: "c0", Name: "read", ArgumentsRaw: `{"a":0}`},
+		{Index: 1, ID: "c1", Name: "edit", ArgumentsRaw: `{"a":1}`},
+	})
+	res := asm.Result()
+	if len(res) != 3 || res[0].ID != "c0" || res[1].ID != "c1" || res[2].ID != "c2" {
+		t.Fatalf("expected sorted indices [c0,c1,c2], got %+v", res)
+	}
+}
