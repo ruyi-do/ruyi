@@ -317,6 +317,13 @@ type httpTransport struct {
 	closed      atomic.Bool
 }
 
+var defaultHTTPTransport = &http.Transport{
+	MaxIdleConns:          64,
+	MaxIdleConnsPerHost:   16,
+	IdleConnTimeout:       90 * time.Second,
+	ResponseHeaderTimeout: 30 * time.Second,
+}
+
 func newHTTPTransport(entry map[string]any) (*httpTransport, error) {
 	rawURL := stringField(entry, "url")
 	if rawURL == "" {
@@ -325,7 +332,10 @@ func newHTTPTransport(entry map[string]any) (*httpTransport, error) {
 	return &httpTransport{
 		url:     rawURL,
 		headers: stringMapField(entry, "headers"),
-		client:  &http.Client{},
+		client: &http.Client{
+			Transport: defaultHTTPTransport,
+			Timeout:   60 * time.Second,
+		},
 	}, nil
 }
 
@@ -414,9 +424,12 @@ func (t *httpTransport) post(ctx context.Context, payload any, wantResponse bool
 	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
 		t.setSessionID(sid)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFrameBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxFrameBytes {
+		return nil, errFrameTooLarge
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := strings.TrimSpace(string(raw))

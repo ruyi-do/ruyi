@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -102,4 +104,40 @@ func TestStdioTransportCloseKillsProcessGroup(t *testing.T) {
 	}
 	_ = syscall.Kill(childPID, syscall.SIGKILL)
 	t.Fatalf("grandchild pid %d survived stdioTransport.close()", childPID)
+}
+
+func TestHTTPTransportDefaultsAndSizeCap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Mcp-Session-Id") == "oversized" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(bytes.Repeat([]byte("a"), maxFrameBytes+64))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Mcp-Session-Id", "s1")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"ok":true}}`))
+	}))
+	defer srv.Close()
+
+	tr, err := newHTTPTransport(map[string]any{"url": srv.URL})
+	if err != nil {
+		t.Fatalf("newHTTPTransport failed: %v", err)
+	}
+	if tr.client.Timeout <= 0 || tr.client.Transport == nil {
+		t.Fatalf("expected pooled transport and non-zero timeout, got timeout=%v transport=%v", tr.client.Timeout, tr.client.Transport)
+	}
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	if err := tr.request(context.Background(), "ping", nil, &out); err != nil || !out.OK {
+		t.Fatalf("expected ok response, got ok=%v err=%v", out.OK, err)
+	}
+	if tr.getSessionID() != "s1" {
+		t.Fatalf("expected session id s1, got %q", tr.getSessionID())
+	}
+
+	tr.setSessionID("oversized")
+	if err := tr.request(context.Background(), "ping", nil, &out); !errors.Is(err, errFrameTooLarge) {
+		t.Fatalf("expected errFrameTooLarge on oversized HTTP body, got %v", err)
+	}
 }
