@@ -9,6 +9,7 @@
   <meta property="og:description" content="从安装到上手：ruyi 编码 Agent 运行时完整中文指南。" />
   <meta property="og:type" content="website" />
   <meta name="color-scheme" content="light dark" />
+  <meta id="theme-color-meta" name="theme-color" content="#f4efe4" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png" />
@@ -37,7 +38,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#overview" aria-label="ruyi 使用指南首页">
-        <img class="brand-mark" src="assets/brand/logo.svg" alt="" width="34" height="34" />
+        <img class="brand-mark" src="assets/brand/icon-app.svg" alt="" width="36" height="36" />
         <span>ruyi 使用指南</span>
         <span class="version-pill">v0.3.0</span>
       </a>
@@ -50,7 +51,7 @@
       </div>
 
       <div class="topbar-actions">
-        <a class="top-link" href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noopener noreferrer"><svg class="top-link-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05a9.3 9.3 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>GitHub</a>
+        <a class="top-link" href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noopener noreferrer"><svg class="top-link-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.93.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.4-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>GitHub</a>
         <a class="top-link" href="https://github.com/ruyi-do/ruyi/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换为深色模式" title="切换为深色模式">
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
@@ -78,12 +79,11 @@
           <a class="btn btn-primary" href="#quick-start">5 分钟跑通第一次会话</a>
           <a class="btn" href="#install">安装与部署方式</a>
         </div>
-        <ul class="hero-tags" aria-label="运行时核心特性">
-          <li>Go 1.26 纯原生宿主</li>
-          <li>Blood 0.0.25 确定性内核</li>
-          <li>EHABI v1 · 20/20 方法</li>
-          <li>HTTP + SSE 无状态客户端</li>
-          <li>Seatbelt / bwrap 沙箱</li>
+        <ul class="hero-metrics" aria-label="运行时核心指标">
+          <li><strong>20/20</strong><span>EHABI 方法</span></li>
+          <li><strong>39</strong><span>HTTP + SSE 路由</span></li>
+          <li><strong>4</strong><span>每会话后台任务</span></li>
+          <li><strong>0</strong><span>遗留 TS 宿主</span></li>
         </ul>
       </div>
 
@@ -104,7 +104,7 @@
 <span class="tok-c"># 终端 B：检查健康状态并进入 TUI</span>
 <span class="tok-k">export</span> RUYI_HOST_URL=http://127.0.0.1:8787
 <span class="tok-p">$</span> ruyi health
-<span class="tok-p">$</span> ruyi</pre>
+<span class="tok-p">$</span> ruyi<span class="terminal-cursor" aria-hidden="true"></span></pre>
         <div class="terminal-foot"><span class="status-dot" aria-hidden="true"></span>HTTP + SSE · 无状态客户端 · 事件只追加落盘</div>
       </div>
     </div>
@@ -180,7 +180,7 @@ ls -l bin</code></pre>
             <p>
               如果压缩包中带有 <code>bin/ruyi_kernel</code>，直接将它传给宿主的 <code>--kernel</code> 即可。
               若没有该文件，或你希望从仓库源码构建，请按下一节
-              <a href="#install-source">从源码构建</a> 生成 <code>ruyi-host</code>、<code>ruyi</code> 与 <code>ruyi_kernel</code>。
+              <a href="#install-source">从源码构建</a> 生成 <code>ruyi-host</code>、 <code>ruyi</code> 与 <code>ruyi_kernel</code>。
             </p>
           </div>
 
@@ -201,7 +201,7 @@ ls -l bin</code></pre>
             </div>
             <p>
               验证凭证状态：<code>ruyi auth list</code>。凭证保存在
-              <code>~/.local/share/ruyi/auth.json</code>，<code>auth list</code> 只显示来源（<code>env</code> / <code>auth-file</code>），不会打印明文 Key。
+              <code>~/.local/share/ruyi/auth.json</code>， <code>auth list</code> 只显示来源（<code>env</code> / <code>auth-file</code>），不会打印明文 Key。
             </p>
           </div>
 
@@ -296,7 +296,7 @@ export PATH="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin:$PATH"</code></pre>
                       <table>
                         <thead><tr><th>工具链</th><th>版本要求</th><th>用途</th></tr></thead>
                         <tbody>
-                          <tr><td>Go</td><td>宿主需 <strong>1.26</strong>（<code>host-go/go.mod</code>）；客户端需 <strong>1.24+</strong></td><td>编译 <code>ruyi-host</code>、<code>ruyi</code> / <code>ruyi-tui</code></td></tr>
+                          <tr><td>Go</td><td>宿主需 <strong>1.26</strong>（<code>host-go/go.mod</code>）；客户端需 <strong>1.24+</strong></td><td>编译 <code>ruyi-host</code>、 <code>ruyi</code> / <code>ruyi-tui</code></td></tr>
                           <tr><td>Node.js + pnpm</td><td>Node.js <strong>24+</strong>，pnpm（仓库指定 <code>pnpm@12.16.1</code>）</td><td>契约测试、内核构建脚本与打包</td></tr>
                           <tr><td>Blood 编译器</td><td><strong>0.0.25</strong>（仓库提供固定 SHA-256 的安装脚本）</td><td>编译确定性内核 <code>kernel/</code></td></tr>
                         </tbody>
@@ -362,8 +362,8 @@ export PATH="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin:$PATH"</code></pre>
           <table>
             <thead><tr><th>Provider ID</th><th>API Key 环境变量</th><th>默认 Base URL</th><th>内置模型示例</th></tr></thead>
             <tbody>
-              <tr><td><code>deepseek</code></td><td><code>DEEPSEEK_API_KEY</code></td><td><code>https://api.deepseek.com</code></td><td><code>deepseek-flash</code>（默认）、<code>deepseek-chat</code>、<code>deepseek-v4-pro</code></td></tr>
-              <tr><td><code>openai</code></td><td><code>OPENAI_API_KEY</code></td><td><code>https://api.openai.com/v1</code></td><td><code>gpt-4.1</code>、<code>gpt-4.1-mini</code>、<code>o3-mini</code></td></tr>
+              <tr><td><code>deepseek</code></td><td><code>DEEPSEEK_API_KEY</code></td><td><code>https://api.deepseek.com</code></td><td><code>deepseek-flash</code>（默认）、<code>deepseek-chat</code>、 <code>deepseek-v4-pro</code></td></tr>
+              <tr><td><code>openai</code></td><td><code>OPENAI_API_KEY</code></td><td><code>https://api.openai.com/v1</code></td><td><code>gpt-4.1</code>、 <code>gpt-4.1-mini</code>、 <code>o3-mini</code></td></tr>
               <tr><td><code>openrouter</code></td><td><code>OPENROUTER_API_KEY</code></td><td><code>https://openrouter.ai/api/v1</code></td><td><code>anthropic/claude-sonnet-4</code> 等</td></tr>
               <tr><td><code>moonshot</code></td><td><code>MOONSHOT_API_KEY</code></td><td><code>https://api.moonshot.cn/v1</code></td><td><code>kimi-k2-0905-preview</code></td></tr>
               <tr><td><code>dashscope</code></td><td><code>DASHSCOPE_API_KEY</code></td><td><code>https://dashscope.aliyuncs.com/compatible-mode/v1</code></td><td><code>qwen3-coder-plus</code></td></tr>
@@ -419,7 +419,7 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
         <ul>
           <li><code>--url URL</code>（兼容旧别名 <code>-url</code>）：宿主 HTTP 地址，默认取 <code>RUYI_HOST_URL</code>，未设置时为 <code>http://127.0.0.1:8787</code>。</li>
           <li><code>--token TOKEN</code>：Bearer 认证令牌，默认取 <code>RUYI_CLIENT_TOKEN</code>。仅当宿主启动时设置了 <code>--token</code> 才需要。</li>
-          <li><code>-h, --help</code>、<code>-v, --version</code>：查看帮助与版本。</li>
+          <li><code>-h, --help</code>、 <code>-v, --version</code>：查看帮助与版本。</li>
         </ul>
 
         <div class="filter-bar">
@@ -432,8 +432,8 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
           <table>
             <thead><tr><th>命令</th><th>说明与常用参数</th><th>示例</th></tr></thead>
             <tbody>
-              <tr><td><code>ruyi</code> / <code>tui</code></td><td>启动终端 TUI。<code>[--url URL] [--token TOKEN] [--session-id ID] [--mode build|plan]</code></td><td><code>ruyi tui --mode plan</code></td></tr>
-              <tr><td><code>run</code> / <code>headless</code></td><td>非交互执行一次任务。<code>"task"</code> 必填；可选 <code>--session-id</code>、<code>--json</code>、<code>--permission-mode build|plan</code>、<code>--approval-policy ask|never</code>、<code>--delivery steer|queue</code>、<code>--timeout-ms N</code>（默认 120000）</td><td><code>ruyi run "修复失败的单测" --permission-mode build</code></td></tr>
+              <tr><td><code>ruyi</code> / <code>tui</code></td><td>启动终端 TUI。<code>[--url URL]</code> <code>[--token TOKEN]</code> <code>[--session-id ID]</code> <code>[--mode build|plan]</code></td><td><code>ruyi tui --mode plan</code></td></tr>
+              <tr><td><code>run</code> / <code>headless</code></td><td>非交互执行一次任务。<code>"task"</code> 必填；可选 <code>--session-id</code>、 <code>--json</code>、 <code>--permission-mode build|plan</code>、 <code>--approval-policy ask|never</code>、 <code>--delivery steer|queue</code>、 <code>--timeout-ms N</code>（默认 120000）</td><td><code>ruyi run "修复失败的单测" --permission-mode build</code></td></tr>
               <tr><td><code>auth list</code></td><td>列出内置及自定义已存 provider 的认证来源与对应环境变量，支持 <code>--json</code></td><td><code>ruyi auth list</code></td></tr>
               <tr><td><code>auth login</code></td><td>保存 API Key 到 <code>auth.json</code>（0600），支持 <code>--key</code> 与 <code>--json</code></td><td><code>ruyi auth login deepseek</code></td></tr>
               <tr><td><code>auth logout</code></td><td>删除指定 provider 的本地凭证</td><td><code>ruyi auth logout openai</code></td></tr>
@@ -444,11 +444,11 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
               <tr><td><code>metrics</code></td><td>获取会话指标（延迟、Token、缓存命中率、费用等）。必须指定 <code>--session-id</code>，可选 <code>--format json|jsonl|otel</code></td><td><code>ruyi metrics --session-id ses_xxx</code></td></tr>
               <tr><td><code>export</code></td><td>导出会话记录或追踪，必须指定 <code>--session-id</code>，默认 <code>--format jsonl</code>（可选 <code>json</code> / <code>otel</code>）</td><td><code>ruyi export --session-id ses_xxx --format otel</code></td></tr>
               <tr><td><code>jobs</code></td><td>列出会话后台任务，必须指定 <code>--session-id</code></td><td><code>ruyi jobs --session-id ses_xxx</code></td></tr>
-              <tr><td><code>job-output</code></td><td>读取任务输出，必须指定 <code>--session-id</code> 与 <code>--job-id</code>；可选 <code>--offset</code>、<code>--limit</code>（1–1048576，默认 65536）、<code>--json</code></td><td><code>ruyi job-output --session-id ses_xxx --job-id job_1</code></td></tr>
-              <tr><td><code>job-input</code></td><td>向交互式后台任务写入 stdin。必须指定 <code>--session-id</code>、<code>--job-id</code>、<code>--data</code></td><td><code>ruyi job-input --session-id ses_xxx --job-id job_1 --data "y"</code></td></tr>
+              <tr><td><code>job-output</code></td><td>读取任务输出，必须指定 <code>--session-id</code> 与 <code>--job-id</code>；可选 <code>--offset</code>、 <code>--limit</code>（1–1048576，默认 65536）、<code>--json</code></td><td><code>ruyi job-output --session-id ses_xxx --job-id job_1</code></td></tr>
+              <tr><td><code>job-input</code></td><td>向交互式后台任务写入 stdin。必须指定 <code>--session-id</code>、 <code>--job-id</code>、 <code>--data</code></td><td><code>ruyi job-input --session-id ses_xxx --job-id job_1 --data "y"</code></td></tr>
               <tr><td><code>job-kill</code></td><td>终止运行中的后台任务，必须指定 <code>--session-id</code> 与 <code>--job-id</code></td><td><code>ruyi job-kill --session-id ses_xxx --job-id job_1</code></td></tr>
-              <tr><td><code>update</code> / <code>upgrade</code></td><td>检查或执行 npm 包自更新。<code>[--check] [--tag TAG|VERSION] [--json]</code>；<code>--check</code> 只提示不执行</td><td><code>ruyi update --check</code></td></tr>
-              <tr><td><code>help</code></td><td>查看总帮助或指定主题（<code>run</code>、<code>auth</code>、<code>tui</code>、<code>update</code>）</td><td><code>ruyi help run</code></td></tr>
+              <tr><td><code>update</code> / <code>upgrade</code></td><td>检查或执行 npm 包自更新。<code>[--check] [--tag TAG|VERSION] [--json]</code>； <code>--check</code> 只提示不执行</td><td><code>ruyi update --check</code></td></tr>
+              <tr><td><code>help</code></td><td>查看总帮助或指定主题（<code>run</code>、 <code>auth</code>、 <code>tui</code>、 <code>update</code>）</td><td><code>ruyi help run</code></td></tr>
               <tr><td><code>version</code></td><td>打印版本号</td><td><code>ruyi --version</code></td></tr>
             </tbody>
           </table>
@@ -486,7 +486,7 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
           <p>
             当前实现通过标准输入按行读取（<code>bufio.Scanner</code>）后刷新视图，而不是全屏 raw-mode 按键捕获：
             输入文字后按 <code>Enter</code> 发送；输入斜杠命令后按 <code>Enter</code> 执行；审批时输入
-            <code>o</code>、<code>a</code> 或 <code>r</code> 后按 <code>Enter</code>。退出使用 <code>/quit</code>、<code>/exit</code> 或直接按 <code>Ctrl+C</code>。
+            <code>o</code>、 <code>a</code> 或 <code>r</code> 后按 <code>Enter</code>。退出使用 <code>/quit</code>、 <code>/exit</code> 或直接按 <code>Ctrl+C</code>。
           </p>
         </div>
 
@@ -513,7 +513,7 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
               <li><code>/switch &lt;sessionId&gt;</code><span>切换到已有会话并重新订阅 SSE</span></li>
               <li><code>/fork [childId]</code><span>分叉当前会话，随后可 <code>/switch</code> 进入</span></li>
               <li><code>/clear</code><span>清空 TUI 视图卡片（不影响事件日志）</span></li>
-              <li><code>/quit</code> · <code>/exit</code><span>退出 TUI 客户端，不停止宿主</span></li>
+              <li><span class="tui-cmd"><code>/quit</code><i>·</i><code>/exit</code></span><span>退出 TUI 客户端，不停止宿主</span></li>
             </ul>
           </div>
           <div class="tui-group">
@@ -522,7 +522,7 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
               <li><code>/models</code><span>显示或隐藏可用模型列表</span></li>
               <li><code>/model &lt;provider/model&gt;</code><span>设置当前会话模型路由；无参数打开列表</span></li>
               <li><code>/answer &lt;text&gt;</code><span>回答最早一条待处理的模型提问</span></li>
-              <li><code>/interrupt</code> · <code>/stop</code><span>取消当前会话待处理的已接收输入</span></li>
+              <li><span class="tui-cmd"><code>/interrupt</code><i>·</i><code>/stop</code></span><span>取消当前会话待处理的已接收输入</span></li>
               <li><code>/compact</code><span>触发上下文压缩</span></li>
             </ul>
           </div>
@@ -570,7 +570,7 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
         <div class="callout callout-danger">
           <span class="callout-title">常见误区：--approval-policy never 不等于“自动全部允许”</span>
           <p>
-            如果你希望非交互任务顺畅执行写操作，请使用默认的 <code>--permission-mode build --approval-policy ask</code>
+            如果你希望非交互任务顺畅执行写操作，请使用默认的 <code>--permission-mode build</code> <code>--approval-policy ask</code>
             并在交互式客户端审批（或提前配置允许规则），不要依赖 <code>never</code> 放行——它在宿主代码中会把待审批请求直接裁决为 <code>rejected</code>。
           </p>
         </div>
@@ -595,7 +595,7 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
           </div>
           <div class="safety-card">
             <h3>宿主 HTTP 安全</h3>
-            <p>可选 Bearer Token 常量时间比较；拒绝非 loopback 来源的浏览器跨域请求（<code>Origin</code> 主机必须是 <code>127.0.0.1</code>、<code>localhost</code> 或 <code>::1</code>，否则返回 <code>403 ORIGIN_DENIED</code>）。</p>
+            <p>可选 Bearer Token 常量时间比较；拒绝非 loopback 来源的浏览器跨域请求（<code>Origin</code> 主机必须是 <code>127.0.0.1</code>、 <code>localhost</code> 或 <code>::1</code>，否则返回 <code>403 ORIGIN_DENIED</code>）。</p>
           </div>
           <div class="safety-card">
             <h3><code>fs.patch</code> 补丁工具</h3>
@@ -618,7 +618,7 @@ ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider �
           <table>
             <thead><tr><th>操作</th><th>在 TUI 中</th><th>对应 HTTP API（也可直接用 curl）</th></tr></thead>
             <tbody>
-              <tr><td>创建 / 列出会话</td><td>启动 TUI 自动创建；<code>/sessions</code> 查看</td><td><code>POST /sessions</code>、<code>GET /sessions</code></td></tr>
+              <tr><td>创建 / 列出会话</td><td>启动 TUI 自动创建；<code>/sessions</code> 查看</td><td><code>POST /sessions</code>、 <code>GET /sessions</code></td></tr>
               <tr><td>分叉会话</td><td><code>/fork [childId]</code></td><td><code>POST /sessions/{id}/fork</code></td></tr>
               <tr><td>恢复会话</td><td>使用 <code>ruyi tui --session-id &lt;id&gt;</code> 挂载</td><td><code>POST /sessions/{id}/resume</code></td></tr>
               <tr><td>上下文压缩</td><td><code>/compact</code></td><td>内核 compact 流程（上下文压力达阈值也会自动触发）</td></tr>
@@ -710,7 +710,7 @@ curl -s http://127.0.0.1:8787/openapi.json</code></pre>
         <div class="callout callout-warn">
           <span class="callout-title">跨域 Origin 限制</span>
           <p>
-            宿主的 CSRF 防护要求浏览器请求的 <code>Origin</code> 主机名只能是 <code>127.0.0.1</code>、<code>localhost</code> 或 <code>::1</code>。
+            宿主的 CSRF 防护要求浏览器请求的 <code>Origin</code> 主机名只能是 <code>127.0.0.1</code>、 <code>localhost</code> 或 <code>::1</code>。
             请用 <code>http://localhost:4173</code> 或 <code>http://127.0.0.1:4173</code> 访问页面，不要使用局域网 IP（如 <code>192.168.x.x</code>）打开，否则会被拒绝（403）。
           </p>
         </div>
@@ -882,7 +882,7 @@ sudo dnf install bubblewrap</code></pre>
         </details>
 
         <details class="faq-item">
-          <summary>网上旧教程里的 <code>ruyi serve</code>、<code>ruyi headless</code>、TS 宿主路径还能用吗？</summary>
+          <summary>网上旧教程里的 <code>ruyi serve</code>、 <code>ruyi headless</code>、TS 宿主路径还能用吗？</summary>
           <div class="faq-body">
             <ul>
               <li><code>ruyi serve</code>：<strong>当前 Go 统一 CLI 没有 <code>serve</code> 子命令</strong>（执行会报 <code>unknown command: serve</code>）。启动宿主请直接运行 <code>ruyi-host</code> 二进制。</li>
@@ -896,14 +896,21 @@ sudo dnf install bubblewrap</code></pre>
   </div>
 
   <footer class="footer">
-    <p>
-      ruyi（如意）· MIT + No Claude License (MITNC-1.0) · 使用指南对应代码版本 v0.3.0
-    </p>
-    <p>
-      <a href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
-      <a href="https://github.com/ruyi-do/ruyi/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
-      <a href="https://github.com/ruyi-do/ruyi/blob/main/deepseek_native_effect_driven_harness.md" target="_blank" rel="noopener noreferrer">设计规范 v3</a>
-    </p>
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="assets/brand/icon-app.svg" alt="" width="36" height="36" />
+        <div>
+          <strong>ruyi（如意）</strong>
+          <p>事件溯源 · 效应驱动 · 本地优先的编码 Agent 运行时</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        <a href="https://github.com/ruyi-do/ruyi/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
+        <a href="https://github.com/ruyi-do/ruyi/blob/main/deepseek_native_effect_driven_harness.md" target="_blank" rel="noopener noreferrer">设计规范 v3</a>
+      </div>
+      <div class="footer-meta">MIT + No Claude License (MITNC-1.0) · 使用指南对应代码版本 v0.3.0</div>
+    </div>
   </footer>
   <button id="back-to-top" class="back-to-top" type="button" aria-label="回到顶部" title="回到顶部">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>

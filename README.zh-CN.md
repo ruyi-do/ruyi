@@ -1,4 +1,4 @@
-<p><img src="./docs/assets/brand/logo-256.png" alt="ruyi（如意）Logo" width="96" /></p>
+<p><img src="./docs/assets/brand/icon-512.png" alt="ruyi（如意）应用图标" width="96" /></p>
 
 # ruyi（如意）
 

@@ -4,10 +4,13 @@
   const themeIconSun = themeBtn?.querySelector('.icon-sun');
   const themeIconMoon = themeBtn?.querySelector('.icon-moon');
 
+  const themeMeta = document.getElementById('theme-color-meta');
+
   function syncThemeButton() {
     const isDark = root.dataset.theme === 'dark';
     if (themeIconSun) themeIconSun.style.display = isDark ? 'block' : 'none';
     if (themeIconMoon) themeIconMoon.style.display = isDark ? 'none' : 'block';
+    if (themeMeta) themeMeta.setAttribute('content', isDark ? '#141318' : '#f4efe4');
     themeBtn?.setAttribute('aria-label', isDark ? '切换为浅色模式' : '切换为深色模式');
     themeBtn?.setAttribute('title', isDark ? '切换为浅色模式' : '切换为深色模式');
   }
@@ -186,6 +189,8 @@
   const searchInput = document.getElementById('doc-search');
   const searchBanner = document.getElementById('search-banner');
   const searchEmpty = document.getElementById('search-empty');
+  const searchNav = document.querySelector('.sidebar nav');
+  const searchSidebarEmpty = document.querySelector('.sidebar-empty');
   const searchIndex = sections.map((section) => ({
     section,
     id: section.id,
@@ -205,6 +210,8 @@
       });
       if (searchBanner) searchBanner.style.display = 'none';
       if (searchEmpty) searchEmpty.style.display = 'none';
+      if (searchNav) searchNav.hidden = false;
+      if (searchSidebarEmpty) searchSidebarEmpty.style.display = 'none';
       return;
     }
 
@@ -224,6 +231,8 @@
         : '';
     }
     if (searchEmpty) searchEmpty.style.display = matches.length ? 'none' : 'block';
+    if (searchNav) searchNav.hidden = matches.length === 0;
+    if (searchSidebarEmpty) searchSidebarEmpty.style.display = matches.length === 0 ? 'block' : 'none';
   }
 
   searchInput?.addEventListener('input', applySearch);
@@ -320,4 +329,28 @@
   });
   window.addEventListener('hashchange', openDetailsForHash);
   openDetailsForHash();
+
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if ('IntersectionObserver' in window && !prefersReducedMotion) {
+    const revealSections = Array.from(document.querySelectorAll('.doc-section'));
+    revealSections.forEach((section) => section.classList.add('reveal'));
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.03 });
+    revealSections.forEach((section) => observer.observe(section));
+    window.requestAnimationFrame(() => {
+      revealSections.forEach((section) => {
+        const rect = section.getBoundingClientRect();
+        if (rect.top < window.innerHeight * 0.92) {
+          section.classList.add('is-visible');
+          observer.unobserve(section);
+        }
+      });
+    });
+  }
 })();
