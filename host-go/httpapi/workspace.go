@@ -101,12 +101,10 @@ func (m *gitignoreMatcher) ignored(relSlash string, isDir bool) bool {
 	ignored := false
 	for _, r := range m.rules {
 		if r.dirOnly && !isDir {
-			// dir-only rules still ignore files under a matched directory via (/.*)? pattern,
-			// but only when the matched prefix is a directory; approximate by also checking dirs above.
-			parts := strings.Split(relSlash, "/")
+			// Match against ancestor directory prefixes without allocating Split/Join slices.
 			matched := false
-			for i := 1; i < len(parts); i++ {
-				if r.re.MatchString(strings.Join(parts[:i], "/")) {
+			for i := 0; i < len(relSlash); i++ {
+				if relSlash[i] == '/' && r.re.MatchString(relSlash[:i]) {
 					matched = true
 					break
 				}
@@ -173,7 +171,11 @@ func (s *Server) handleWorkspaceFiles(w http.ResponseWriter, r *http.Request) {
 
 	const maxScanned = 5000
 	scanned := 0
-	var matches []workspaceFileItem
+	type scoredFile struct {
+		item       workspaceFileItem
+		namePrefix bool
+	}
+	var matches []scoredFile
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -200,9 +202,12 @@ func (s *Server) handleWorkspaceFiles(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		if q == "" || strings.Contains(strings.ToLower(relSlash), q) {
-			matches = append(matches, workspaceFileItem{
-				Path: relSlash,
-				Name: d.Name(),
+			matches = append(matches, scoredFile{
+				item: workspaceFileItem{
+					Path: relSlash,
+					Name: d.Name(),
+				},
+				namePrefix: q != "" && strings.HasPrefix(strings.ToLower(d.Name()), q),
 			})
 		}
 		if q == "" && len(matches) >= limit*2 {
@@ -211,27 +216,24 @@ func (s *Server) handleWorkspaceFiles(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	sort.Slice(matches, func(i, j int) bool {
-		if q != "" {
-			li := strings.HasPrefix(strings.ToLower(matches[i].Name), q)
-			lj := strings.HasPrefix(strings.ToLower(matches[j].Name), q)
-			if li != lj {
-				return li
-			}
+		if matches[i].namePrefix != matches[j].namePrefix {
+			return matches[i].namePrefix
 		}
-		if len(matches[i].Path) != len(matches[j].Path) {
-			return len(matches[i].Path) < len(matches[j].Path)
+		if len(matches[i].item.Path) != len(matches[j].item.Path) {
+			return len(matches[i].item.Path) < len(matches[j].item.Path)
 		}
-		return matches[i].Path < matches[j].Path
+		return matches[i].item.Path < matches[j].item.Path
 	})
 	if len(matches) > limit {
 		matches = matches[:limit]
 	}
-	if matches == nil {
-		matches = []workspaceFileItem{}
+	files := make([]workspaceFileItem, len(matches))
+	for i := range matches {
+		files[i] = matches[i].item
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"root":  root,
-		"files": matches,
+		"files": files,
 	})
 }
 

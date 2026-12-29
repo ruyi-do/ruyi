@@ -29,6 +29,7 @@
 - `[EV-215b]` `[L2]` `host-go/cmd/ruyi-host/main.go` (protected at cold start) | Call `if lspMgr != nil { defer lspMgr.Close() }` on graceful host shutdown | Warm LSP child processes exit cleanly on SIGTERM | 中
 
 ## Done
+- `[EV-220]` `host-go/httpapi/workspace.go` | `go test -race ./httpapi && go vet` PASS | round-40
 - `[EV-219]` `host-go/httpapi/summary.go` | `go test -race ./httpapi && go vet` PASS | round-39
 - `[EV-218]` `host-go/httpapi/job_stream.go` | `go test -race ./httpapi && go vet` PASS | round-38
 - `[EV-217]` `host-go/httpapi/providers_probe.go` | `go test -race ./httpapi && go vet` PASS | round-37
