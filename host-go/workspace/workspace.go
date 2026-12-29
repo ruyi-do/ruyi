@@ -44,9 +44,16 @@ func hasPrefixDir(target, root string) bool {
 }
 
 func containsSensitiveDir(rel string) bool {
-	for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
-		if sensitiveSegments[seg] {
-			return true
+	start := 0
+	for i := 0; i <= len(rel); i++ {
+		if i == len(rel) || rel[i] == '/' || rel[i] == '\\' {
+			if i > start {
+				seg := rel[start:i]
+				if seg[0] == '.' && sensitiveSegments[strings.ToLower(seg)] {
+					return true
+				}
+			}
+			start = i + 1
 		}
 	}
 	return false
