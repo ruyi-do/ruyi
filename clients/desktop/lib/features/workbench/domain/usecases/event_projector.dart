@@ -81,10 +81,12 @@ class EventProjector {
     final merged = List<TimelineCard>.from(existingCards);
     final callIndex = <String, int>{};
     final effectCardIndex = <String, int>{};
+    final approvalCardIndex = <String, int>{};
     for (var i = 0; i < merged.length; i++) {
       final cid = merged[i].callId;
       if (cid != null && cid.isNotEmpty) {
         if (merged[i].kind == TimelineCardKind.tool) callIndex[cid] = i;
+        if (merged[i].kind == TimelineCardKind.approval) approvalCardIndex[cid] = i;
         if (merged[i].kind == TimelineCardKind.audit &&
             merged[i].title != 'fs/observed') {
           effectCardIndex[cid] = i;
@@ -805,15 +807,40 @@ class EventProjector {
         case 'approval/asked':
           refreshAux = true;
           notifyUser = true;
-          appendCard(TimelineCard(
+          final aid = data['approvalId'] as String?;
+          final card = TimelineCard(
             seq: ev.seq,
             endSeq: ev.seq,
             turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.approval,
             title: 'approval/asked',
             body: '${data['toolName'] ?? ''} · ${data['resource'] ?? ''}'.trim(),
-          ));
+            callId: aid,
+            toolStatus: 'pending',
+          );
+          if (aid != null && aid.isNotEmpty) {
+            approvalCardIndex[aid] = merged.length;
+          }
+          appendCard(card);
         case 'approval/decided':
+          refreshAux = true;
+          final aid = data['approvalId'] as String?;
+          final outcome = (data['outcome'] as String?) ?? '';
+          if (aid != null && aid.isNotEmpty) {
+            final idx = approvalCardIndex[aid];
+            if (idx != null && idx < merged.length) {
+              final resolvedStatus = outcome == 'allowed-once'
+                  ? 'ok'
+                  : outcome == 'rejected'
+                      ? 'error'
+                      : 'interrupted';
+              merged[idx] = merged[idx].copyWith(
+                toolStatus: resolvedStatus,
+                meta: outcome,
+                endSeq: ev.seq,
+              );
+            }
+          }
         case 'question/answered':
           refreshAux = true;
         case 'job/started':

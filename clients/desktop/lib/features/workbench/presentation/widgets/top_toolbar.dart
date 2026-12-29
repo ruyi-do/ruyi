@@ -90,8 +90,7 @@ class TopToolbar extends StatelessWidget {
                       buildWhen: (prev, next) =>
                           prev.activeSessionId != next.activeSessionId ||
                           prev.sessions != next.sessions ||
-                          prev.turnRunning != next.turnRunning ||
-                          prev.gitStatus != next.gitStatus,
+                          prev.turnRunning != next.turnRunning,
                       builder: (context, wbState) {
                         SessionEntity? activeSession;
                         if (wbState.activeSessionId != null) {
@@ -169,73 +168,6 @@ class TopToolbar extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                             ),
-                            if (wbState.gitStatus != null &&
-                                wbState.gitStatus!.isRepo &&
-                                wbState.gitStatus!.branch.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: wbState.gitStatus!.dirty
-                                      ? palette.warningBg
-                                      : palette.bgSubtle,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: wbState.gitStatus!.dirty
-                                        ? palette.warningBorder.withValues(alpha: 0.7)
-                                        : palette.borderHairline,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.call_split,
-                                      size: 11.5,
-                                      color: wbState.gitStatus!.dirty
-                                          ? palette.warning
-                                          : palette.textMuted,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      wbState.gitStatus!.branch,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontFamily: 'Menlo',
-                                        color: wbState.gitStatus!.dirty
-                                            ? palette.warning
-                                            : palette.textSecondary,
-                                      ),
-                                    ),
-                                    if (wbState.gitStatus!.dirty) ...[
-                                      const SizedBox(width: 4),
-                                      Container(
-                                        width: 5,
-                                        height: 5,
-                                        decoration: BoxDecoration(
-                                          color: palette.warning,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        '${wbState.gitStatus!.changedCount}',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontFamily: 'Menlo',
-                                          fontWeight: FontWeight.w600,
-                                          fontFeatures: const [FontFeature.tabularFigures()],
-                                          color: palette.warning,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ],
                             if (activeSession != null && activeSession.mode != 'real') ...[
                               const SizedBox(width: 6),
                               Container(

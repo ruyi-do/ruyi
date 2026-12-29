@@ -54,9 +54,12 @@ type ToolCallDelta struct {
 }
 
 type RequestBody struct {
-	Model    string       `json:"model"`
-	Messages []Message    `json:"messages"`
-	Stream   bool         `json:"stream"`
+	Model         string       `json:"model"`
+	Messages      []Message    `json:"messages"`
+	Stream        bool         `json:"stream"`
+	StreamOptions *struct {
+		IncludeUsage bool `json:"include_usage"`
+	} `json:"stream_options,omitempty"`
 	Tools    []ToolSchema `json:"tools,omitempty"`
 	Thinking *struct {
 		Type string `json:"type"`
@@ -233,6 +236,9 @@ func (c *Client) BuildBody(model string, messages []Message, thinkingMode string
 		Model:    model,
 		Messages: normalizeMessages(messages),
 		Stream:   true,
+		StreamOptions: &struct {
+			IncludeUsage bool `json:"include_usage"`
+		}{IncludeUsage: true},
 	}
 	if len(tools) > 0 {
 		body.Tools = tools
@@ -325,6 +331,11 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 				PromptTokens         int `json:"prompt_tokens"`
 				CompletionTokens     int `json:"completion_tokens"`
 				PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
+				CacheReadInputTokens int `json:"cache_read_input_tokens"`
+				CachedTokens         int `json:"cached_tokens"`
+				PromptTokensDetails  *struct {
+					CachedTokens int `json:"cached_tokens"`
+				} `json:"prompt_tokens_details"`
 			} `json:"usage"`
 		}
 		if err := json.Unmarshal([]byte(raw), &evt); err != nil {
@@ -353,7 +364,16 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 		if evt.Usage != nil {
 			chunk.PromptTokens = evt.Usage.PromptTokens
 			chunk.OutputTokens = evt.Usage.CompletionTokens
-			chunk.CacheRead = evt.Usage.PromptCacheHitTokens
+			switch {
+			case evt.Usage.PromptCacheHitTokens > 0:
+				chunk.CacheRead = evt.Usage.PromptCacheHitTokens
+			case evt.Usage.PromptTokensDetails != nil && evt.Usage.PromptTokensDetails.CachedTokens > 0:
+				chunk.CacheRead = evt.Usage.PromptTokensDetails.CachedTokens
+			case evt.Usage.CacheReadInputTokens > 0:
+				chunk.CacheRead = evt.Usage.CacheReadInputTokens
+			case evt.Usage.CachedTokens > 0:
+				chunk.CacheRead = evt.Usage.CachedTokens
+			}
 		}
 		onChunk(chunk)
 	}

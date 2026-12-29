@@ -303,11 +303,25 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       final provRes = await _repo.listProviders();
       final modRes = await _repo.listModels();
       final sessions = await _repo.listSessions();
+      String resolvedActiveModel = state.activeModel;
+      if (resolvedActiveModel.isEmpty) {
+        resolvedActiveModel = modRes.defaultModel;
+        final defProvider = resolvedActiveModel.contains('/')
+            ? resolvedActiveModel.split('/').first
+            : 'deepseek';
+        final defConfigured = provRes.providers.any((p) => p.id == defProvider && p.configured);
+        if (!defConfigured) {
+          final fallback = modRes.models.where((m) => m.configured).toList();
+          if (fallback.isNotEmpty) {
+            resolvedActiveModel = fallback.first.id;
+          }
+        }
+      }
       emit(state.copyWith(
         providers: provRes.providers,
         defaultModel: provRes.defaultModel,
         models: modRes.models,
-        activeModel: state.activeModel.isEmpty ? modRes.defaultModel : state.activeModel,
+        activeModel: resolvedActiveModel,
         sessions: sessions,
       ));
     } catch (e) {
@@ -1103,16 +1117,28 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) async {
     final sid = state.activeSessionId;
     if (sid == null) return;
+    final approvalId = event.approval.approvalId;
     try {
       await _repo.respondApproval(
         sid,
-        event.approval.approvalId,
+        approvalId,
         decision: event.decision,
         savedRule: event.saveRule ? event.approval.suggestedRule : null,
       );
+      if (state.activeSessionId == sid) {
+        emit(state.copyWith(
+          pendingApprovals: state.pendingApprovals
+              .where((a) => a.approvalId != approvalId)
+              .toList(growable: false),
+        ));
+      }
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+      // Reconcile pending list so stale/already-decided approvals do not stick.
+      try {
+        await _refreshSessionAuxiliary(sid, emit);
+      } catch (_) {}
     }
   }
 

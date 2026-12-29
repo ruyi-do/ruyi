@@ -129,6 +129,23 @@ class WorkbenchState extends Equatable {
         .toList(growable: false);
   }
 
+  /// Returns an unconfigured provider only when the active provider is missing
+  /// credentials AND no other usable provider (such as a connected Magpie
+  /// endpoint with models) is available.
+  ProviderEntity? get blockingUnconfiguredProvider {
+    if (providers.isEmpty) return null;
+    final activeProvider = activeModel.contains('/')
+        ? activeModel.split('/').first
+        : 'deepseek';
+    final match = providers.where((p) => p.id == activeProvider).toList();
+    if (match.isEmpty || match.first.configured) return null;
+    final hasUsableAlternative = providers.any(
+      (p) => p.id != activeProvider && p.configured && (!p.authOptional || p.modelCount > 0),
+    );
+    if (hasUsableAlternative) return null;
+    return match.first;
+  }
+
   WorkbenchState copyWith({
     bool? connected,
     bool? turnRunning,

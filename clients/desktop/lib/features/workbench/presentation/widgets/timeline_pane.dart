@@ -923,7 +923,78 @@ class _CardItemState extends State<_CardItem> {
       );
     }
 
-    // 4. Approval or Error inline card (clean compact left-accent card style).
+    // 4. Approval or Error inline card (resolved approvals collapse to a quiet status row).
+    if (card.kind == TimelineCardKind.approval &&
+        (card.toolStatus == 'ok' ||
+            card.toolStatus == 'error' ||
+            card.toolStatus == 'interrupted')) {
+      final allowed = card.toolStatus == 'ok';
+      final rejected = card.toolStatus == 'error';
+      final statusColor = allowed
+          ? palette.success
+          : rejected
+              ? palette.error
+              : palette.textMuted;
+      final statusLabel = allowed
+          ? tr(context, en: 'Allowed', zh: '已允许')
+          : rejected
+              ? tr(context, en: 'Denied', zh: '已拒绝')
+              : tr(context, en: 'Cancelled', zh: '已取消');
+      return Padding(
+        padding: const EdgeInsets.only(left: 16, bottom: 4),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: palette.bgSidebar.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: palette.borderHairline),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                allowed
+                    ? Icons.check_circle_outline
+                    : rejected
+                        ? Icons.block
+                        : Icons.cancel_outlined,
+                size: 13.5,
+                color: statusColor,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  card.body,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontFamily: 'Menlo',
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (card.kind == TimelineCardKind.approval || card.kind == TimelineCardKind.error) {
       final isError = card.kind == TimelineCardKind.error;
       final accentColor = isError ? palette.error : palette.warning;

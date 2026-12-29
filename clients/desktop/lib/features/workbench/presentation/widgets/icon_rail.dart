@@ -44,11 +44,7 @@ class IconRail extends StatelessWidget {
           p.activeModel != n.activeModel,
       builder: (context, state) {
         final pendingCount = state.pendingApprovals.length + state.pendingQuestions.length;
-        final activeProvider = state.activeModel.contains('/')
-            ? state.activeModel.split('/').first
-            : 'deepseek';
-        final hasUnconfiguredProvider = state.providers
-            .any((p) => p.id == activeProvider && !p.configured);
+        final hasUnconfiguredProvider = state.blockingUnconfiguredProvider != null;
 
         return Container(
           width: 48,

@@ -747,6 +747,24 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 _openNewSessionDialog(),
             const SingleActivator(LogicalKeyboardKey.slash, meta: true): () =>
                 _showShortcutsHelp(),
+            const SingleActivator(LogicalKeyboardKey.enter, meta: true): () {
+              final pending = wbBloc.state.pendingApprovals;
+              if (pending.isNotEmpty) {
+                wbBloc.add(WorkbenchApprovalResponded(
+                  approval: pending.first,
+                  decision: 'allow',
+                ));
+              }
+            },
+            const SingleActivator(LogicalKeyboardKey.backspace, meta: true): () {
+              final pending = wbBloc.state.pendingApprovals;
+              if (pending.isNotEmpty) {
+                wbBloc.add(WorkbenchApprovalResponded(
+                  approval: pending.first,
+                  decision: 'deny',
+                ));
+              }
+            },
           },
           child: Focus(
             autofocus: true,
@@ -919,11 +937,8 @@ class _MissingAuthBanner extends StatelessWidget {
         if (!state.connected || state.providers.isEmpty) {
           return const SizedBox.shrink();
         }
-        final activeProvider = state.activeModel.contains('/')
-            ? state.activeModel.split('/').first
-            : 'deepseek';
-        final match = state.providers.where((p) => p.id == activeProvider).toList();
-        if (match.isEmpty || match.first.configured) {
+        final blocking = state.blockingUnconfiguredProvider;
+        if (blocking == null) {
           return const SizedBox.shrink();
         }
         return Center(
@@ -945,7 +960,7 @@ class _MissingAuthBanner extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      l10n.missingAuthBanner(match.first.name),
+                      l10n.missingAuthBanner(blocking.name),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: palette.textPrimary),

@@ -401,8 +401,8 @@ class _ComposerBarState extends State<ComposerBar> {
           pState.activeModel != nState.activeModel ||
           pState.metrics != nState.metrics ||
           pState.skills != nState.skills ||
-          pState.kernelAvailable != nState.kernelAvailable ||
-          pState.connected != nState.connected,
+          pState.gitStatus != nState.gitStatus ||
+          pState.kernelAvailable != nState.kernelAvailable,
       listenWhen: (pState, nState) =>
           pState.activeSessionId != nState.activeSessionId ||
           pState.failedPromptNonce != nState.failedPromptNonce ||
@@ -1070,6 +1070,56 @@ class _ComposerBarState extends State<ComposerBar> {
                                   ),
                                 ),
                               ),
+                              if (state.gitStatus != null &&
+                                  state.gitStatus!.isRepo &&
+                                  state.gitStatus!.branch.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.call_split,
+                                      size: 11.5,
+                                      color: state.gitStatus!.dirty
+                                          ? palette.warning
+                                          : palette.textMuted,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      state.gitStatus!.branch,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontFamily: 'Menlo',
+                                        color: state.gitStatus!.dirty
+                                            ? palette.warning
+                                            : palette.textSecondary,
+                                      ),
+                                    ),
+                                    if (state.gitStatus!.dirty) ...[
+                                      const SizedBox(width: 4),
+                                      Container(
+                                        width: 4.5,
+                                        height: 4.5,
+                                        decoration: BoxDecoration(
+                                          color: palette.warning,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2.5),
+                                      Text(
+                                        '${state.gitStatus!.changedCount}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontFamily: 'Menlo',
+                                          fontWeight: FontWeight.w600,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                          color: palette.warning,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
                           if (state.activeSessionId != null && (turnsCount > 0 || stepsCount > 0))
@@ -1128,34 +1178,24 @@ class _ComposerBarState extends State<ComposerBar> {
                                       ),
                                     ],
                                   ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 11,
-                                        height: 11,
-                                        child: CircularProgressIndicator(
-                                          value: usageRatio,
-                                          strokeWidth: 2,
-                                          backgroundColor: palette.bgSubtle,
-                                          valueColor: AlwaysStoppedAnimation<Color>(
-                                            usageRatio > 0.75
-                                                ? palette.warning
-                                                : palette.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        '$usagePct%',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: palette.textSecondary,
-                                          fontFeatures: const [FontFeature.tabularFigures()],
-                                          fontFamily: 'Menlo',
-                                        ),
-                                      ),
-                                    ],
+                                  _ContextWindowButton(
+                                    usageRatio: usageRatio,
+                                    usagePct: usagePct,
+                                    contextTokens: contextTokens,
+                                    contextLimit: contextLimit,
+                                    inputTokens: metrics?.inputTokens ?? 0,
+                                    outputTokens: metrics?.outputTokens ?? 0,
+                                    cacheReadTokens: metrics?.cacheReadTokens ?? 0,
+                                    cacheHitPct: cacheHitPct,
+                                    totalCostUsd: metrics?.totalCostUsd ?? 0,
+                                    enabledSkillsCount:
+                                        state.skills.where((s) => s.enabled).length,
+                                    canCompact: state.activeSessionId != null &&
+                                        !state.turnRunning &&
+                                        state.connected,
+                                    onCompact: () => context
+                                        .read<WorkbenchBloc>()
+                                        .add(const WorkbenchCompactRequested()),
                                   ),
                                 ],
                               ),
@@ -1347,9 +1387,10 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
     final palette = context.palette;
     final active = _activeModel;
 
-    // Group models by providerId preserving order.
+    // Only expose models whose provider is configured in the picker list.
+    final configuredModels = widget.models.where((m) => m.configured).toList(growable: false);
     final grouped = <String, List<ModelEntity>>{};
-    for (final m in widget.models) {
+    for (final m in configuredModels) {
       final key = m.providerId.isEmpty ? 'other' : m.providerId;
       grouped.putIfAbsent(key, () => <ModelEntity>[]).add(m);
     }
@@ -1389,7 +1430,24 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                     clipBehavior: Clip.antiAlias,
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(
+                      child: grouped.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+                              child: Text(
+                                tr(
+                                  context,
+                                  en: 'No configured models. Add a provider key in Settings.',
+                                  zh: '暂无已配置密钥的模型，请先在设置中配置模型密钥。',
+                                ),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: palette.textMuted,
+                                ),
+                              ),
+                            )
+                          : Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1602,6 +1660,319 @@ class _ModelOptionRow extends StatelessWidget {
                       : null,
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContextWindowButton extends StatefulWidget {
+  const _ContextWindowButton({
+    required this.usageRatio,
+    required this.usagePct,
+    required this.contextTokens,
+    required this.contextLimit,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.cacheReadTokens,
+    required this.cacheHitPct,
+    required this.totalCostUsd,
+    required this.enabledSkillsCount,
+    required this.canCompact,
+    required this.onCompact,
+  });
+
+  final double usageRatio;
+  final int usagePct;
+  final int contextTokens;
+  final int contextLimit;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheHitPct;
+  final double totalCostUsd;
+  final int enabledSkillsCount;
+  final bool canCompact;
+  final VoidCallback onCompact;
+
+  @override
+  State<_ContextWindowButton> createState() => _ContextWindowButtonState();
+}
+
+class _ContextWindowButtonState extends State<_ContextWindowButton> {
+  final OverlayPortalController _portal = OverlayPortalController();
+  final LayerLink _link = LayerLink();
+  bool _open = false;
+
+  void _toggle() {
+    setState(() => _open = !_open);
+    if (_open) {
+      _portal.show();
+    } else {
+      _portal.hide();
+    }
+  }
+
+  void _close() {
+    if (!_open) return;
+    setState(() => _open = false);
+    _portal.hide();
+  }
+
+  Widget _statRow(
+    BuildContext context, {
+    required Color dotColor,
+    required String label,
+    required String value,
+  }) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3.5),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: dotColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontFamily: 'Menlo',
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final ringColor = widget.usageRatio > 0.75 ? palette.warning : palette.accent;
+    final cachedShare = widget.inputTokens > 0
+        ? (widget.cacheReadTokens / widget.inputTokens).clamp(0.0, 1.0)
+        : 0.0;
+    final cachedBarRatio = widget.usageRatio * cachedShare;
+    final uncachedBarRatio = (widget.usageRatio - cachedBarRatio).clamp(0.0, 1.0);
+
+    return CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _portal,
+        overlayChildBuilder: (_) => Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _close,
+              ),
+            ),
+            CompositedTransformFollower(
+              link: _link,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.topRight,
+              followerAnchor: Alignment.bottomRight,
+              offset: const Offset(0, -10),
+              child: Material(
+                color: palette.bgCanvas,
+                elevation: 0,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: 288,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: palette.bgCanvas,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: palette.borderHairline),
+                    boxShadow: context.tokens.elevationHigh,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            tr(context, en: 'Context window', zh: '上下文窗口'),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${widget.usagePct}%',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              fontFamily: 'Menlo',
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              color: ringColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        tr(
+                          context,
+                          en: 'Shows current context usage. Compacting summarizes earlier messages to free space.',
+                          zh: '展示当前会话的上下文占用情况；压缩会摘要早期内容以释放窗口空间。',
+                        ),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.4,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: Container(
+                          height: 6,
+                          color: palette.bgSubtle,
+                          child: LayoutBuilder(
+                            builder: (_, constraints) {
+                              final totalW = constraints.maxWidth;
+                              final cachedW = (totalW * cachedBarRatio).clamp(0.0, totalW);
+                              final uncachedW =
+                                  (totalW * uncachedBarRatio).clamp(0.0, totalW - cachedW);
+                              return Row(
+                                children: [
+                                  if (cachedW > 0)
+                                    Container(
+                                      width: cachedW,
+                                      color: palette.accent,
+                                    ),
+                                  if (uncachedW > 0)
+                                    Container(
+                                      width: uncachedW,
+                                      color: palette.accent.withValues(alpha: 0.4),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _statRow(
+                        context,
+                        dotColor: palette.accent,
+                        label: tr(context, en: 'Current context', zh: '当前上下文'),
+                        value:
+                            '${ComposerBar.formatCompactTokens(widget.contextTokens)} / ${ComposerBar.formatCompactTokens(widget.contextLimit)}',
+                      ),
+                      _statRow(
+                        context,
+                        dotColor: palette.accent.withValues(alpha: 0.55),
+                        label: tr(context, en: 'Cache hit', zh: '缓存命中'),
+                        value:
+                            '${ComposerBar.formatCompactTokens(widget.cacheReadTokens)} (${widget.cacheHitPct}%)',
+                      ),
+                      _statRow(
+                        context,
+                        dotColor: palette.borderStrong,
+                        label: tr(context, en: 'Input / Output', zh: '输入 / 输出'),
+                        value:
+                            '${ComposerBar.formatCompactTokens(widget.inputTokens)} / ${ComposerBar.formatCompactTokens(widget.outputTokens)}',
+                      ),
+                      if (widget.enabledSkillsCount > 0)
+                        _statRow(
+                          context,
+                          dotColor: palette.blue,
+                          label: tr(context, en: 'Enabled skills', zh: '已启用技能'),
+                          value: '${widget.enabledSkillsCount}',
+                        ),
+                      if (widget.totalCostUsd > 0)
+                        _statRow(
+                          context,
+                          dotColor: palette.textMuted,
+                          label: tr(context, en: 'Est. cost', zh: '预估费用'),
+                          value: '\$${widget.totalCostUsd.toStringAsFixed(4)}',
+                        ),
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        style: ruyiTonalButtonStyle(palette).copyWith(
+                          minimumSize: const WidgetStatePropertyAll(Size(double.infinity, 34)),
+                        ),
+                        onPressed: widget.canCompact
+                            ? () {
+                                _close();
+                                widget.onCompact();
+                              }
+                            : null,
+                        icon: const Icon(Icons.compress_outlined, size: 15),
+                        label: Text(l10n.compactContext),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        child: Material(
+          color: _open ? palette.bgSubtle : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          child: InkWell(
+            onTap: _toggle,
+            borderRadius: BorderRadius.circular(6),
+            hoverColor: palette.bgHover,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 11,
+                    height: 11,
+                    child: CircularProgressIndicator(
+                      value: widget.usageRatio,
+                      strokeWidth: 2,
+                      backgroundColor: palette.bgSubtle,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        widget.usageRatio > 0.75
+                            ? palette.warning
+                            : palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    '${widget.usagePct}%',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: palette.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontFamily: 'Menlo',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

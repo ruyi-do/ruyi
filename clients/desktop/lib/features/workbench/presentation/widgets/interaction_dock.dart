@@ -165,6 +165,25 @@ class _ApprovalCardState extends State<_ApprovalCard> {
     final palette = context.palette;
     final l10n = context.l10n;
     final a = widget.approval;
+    final actionLower = a.action.toLowerCase();
+    final toolLower = a.toolName.toLowerCase();
+    final isExecOrDelete = actionLower.contains('exec') ||
+        actionLower.contains('delete') ||
+        actionLower.contains('remove') ||
+        toolLower.contains('shell') ||
+        toolLower.contains('exec');
+    final isWrite = actionLower.contains('write') ||
+        actionLower.contains('edit') ||
+        actionLower.contains('patch') ||
+        actionLower.contains('create');
+    final riskLabel = isExecOrDelete
+        ? tr(context, en: 'Risk: exec/delete', zh: '风险：执行/删除')
+        : isWrite
+            ? tr(context, en: 'Risk: write', zh: '风险：写入')
+            : tr(context, en: 'Risk: review', zh: '需确认');
+    final riskColor = isExecOrDelete ? palette.error : palette.warning;
+    final riskBg = isExecOrDelete ? palette.errorBg : palette.warningBg;
+    final riskBorder = isExecOrDelete ? palette.errorBorder : palette.warningBorder;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(
@@ -172,7 +191,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
         children: [
           Row(
             children: [
-              Icon(Icons.gpp_maybe_outlined, size: 14.5, color: palette.warning),
+              Icon(Icons.gpp_maybe_outlined, size: 14.5, color: riskColor),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -187,16 +206,16 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                 decoration: BoxDecoration(
-                  color: palette.warningBg,
+                  color: riskBg,
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: palette.warningBorder.withValues(alpha: 0.7)),
+                  border: Border.all(color: riskBorder.withValues(alpha: 0.7)),
                 ),
                 child: Text(
-                  tr(context, en: 'Risk: write/exec', zh: '风险：写入/执行'),
+                  riskLabel,
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: palette.warning,
+                    color: riskColor,
                   ),
                 ),
               ),

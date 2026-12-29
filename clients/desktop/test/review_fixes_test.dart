@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ruyi_desktop/core/network/ruyi_api_client_manager.dart';
 import 'package:ruyi_desktop/features/workbench/data/repositories/workbench_repository_impl.dart';
+import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
 
 void main() {
   test('stageRevert sends paths in POST request body when provided', () async {
@@ -42,5 +44,47 @@ void main() {
     expect(script, isNot(contains('@env:APPLE_APP_PASSWORD')));
     expect(script, contains('notarytool store-credentials'));
     expect(script, contains('--keychain-profile'));
+  });
+
+  test('blockingUnconfiguredProvider ignores unconfigured deepseek when magpie is usable', () {
+    const deepseek = ProviderEntity(
+      id: 'deepseek',
+      name: 'DeepSeek',
+      baseUrl: 'https://api.deepseek.com',
+      configured: false,
+      authSource: 'none',
+      authOptional: false,
+      modelCount: 2,
+    );
+    const magpieConnected = ProviderEntity(
+      id: 'magpie',
+      name: 'Magpie',
+      baseUrl: 'http://127.0.0.1:3425/v1',
+      configured: true,
+      authSource: 'optional',
+      authOptional: true,
+      modelCount: 3,
+    );
+    const magpieEmpty = ProviderEntity(
+      id: 'magpie',
+      name: 'Magpie',
+      baseUrl: 'http://127.0.0.1:3425/v1',
+      configured: true,
+      authSource: 'optional',
+      authOptional: true,
+      modelCount: 0,
+    );
+
+    const withMagpie = WorkbenchState(
+      activeModel: 'deepseek/deepseek-chat',
+      providers: [deepseek, magpieConnected],
+    );
+    expect(withMagpie.blockingUnconfiguredProvider, isNull);
+
+    const withoutUsableMagpie = WorkbenchState(
+      activeModel: 'deepseek/deepseek-chat',
+      providers: [deepseek, magpieEmpty],
+    );
+    expect(withoutUsableMagpie.blockingUnconfiguredProvider?.id, 'deepseek');
   });
 }

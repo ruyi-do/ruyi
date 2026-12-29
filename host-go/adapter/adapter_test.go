@@ -61,6 +61,43 @@ func TestOpenAICompatibleAdapterThinkingAndStream(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatibleAdapterParsesCachedTokensAndIncludeUsage(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody = map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":50,\"prompt_tokens_details\":{\"cached_tokens\":800}}}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	oa := &Client{ProviderName: "Magpie", BaseURL: srv.URL, AuthOptional: true, ThinkingFormat: provider.ThinkingNone}
+	var promptTok, outTok, cacheRead int
+	err := oa.Stream(context.Background(), "demo-model", []Message{{Role: "user", Content: "hi"}}, "auto", func(ch StreamChunk) {
+		if ch.PromptTokens > 0 {
+			promptTok = ch.PromptTokens
+		}
+		if ch.OutputTokens > 0 {
+			outTok = ch.OutputTokens
+		}
+		if ch.CacheRead > 0 {
+			cacheRead = ch.CacheRead
+		}
+	})
+	if err != nil {
+		t.Fatalf("stream failed: %v", err)
+	}
+	so, ok := gotBody["stream_options"].(map[string]any)
+	if !ok || so["include_usage"] != true {
+		t.Fatalf("expected stream_options.include_usage=true, got %#v", gotBody["stream_options"])
+	}
+	if promptTok != 1000 || outTok != 50 || cacheRead != 800 {
+		t.Fatalf("expected usage 1000/50/800, got %d/%d/%d", promptTok, outTok, cacheRead)
+	}
+}
+
 func TestOpenAICompatibleAdapterAssemblesStreamingToolCalls(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
