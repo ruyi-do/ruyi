@@ -66,4 +66,32 @@ func TestRegistryConfigAndNoSecretLeak(t *testing.T) {
 	if !ok || src != "auth-file" || key != "sk-zhipu-reloaded" {
 		t.Fatalf("expected zhipu reloaded from auth-file, got ok=%v src=%s key=%q", ok, src, key)
 	}
+
+	def, found := r.GetProvider("custom")
+	if !found || def.Name != "Custom GW" {
+		t.Fatalf("GetProvider(custom) failed: %+v found=%v", def, found)
+	}
+	if _, found := r.GetProvider("nonexistent"); found {
+		t.Fatal("GetProvider(nonexistent) must return false")
+	}
+	noSlash := ParseModelRef("deepseek-flash", "deepseek")
+	if noSlash.ProviderID != "deepseek" || noSlash.ModelID != "deepseek-flash" {
+		t.Fatalf("unexpected ParseModelRef without slash: %+v", noSlash)
+	}
+	// String-valued auth.json entry and config apiKey placeholder fallback.
+	authStrPath := filepath.Join(dir, "auth-str.json")
+	cfgKeyPath := filepath.Join(dir, "ruyi-key.json")
+	_ = os.WriteFile(authStrPath, []byte(`{"dashscope":"sk-dash-str"}`), 0o600)
+	_ = os.WriteFile(cfgKeyPath, []byte(`{"providers":{"openai":{"apiKey":"{env:CFG_OAI}"}}}`), 0o600)
+	r2 := NewRegistry(RegistryOptions{
+		Env:          map[string]string{"CFG_OAI": "sk-oai-cfg"},
+		AuthFilePath: authStrPath,
+		ConfigPaths:  []string{cfgKeyPath},
+	})
+	if k, s, ok := r2.ResolveAuth("dashscope"); !ok || s != "auth-file" || k != "sk-dash-str" {
+		t.Fatalf("unexpected dashscope auth: ok=%v src=%s key=%q", ok, s, k)
+	}
+	if k, s, ok := r2.ResolveAuth("openai"); !ok || s != "config" || k != "sk-oai-cfg" {
+		t.Fatalf("unexpected openai config auth: ok=%v src=%s key=%q", ok, s, k)
+	}
 }
