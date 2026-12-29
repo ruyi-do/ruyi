@@ -221,6 +221,8 @@ func applyHunks(content string, hunks []patchHunk) (string, error) {
 	return res, nil
 }
 
+const maxPatchBytes = 4 * 1024 * 1024
+
 func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
 	if !s.patchEnabled {
 		return okResp(id, map[string]any{
@@ -243,6 +245,12 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		return okResp(id, map[string]any{
 			"ok":    false,
 			"error": map[string]string{"code": "INVALID_PATCH", "message": "fs.patch requires a non-empty patch string"},
+		})
+	}
+	if len(p.Patch) > maxPatchBytes {
+		return okResp(id, map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": "INVALID_PATCH", "message": "patch exceeds 4 MiB limit"},
 		})
 	}
 	digest, _, _, _ := s.foldedPolicy(sessionID)
@@ -274,6 +282,7 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		hunks      int
 	}
 	staged := make([]stagedWrite, 0, len(parsed))
+	seenTargets := make(map[string]bool, len(parsed))
 	for _, pf := range parsed {
 		resolved, rErr := workspace.ResolvePath(s.roots, pf.path, true)
 		if rErr != nil {
@@ -282,6 +291,13 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 				"error": map[string]string{"code": "PATH_DENIED", "message": rErr.Error()},
 			})
 		}
+		if seenTargets[resolved] {
+			return okResp(id, map[string]any{
+				"ok":    false,
+				"error": map[string]string{"code": "INVALID_PATCH", "message": "patch references the same target file multiple times"},
+			})
+		}
+		seenTargets[resolved] = true
 		origBytes, readErr := os.ReadFile(resolved)
 		orig := ""
 		if readErr == nil {
