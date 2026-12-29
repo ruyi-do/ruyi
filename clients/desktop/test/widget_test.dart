@@ -42,7 +42,7 @@ void main() {
     await tester.pumpWidget(const RuyiDesktopApp(autoConnect: false));
     await tester.pump();
 
-    expect(find.text('ruyi'), findsOneWidget);
+    expect(find.byType(WorkbenchPage), findsOneWidget);
     expect(find.text('Select or create a session to begin'), findsOneWidget);
 
     expect(sl.isRegistered<WorkbenchBloc>(), true);

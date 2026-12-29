@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../../../core/paths/ruyi_paths.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
@@ -9,8 +10,8 @@ enum _PluginsSection {
   mcp,
 }
 
-class PluginsDialog extends StatefulWidget {
-  const PluginsDialog({
+class PluginsView extends StatefulWidget {
+  const PluginsView({
     super.key,
     required this.workspaceRoot,
     this.service = const LocalPluginsService(),
@@ -20,10 +21,10 @@ class PluginsDialog extends StatefulWidget {
   final LocalPluginsService service;
 
   @override
-  State<PluginsDialog> createState() => _PluginsDialogState();
+  State<PluginsView> createState() => _PluginsViewState();
 }
 
-class _PluginsDialogState extends State<PluginsDialog> {
+class _PluginsViewState extends State<PluginsView> {
   final TextEditingController _searchCtrl = TextEditingController();
   _PluginsSection _active = _PluginsSection.skills;
   String _query = '';
@@ -36,6 +37,14 @@ class _PluginsDialogState extends State<PluginsDialog> {
   void initState() {
     super.initState();
     _reload();
+  }
+
+  @override
+  void didUpdateWidget(covariant PluginsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspaceRoot != widget.workspaceRoot) {
+      _reload();
+    }
   }
 
   @override
@@ -342,138 +351,128 @@ class _PluginsDialogState extends State<PluginsDialog> {
             )
             .toList(growable: false);
 
-    return Dialog(
-      elevation: 0,
-      backgroundColor: palette.bgCanvas,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: palette.borderHairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 820,
-        height: 540,
-        child: Row(
-          children: [
-            // Left navigation sidebar (Codex / Claude style).
-            Container(
-              width: 190,
-              decoration: BoxDecoration(
-                color: palette.bgSidebar,
-                border: Border(right: BorderSide(color: palette.borderHairline)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 18, 16, 12),
-                    child: Text(
-                      l10n.pluginsTitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: palette.textMuted,
-                        letterSpacing: 0.2,
-                      ),
+    return ColoredBox(
+      color: palette.bgCanvas,
+      child: Row(
+        children: [
+          // Left navigation sidebar matching SessionsSidebar width & surface.
+          Container(
+            width: 240,
+            decoration: BoxDecoration(
+              color: palette.bgSidebar,
+              border: Border(right: BorderSide(color: palette.borderHairline)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                  child: Text(
+                    l10n.pluginsTitle,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Column(
-                      children: [
-                        _PluginNavItem(
-                          icon: Icons.auto_fix_high_outlined,
-                          label: l10n.skillsTab,
-                          count: _skills.length,
-                          selected: _active == _PluginsSection.skills,
-                          onTap: () => setState(() {
-                            _active = _PluginsSection.skills;
-                          }),
-                        ),
-                        const SizedBox(height: 2),
-                        _PluginNavItem(
-                          icon: Icons.hub_outlined,
-                          label: l10n.mcpTab,
-                          count: _servers.length,
-                          selected: _active == _PluginsSection.mcp,
-                          onTap: () => setState(() {
-                            _active = _PluginsSection.mcp;
-                            _selectedSkill = null;
-                          }),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
-                    child: InkWell(
-                      onTap: () => MacosBridge.revealInFinder(
-                        LocalPluginsService.mcpConfigPath,
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Column(
+                    children: [
+                      _PluginNavItem(
+                        icon: Icons.auto_fix_high_outlined,
+                        label: l10n.skillsTab,
+                        count: _skills.length,
+                        selected: _active == _PluginsSection.skills,
+                        onTap: () => setState(() {
+                          _active = _PluginsSection.skills;
+                        }),
                       ),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 4,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.folder_open_outlined,
-                              size: 13.5,
-                              color: palette.textMuted,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'mcp.json',
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontFamily: 'Menlo',
-                                  color: palette.textMuted,
-                                ),
+                      const SizedBox(height: 2),
+                      _PluginNavItem(
+                        icon: Icons.hub_outlined,
+                        label: l10n.mcpTab,
+                        count: _servers.length,
+                        selected: _active == _PluginsSection.mcp,
+                        onTap: () => setState(() {
+                          _active = _PluginsSection.mcp;
+                        }),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                Divider(height: 1, color: palette.borderHairline),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                  child: InkWell(
+                    onTap: () => MacosBridge.revealInFinder(
+                      LocalPluginsService.mcpConfigPath,
+                    ),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.folder_open_outlined,
+                            size: 14,
+                            color: palette.textMuted,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '~/.ruyi/mcp.json',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontFamily: 'Menlo',
+                                color: palette.textMuted,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            // Right main pane.
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Header with search + primary action.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
-                    child: Row(
-                      children: [
-                        Text(
-                          _active == _PluginsSection.skills
-                              ? l10n.skillsTab
-                              : l10n.mcpTab,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textPrimary,
-                          ),
+          ),
+          // Right full-height content pane.
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 14, 20, 14),
+                  child: Row(
+                    children: [
+                      Text(
+                        _active == _PluginsSection.skills
+                            ? l10n.skillsTab
+                            : l10n.mcpTab,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
+                      ),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 340),
                           child: SizedBox(
-                            height: 30,
+                            height: 32,
                             child: TextField(
                               controller: _searchCtrl,
                               onChanged: (v) => setState(() => _query = v),
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 12.5,
                                 color: palette.textPrimary,
                               ),
                               decoration: InputDecoration(
@@ -482,7 +481,7 @@ class _PluginsDialogState extends State<PluginsDialog> {
                                 prefixIcon: const Icon(Icons.search, size: 15),
                                 contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 8,
-                                  vertical: 6,
+                                  vertical: 7,
                                 ),
                                 suffixIcon: _query.isNotEmpty
                                     ? IconButton(
@@ -498,64 +497,47 @@ class _PluginsDialogState extends State<PluginsDialog> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        FilledButton.icon(
-                          onPressed: _active == _PluginsSection.skills
-                              ? _openCreateSkill
-                              : () => _openMcpEditor(),
-                          icon: const Icon(Icons.add, size: 15),
-                          label: Text(
-                            _active == _PluginsSection.skills
-                                ? l10n.newSkill
-                                : l10n.addMcpServer,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: l10n.refreshAction,
+                        onPressed: _reload,
+                        icon: Icon(
+                          Icons.refresh,
+                          size: 18,
+                          color: palette.textSecondary,
                         ),
-                        const SizedBox(width: 4),
-                        IconButton(
-                          tooltip: l10n.refreshAction,
-                          onPressed: _reload,
-                          icon: Icon(
-                            Icons.refresh,
-                            size: 17,
-                            color: palette.textSecondary,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          splashRadius: 16,
+                        visualDensity: VisualDensity.compact,
+                        splashRadius: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: _active == _PluginsSection.skills
+                            ? _openCreateSkill
+                            : () => _openMcpEditor(),
+                        icon: const Icon(Icons.add, size: 15),
+                        label: Text(
+                          _active == _PluginsSection.skills
+                              ? l10n.newSkill
+                              : l10n.addMcpServer,
+                          style: const TextStyle(fontSize: 12),
                         ),
-                        IconButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: Icon(
-                            Icons.close,
-                            size: 18,
-                            color: palette.textSecondary,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          splashRadius: 16,
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  Divider(height: 1, color: palette.borderHairline),
-                  Expanded(
-                    child: _loading
-                        ? const Center(child: CircularProgressIndicator())
-                        : _active == _PluginsSection.skills
-                            ? _buildSkillsBody(palette, l10n, filteredSkills)
-                            : _buildMcpBody(palette, l10n, filteredServers),
-                  ),
-                ],
-              ),
+                ),
+                Divider(height: 1, color: palette.borderHairline),
+                Expanded(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _active == _PluginsSection.skills
+                          ? _buildSkillsBody(palette, l10n, filteredSkills)
+                          : _buildMcpBody(palette, l10n, filteredServers),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -573,101 +555,38 @@ class _PluginsDialogState extends State<PluginsDialog> {
         ),
       );
     }
-    if (_selectedSkill != null) {
-      final s = _selectedSkill!;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 16, 8),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: () => setState(() => _selectedSkill = null),
-                  icon: Icon(
-                    Icons.arrow_back,
-                    size: 17,
-                    color: palette.textSecondary,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.name,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        s.skillFilePath,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontFamily: 'Menlo',
-                          color: palette.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => MacosBridge.revealInFinder(s.directoryPath),
-                  icon: const Icon(Icons.folder_open_outlined, size: 14),
-                  label: Text(
-                    l10n.revealInFinder as String,
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: palette.borderHairline),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: SelectableText(
-                s.content,
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.5,
-                  fontFamily: 'Menlo',
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: skills.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (_, idx) {
-        final s = skills[idx];
-        return Material(
-          color: palette.bgCanvas,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            onTap: () => setState(() => _selectedSkill = s),
-            borderRadius: BorderRadius.circular(10),
-            hoverColor: palette.bgHover,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(
+    return Row(
+      children: [
+        Expanded(
+          flex: 2,
+          child: ListView.separated(
+            padding: const EdgeInsets.all(20),
+            itemCount: skills.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, idx) {
+              final s = skills[idx];
+              final selected =
+                  _selectedSkill?.skillFilePath == s.skillFilePath;
+              return Material(
+                color: selected ? palette.bgSubtle : palette.bgCanvas,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.borderHairline),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
+                child: InkWell(
+                  onTap: () => setState(() => _selectedSkill = s),
+                  borderRadius: BorderRadius.circular(10),
+                  hoverColor: palette.bgHover,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: selected
+                            ? palette.borderStrong
+                            : palette.borderHairline,
+                      ),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -692,7 +611,7 @@ class _PluginsDialogState extends State<PluginsDialog> {
                                 vertical: 1,
                               ),
                               decoration: BoxDecoration(
-                                color: palette.bgSubtle,
+                                color: palette.bgSidebar,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
@@ -721,24 +640,90 @@ class _PluginsDialogState extends State<PluginsDialog> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: l10n.revealInFinder as String,
-                    onPressed: () => MacosBridge.revealInFinder(s.directoryPath),
-                    icon: Icon(
-                      Icons.folder_open_outlined,
-                      size: 15,
+                ),
+              );
+            },
+          ),
+        ),
+        VerticalDivider(width: 1, color: palette.borderHairline),
+        Expanded(
+          flex: 3,
+          child: _selectedSkill == null
+              ? Center(
+                  child: Text(
+                    skills.first.name,
+                    style: TextStyle(
+                      fontSize: 13,
                       color: palette.textMuted,
                     ),
-                    visualDensity: VisualDensity.compact,
-                    splashRadius: 16,
                   ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _selectedSkill!.name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _selectedSkill!.skillFilePath,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontFamily: 'Menlo',
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          OutlinedButton.icon(
+                            onPressed: () => MacosBridge.revealInFinder(
+                              _selectedSkill!.directoryPath,
+                            ),
+                            icon: const Icon(Icons.folder_open_outlined, size: 14),
+                            label: Text(
+                              l10n.revealInFinder as String,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: palette.borderHairline),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: SelectableText(
+                          _selectedSkill!.content,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.55,
+                            fontFamily: 'Menlo',
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
     );
   }
 
@@ -758,14 +743,14 @@ class _PluginsDialogState extends State<PluginsDialog> {
                     children: [
                       Icon(
                         Icons.hub_outlined,
-                        size: 28,
+                        size: 32,
                         color: palette.textMuted,
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Text(
                         l10n.noMcpServersConfigured as String,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 13.5,
                           color: palette.textMuted,
                         ),
                       ),
@@ -773,101 +758,108 @@ class _PluginsDialogState extends State<PluginsDialog> {
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(24),
                   itemCount: servers.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (_, idx) {
                     final s = servers[idx];
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.bgCanvas,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: palette.borderHairline),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.bgCanvas,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: palette.borderHairline),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      s.name,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: s.enabled
-                                            ? palette.textPrimary
-                                            : palette.textMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: palette.bgSubtle,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        s.transport,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontFamily: 'Menlo',
-                                          color: palette.textMuted,
+                                    Row(
+                                      children: [
+                                        Text(
+                                          s.name,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: s.enabled
+                                                ? palette.textPrimary
+                                                : palette.textMuted,
+                                          ),
                                         ),
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: palette.bgSubtle,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            s.transport,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontFamily: 'Menlo',
+                                              color: palette.textMuted,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      s.displayTarget,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontFamily: 'Menlo',
+                                        color: palette.textSecondary,
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  s.displayTarget,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontFamily: 'Menlo',
-                                    color: palette.textSecondary,
-                                  ),
+                              ),
+                              Switch(
+                                value: s.enabled,
+                                onChanged: (v) => _toggleMcp(s, v),
+                              ),
+                              IconButton(
+                                tooltip: l10n.editAction as String,
+                                onPressed: () => _openMcpEditor(existing: s),
+                                icon: Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: palette.textSecondary,
                                 ),
-                              ],
-                            ),
+                                visualDensity: VisualDensity.compact,
+                                splashRadius: 16,
+                              ),
+                              IconButton(
+                                tooltip: l10n.deleteAction as String,
+                                onPressed: () => _deleteMcp(s),
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  size: 16,
+                                  color: palette.textMuted,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                splashRadius: 16,
+                              ),
+                            ],
                           ),
-                          Switch(
-                            value: s.enabled,
-                            onChanged: (v) => _toggleMcp(s, v),
-                          ),
-                          IconButton(
-                            tooltip: l10n.editAction as String,
-                            onPressed: () => _openMcpEditor(existing: s),
-                            icon: Icon(
-                              Icons.edit_outlined,
-                              size: 15,
-                              color: palette.textSecondary,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            splashRadius: 16,
-                          ),
-                          IconButton(
-                            tooltip: l10n.deleteAction as String,
-                            onPressed: () => _deleteMcp(s),
-                            icon: Icon(
-                              Icons.delete_outline,
-                              size: 15,
-                              color: palette.textMuted,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            splashRadius: 16,
-                          ),
-                        ],
+                        ),
                       ),
                     );
                   },
@@ -875,7 +867,7 @@ class _PluginsDialogState extends State<PluginsDialog> {
         ),
         Divider(height: 1, color: palette.borderHairline),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
           child: Row(
             children: [
               Expanded(
@@ -883,7 +875,7 @@ class _PluginsDialogState extends State<PluginsDialog> {
                   l10n.mcpConfigHint as String,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 11.5,
                     fontFamily: 'Menlo',
                     color: palette.textMuted,
                   ),
@@ -895,7 +887,7 @@ class _PluginsDialogState extends State<PluginsDialog> {
                 ),
                 child: Text(
                   l10n.revealInFinder as String,
-                  style: const TextStyle(fontSize: 11.5),
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
             ],

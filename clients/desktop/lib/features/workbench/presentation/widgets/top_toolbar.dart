@@ -63,16 +63,18 @@ class TopToolbar extends StatelessWidget {
                   onPressed: onToggleSidebar,
                 ),
                 const Spacer(),
-                _HeaderIconBtn(
-                  tooltip: l10n.previousSession,
-                  icon: Icons.arrow_back,
-                  onPressed: canGoBack ? onGoBack : null,
-                ),
-                _HeaderIconBtn(
-                  tooltip: l10n.nextSession,
-                  icon: Icons.arrow_forward,
-                  onPressed: canGoForward ? onGoForward : null,
-                ),
+                if (canGoBack || canGoForward) ...[
+                  _HeaderIconBtn(
+                    tooltip: l10n.previousSession,
+                    icon: Icons.arrow_back,
+                    onPressed: canGoBack ? onGoBack : null,
+                  ),
+                  _HeaderIconBtn(
+                    tooltip: l10n.nextSession,
+                    icon: Icons.arrow_forward,
+                    onPressed: canGoForward ? onGoForward : null,
+                  ),
+                ],
               ],
             ),
           ),
@@ -120,7 +122,7 @@ class TopToolbar extends StatelessWidget {
                             Flexible(
                               child: Text(
                                 activeSession == null
-                                    ? l10n.appTitle
+                                    ? (wsName.isNotEmpty ? wsName : l10n.appTitle)
                                     : activeSession.title.isNotEmpty
                                         ? '$wsName · ${activeSession.title}'
                                         : '$wsName · ${activeSession.sessionId}',
@@ -272,7 +274,7 @@ class TopToolbar extends StatelessWidget {
                                       ? l10n.startingHost
                                       : ep == null
                                           ? l10n.disconnected
-                                          : '${ep.managed ? l10n.localLabel : l10n.remoteLabel} · ${ep.baseUrl.replaceFirst(RegExp(r'^https?://'), '')}',
+                                          : (ep.managed ? l10n.localLabel : l10n.remoteLabel),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(

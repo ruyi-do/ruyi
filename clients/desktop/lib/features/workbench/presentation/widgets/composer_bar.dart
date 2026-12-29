@@ -95,14 +95,14 @@ class ComposerBar extends StatelessWidget {
                 children: [
                   Container(
                     decoration: BoxDecoration(
-                      color: palette.bgCanvas,
-                      borderRadius: BorderRadius.circular(14),
+                      color: palette.bgSidebar,
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: palette.borderStrong),
                       boxShadow: const [
                         BoxShadow(
-                          color: Color(0x0A000000),
-                          blurRadius: 12,
-                          offset: Offset(0, 3),
+                          color: Color(0x14000000),
+                          blurRadius: 16,
+                          offset: Offset(0, 4),
                         ),
                       ],
                     ),
@@ -500,90 +500,91 @@ class ComposerBar extends StatelessWidget {
                               ),
                             ],
                           ),
-                          Tooltip(
-                            message: metrics == null
-                                ? 'Context window limit: ${formatCompactTokens(contextLimit)} tok'
-                                : 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} ($cacheHitPct%)\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
-                            child: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 12,
-                              runSpacing: 4,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.speed_outlined,
-                                      size: 12.5,
-                                      color: palette.textMuted,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        l10n.turnsAndStepsTps(turnsCount, stepsCount, tpsText),
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
+                          if (state.activeSessionId != null && (turnsCount > 0 || stepsCount > 0))
+                            Tooltip(
+                              message: metrics == null
+                                  ? 'Context window limit: ${formatCompactTokens(contextLimit)} tok'
+                                  : 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} ($cacheHitPct%)\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                              child: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 12,
+                                runSpacing: 4,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.speed_outlined,
+                                        size: 12.5,
+                                        color: palette.textMuted,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          l10n.turnsAndStepsTps(turnsCount, stepsCount, tpsText),
+                                          overflow: TextOverflow.ellipsis,
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: palette.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.storage_outlined,
+                                        size: 12.5,
+                                        color: palette.textMuted,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          l10n.tokensAndCache(totalTokensText, cacheHitPct),
+                                          overflow: TextOverflow.ellipsis,
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: palette.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      SizedBox(
+                                        width: 11,
+                                        height: 11,
+                                        child: CircularProgressIndicator(
+                                          value: usageRatio,
+                                          strokeWidth: 2,
+                                          backgroundColor: palette.bgSubtle,
+                                          valueColor: AlwaysStoppedAnimation<Color>(
+                                            usageRatio > 0.75
+                                                ? palette.warning
+                                                : palette.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        '$usagePct%',
                                         style: TextStyle(
                                           fontSize: 11,
                                           color: palette.textSecondary,
+                                          fontFamily: 'Menlo',
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.storage_outlined,
-                                      size: 12.5,
-                                      color: palette.textMuted,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        l10n.tokensAndCache(totalTokensText, cacheHitPct),
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: palette.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    SizedBox(
-                                      width: 11,
-                                      height: 11,
-                                      child: CircularProgressIndicator(
-                                        value: usageRatio,
-                                        strokeWidth: 2,
-                                        backgroundColor: palette.bgSubtle,
-                                        valueColor: AlwaysStoppedAnimation<Color>(
-                                          usageRatio > 0.75
-                                              ? palette.warning
-                                              : palette.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      '$usagePct%',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: palette.textSecondary,
-                                        fontFamily: 'Menlo',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),

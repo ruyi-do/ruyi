@@ -1,9 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
+import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
+import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
@@ -86,67 +89,113 @@ class _TimelinePaneState extends State<TimelinePane> {
         final l10n = context.l10n;
         if (state.activeSessionId == null) {
           final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
+          final wsName = p.basename(workspaceRoot).isEmpty
+              ? workspaceRoot
+              : p.basename(workspaceRoot);
           return Container(
             color: palette.bgCanvas,
             child: Center(
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 420),
-                padding: const EdgeInsets.all(28),
-                decoration: BoxDecoration(
-                  color: palette.bgSidebar,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: palette.borderHairline),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: palette.accentSoft,
-                        borderRadius: BorderRadius.circular(12),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: palette.accentSoft,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: palette.accent.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.auto_awesome,
+                          color: palette.accent,
+                          size: 24,
+                        ),
                       ),
-                      child: Icon(
-                        Icons.auto_awesome,
-                        color: palette.accent,
-                        size: 22,
+                      const SizedBox(height: 18),
+                      Text(
+                        l10n.selectOrCreateSession,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.3,
+                          color: palette.textPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      l10n.selectOrCreateSession,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: palette.textPrimary,
+                      const SizedBox(height: 10),
+                      if (wsName.isNotEmpty)
+                        Tooltip(
+                          message: workspaceRoot,
+                          child: InkWell(
+                            onTap: () async {
+                              final picked = await MacosBridge.pickDirectory(
+                                initialPath: workspaceRoot,
+                              );
+                              if (picked != null &&
+                                  picked.isNotEmpty &&
+                                  context.mounted) {
+                                context
+                                    .read<HostBloc>()
+                                    .add(HostWorkspacePicked(picked));
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(18),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.bgSidebar,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: palette.borderHairline),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.folder_outlined,
+                                    size: 13.5,
+                                    color: palette.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      wsName,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: palette.textSecondary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        onPressed: state.connected
+                            ? () => context.read<WorkbenchBloc>().add(
+                                  WorkbenchCreateSessionRequested(
+                                    workspaceRoot: workspaceRoot,
+                                  ),
+                                )
+                            : null,
+                        icon: const Icon(Icons.add, size: 16),
+                        label: Text(l10n.createSession),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      workspaceRoot,
-                      textAlign: TextAlign.center,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'Menlo',
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: state.connected
-                          ? () => context.read<WorkbenchBloc>().add(
-                                WorkbenchCreateSessionRequested(
-                                  workspaceRoot: workspaceRoot,
-                                ),
-                              )
-                          : null,
-                      icon: const Icon(Icons.add, size: 16),
-                      label: Text(l10n.createSession),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

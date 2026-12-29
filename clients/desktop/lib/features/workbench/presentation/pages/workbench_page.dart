@@ -10,7 +10,7 @@ import '../../../auth/presentation/widgets/provider_auth_dialog.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/widgets/connect_host_dialog.dart';
-import '../../../plugins/presentation/widgets/plugins_dialog.dart';
+import '../../../plugins/presentation/widgets/plugins_view.dart';
 import '../../../settings/presentation/cubit/settings_cubit.dart';
 import '../../../settings/presentation/widgets/settings_dialog.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
@@ -41,6 +41,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
 
   String _delivery = 'steer';
   bool _sidebarOpen = true;
+  bool _pluginsOpen = false;
+  bool _pluginsMounted = false;
   int _inspectorTab = 0;
 
   @override
@@ -194,12 +196,21 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     );
   }
 
-  Future<void> _openPluginsDialog() async {
-    final workspaceRoot = context.read<HostBloc>().state.workspaceRoot;
-    await showDialog<void>(
-      context: context,
-      builder: (_) => PluginsDialog(workspaceRoot: workspaceRoot),
-    );
+  void _openPluginsView() {
+    setState(() {
+      _pluginsMounted = true;
+      _pluginsOpen = true;
+    });
+  }
+
+  void _onChatRailPressed() {
+    setState(() {
+      if (_pluginsOpen) {
+        _pluginsOpen = false;
+      } else {
+        _sidebarOpen = !_sidebarOpen;
+      }
+    });
   }
 
   Future<void> _openHostDialog() async {
@@ -308,7 +319,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 onOpenAuth: _openAuthDialog,
                 onOpenHost: _openHostDialog,
               ),
-              _MissingAuthBanner(onConfigure: _openAuthDialog),
               const _ErrorBanner(),
               Expanded(
                 child: Row(
@@ -316,42 +326,63 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                     IconRail(
                       sidebarOpen: _sidebarOpen,
                       inspectorTab: _inspectorTab,
-                      onToggleSidebar: () => setState(() => _sidebarOpen = !_sidebarOpen),
-                      onSelectInspectorTab: _openInspectorTab,
+                      pluginsActive: _pluginsOpen,
+                      onToggleSidebar: _onChatRailPressed,
+                      onSelectInspectorTab: (idx) {
+                        setState(() => _pluginsOpen = false);
+                        _openInspectorTab(idx);
+                      },
                       onOpenAuth: _openAuthDialog,
                       onOpenHost: _openHostDialog,
-                      onOpenPlugins: _openPluginsDialog,
+                      onOpenPlugins: _openPluginsView,
                       onOpenSettings: _openSettingsDialog,
                     ),
-                    if (_sidebarOpen) const SessionsSidebar(),
                     Expanded(
-                      child: Column(
+                      child: IndexedStack(
+                        index: _pluginsOpen ? 1 : 0,
                         children: [
-                          Expanded(
-                            child: TimelinePane(
-                              scrollController: _timelineScroll,
-                              onOpenDiffTab: () => _openInspectorTab(1),
-                            ),
+                          Row(
+                            children: [
+                              if (_sidebarOpen) const SessionsSidebar(),
+                              Expanded(
+                                child: Column(
+                                  children: [
+                                    Expanded(
+                                      child: TimelinePane(
+                                        scrollController: _timelineScroll,
+                                        onOpenDiffTab: () => _openInspectorTab(1),
+                                      ),
+                                    ),
+                                    const InteractionDock(),
+                                    _MissingAuthBanner(onConfigure: _openAuthDialog),
+                                    ComposerBar(
+                                      promptController: _promptCtrl,
+                                      delivery: _delivery,
+                                      onDeliveryChanged: (v) => setState(() => _delivery = v),
+                                      onSubmit: _submitPrompt,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
+                                selector: (s) =>
+                                    s.inspectorOpen && s.activeSessionId != null,
+                                builder: (context, open) {
+                                  if (!open) return const SizedBox.shrink();
+                                  return InspectorPane(
+                                    selectedTab: _inspectorTab,
+                                    onSelectTab: (idx) => setState(() => _inspectorTab = idx),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
-                          const InteractionDock(),
-                          ComposerBar(
-                            promptController: _promptCtrl,
-                            delivery: _delivery,
-                            onDeliveryChanged: (v) => setState(() => _delivery = v),
-                            onSubmit: _submitPrompt,
-                          ),
+                          if (_pluginsMounted)
+                            PluginsView(workspaceRoot: workspaceRoot)
+                          else
+                            const SizedBox.shrink(),
                         ],
                       ),
-                    ),
-                    BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
-                      selector: (s) => s.inspectorOpen,
-                      builder: (context, open) {
-                        if (!open) return const SizedBox.shrink();
-                        return InspectorPane(
-                          selectedTab: _inspectorTab,
-                          onSelectTab: (idx) => setState(() => _inspectorTab = idx),
-                        );
-                      },
                     ),
                   ],
                 ),
@@ -389,28 +420,38 @@ class _MissingAuthBanner extends StatelessWidget {
         if (match.isEmpty || match.first.configured) {
           return const SizedBox.shrink();
         }
-        return Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: palette.warningBg,
-            border: Border(bottom: BorderSide(color: palette.warningBorder)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: Row(
-            children: [
-              Icon(Icons.key_off_outlined, size: 16, color: palette.warning),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  l10n.missingAuthBanner(match.first.name),
-                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              decoration: BoxDecoration(
+                color: palette.warningBg,
+                border: Border.all(
+                  color: palette.warningBorder.withValues(alpha: 0.7),
                 ),
+                borderRadius: BorderRadius.circular(10),
               ),
-              TextButton(
-                onPressed: onConfigure,
-                child: Text(l10n.configureKey),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.key_off_outlined, size: 15, color: palette.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.missingAuthBanner(match.first.name),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onConfigure,
+                    child: Text(l10n.configureKey),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         );
       },
