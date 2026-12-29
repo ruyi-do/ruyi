@@ -80,7 +80,7 @@ make kernel-build                       # 产出 .probe-out/ruyi_kernel
 cd clients/desktop &amp;&amp; flutter pub get &amp;&amp; flutter run -d macos
 
 # 或打包 Ruyi.app + DMG（内嵌 ruyi-host / ruyi_kernel）
-bash scripts/package-macos-desktop.sh 0.5.0</code></pre>
+bash scripts/package-macos-desktop.sh 0.5.1</code></pre>
   <p>桌面端按 <code>RUYI_HOST_BIN</code> / <code>RUYI_KERNEL_BIN</code> → <code>.app/Contents/Resources/bin/</code> → 仓库 <code>.probe-out/</code> → <code>PATH</code> 解析二进制；也可在连接对话框附着到手动启动的宿主（默认 <code>http://127.0.0.1:8787</code>）。</p>
 
   <h2>3. 认证与模型</h2>
