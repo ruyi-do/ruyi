@@ -113,6 +113,11 @@ CREATE TABLE IF NOT EXISTS job (
   output_blob TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_event_session_type_seq ON event (session_id, type, seq);
+CREATE INDEX IF NOT EXISTS idx_input_session_status_admitted ON input (session_id, status, admitted_at);
+CREATE INDEX IF NOT EXISTS idx_snapshot_session ON snapshot (session_id);
+CREATE INDEX IF NOT EXISTS idx_job_session_status ON job (session_id, status);
+
 CREATE TRIGGER IF NOT EXISTS event_no_update
 BEFORE UPDATE ON event
 BEGIN

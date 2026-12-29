@@ -328,3 +328,42 @@ func TestEventStoreSnapshotsRevertsJobsBlobRefsAndDelete(t *testing.T) {
 		t.Fatalf("expected event_no_delete trigger restored after DeleteSession, got %v", err)
 	}
 }
+
+func TestEventStoreUsesCompositeIndexes(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer s.Close()
+	queries := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{"event_by_type", `EXPLAIN QUERY PLAN SELECT payload_json FROM event WHERE session_id = 's' AND type = 'fs/observed' ORDER BY seq DESC`, "idx_event_session_type_seq"},
+		{"input_by_status", `EXPLAIN QUERY PLAN SELECT input_id FROM input WHERE session_id = 's' AND status = 'admitted' ORDER BY admitted_at ASC`, "idx_input_session_status_admitted"},
+		{"snapshot_by_session", `EXPLAIN QUERY PLAN SELECT id FROM snapshot WHERE session_id = 's'`, "idx_snapshot_session"},
+		{"job_by_session_status", `EXPLAIN QUERY PLAN SELECT job_id FROM job WHERE session_id = 's' AND status = 'running'`, "idx_job_session_status"},
+	}
+	for _, tc := range queries {
+		rows, err := s.DB().Query(tc.query)
+		if err != nil {
+			t.Fatalf("%s explain failed: %v", tc.name, err)
+		}
+		var plan strings.Builder
+		for rows.Next() {
+			var id, parent, notused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+				_ = rows.Close()
+				t.Fatalf("%s scan failed: %v", tc.name, err)
+			}
+			plan.WriteString(detail)
+			plan.WriteByte('\n')
+		}
+		_ = rows.Close()
+		if !strings.Contains(plan.String(), tc.want) {
+			t.Fatalf("%s expected index %s in plan:\n%s", tc.name, tc.want, plan.String())
+		}
+	}
+}
