@@ -14,7 +14,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     let channel = FlutterMethodChannel(
-      name: "do.ruyi.desktop/native",
+      name: "run.oldbird.ruyi/native",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
 

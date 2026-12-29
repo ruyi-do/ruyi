@@ -13,6 +13,7 @@ import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_cubit.dart';
 import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_state.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
+import 'package:ruyi_desktop/features/workbench/domain/usecases/diff_parser.dart';
 import 'package:ruyi_desktop/features/workbench/domain/usecases/event_projector.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
@@ -203,6 +204,37 @@ void main() {
     ],
   );
 
+  test('UnifiedDiffParser classifies headers, hunks, added, and removed lines', () {
+    const parser = UnifiedDiffParser();
+    final lines = parser.parse(
+      '--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1,2 +1,2 @@\n-old\n+new\n unchanged',
+    );
+    expect(lines.map((l) => l.kind), [
+      DiffLineKind.fileHeader,
+      DiffLineKind.fileHeader,
+      DiffLineKind.hunk,
+      DiffLineKind.removed,
+      DiffLineKind.added,
+      DiffLineKind.context,
+    ]);
+  });
+
+  blocTest<WorkbenchBloc, WorkbenchState>(
+    'WorkbenchBloc handles job input and archive filter toggle',
+    build: () => WorkbenchBloc(repository: _FakeJobAndSessionRepo()),
+    act: (bloc) async {
+      bloc.add(const WorkbenchArchivedFilterToggled());
+      bloc.add(const WorkbenchSelectSessionRequested('ses_1'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      bloc.add(const WorkbenchJobInputSent(jobId: 'job_1', data: 'ls\n'));
+    },
+    verify: (bloc) {
+      expect(bloc.state.showArchived, true);
+      expect(bloc.state.activeSessionId, 'ses_1');
+      expect(bloc.state.activeJobOutput?.content, 'echo ls\n');
+    },
+  );
+
   registerLiveDaemonTest();
 }
 
@@ -218,6 +250,72 @@ class _FakeAuthRepo implements AuthRepository {
 }
 
 class _StubWorkbenchRepo implements WorkbenchRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeJobAndSessionRepo implements WorkbenchRepository {
+  String _output = '';
+
+  @override
+  Future<PolicyEntity> getPolicy(String sessionId) async => const PolicyEntity(
+        policyDigest: 'dig_1',
+        preset: 'build',
+        approval: 'ask',
+        route: 'deepseek/deepseek-flash',
+        savedRules: [],
+      );
+
+  @override
+  Future<List<ApprovalEntity>> listApprovals(String sessionId) async => const [];
+
+  @override
+  Future<List<QuestionEntity>> listQuestions(String sessionId) async => const [];
+
+  @override
+  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async => const [];
+
+  @override
+  Future<List<RevertEntity>> listReverts(String sessionId) async => const [];
+
+  @override
+  Future<List<JobEntity>> listJobs(String sessionId) async => const [];
+
+  @override
+  Future<MetricsEntity> getMetrics(String sessionId) async => const MetricsEntity(
+        turns: 0,
+        steps: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheHitRate: 0,
+        totalCostUsd: 0,
+      );
+
+  @override
+  Future<void> sendJobInput(String sessionId, String jobId, String data) async {
+    _output = 'echo $data';
+  }
+
+  @override
+  Future<JobOutputEntity> getJobOutput(
+    String sessionId,
+    String jobId, {
+    int offset = 0,
+    int limit = 65536,
+  }) async =>
+      JobOutputEntity(
+        content: _output,
+        offset: 0,
+        nextOffset: _output.length,
+        totalBytes: _output.length,
+        truncated: false,
+        eof: false,
+      );
+
+  @override
+  Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1}) =>
+      const Stream<EventEntity>.empty();
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

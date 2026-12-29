@@ -26,6 +26,11 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchInterruptRequested>(_onInterrupt);
     on<WorkbenchResumeRequested>(_onResume);
     on<WorkbenchForkRequested>(_onFork);
+    on<WorkbenchArchiveSessionRequested>(_onArchiveSession);
+    on<WorkbenchDeleteSessionRequested>(_onDeleteSession);
+    on<WorkbenchArchivedFilterToggled>(_onArchivedFilterToggled);
+    on<WorkbenchApprovalPolicyChanged>(_onApprovalPolicyChanged);
+    on<WorkbenchRuleRemoved>(_onRuleRemoved);
     on<WorkbenchApprovalResponded>(_onApprovalResponded);
     on<WorkbenchQuestionAnswered>(_onQuestionAnswered);
     on<WorkbenchSnapshotDiffRequested>(_onSnapshotDiff);
@@ -33,6 +38,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchCommitRevertRequested>(_onCommitRevert);
     on<WorkbenchCancelRevertRequested>(_onCancelRevert);
     on<WorkbenchJobOutputRequested>(_onJobOutput);
+    on<WorkbenchJobInputSent>(_onJobInput);
     on<WorkbenchJobKilled>(_onJobKilled);
     on<WorkbenchInspectorToggled>(_onInspectorToggled);
     on<WorkbenchErrorCleared>(_onErrorCleared);
@@ -176,6 +182,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       emit(state.copyWith(
         preset: pol.preset,
         approvalPolicy: pol.approval,
+        policyDigest: pol.policyDigest,
         activeModel: pol.route.isNotEmpty ? pol.route : state.activeModel,
         savedRules: pol.savedRules,
         pendingApprovals: approvals,
@@ -381,6 +388,86 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     }
   }
 
+  Future<void> _onArchiveSession(
+    WorkbenchArchiveSessionRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    try {
+      await _repo.archiveSession(event.sessionId, archived: event.archived);
+      await _refreshCatalogAndSessions(emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onDeleteSession(
+    WorkbenchDeleteSessionRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    try {
+      if (state.activeSessionId == event.sessionId) {
+        await _cancelStream();
+        emit(state.copyWith(
+          clearActiveSession: true,
+          cards: const [],
+          pendingApprovals: const [],
+          pendingQuestions: const [],
+          savedRules: const [],
+          snapshots: const [],
+          clearActiveDiff: true,
+          reverts: const [],
+          clearStagedRevertSeq: true,
+          clearLastPreSnapId: true,
+          clearLastPreSnapSeq: true,
+          jobs: const [],
+          clearActiveJobId: true,
+          clearActiveJobOutput: true,
+          clearMetrics: true,
+        ));
+      }
+      await _repo.deleteSession(event.sessionId);
+      await _refreshCatalogAndSessions(emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  void _onArchivedFilterToggled(
+    WorkbenchArchivedFilterToggled event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    emit(state.copyWith(showArchived: !state.showArchived));
+  }
+
+  Future<void> _onApprovalPolicyChanged(
+    WorkbenchApprovalPolicyChanged event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.setMode(sid, approval: event.approval);
+      emit(state.copyWith(approvalPolicy: event.approval));
+      await _refreshSessionAuxiliary(sid, emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onRuleRemoved(
+    WorkbenchRuleRemoved event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.removeRule(sid, event.ruleId);
+      await _refreshSessionAuxiliary(sid, emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
   Future<void> _onApprovalResponded(
     WorkbenchApprovalResponded event,
     Emitter<WorkbenchState> emit,
@@ -485,6 +572,21 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sid = state.activeSessionId;
     if (sid == null) return;
     try {
+      final out = await _repo.getJobOutput(sid, event.jobId);
+      emit(state.copyWith(activeJobId: event.jobId, activeJobOutput: out));
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onJobInput(
+    WorkbenchJobInputSent event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.sendJobInput(sid, event.jobId, event.data);
       final out = await _repo.getJobOutput(sid, event.jobId);
       emit(state.copyWith(activeJobId: event.jobId, activeJobOutput: out));
     } catch (e) {

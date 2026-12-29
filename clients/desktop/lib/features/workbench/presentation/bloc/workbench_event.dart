@@ -83,6 +83,47 @@ final class WorkbenchForkRequested extends WorkbenchEvent {
   const WorkbenchForkRequested();
 }
 
+final class WorkbenchArchiveSessionRequested extends WorkbenchEvent {
+  const WorkbenchArchiveSessionRequested(this.sessionId, {this.archived = true});
+
+  final String sessionId;
+  final bool archived;
+
+  @override
+  List<Object?> get props => [sessionId, archived];
+}
+
+final class WorkbenchDeleteSessionRequested extends WorkbenchEvent {
+  const WorkbenchDeleteSessionRequested(this.sessionId);
+
+  final String sessionId;
+
+  @override
+  List<Object?> get props => [sessionId];
+}
+
+final class WorkbenchArchivedFilterToggled extends WorkbenchEvent {
+  const WorkbenchArchivedFilterToggled();
+}
+
+final class WorkbenchApprovalPolicyChanged extends WorkbenchEvent {
+  const WorkbenchApprovalPolicyChanged(this.approval);
+
+  final String approval;
+
+  @override
+  List<Object?> get props => [approval];
+}
+
+final class WorkbenchRuleRemoved extends WorkbenchEvent {
+  const WorkbenchRuleRemoved(this.ruleId);
+
+  final String ruleId;
+
+  @override
+  List<Object?> get props => [ruleId];
+}
+
 final class WorkbenchApprovalResponded extends WorkbenchEvent {
   const WorkbenchApprovalResponded({
     required this.approval,
@@ -149,6 +190,16 @@ final class WorkbenchJobOutputRequested extends WorkbenchEvent {
 
   @override
   List<Object?> get props => [jobId];
+}
+
+final class WorkbenchJobInputSent extends WorkbenchEvent {
+  const WorkbenchJobInputSent({required this.jobId, required this.data});
+
+  final String jobId;
+  final String data;
+
+  @override
+  List<Object?> get props => [jobId, data];
 }
 
 final class WorkbenchJobKilled extends WorkbenchEvent {

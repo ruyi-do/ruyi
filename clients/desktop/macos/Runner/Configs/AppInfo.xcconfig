@@ -8,7 +8,7 @@
 PRODUCT_NAME = Ruyi
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = do.ruyi.desktop
+PRODUCT_BUNDLE_IDENTIFIER = run.oldbird.ruyi
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 do.ruyi. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 run.oldbird. All rights reserved.

@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
+import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -18,18 +19,20 @@ class InspectorPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 360,
-      color: const Color(0xFF12161D),
-      child: Column(
+    return SizedBox(
+      width: 380,
+      child: Material(
+        color: const Color(0xFF12161D),
+        child: Column(
         children: [
           Padding(
             padding: const EdgeInsets.all(8),
             child: SegmentedButton<int>(
               segments: const [
-                ButtonSegment(value: 0, label: Text('Diff & Revert')),
+                ButtonSegment(value: 0, label: Text('Diff')),
                 ButtonSegment(value: 1, label: Text('Jobs')),
-                ButtonSegment(value: 2, label: Text('Info & Logs')),
+                ButtonSegment(value: 2, label: Text('Policy')),
+                ButtonSegment(value: 3, label: Text('Info')),
               ],
               selected: <int>{selectedTab},
               onSelectionChanged: (s) {
@@ -42,10 +45,12 @@ class InspectorPane extends StatelessWidget {
             child: switch (selectedTab) {
               0 => const _DiffInspector(),
               1 => const _JobsInspector(),
+              2 => const _PolicyInspector(),
               _ => const _InfoLogsInspector(),
             },
           ),
         ],
+      ),
       ),
     );
   }
@@ -53,6 +58,8 @@ class InspectorPane extends StatelessWidget {
 
 class _DiffInspector extends StatelessWidget {
   const _DiffInspector();
+
+  static const _parser = UnifiedDiffParser();
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +71,9 @@ class _DiffInspector extends StatelessWidget {
           p.snapshots != n.snapshots ||
           p.activeDiff != n.activeDiff,
       builder: (context, state) {
+        final diff = state.activeDiff;
+        final parsedLines = diff == null ? const <DiffLine>[] : _parser.parse(diff.diff);
+
         return Column(
           children: [
             Padding(
@@ -130,19 +140,52 @@ class _DiffInspector extends StatelessWidget {
                         child: const Text('Diff', style: TextStyle(fontSize: 11)),
                       ),
                     ),
-                  if (state.activeDiff != null) ...[
+                  if (diff != null) ...[
                     const Divider(),
                     Text(
-                      'Diff ${state.activeDiff!.fromSnapshotId} -> ${state.activeDiff!.toSnapshotId}',
+                      'Diff ${diff.fromSnapshotId} -> ${diff.toSnapshotId}',
                       style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
                     ),
-                    const SizedBox(height: 6),
-                    SelectableText(
-                      state.activeDiff!.diff.isEmpty
-                          ? '(no file differences)'
-                          : state.activeDiff!.diff,
-                      style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
-                    ),
+                    if (diff.paths.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final path in diff.paths)
+                            Chip(
+                              label: Text(
+                                path,
+                                style: const TextStyle(fontSize: 10, fontFamily: 'Menlo'),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    if (parsedLines.isEmpty)
+                      const Text(
+                        '(no file differences)',
+                        style: TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                      )
+                    else
+                      SelectionArea(
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0B0E14),
+                            border: Border.all(color: const Color(0xFF272D38)),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final line in parsedLines) _DiffLineRow(line: line),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ],
               ),
@@ -154,50 +197,245 @@ class _DiffInspector extends StatelessWidget {
   }
 }
 
-class _JobsInspector extends StatelessWidget {
+class _DiffLineRow extends StatelessWidget {
+  const _DiffLineRow({required this.line});
+
+  final DiffLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = switch (line.kind) {
+      DiffLineKind.added => (const Color(0xFF132E22), const Color(0xFF7CE8B0)),
+      DiffLineKind.removed => (const Color(0xFF33181C), const Color(0xFFFF9CA3)),
+      DiffLineKind.hunk => (const Color(0xFF14243B), const Color(0xFF7CC0FF)),
+      DiffLineKind.fileHeader => (Colors.transparent, const Color(0xFFE6EBF2)),
+      DiffLineKind.context => (Colors.transparent, const Color(0xFFA0AABB)),
+    };
+    return Container(
+      width: double.infinity,
+      color: bg,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      child: Text(
+        line.text,
+        style: TextStyle(
+          fontSize: 11,
+          fontFamily: 'Menlo',
+          color: fg,
+          fontWeight: line.kind == DiffLineKind.fileHeader ? FontWeight.w600 : FontWeight.normal,
+        ),
+      ),
+    );
+  }
+}
+
+class _JobsInspector extends StatefulWidget {
   const _JobsInspector();
+
+  @override
+  State<_JobsInspector> createState() => _JobsInspectorState();
+}
+
+class _JobsInspectorState extends State<_JobsInspector> {
+  final TextEditingController _stdinCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _stdinCtrl.dispose();
+    super.dispose();
+  }
+
+  void _sendStdin(String jobId) {
+    final raw = _stdinCtrl.text;
+    if (raw.isEmpty) return;
+    _stdinCtrl.clear();
+    context.read<WorkbenchBloc>().add(
+          WorkbenchJobInputSent(jobId: jobId, data: '$raw\n'),
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
-      buildWhen: (p, n) => p.jobs != n.jobs || p.activeJobOutput != n.activeJobOutput,
+      buildWhen: (p, n) =>
+          p.jobs != n.jobs ||
+          p.activeJobId != n.activeJobId ||
+          p.activeJobOutput != n.activeJobOutput,
       builder: (context, state) {
-        return ListView(
-          padding: const EdgeInsets.all(10),
+        final activeId = state.activeJobId;
+        return Column(
           children: [
-            if (state.jobs.isEmpty)
-              const Text('No background jobs', style: TextStyle(color: Color(0xFF8B95A7))),
-            for (final job in state.jobs)
-              ListTile(
-                key: ValueKey(job.jobId),
-                dense: true,
-                title: Text('${job.jobId} · ${job.status}', style: const TextStyle(fontSize: 12)),
-                subtitle: Text(job.command, overflow: TextOverflow.ellipsis),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      onPressed: () => context
-                          .read<WorkbenchBloc>()
-                          .add(WorkbenchJobOutputRequested(job.jobId)),
-                      child: const Text('Output'),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(10),
+                children: [
+                  if (state.jobs.isEmpty)
+                    const Text(
+                      'No background jobs',
+                      style: TextStyle(color: Color(0xFF8B95A7)),
                     ),
-                    if (job.status == 'running')
-                      TextButton(
-                        onPressed: () =>
-                            context.read<WorkbenchBloc>().add(WorkbenchJobKilled(job.jobId)),
-                        child: const Text('Kill'),
+                  for (final job in state.jobs)
+                    ListTile(
+                      key: ValueKey(job.jobId),
+                      dense: true,
+                      selected: job.jobId == activeId,
+                      title: Text(
+                        '${job.jobId} · ${job.status}',
+                        style: const TextStyle(fontSize: 12),
                       ),
+                      subtitle: Text(job.command, overflow: TextOverflow.ellipsis),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: () => context
+                                .read<WorkbenchBloc>()
+                                .add(WorkbenchJobOutputRequested(job.jobId)),
+                            child: const Text('Output'),
+                          ),
+                          if (job.status == 'running')
+                            TextButton(
+                              onPressed: () => context
+                                  .read<WorkbenchBloc>()
+                                  .add(WorkbenchJobKilled(job.jobId)),
+                              child: const Text('Kill'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (state.activeJobOutput != null) ...[
+                    const Divider(),
+                    Row(
+                      children: [
+                        Text(
+                          'Output (${activeId ?? ''})',
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                        ),
+                        const Spacer(),
+                        if (activeId != null)
+                          IconButton(
+                            tooltip: 'Refresh output',
+                            icon: const Icon(Icons.refresh, size: 15),
+                            onPressed: () => context
+                                .read<WorkbenchBloc>()
+                                .add(WorkbenchJobOutputRequested(activeId)),
+                          ),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0B0E14),
+                        border: Border.all(color: const Color(0xFF272D38)),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: SelectableText(
+                        state.activeJobOutput!.content.isEmpty
+                            ? '(empty output)'
+                            : state.activeJobOutput!.content,
+                        style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (activeId != null) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _stdinCtrl,
+                        onSubmitted: (_) => _sendStdin(activeId),
+                        decoration: const InputDecoration(
+                          hintText: 'Send stdin to job…',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton(
+                      onPressed: () => _sendStdin(activeId),
+                      child: const Text('Send'),
+                    ),
                   ],
                 ),
               ),
-            if (state.activeJobOutput != null) ...[
-              const Divider(),
-              SelectableText(
-                state.activeJobOutput!.content,
-                style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
-              ),
             ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PolicyInspector extends StatelessWidget {
+  const _PolicyInspector();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<WorkbenchBloc, WorkbenchState>(
+      buildWhen: (p, n) =>
+          p.activeSessionId != n.activeSessionId ||
+          p.approvalPolicy != n.approvalPolicy ||
+          p.policyDigest != n.policyDigest ||
+          p.savedRules != n.savedRules,
+      builder: (context, state) {
+        if (state.activeSessionId == null) {
+          return const Center(
+            child: Text('No active session', style: TextStyle(color: Color(0xFF8B95A7))),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.all(10),
+          children: [
+            const Text('Approval Policy', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'ask', label: Text('ask')),
+                ButtonSegment(value: 'never', label: Text('never')),
+              ],
+              selected: <String>{state.approvalPolicy},
+              onSelectionChanged: (sel) {
+                if (sel.isNotEmpty) {
+                  context
+                      .read<WorkbenchBloc>()
+                      .add(WorkbenchApprovalPolicyChanged(sel.first));
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Digest: ${state.policyDigest.isEmpty ? "-" : state.policyDigest}',
+              style: const TextStyle(fontSize: 10, fontFamily: 'Menlo', color: Color(0xFF8B95A7)),
+            ),
+            const Divider(),
+            const Text('Saved Rules', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            if (state.savedRules.isEmpty)
+              const Text('No saved rules', style: TextStyle(color: Color(0xFF8B95A7), fontSize: 12)),
+            for (final rule in state.savedRules)
+              ListTile(
+                dense: true,
+                title: Text(rule.action, style: const TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  rule.resource,
+                  style: const TextStyle(fontSize: 11, fontFamily: 'Menlo'),
+                ),
+                trailing: rule.ruleId == null
+                    ? null
+                    : IconButton(
+                        tooltip: 'Remove rule',
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                        onPressed: () => context
+                            .read<WorkbenchBloc>()
+                            .add(WorkbenchRuleRemoved(rule.ruleId!)),
+                      ),
+              ),
           ],
         );
       },

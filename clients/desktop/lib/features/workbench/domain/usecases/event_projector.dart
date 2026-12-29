@@ -189,10 +189,31 @@ class EventProjector {
           ));
         case 'approval/decided':
         case 'question/answered':
+          refreshAux = true;
         case 'job/started':
+          refreshAux = true;
+          cards.add(TimelineCard(
+            seq: ev.seq,
+            kind: TimelineCardKind.system,
+            title: 'job/started',
+            body: '${data['jobId'] ?? ''} (${data['kind'] ?? 'shell'})'.trim(),
+          ));
         case 'job/exited':
+          refreshAux = true;
+          cards.add(TimelineCard(
+            seq: ev.seq,
+            kind: TimelineCardKind.system,
+            title: 'job/exited',
+            body: '${data['jobId'] ?? ''} exit=${data['exitCode'] ?? '?'}'.trim(),
+          ));
         case 'job/killed':
           refreshAux = true;
+          cards.add(TimelineCard(
+            seq: ev.seq,
+            kind: TimelineCardKind.system,
+            title: 'job/killed',
+            body: (data['jobId'] as String?) ?? '',
+          ));
         case 'question/asked':
           refreshAux = true;
           notifyUser = true;

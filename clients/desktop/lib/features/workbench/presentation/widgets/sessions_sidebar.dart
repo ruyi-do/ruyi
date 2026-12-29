@@ -9,19 +9,50 @@ import '../bloc/workbench_state.dart';
 class SessionsSidebar extends StatelessWidget {
   const SessionsSidebar({super.key});
 
+  Future<void> _confirmDelete(BuildContext context, String sessionId) async {
+    final wbBloc = context.read<WorkbenchBloc>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Session?'),
+        content: Text('Delete $sessionId and its SQLite event log permanently?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      wbBloc.add(WorkbenchDeleteSessionRequested(sessionId));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
           p.connected != n.connected ||
           p.sessions != n.sessions ||
-          p.activeSessionId != n.activeSessionId,
+          p.activeSessionId != n.activeSessionId ||
+          p.turnRunning != n.turnRunning ||
+          p.showArchived != n.showArchived,
       builder: (context, state) {
         final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
-        return Container(
-          width: 240,
-          color: const Color(0xFF12161D),
-          child: Column(
+        final visibleSessions = state.showArchived
+            ? state.sessions
+            : state.sessions.where((s) => s.archivedAt == null).toList(growable: false);
+
+        return SizedBox(
+          width: 250,
+          child: Material(
+            color: const Color(0xFF12161D),
+            child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.all(10),
@@ -42,17 +73,32 @@ class SessionsSidebar extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     PopupMenuButton<String>(
-                      tooltip: 'Create session in mode',
+                      tooltip: 'Session options',
                       icon: const Icon(Icons.more_horiz, size: 18),
-                      onSelected: (mode) => context.read<WorkbenchBloc>().add(
-                            WorkbenchCreateSessionRequested(
-                              workspaceRoot: workspaceRoot,
-                              mode: mode,
-                            ),
+                      onSelected: (action) {
+                        if (action == 'toggle_archived') {
+                          context
+                              .read<WorkbenchBloc>()
+                              .add(const WorkbenchArchivedFilterToggled());
+                        } else {
+                          context.read<WorkbenchBloc>().add(
+                                WorkbenchCreateSessionRequested(
+                                  workspaceRoot: workspaceRoot,
+                                  mode: action,
+                                ),
+                              );
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'real', child: Text('New Real Session')),
+                        const PopupMenuItem(value: 'dry-run', child: Text('New Dry-Run Session')),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          value: 'toggle_archived',
+                          child: Text(
+                            state.showArchived ? 'Hide Archived' : 'Show Archived',
                           ),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'real', child: Text('New Real Session')),
-                        PopupMenuItem(value: 'dry-run', child: Text('New Dry-Run Session')),
+                        ),
                       ],
                     ),
                   ],
@@ -61,15 +107,27 @@ class SessionsSidebar extends StatelessWidget {
               const Divider(height: 1),
               Expanded(
                 child: ListView.builder(
-                  itemCount: state.sessions.length,
+                  itemCount: visibleSessions.length,
                   itemBuilder: (context, index) {
-                    final s = state.sessions[index];
+                    final s = visibleSessions[index];
                     final active = s.sessionId == state.activeSessionId;
+                    final isArchived = s.archivedAt != null;
                     return ListTile(
                       key: ValueKey(s.sessionId),
                       dense: true,
                       selected: active,
                       selectedTileColor: const Color(0xFF1D2636),
+                      leading: active && state.turnRunning
+                          ? const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              isArchived ? Icons.archive_outlined : Icons.chat_bubble_outline,
+                              size: 14,
+                              color: const Color(0xFF8B95A7),
+                            ),
                       title: Text(
                         s.sessionId,
                         overflow: TextOverflow.ellipsis,
@@ -79,6 +137,29 @@ class SessionsSidebar extends StatelessWidget {
                         s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : '-',
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11, color: Color(0xFF8B95A7)),
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        iconSize: 15,
+                        padding: EdgeInsets.zero,
+                        onSelected: (act) {
+                          if (act == 'archive') {
+                            context.read<WorkbenchBloc>().add(
+                                  WorkbenchArchiveSessionRequested(
+                                    s.sessionId,
+                                    archived: !isArchived,
+                                  ),
+                                );
+                          } else if (act == 'delete') {
+                            _confirmDelete(context, s.sessionId);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'archive',
+                            child: Text(isArchived ? 'Unarchive' : 'Archive'),
+                          ),
+                          const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        ],
                       ),
                       onTap: () => context
                           .read<WorkbenchBloc>()
@@ -112,6 +193,7 @@ class SessionsSidebar extends StatelessWidget {
               ],
             ],
           ),
+        ),
         );
       },
     );

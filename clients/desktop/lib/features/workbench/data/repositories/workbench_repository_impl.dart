@@ -94,6 +94,23 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Future<void> archiveSession(String sessionId, {bool archived = true}) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/archive',
+      body: <String, dynamic>{'archived': archived},
+    );
+  }
+
+  @override
+  Future<void> deleteSession(String sessionId) async {
+    await _apiManager.requireClient().requestJson(
+      'DELETE',
+      '/sessions/${Uri.encodeComponent(sessionId)}',
+    );
+  }
+
+  @override
   Future<void> interruptSession(String sessionId) async {
     await _apiManager.requireClient().requestJson(
       'POST',

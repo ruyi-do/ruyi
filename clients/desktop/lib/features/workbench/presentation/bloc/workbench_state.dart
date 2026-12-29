@@ -7,6 +7,7 @@ class WorkbenchState extends Equatable {
     this.connected = false,
     this.turnRunning = false,
     this.inspectorOpen = true,
+    this.showArchived = false,
     this.errorMessage,
     this.providers = const [],
     this.models = const [],
@@ -14,6 +15,7 @@ class WorkbenchState extends Equatable {
     this.activeModel = '',
     this.preset = 'build',
     this.approvalPolicy = 'ask',
+    this.policyDigest = '',
     this.sessions = const [],
     this.activeSessionId,
     this.lastSeq = -1,
@@ -38,6 +40,7 @@ class WorkbenchState extends Equatable {
   final bool connected;
   final bool turnRunning;
   final bool inspectorOpen;
+  final bool showArchived;
   final String? errorMessage;
 
   final List<ProviderEntity> providers;
@@ -46,6 +49,7 @@ class WorkbenchState extends Equatable {
   final String activeModel;
   final String preset;
   final String approvalPolicy;
+  final String policyDigest;
 
   final List<SessionEntity> sessions;
   final String? activeSessionId;
@@ -72,6 +76,7 @@ class WorkbenchState extends Equatable {
     bool? connected,
     bool? turnRunning,
     bool? inspectorOpen,
+    bool? showArchived,
     String? errorMessage,
     bool clearError = false,
     List<ProviderEntity>? providers,
@@ -80,6 +85,7 @@ class WorkbenchState extends Equatable {
     String? activeModel,
     String? preset,
     String? approvalPolicy,
+    String? policyDigest,
     List<SessionEntity>? sessions,
     String? activeSessionId,
     bool clearActiveSession = false,
@@ -112,6 +118,7 @@ class WorkbenchState extends Equatable {
       connected: connected ?? this.connected,
       turnRunning: turnRunning ?? this.turnRunning,
       inspectorOpen: inspectorOpen ?? this.inspectorOpen,
+      showArchived: showArchived ?? this.showArchived,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       providers: providers ?? this.providers,
       models: models ?? this.models,
@@ -119,6 +126,7 @@ class WorkbenchState extends Equatable {
       activeModel: activeModel ?? this.activeModel,
       preset: preset ?? this.preset,
       approvalPolicy: approvalPolicy ?? this.approvalPolicy,
+      policyDigest: policyDigest ?? this.policyDigest,
       sessions: sessions ?? this.sessions,
       activeSessionId: clearActiveSession ? null : (activeSessionId ?? this.activeSessionId),
       lastSeq: lastSeq ?? this.lastSeq,
@@ -146,6 +154,7 @@ class WorkbenchState extends Equatable {
         connected,
         turnRunning,
         inspectorOpen,
+        showArchived,
         errorMessage,
         providers,
         models,
@@ -153,6 +162,7 @@ class WorkbenchState extends Equatable {
         activeModel,
         preset,
         approvalPolicy,
+        policyDigest,
         sessions,
         activeSessionId,
         lastSeq,

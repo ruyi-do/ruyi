@@ -11,6 +11,8 @@ abstract interface class WorkbenchRepository {
   });
   Future<void> resumeSession(String sessionId);
   Future<({String childId, int copiedEvents})> forkSession(String sessionId, {int? upToSeq});
+  Future<void> archiveSession(String sessionId, {bool archived = true});
+  Future<void> deleteSession(String sessionId);
   Future<void> interruptSession(String sessionId);
   Future<void> prompt(String sessionId, {required String text, String delivery = 'steer'});
   Future<void> setMode(String sessionId, {String? preset, String? approval, String? route});

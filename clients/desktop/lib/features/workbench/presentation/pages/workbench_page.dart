@@ -145,6 +145,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
               onOpenAuth: _openAuthDialog,
               onOpenHost: _openHostDialog,
             ),
+            _MissingAuthBanner(onConfigure: _openAuthDialog),
             const _ErrorBanner(),
             Expanded(
               child: Row(
@@ -189,6 +190,55 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _MissingAuthBanner extends StatelessWidget {
+  const _MissingAuthBanner({required this.onConfigure});
+
+  final VoidCallback onConfigure;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<WorkbenchBloc, WorkbenchState>(
+      buildWhen: (p, n) =>
+          p.connected != n.connected ||
+          p.providers != n.providers ||
+          p.activeModel != n.activeModel,
+      builder: (context, state) {
+        if (!state.connected || state.providers.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final activeProvider = state.activeModel.contains('/')
+            ? state.activeModel.split('/').first
+            : 'deepseek';
+        final match = state.providers.where((p) => p.id == activeProvider).toList();
+        if (match.isEmpty || match.first.configured) {
+          return const SizedBox.shrink();
+        }
+        return Container(
+          width: double.infinity,
+          color: const Color(0xFF2B2415),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Row(
+            children: [
+              const Icon(Icons.key_off_outlined, size: 16, color: Color(0xFFF0B44C)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'No API key configured for ${match.first.name}. Configure your key in auth.json to run real turns.',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFFF3D9A4)),
+                ),
+              ),
+              TextButton(
+                onPressed: onConfigure,
+                child: const Text('Configure Key'),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

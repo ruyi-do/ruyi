@@ -1,7 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class MacosBridge {
-  static const MethodChannel _channel = MethodChannel('do.ruyi.desktop/native');
+  static const MethodChannel _channel = MethodChannel('run.oldbird.ruyi/native');
 
   static Future<String?> pickDirectory({String? initialPath}) async {
     try {
@@ -10,6 +11,8 @@ class MacosBridge {
         <String, dynamic>{'initialPath': ?initialPath},
       );
     } on MissingPluginException {
+      return null;
+    } on FlutterError {
       return null;
     }
   }
@@ -23,6 +26,8 @@ class MacosBridge {
       return ok ?? false;
     } on MissingPluginException {
       return false;
+    } on FlutterError {
+      return false;
     }
   }
 
@@ -34,6 +39,8 @@ class MacosBridge {
       );
     } on MissingPluginException {
       // Ignore in headless tests.
+    } on FlutterError {
+      // Ignore when ServicesBinding is not initialized in pure Dart unit tests.
     }
   }
 
@@ -48,6 +55,8 @@ class MacosBridge {
       );
     } on MissingPluginException {
       // Ignore in headless tests.
+    } on FlutterError {
+      // Ignore when ServicesBinding is not initialized in pure Dart unit tests.
     }
   }
 }
