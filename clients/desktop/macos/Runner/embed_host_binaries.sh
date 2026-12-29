@@ -10,11 +10,11 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:$PATH"
 
 HOST_SRC="$REPO_ROOT/.probe-out/ruyi-host"
 HOST_DST="$DEST_BIN/ruyi-host"
-if [ -x "$HOST_SRC" ]; then
-  cp -f "$HOST_SRC" "$HOST_DST"
-  chmod 755 "$HOST_DST"
-elif command -v go >/dev/null 2>&1 && [ -d "$REPO_ROOT/host-go" ]; then
+if command -v go >/dev/null 2>&1 && [ -d "$REPO_ROOT/host-go" ]; then
   (cd "$REPO_ROOT/host-go" && CGO_ENABLED=0 go build -trimpath -o "$HOST_DST" ./cmd/ruyi-host)
+  chmod 755 "$HOST_DST"
+elif [ -x "$HOST_SRC" ]; then
+  cp -f "$HOST_SRC" "$HOST_DST"
   chmod 755 "$HOST_DST"
 else
   echo "warning: ruyi-host not found at $HOST_SRC and go not found in PATH; skipping embed"
