@@ -519,7 +519,7 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 
 func hasSensitiveSkillSegment(p string) bool {
 	for _, seg := range strings.Split(filepath.ToSlash(filepath.Clean(p)), "/") {
-		switch seg {
+		switch strings.ToLower(seg) {
 		case ".git", ".ssh", ".aws", ".gnupg", ".kube":
 			return true
 		}
@@ -821,8 +821,30 @@ func (s *Server) handleSkillSetEnabled(w http.ResponseWriter, r *http.Request) {
 	}
 	fallbackName := filepath.Base(filepath.Dir(target))
 	updated := setSkillFrontmatterDisabled(string(raw), !body.Enabled, fallbackName)
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, []byte(updated), 0o600); err != nil {
+	mode := os.FileMode(0o600)
+	if info, statErr := os.Stat(target); statErr == nil {
+		mode = info.Mode().Perm()
+	}
+	tmpFile, err := os.CreateTemp(filepath.Dir(target), ".skill-tmp-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	tmp := tmpFile.Name()
+	if err := tmpFile.Chmod(mode); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmp)
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	if _, err := tmpFile.Write([]byte(updated)); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmp)
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmp)
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
