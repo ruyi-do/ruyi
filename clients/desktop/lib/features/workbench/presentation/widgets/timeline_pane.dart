@@ -180,9 +180,12 @@ class _TimelinePaneState extends State<TimelinePane> {
                       return Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 820),
-                          child: _StreamingCard(
-                            reasoning: state.streamingReasoning,
-                            text: state.streamingText,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: _StreamingCard(
+                              reasoning: state.streamingReasoning,
+                              text: state.streamingText,
+                            ),
                           ),
                         ),
                       );
@@ -191,9 +194,12 @@ class _TimelinePaneState extends State<TimelinePane> {
                     return Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 820),
-                        child: _CardItem(
-                          key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
-                          card: card,
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: _CardItem(
+                            key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
+                            card: card,
+                          ),
                         ),
                       ),
                     );
@@ -371,84 +377,114 @@ class _CardItemState extends State<_CardItem> {
       );
     }
 
-    // 2. System marker: subtle compact line.
+    // 2. System marker: quiet hairline divider with muted centered label.
     if (card.kind == TimelineCardKind.system) {
+      final label = card.body.isNotEmpty ? card.body : card.title;
       return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: palette.borderStrong,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
+            Expanded(child: Divider(height: 1, color: palette.borderHairline)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Text(
-                '${card.title}${card.body.isNotEmpty ? ' · ${card.body}' : ''}',
+                label,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 11,
                   color: palette.textMuted,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
+            Expanded(child: Divider(height: 1, color: palette.borderHairline)),
           ],
         ),
       );
     }
 
-    // 3. Collapsible reasoning & tool disclosure rows (Qoder style).
+    // 3. Collapsible reasoning & tool disclosure rows (Codex / Antigravity style).
     if (card.kind == TimelineCardKind.reasoning || card.kind == TimelineCardKind.tool) {
       final isReasoning = card.kind == TimelineCardKind.reasoning;
+      final isToolResult = !isReasoning && card.title == 'tool/result';
+      final displayTitle = isToolResult
+          ? 'result'
+          : card.title.startsWith('tool: ')
+              ? card.title.substring(6)
+              : card.title;
       return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: EdgeInsets.only(
+          left: isToolResult ? 18 : 0,
+          bottom: 6,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
-              borderRadius: BorderRadius.circular(6),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _expanded ? Icons.expand_more : Icons.chevron_right,
-                      size: 15,
-                      color: palette.textMuted,
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      isReasoning
-                          ? Icons.psychology_outlined
-                          : Icons.terminal_outlined,
-                      size: 14,
-                      color: palette.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        '#${card.seq} · ${card.title}',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: palette.textSecondary,
-                          fontWeight: FontWeight.w500,
+            Material(
+              color: isReasoning || isToolResult
+                  ? Colors.transparent
+                  : palette.bgSidebar,
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                onTap: () => setState(() => _expanded = !_expanded),
+                borderRadius: BorderRadius.circular(8),
+                hoverColor: palette.bgHover,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isReasoning || isToolResult ? 6 : 10,
+                    vertical: isReasoning || isToolResult ? 4 : 7,
+                  ),
+                  decoration: isReasoning || isToolResult
+                      ? null
+                      : BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: palette.borderHairline),
+                        ),
+                  child: Row(
+                    mainAxisSize:
+                        isReasoning || isToolResult ? MainAxisSize.min : MainAxisSize.max,
+                    children: [
+                      Icon(
+                        isReasoning
+                            ? Icons.psychology_outlined
+                            : isToolResult
+                                ? Icons.subdirectory_arrow_right
+                                : Icons.terminal_outlined,
+                        size: 14,
+                        color: isReasoning || isToolResult
+                            ? palette.textMuted
+                            : palette.textSecondary,
+                      ),
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          displayTitle,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontFamily: isReasoning || isToolResult ? null : 'Menlo',
+                            color: isReasoning || isToolResult
+                                ? palette.textMuted
+                                : palette.textPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      if (!isReasoning && !isToolResult) const Spacer(),
+                      Icon(
+                        _expanded ? Icons.expand_more : Icons.chevron_right,
+                        size: 15,
+                        color: palette.textMuted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
             if (_expanded && card.body.isNotEmpty)
               Container(
                 width: double.infinity,
-                margin: const EdgeInsets.only(left: 14, top: 4),
+                margin: const EdgeInsets.only(left: 10, top: 4, bottom: 2),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: palette.bgCode,
@@ -488,54 +524,89 @@ class _CardItemState extends State<_CardItem> {
       );
     }
 
-    // 4. Approval or Error inline alert box.
+    // 4. Approval or Error inline card (clean left-accent card style).
     if (card.kind == TimelineCardKind.approval || card.kind == TimelineCardKind.error) {
       final isError = card.kind == TimelineCardKind.error;
+      final accentColor = isError ? palette.error : palette.warning;
+      final bgColor = isError ? palette.errorBg : palette.warningBg;
+      final borderColor = isError
+          ? palette.errorBorder.withValues(alpha: 0.7)
+          : palette.warningBorder.withValues(alpha: 0.55);
       return Container(
+        width: double.infinity,
         margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isError ? palette.errorBg : palette.warningBg,
-          border: Border.all(
-            color: isError ? palette.errorBorder : palette.warningBorder,
-          ),
+          color: bgColor,
+          border: Border.all(color: borderColor),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              isError ? Icons.error_outline : Icons.shield_outlined,
-              size: 16,
-              color: isError ? palette.error : palette.warning,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    card.title,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isError ? palette.error : palette.warning,
-                    ),
-                  ),
-                  if (card.body.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      card.body,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: palette.textPrimary,
+        clipBehavior: Clip.antiAlias,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 3, color: accentColor),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            isError ? Icons.error_outline : Icons.shield_outlined,
+                            size: 15,
+                            color: accentColor,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              card.title == 'assistant/attempt'
+                                  ? 'Request failed'
+                                  : card.title == 'approval/asked'
+                                      ? 'Approval requested'
+                                      : card.title,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: accentColor,
+                              ),
+                            ),
+                          ),
+                          if (isError && card.body.isNotEmpty)
+                            InkWell(
+                              onTap: () => Clipboard.setData(ClipboardData(text: card.body)),
+                              borderRadius: BorderRadius.circular(4),
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: Icon(
+                                  Icons.copy,
+                                  size: 13,
+                                  color: accentColor.withValues(alpha: 0.8),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                  ],
-                ],
+                      if (card.body.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          card.body,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.45,
+                            fontFamily: 'Menlo',
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }

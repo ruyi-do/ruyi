@@ -431,28 +431,95 @@ class _OverviewInspector extends StatelessWidget {
             ),
             if (hostState.logs.isNotEmpty) ...[
               const SizedBox(height: 16),
-              _SectionHeader(title: l10n.hostLogs),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: palette.bgCanvas,
-                  border: Border.all(color: palette.borderHairline),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: SelectableText(
-                  hostState.logs.reversed.take(12).toList().reversed.join('\n'),
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontFamily: 'Menlo',
-                    color: palette.textSecondary,
-                  ),
-                ),
+              _CollapsibleHostLogs(
+                title: l10n.hostLogs,
+                logs: hostState.logs,
               ),
             ],
           ],
         );
       },
+    );
+  }
+}
+
+class _CollapsibleHostLogs extends StatefulWidget {
+  const _CollapsibleHostLogs({
+    required this.title,
+    required this.logs,
+  });
+
+  final String title;
+  final List<String> logs;
+
+  @override
+  State<_CollapsibleHostLogs> createState() => _CollapsibleHostLogsState();
+}
+
+class _CollapsibleHostLogsState extends State<_CollapsibleHostLogs> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: () => setState(() => _expanded = !_expanded),
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Icon(
+                  _expanded ? Icons.expand_more : Icons.chevron_right,
+                  size: 14,
+                  color: palette.textMuted,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  widget.title,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${widget.logs.length}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'Menlo',
+                    color: palette.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: palette.bgCanvas,
+              border: Border.all(color: palette.borderHairline),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SelectableText(
+              widget.logs.reversed.take(12).toList().reversed.join('\n'),
+              style: TextStyle(
+                fontSize: 10.5,
+                fontFamily: 'Menlo',
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

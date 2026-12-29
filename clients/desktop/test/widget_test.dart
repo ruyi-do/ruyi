@@ -104,7 +104,7 @@ void main() {
     expect(find.text('void main() {}'), findsOneWidget);
 
     // Expanding reasoning reveals its body.
-    await tester.tap(find.text('#0 · reasoning'));
+    await tester.tap(find.text('reasoning'));
     await tester.pump();
     expect(find.text('hidden trace'), findsOneWidget);
 

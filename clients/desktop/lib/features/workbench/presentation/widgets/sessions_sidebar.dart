@@ -263,33 +263,6 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                       ],
                     ),
                   ),
-                  if (state.activeSessionId != null) ...[
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextButton(
-                              onPressed: () => context
-                                  .read<WorkbenchBloc>()
-                                  .add(const WorkbenchResumeRequested()),
-                              child: Text(l10n.resume, style: const TextStyle(fontSize: 12)),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: TextButton(
-                              onPressed: () => context
-                                  .read<WorkbenchBloc>()
-                                  .add(const WorkbenchForkRequested()),
-                              child: Text(l10n.fork, style: const TextStyle(fontSize: 12)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
