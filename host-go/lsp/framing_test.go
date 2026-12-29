@@ -36,3 +36,37 @@ func TestFrameDecoderByteSplitAndHeaderSpoofing(t *testing.T) {
 		t.Fatalf("expected ErrMissingContentLength on spoofed header, got %v", err)
 	}
 }
+
+func TestFrameDecoderErrorPathsAndReclaim(t *testing.T) {
+	cases := []struct {
+		name string
+		data []byte
+		want error
+	}{
+		{"header too large", make([]byte, MaxHeaderBytes+1), ErrHeaderTooLarge},
+		{"length exceeds max", []byte("Content-Length: 999999999\r\n\r\n"), ErrInvalidContentLength},
+		{"invalid json", []byte("Content-Length: 5\r\n\r\n{bad!"), ErrInvalidJSON},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dec := &FrameDecoder{}
+			if _, err := dec.Push(tc.data); !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
+			}
+			if cap(dec.buf) != 0 {
+				t.Fatalf("expected buffer reset on error, cap=%d", cap(dec.buf))
+			}
+		})
+	}
+	dec := &FrameDecoder{}
+	frame, err := EncodeFrame(map[string]any{"ok": true})
+	if err != nil {
+		t.Fatalf("EncodeFrame failed: %v", err)
+	}
+	if msgs, err := dec.Push(frame); err != nil || len(msgs) != 1 {
+		t.Fatalf("Push failed: %d err=%v", len(msgs), err)
+	}
+	if cap(dec.buf) != 0 {
+		t.Fatalf("expected drained buffer to release backing array, cap=%d", cap(dec.buf))
+	}
+}
