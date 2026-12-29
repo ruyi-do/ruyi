@@ -6,6 +6,7 @@
 | :--- | :--- | :---: | :--- |
 | [`invariants/invariants.test.ts`](./invariants/invariants.test.ts) | 只追加事件触发器（直接校验 `host-go` `SchemaSQL`）、路径 confine、`canonicalJson`、通配符硬限制、恢复幂等、Blob 去重配额、revert 投影 | 7 | `node --test tests/invariants/invariants.test.ts` |
 | [`invariants/architecture.test.ts`](./invariants/architecture.test.ts) | `A0` 禁止 `host/` 复活、`A1` TS 隔离、`A2` `host-go` DAG 无环、`A3` 21/21 EHABI、`A4` SQLite 8 表 2 触发器、`A5` 零孤立包、`A6` `MITNC-1.0`、`A7` 退役客户端（tui/cli/web-ide）不得复活 | 8 | `node --test tests/invariants/architecture.test.ts` |
+| [`invariants/principles.test.ts`](./invariants/principles.test.ts) | 持久设计原则守护（`protocol`/`host-go` 极简依赖、内核零宿主/模式分支、封闭效应词表、`REPLAY_MISMATCH`、桌面无状态与零 npm 分发） | 5 | `node --test tests/invariants/principles.test.ts` |
 | [`eval/`](./eval) | 24 任务标识映射到 19 条不同的本地单测/不变量 oracle 命令（回归冒烟；实时 LLM 校准仍待 API 预算） | 24 | `pnpm eval` |
 | [`fixtures/deepseek/`](./fixtures/deepseek) | 流式 SSE 异常/并行工具/推理/截断样本 | 5 文件 | 参考样本 |
 

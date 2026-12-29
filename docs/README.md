@@ -23,6 +23,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | :--- | :--- | :--- |
 | [在线使用指南](./index.html) / [Markdown 用户指南](./user-guide.md) | 桌面端安装与开发运行、Provider 认证、`ruyi-host` 托管/附着、权限沙箱、Diff/Revert、PTY 任务与排障 | 已同步桌面单端（v0.3.0） |
 | [项目目标与成功度量](./project-goals.md) | 整体不变量 `I1`–`I11`、发布闸门 `G1`–`G4`、性能预算、24 项评测与各子系统 KPI（附 `pnpm goals`） | 生效中 |
+| [持久设计原则](./design-principles.md) | 7 条架构与决策准绳、ADR 变更自检清单及自动化守护映射 | 生效中 |
 | [设计规范 v3](../deepseek_native_effect_driven_harness.md) | 效应驱动运行时、EHABI 契约、权限与恢复完整规范 | 基线规范 |
 | [G1 可行性探针报告](./gates/G1.md) | P0 探针证据（Blood 0.0.25、帧解析、沙箱、基准） | macOS 8/8 通过 |
 | [性能记录](./gates/perf.md) | EHABI 与运行开销基准 | 参考 |

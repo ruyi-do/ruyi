@@ -220,6 +220,13 @@ execCheck(
   'node --test tests/invariants/architecture.test.ts',
   { parseMetrics: (out) => parseNodeTestMetrics(out) },
 );
+execCheck(
+  'invariants',
+  'principle-guards',
+  'Durable design principles (dependencies, kernel isolation, 3-mode REPLAY_MISMATCH, desktop statelessness)',
+  'node --test tests/invariants/principles.test.ts',
+  { parseMetrics: (out) => parseNodeTestMetrics(out) },
+);
 
 // 3. Production Go Host (host-go/)
 if (!GO_BIN) {
