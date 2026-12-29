@@ -44,11 +44,18 @@ class HostDaemonManager {
   DaemonEndpoint? get endpoint => _endpoint;
   List<String> get logs => List<String>.unmodifiable(_logs);
 
+  static final RegExp _tokenArgRe = RegExp(r'--token\s+[0-9a-fA-F]+');
+  static final RegExp _bearerRe = RegExp(r'Bearer\s+[A-Za-z0-9._\-]+');
+  static final RegExp _kvSecretRe = RegExp(
+    r'(token|api[_-]?key|secret)\s*[=:]\s*\S+',
+    caseSensitive: false,
+  );
+
   static String redactLogLine(String line) {
     return line
-        .replaceAll(RegExp(r'--token\s+[0-9a-fA-F]+'), '--token ***')
-        .replaceAll(RegExp(r'Bearer\s+[A-Za-z0-9._\-]+'), 'Bearer ***')
-        .replaceAll(RegExp(r'(token|api[_-]?key|secret)\s*[=:]\s*\S+', caseSensitive: false), '***');
+        .replaceAll(_tokenArgRe, '--token ***')
+        .replaceAll(_bearerRe, 'Bearer ***')
+        .replaceAll(_kvSecretRe, '***');
   }
 
   /// Sanitized diagnostics snapshot safe to copy or share (never includes tokens).
@@ -247,7 +254,7 @@ class HostDaemonManager {
         _appendLog('[desktop] ruyi-host exited with code $code');
         if (!addrCompleter.isCompleted) {
           final tail = _logs.length > 3 ? _logs.sublist(_logs.length - 3) : _logs;
-          final detail = tail.isEmpty ? '' : '\n${tail.join('\n')}';
+          final detail = tail.isEmpty ? '' : '\n${tail.map(redactLogLine).join('\n')}';
           if (Platform.isMacOS && code == 137) {
             addrCompleter.completeError(
               StateError(
@@ -271,16 +278,21 @@ class HostDaemonManager {
       }),
     );
 
-    final baseUrl = await addrCompleter.future.timeout(
-      const Duration(seconds: 8),
-      onTimeout: () => throw TimeoutException('Timed out waiting for ruyi-host listen banner'),
-    );
-
-    final probe = RuyiApiClient(baseUrl: baseUrl, clientToken: token);
+    final String baseUrl;
     try {
-      await probe.health();
-    } finally {
-      probe.close();
+      baseUrl = await addrCompleter.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => throw TimeoutException('Timed out waiting for ruyi-host listen banner'),
+      );
+      final probe = RuyiApiClient(baseUrl: baseUrl, clientToken: token);
+      try {
+        await probe.health();
+      } finally {
+        probe.close();
+      }
+    } catch (_) {
+      await stop();
+      rethrow;
     }
 
     final ep = DaemonEndpoint(
