@@ -19,6 +19,7 @@ type Message struct {
 	ReasoningContent string     `json:"reasoning_content,omitempty"`
 	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	LegacyToolCallID string     `json:"toolCallId,omitempty"`
 }
 
 type ToolCall struct {
@@ -139,10 +140,98 @@ type Client struct {
 	HTTPClient     *http.Client
 }
 
+func normalizeMessages(messages []Message) []Message {
+	if len(messages) == 0 {
+		return messages
+	}
+	out := make([]Message, 0, len(messages))
+	for _, m := range messages {
+		nm := Message{
+			Role:             m.Role,
+			ReasoningContent: m.ReasoningContent,
+			ToolCalls:        m.ToolCalls,
+			ToolCallID:       m.ToolCallID,
+		}
+		if nm.ToolCallID == "" && m.LegacyToolCallID != "" {
+			nm.ToolCallID = m.LegacyToolCallID
+		}
+		if nm.Role == "tool-result" {
+			nm.Role = "tool"
+		}
+		blocks, isSlice := m.Content.([]any)
+		if !isSlice {
+			nm.Content = m.Content
+			out = append(out, nm)
+			continue
+		}
+		var textParts []string
+		var reasoningParts []string
+		var otherParts []any
+		var extractedCalls []ToolCall
+		for _, raw := range blocks {
+			b, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			typ, _ := b["type"].(string)
+			switch typ {
+			case "text":
+				if txt, ok := b["text"].(string); ok {
+					textParts = append(textParts, txt)
+				}
+			case "reasoning":
+				if th, ok := b["thinking"].(string); ok && th != "" {
+					reasoningParts = append(reasoningParts, th)
+				} else if txt, ok := b["text"].(string); ok && txt != "" {
+					reasoningParts = append(reasoningParts, txt)
+				}
+			case "tool-call":
+				id, _ := b["id"].(string)
+				name, _ := b["name"].(string)
+				args, _ := b["argumentsRaw"].(string)
+				if args == "" {
+					args = "{}"
+				}
+				var tc ToolCall
+				tc.ID = id
+				tc.Type = "function"
+				tc.Function.Name = name
+				tc.Function.Arguments = args
+				extractedCalls = append(extractedCalls, tc)
+			case "image_url", "file":
+				otherParts = append(otherParts, b)
+			}
+		}
+		if len(extractedCalls) > 0 && len(nm.ToolCalls) == 0 {
+			nm.ToolCalls = extractedCalls
+		}
+		if len(reasoningParts) > 0 && nm.ReasoningContent == "" && len(nm.ToolCalls) > 0 {
+			nm.ReasoningContent = strings.Join(reasoningParts, "")
+		}
+		if len(otherParts) > 0 {
+			parts := make([]any, 0, len(otherParts)+1)
+			if len(textParts) > 0 {
+				parts = append(parts, map[string]any{
+					"type": "text",
+					"text": strings.Join(textParts, ""),
+				})
+			}
+			parts = append(parts, otherParts...)
+			nm.Content = parts
+		} else if len(textParts) > 0 {
+			nm.Content = strings.Join(textParts, "")
+		} else {
+			nm.Content = ""
+		}
+		out = append(out, nm)
+	}
+	return out
+}
+
 func (c *Client) BuildBody(model string, messages []Message, thinkingMode string, tools ...ToolSchema) RequestBody {
 	body := RequestBody{
 		Model:    model,
-		Messages: messages,
+		Messages: normalizeMessages(messages),
 		Stream:   true,
 	}
 	if len(tools) > 0 {

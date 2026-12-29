@@ -146,3 +146,81 @@ func TestOpenAICompatibleAdapterErrorAndEdgeCases(t *testing.T) {
 		t.Fatalf("expected HTTP_429 rate limited error, got %v", err)
 	}
 }
+
+func TestNormalizeMessagesTranslatesRuyiBlocksForOpenAIWire(t *testing.T) {
+	ds := &Client{ProviderName: "DeepSeek", ThinkingFormat: provider.ThinkingDeepSeekObject}
+	msgs := []Message{
+		{
+			Role: "system",
+			Content: []any{
+				map[string]any{"type": "text", "text": "You are ruyi."},
+			},
+		},
+		{
+			Role: "user",
+			Content: []any{
+				map[string]any{"type": "text", "text": "hi"},
+			},
+		},
+		{
+			Role: "assistant",
+			Content: []any{
+				map[string]any{"type": "reasoning", "thinking": "let me think"},
+				map[string]any{"type": "text", "text": "hello there"},
+			},
+		},
+		{
+			Role: "assistant",
+			Content: []any{
+				map[string]any{"type": "reasoning", "thinking": "need to read file"},
+				map[string]any{"type": "tool-call", "id": "call_1", "name": "fs_read", "argumentsRaw": `{"path":"a.go"}`},
+			},
+		},
+		{
+			Role:             "tool-result",
+			LegacyToolCallID: "call_1",
+			Content: []any{
+				map[string]any{"type": "text", "text": "package main"},
+			},
+		},
+		{
+			Role: "user",
+			Content: []any{
+				map[string]any{"type": "text", "text": "what is this?"},
+				map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,abc"}},
+			},
+		},
+	}
+
+	body := ds.BuildBody("deepseek-flash", msgs, "on")
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	if strings.Contains(string(raw), `"type":"reasoning"`) || strings.Contains(string(raw), `"type":"tool-call"`) || strings.Contains(string(raw), `"toolCallId"`) || strings.Contains(string(raw), `"tool-result"`) {
+		t.Fatalf("wire body leaked internal Ruyi fields: %s", string(raw))
+	}
+
+	// Plain assistant message strips reasoning into omitted field and flattens text.
+	if body.Messages[2].Content != "hello there" || body.Messages[2].ReasoningContent != "" {
+		t.Fatalf("unexpected plain assistant message: %+v", body.Messages[2])
+	}
+	// Tool-calling assistant message preserves reasoning_content and hoists tool_calls.
+	tcMsg := body.Messages[3]
+	if tcMsg.ReasoningContent != "need to read file" || tcMsg.Content != "" || len(tcMsg.ToolCalls) != 1 {
+		t.Fatalf("unexpected tool-call assistant message: %+v", tcMsg)
+	}
+	if tcMsg.ToolCalls[0].ID != "call_1" || tcMsg.ToolCalls[0].Type != "function" || tcMsg.ToolCalls[0].Function.Name != "fs_read" || tcMsg.ToolCalls[0].Function.Arguments != `{"path":"a.go"}` {
+		t.Fatalf("unexpected hoisted tool_call: %+v", tcMsg.ToolCalls[0])
+	}
+	// tool-result translates to tool + tool_call_id.
+	trMsg := body.Messages[4]
+	if trMsg.Role != "tool" || trMsg.ToolCallID != "call_1" || trMsg.Content != "package main" {
+		t.Fatalf("unexpected tool-result message: %+v", trMsg)
+	}
+	// Multimodal user message retains text + image_url parts.
+	mmParts, ok := body.Messages[5].Content.([]any)
+	if !ok || len(mmParts) != 2 {
+		t.Fatalf("expected 2 multimodal parts, got %#v", body.Messages[5].Content)
+	}
+}
