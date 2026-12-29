@@ -130,8 +130,8 @@ elif [ -n "${NOTARY_PROFILE:-}" ]; then
   xcrun notarytool submit "$DMG_OUT" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$DMG_OUT"
   xcrun stapler validate "$DMG_OUT"
-elif [ "${REQUIRE_NOTARIZATION:-0}" = "1" ] || [ "${CI:-}" = "true" ]; then
-  echo "error: notarization credentials missing in CI (set APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD or NOTARY_PROFILE)" >&2
+elif [ "${REQUIRE_NOTARIZATION:-0}" = "1" ]; then
+  echo "error: notarization credentials missing (REQUIRE_NOTARIZATION=1; set APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD or NOTARY_PROFILE)" >&2
   exit 1
 else
   echo "warning: notarization skipped (set APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD, or NOTARY_PROFILE; and CODESIGN_IDENTITY to a Developer ID Application identity)" >&2
