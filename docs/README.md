@@ -8,7 +8,7 @@ docs/
 ├── user-guide.md                      # 中文用户指南（Markdown）
 ├── desktop-roadmap.md                 # Desktop 端产品与技术路线图
 ├── governance/                        # 目标度量、设计原则、实证调研
-├── adr/                               # 架构决策记录（ADR 0001–0006）
+├── adr/                               # 架构决策记录（ADR 0001–0007）
 ├── gates/                             # 闸门与性能实测证据
 └── audit/                             # 里程碑交付审计清单
 ```
