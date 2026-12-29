@@ -37,7 +37,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 
 | 文档 | 内容 | 状态 |
 | :--- | :--- | :--- |
-| [在线使用指南](./index.html) / [Markdown 用户指南](./user-guide.md) | 桌面端安装与开发运行、Provider 认证、`ruyi-host` 托管/附着、权限沙箱、Diff/Revert、PTY 任务与排障 | 已同步桌面单端（v0.5.1） |
+| [在线使用指南](./index.html) / [Markdown 用户指南](./user-guide.md) | 桌面端安装与开发运行、Provider 认证、`ruyi-host` 托管/附着、权限沙箱、Diff/Revert、PTY 任务与排障 | 已同步桌面单端（v0.6.0） |
 | [Desktop 端产品路线图](./desktop-roadmap.md) | 同类调研、Flutter macOS 架构、风险矩阵与分阶段交付计划 | 持续更新 |
 
 ---
