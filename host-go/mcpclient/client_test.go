@@ -3,9 +3,15 @@ package mcpclient
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestReadBoundedLineRespectsCap(t *testing.T) {
@@ -56,4 +62,44 @@ func TestFailAllPendingDeliversError(t *testing.T) {
 	if len(tr.pending) != 0 {
 		t.Fatalf("expected pending map cleared, got %d", len(tr.pending))
 	}
+}
+
+func TestStdioTransportCloseKillsProcessGroup(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	tr, err := newStdioTransport(context.Background(), map[string]any{
+		"command": "/bin/sh",
+		"args":    []string{"-c", "sleep 30 & echo $! > " + pidFile + "; wait"},
+	})
+	if err != nil {
+		t.Fatalf("newStdioTransport failed: %v", err)
+	}
+	var childPID int
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		raw, err := os.ReadFile(pidFile)
+		if err == nil {
+			if pid, pErr := strconv.Atoi(strings.TrimSpace(string(raw))); pErr == nil && pid > 1 {
+				childPID = pid
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if childPID == 0 {
+		_ = tr.close()
+		t.Fatal("child pid file was not populated")
+	}
+	if err := tr.close(); err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+	// Verify grandchild sleep process is terminated.
+	killDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(killDeadline) {
+		if err := syscall.Kill(childPID, 0); err != nil {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	_ = syscall.Kill(childPID, syscall.SIGKILL)
+	t.Fatalf("grandchild pid %d survived stdioTransport.close()", childPID)
 }

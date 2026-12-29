@@ -14,7 +14,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
+
+	"ruyi.local/host/executil"
 )
 
 const (
@@ -94,6 +97,7 @@ func newStdioTransport(_ context.Context, entry map[string]any) (*stdioTransport
 	}
 	args := stringSliceField(entry, "args")
 	cmd := exec.Command(command, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if cwd := stringField(entry, "cwd"); cwd != "" {
 		cmd.Dir = cwd
 	}
@@ -281,7 +285,14 @@ func (t *stdioTransport) close() error {
 	t.closeOnce.Do(func() {
 		_ = t.stdin.Close()
 		if t.cmd.Process != nil {
-			_ = t.cmd.Process.Kill()
+			pgid := t.cmd.Process.Pid
+			executil.KillGroup(pgid, syscall.SIGTERM)
+			select {
+			case <-t.done:
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+			executil.KillGroup(pgid, syscall.SIGKILL)
 		}
 	})
 	select {
