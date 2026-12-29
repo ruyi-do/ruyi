@@ -248,7 +248,7 @@ make verify && make goals
 
 | Path | Responsibility |
 | :--- | :--- |
-| [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 9,123 LOC, 21/21 EHABI, 39 HTTP routes, host-owned policy revision) |
+| [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 9,123 LOC, 21/21 EHABI, 41 HTTP routes, host-owned policy revision) |
 | [`kernel/`](./kernel) | **Deterministic kernel** (Blood 0.0.25, 4,496 LOC, `AgentLoop`, policy, recovery matrix, compaction, anti-loop, log projection) |
 | [`clients/desktop/`](./clients/desktop) | **Sole client** — Flutter macOS workbench (stateless HTTP+SSE, daemon manager, timeline, approvals, diff/revert, PTY jobs, provider auth) |
 | [`protocol/`](./protocol) | Language-neutral JSON contracts: event catalog, permission/effect vectors, EHABI schemas, DeepSeek profile |

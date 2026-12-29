@@ -62,7 +62,7 @@ flowchart TB
     end
 
     subgraph L2["L2 · 传输与契约（协议与黄金向量）"]
-        P1["宿主 HTTP + SSE API\n39 个路由 · Bearer · Origin Guard"]
+        P1["宿主 HTTP + SSE API\n41 个路由 · Bearer · Origin Guard"]
         P2["protocol/\n语言无关 JSON · 目录 · 规则 · EHABI schema"]
         P3["EHABI v1（21/21）\nJSON-RPC 2.0 NDJSON over stdio"]
     end
@@ -248,7 +248,7 @@ make verify && make goals
 
 | 路径 | 职责 |
 | :--- | :--- |
-| [`host-go/`](./host-go) | **唯一宿主**（Go 1.26，14 包，9,123 行，21/21 EHABI，39 个 HTTP 路由，宿主策略 revision） |
+| [`host-go/`](./host-go) | **唯一宿主**（Go 1.26，14 包，9,123 行，21/21 EHABI，41 个 HTTP 路由，宿主策略 revision） |
 | [`kernel/`](./kernel) | **确定性内核**（Blood 0.0.25，4,496 行，`AgentLoop`、策略、恢复矩阵、压缩、反死循环、日志投影） |
 | [`clients/desktop/`](./clients/desktop) | **唯一客户端** — Flutter macOS 工作台（无状态 HTTP+SSE、宿主生命周期、时间线、审批、Diff/Revert、PTY 任务、Provider 认证） |
 | [`protocol/`](./protocol) | 语言无关 JSON 契约：事件目录、权限/效应向量、EHABI schema、DeepSeek profile |
