@@ -240,4 +240,14 @@ func TestJobLifecycleHook(t *testing.T) {
 	if statuses[1] != "exited" || statuses[3] != "killed" {
 		t.Fatalf("unexpected hook statuses: %v", statuses)
 	}
+	// Killing an already exited or killed job must be a no-op (prevents signaling a recycled PGID).
+	if mgr.Kill("h1") {
+		t.Fatal("Kill on already exited job must return false")
+	}
+	if mgr.Kill("h2") {
+		t.Fatal("Kill on already killed job must return false")
+	}
+	if got, ok := mgr.Get("s_h", "h1"); !ok || got.Status != "exited" {
+		t.Fatalf("exited status must not be overwritten, got %+v ok=%v", got, ok)
+	}
 }

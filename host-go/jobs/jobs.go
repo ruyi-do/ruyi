@@ -344,6 +344,11 @@ func (m *Manager) Kill(jobID string) bool {
 		}
 		newlyClosed = true
 	}
+	if !newlyClosed {
+		j.mu.Unlock()
+		m.mu.Unlock()
+		return false
+	}
 	pgid := j.PGID
 	grace := killGrace
 	if j.killTimer == nil {
@@ -354,19 +359,12 @@ func (m *Manager) Kill(jobID string) bool {
 		})
 	}
 	sid := j.SessionID
-	var killedSummary JobSummary
-	if newlyClosed {
-		killedSummary = j.summaryLocked()
-	}
+	killedSummary := j.summaryLocked()
 	j.mu.Unlock()
-	if newlyClosed {
-		m.retainExitedLocked(sid, jobID)
-	}
+	m.retainExitedLocked(sid, jobID)
 	m.mu.Unlock()
 	executil.KillGroup(pgid, syscall.SIGTERM)
-	if newlyClosed {
-		m.emit(LifecycleKilled, killedSummary)
-	}
+	m.emit(LifecycleKilled, killedSummary)
 	return true
 }
 
@@ -473,8 +471,8 @@ func (m *Manager) KillSession(sessionID string) {
 		}
 		wasClosed := j.closed
 		j.closed = true
-		j.status = "killed"
 		if !wasClosed {
+			j.status = "killed"
 			killed = append(killed, j.summaryLocked())
 			pgids = append(pgids, j.PGID)
 		}
