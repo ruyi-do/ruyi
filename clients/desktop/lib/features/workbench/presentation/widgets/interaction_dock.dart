@@ -12,7 +12,9 @@ import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 
 class InteractionDock extends StatelessWidget {
-  const InteractionDock({super.key});
+  const InteractionDock({super.key, this.maxHeight = 280});
+
+  final double maxHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +35,7 @@ class InteractionDock extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 820),
               child: Container(
                 width: double.infinity,
-                constraints: const BoxConstraints(maxHeight: 280),
+                constraints: BoxConstraints(maxHeight: maxHeight),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: palette.warningBg,
@@ -379,7 +381,7 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
           if (_multi && _selected.isNotEmpty) ...[
             const SizedBox(height: 6),
             FilledButton(
-              onPressed: _busy ? null : () => _send(_selected.toList(growable: false)),
+              onPressed: _busy ? null : () => _send(_selected.join(', ')),
               child: Text(l10n.submit),
             ),
           ],

@@ -304,6 +304,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
       body: <String, dynamic>{
         'targetSeq': ?targetSeq,
         if (snapshotId != null && snapshotId.isNotEmpty) 'snapshotId': snapshotId,
+        if (paths != null && paths.isNotEmpty) 'paths': paths,
       },
       timeout: const Duration(seconds: 60),
     );

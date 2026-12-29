@@ -119,6 +119,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       reverts: state.reverts,
       jobs: state.jobs,
       metrics: state.metrics,
+      trustByTurn: state.trustByTurn,
+      planSteps: state.planSteps,
     );
     while (_sessionCache.length > _maxCachedSessions) {
       _sessionCache.remove(_sessionCache.keys.first);
@@ -403,6 +405,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       clearActiveJobOutput: true,
       metrics: cached?.metrics,
       clearMetrics: cached?.metrics == null,
+      trustByTurn: cached?.trustByTurn ?? const {},
+      planSteps: cached?.planSteps ?? const [],
       clearStreaming: true,
       clearError: true,
       unreadSessionIds: {...state.unreadSessionIds}..remove(sid),
@@ -1680,6 +1684,8 @@ class _CachedSessionView {
     required this.reverts,
     required this.jobs,
     required this.metrics,
+    required this.trustByTurn,
+    required this.planSteps,
   });
 
   final int lastSeq;
@@ -1698,5 +1704,7 @@ class _CachedSessionView {
   final List<RevertEntity> reverts;
   final List<JobEntity> jobs;
   final MetricsEntity? metrics;
+  final Map<int, TurnTrustStats> trustByTurn;
+  final List<PlanStep> planSteps;
 }
 

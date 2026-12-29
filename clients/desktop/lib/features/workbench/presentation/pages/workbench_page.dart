@@ -807,28 +807,38 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                 ),
                               ],
                               Expanded(
-                                child: Column(
-                                  children: [
-                                    const _ModeBanner(),
-                                    Expanded(
-                                      child: TimelinePane(
-                                        scrollController: _timelineScroll,
-                                        onOpenDiffTab: () => _openInspectorTab(1),
-                                      ),
-                                    ),
-                                    const Flexible(
-                                      fit: FlexFit.loose,
-                                      child: InteractionDock(),
-                                    ),
-                                    _MissingAuthBanner(onConfigure: _openAuthDialog),
-                                    ComposerBar(
-                                      promptController: _promptCtrl,
-                                      focusNode: _composerFocus,
-                                      delivery: _delivery,
-                                      onDeliveryChanged: (v) => setState(() => _delivery = v),
-                                      onSubmit: _submitPrompt,
-                                    ),
-                                  ],
+                                child: Builder(
+                                  builder: (context) {
+                                    final hasPending = context.select(
+                                      (WorkbenchBloc b) =>
+                                          b.state.pendingApprovals.isNotEmpty ||
+                                          b.state.pendingQuestions.isNotEmpty,
+                                    );
+                                    return Column(
+                                      children: [
+                                        const _ModeBanner(),
+                                        Expanded(
+                                          child: TimelinePane(
+                                            scrollController: _timelineScroll,
+                                            onOpenDiffTab: () => _openInspectorTab(1),
+                                          ),
+                                        ),
+                                        if (hasPending)
+                                          const Flexible(
+                                            fit: FlexFit.loose,
+                                            child: InteractionDock(),
+                                          ),
+                                        _MissingAuthBanner(onConfigure: _openAuthDialog),
+                                        ComposerBar(
+                                          promptController: _promptCtrl,
+                                          focusNode: _composerFocus,
+                                          delivery: _delivery,
+                                          onDeliveryChanged: (v) => setState(() => _delivery = v),
+                                          onSubmit: _submitPrompt,
+                                        ),
+                                      ],
+                                    );
+                                  },
                                 ),
                               ),
                               BlocSelector<WorkbenchBloc, WorkbenchState, bool>(

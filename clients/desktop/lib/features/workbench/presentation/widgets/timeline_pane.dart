@@ -268,71 +268,82 @@ class _TimelinePaneState extends State<TimelinePane> {
             state.streamingText.isNotEmpty || state.streamingReasoning.isNotEmpty;
         return Container(
           color: palette.bgCanvas,
-          child: Stack(
-            children: [
-              Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxStreamHeight =
+                  (constraints.maxHeight * 0.45).clamp(120.0, 380.0);
+              return Stack(
                 children: [
-                  Expanded(
-                    child: SelectionArea(
-                      child: ListView.builder(
-                        controller: widget.scrollController,
-                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
-                        itemCount: visibleCards.length,
-                        itemBuilder: (context, index) {
-                          final card = visibleCards[index];
-                          final isTurnEnd = card.kind == TimelineCardKind.system &&
-                              (card.title == 'turn/end' ||
-                                  card.title.startsWith('turn/abort') ||
-                                  card.title.startsWith('turn/cancel') ||
-                                  card.title.startsWith('turn/interrupt'));
-                          final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
-                          Widget cardWidget = _CardItem(
-                            key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
-                            card: card,
-                          );
-                          if (trust != null) {
-                            cardWidget = Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                cardWidget,
-                                TurnTrustBar(
-                                  stats: trust,
-                                  onOpenDiffTab: widget.onOpenDiffTab,
+                  Column(
+                    children: [
+                      Expanded(
+                        child: SelectionArea(
+                          child: ListView.builder(
+                            controller: widget.scrollController,
+                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
+                            itemCount: visibleCards.length,
+                            itemBuilder: (context, index) {
+                              final card = visibleCards[index];
+                              final isTurnEnd = card.kind == TimelineCardKind.system &&
+                                  (card.title == 'turn/end' ||
+                                      card.title.startsWith('turn/abort') ||
+                                      card.title.startsWith('turn/cancel') ||
+                                      card.title.startsWith('turn/interrupt'));
+                              final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
+                              Widget cardWidget = _CardItem(
+                                key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
+                                card: card,
+                              );
+                              if (trust != null) {
+                                cardWidget = Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    cardWidget,
+                                    TurnTrustBar(
+                                      stats: trust,
+                                      onOpenDiffTab: widget.onOpenDiffTab,
+                                    ),
+                                  ],
+                                );
+                              }
+                              return Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 820),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: RepaintBoundary(child: cardWidget),
+                                  ),
                                 ),
-                              ],
-                            );
-                          }
-                          return Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 820),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: RepaintBoundary(child: cardWidget),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  if (hasStreaming)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 820),
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: _StreamingCard(
-                              reasoning: state.streamingReasoning,
-                              text: state.streamingText,
-                            ),
+                              );
+                            },
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
+                      if (hasStreaming)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: 820,
+                                maxHeight: maxStreamHeight,
+                              ),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: SelectionArea(
+                                  child: SingleChildScrollView(
+                                    child: _StreamingCard(
+                                      reasoning: state.streamingReasoning,
+                                      text: state.streamingText,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
               if (hasDiffSummary || showJump)
                 Positioned(
                   left: 0,
@@ -447,10 +458,12 @@ class _TimelinePaneState extends State<TimelinePane> {
                     ),
                   ),
                 ),
-            ],
-          ),
-        );
-      },
+              ],
+            );
+          },
+        ),
+      );
+    },
     );
   }
 }

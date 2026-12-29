@@ -288,6 +288,8 @@ class _PluginsViewState extends State<PluginsView> {
                 'description': descCtrl.text.trim(),
                 'body': bodyCtrl.text,
                 'enabled': _skillEnabled(s),
+                'path': s.skillFilePath,
+                if (widget.workspaceRoot.isNotEmpty) 'root': widget.workspaceRoot,
               },
             );
         await _reload();
@@ -314,9 +316,10 @@ class _PluginsViewState extends State<PluginsView> {
     if (!ok || !mounted) return;
     try {
       if (!_apiAvailable) throw StateError('Host API is not connected');
+      final query = Uri(queryParameters: {'path': s.skillFilePath}).query;
       await sl<RuyiApiClientManager>().requireClient().requestJson(
             'DELETE',
-            '/skills/${Uri.encodeComponent(s.name)}',
+            '/skills/${Uri.encodeComponent(s.name)}?$query',
           );
       await _reload();
     } catch (e) {

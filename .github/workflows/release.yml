@@ -23,13 +23,6 @@ jobs:
     env:
       BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
       RELEASE_VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name || '') }}
-      CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-      NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
-      MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-      MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -68,6 +61,9 @@ jobs:
           flutter test
 
       - name: Import Developer ID certificate (optional)
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         if: env.MACOS_CERT_P12 != ''
         run: |
           KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
@@ -82,6 +78,11 @@ jobs:
           rm -f "$RUNNER_TEMP/cert.p12"
 
       - name: Build and package Ruyi.app + DMG
+        env:
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: bash scripts/package-macos-desktop.sh "$RELEASE_VERSION"
 
       - name: Upload desktop release bundle

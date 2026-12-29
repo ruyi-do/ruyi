@@ -70,7 +70,20 @@ if [ "$IDENTITY" != "-" ]; then
   SIGN_ARGS+=(--options runtime --timestamp)
 fi
 
-echo "Signing embedded binaries and Ruyi.app (identity: $IDENTITY)..."
+echo "Signing nested frameworks, embedded binaries, and Ruyi.app (identity: $IDENTITY)..."
+if [ -d "$APP_OUT/Contents/Frameworks" ]; then
+  while IFS= read -r -d '' bin; do
+    codesign "${SIGN_ARGS[@]}" "$bin"
+  done < <(find "$APP_OUT/Contents/Frameworks" -type f \( -name '*.dylib' -o -name '*.so' \) -print0)
+  while IFS= read -r -d '' fw; do
+    codesign "${SIGN_ARGS[@]}" "$fw"
+  done < <(find "$APP_OUT/Contents/Frameworks" -depth -type d \( -name '*.framework' -o -name '*.app' \) -print0)
+fi
+if [ -d "$APP_OUT/Contents/PlugIns" ]; then
+  while IFS= read -r -d '' plugin; do
+    codesign "${SIGN_ARGS[@]}" "$plugin"
+  done < <(find "$APP_OUT/Contents/PlugIns" -depth -type d \( -name '*.appex' -o -name '*.bundle' -o -name '*.framework' \) -print0)
+fi
 codesign "${SIGN_ARGS[@]}" "$APP_OUT/Contents/Resources/bin/ruyi-host"
 if [ -x "$APP_OUT/Contents/Resources/bin/ruyi_kernel" ]; then
   codesign "${SIGN_ARGS[@]}" "$APP_OUT/Contents/Resources/bin/ruyi_kernel"
@@ -85,22 +98,25 @@ echo "Creating DMG: $DMG_OUT"
 hdiutil create -volname "Ruyi" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
 rm -rf "$STAGE" "$BIN_STAGE"
 
-if [ -n "${NOTARY_PROFILE:-}" ]; then
+if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
+  echo "Notarizing DMG with Apple ID ${APPLE_ID}..."
+  APPLE_APP_PASSWORD="$APPLE_APP_PASSWORD" xcrun notarytool submit "$DMG_OUT" \
+    --apple-id "$APPLE_ID" \
+    --team-id "$APPLE_TEAM_ID" \
+    --password "@env:APPLE_APP_PASSWORD" \
+    --wait
+  xcrun stapler staple "$DMG_OUT"
+  xcrun stapler validate "$DMG_OUT"
+elif [ -n "${NOTARY_PROFILE:-}" ]; then
   echo "Notarizing DMG with keychain profile ${NOTARY_PROFILE}..."
   xcrun notarytool submit "$DMG_OUT" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$DMG_OUT"
   xcrun stapler validate "$DMG_OUT"
-elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
-  echo "Notarizing DMG with Apple ID ${APPLE_ID}..."
-  xcrun notarytool submit "$DMG_OUT" \
-    --apple-id "$APPLE_ID" \
-    --team-id "$APPLE_TEAM_ID" \
-    --password "$APPLE_APP_PASSWORD" \
-    --wait
-  xcrun stapler staple "$DMG_OUT"
-  xcrun stapler validate "$DMG_OUT"
+elif [ "${REQUIRE_NOTARIZATION:-0}" = "1" ] || [ "${CI:-}" = "true" ]; then
+  echo "error: notarization credentials missing in CI (set APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD or NOTARY_PROFILE)" >&2
+  exit 1
 else
-  echo "warning: notarization skipped (set NOTARY_PROFILE, or APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD; and CODESIGN_IDENTITY to a Developer ID Application identity)" >&2
+  echo "warning: notarization skipped (set APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD, or NOTARY_PROFILE; and CODESIGN_IDENTITY to a Developer ID Application identity)" >&2
 fi
 
 (cd "$DIST" && shasum -a 256 "$(basename "$DMG_OUT")" > "$(basename "$DMG_OUT").sha256")

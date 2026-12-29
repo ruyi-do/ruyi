@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -33,15 +34,21 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 	apiKey := strings.TrimSpace(body.APIKey)
 	headers := map[string]string{}
 	if def, ok := s.providers.GetProvider(providerID); ok {
+		configuredBase := strings.TrimRight(strings.TrimSpace(def.BaseURL), "/")
 		if baseURL == "" {
-			baseURL = strings.TrimRight(def.BaseURL, "/")
+			baseURL = configuredBase
 		}
-		for k, v := range s.providers.ResolveHeaders(providerID) {
-			headers[k] = v
-		}
-		if apiKey == "" {
-			if key, _, configured := s.providers.ResolveAuth(providerID); configured {
-				apiKey = key
+		// Only inject stored credentials and auth headers when probing the
+		// provider's own configured baseUrl. A caller-supplied custom baseUrl
+		// must explicitly provide its own apiKey to prevent credential exfiltration.
+		if configuredBase != "" && sameBaseURL(baseURL, configuredBase) {
+			for k, v := range s.providers.ResolveHeaders(providerID) {
+				headers[k] = v
+			}
+			if apiKey == "" {
+				if key, _, configured := s.providers.ResolveAuth(providerID); configured {
+					apiKey = key
+				}
 			}
 		}
 	}
@@ -52,9 +59,25 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	parsedBase, err := url.Parse(baseURL)
+	if err != nil || (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") || parsedBase.Host == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_BASE_URL", "baseUrl must be an http or https URL")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := &http.Client{
+		Timeout: 8 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return http.ErrUseLastResponse
+			}
+			if !strings.EqualFold(req.URL.Scheme, parsedBase.Scheme) || !strings.EqualFold(req.URL.Host, parsedBase.Host) {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
 	candidates := []string{baseURL + "/models"}
 	if !strings.HasSuffix(baseURL, "/v1") {
 		candidates = append(candidates, baseURL+"/v1/models")
@@ -134,6 +157,19 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func sameBaseURL(candidate, configured string) bool {
+	cu, err1 := url.Parse(strings.TrimRight(strings.TrimSpace(candidate), "/"))
+	fu, err2 := url.Parse(strings.TrimRight(strings.TrimSpace(configured), "/"))
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return strings.EqualFold(cu.Scheme, fu.Scheme) &&
+		strings.EqualFold(cu.Host, fu.Host) &&
+		strings.TrimRight(cu.Path, "/") == strings.TrimRight(fu.Path, "/") &&
+		cu.RawQuery == fu.RawQuery &&
+		cu.Fragment == ""
+}
+
 func sanitizeProbeError(s string) string {
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
@@ -177,7 +213,10 @@ func (s *Server) handleRenameSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	_, _ = s.store.Append(ses.SessionID, []eventstore.EventInput{{Type: "session/renamed", Data: map[string]any{"title": title}}})
+	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{Type: "session/renamed", Data: map[string]any{"title": title}}}); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
 	updated, _, err := s.store.GetSession(ses.SessionID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())

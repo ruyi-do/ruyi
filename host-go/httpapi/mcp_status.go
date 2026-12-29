@@ -21,10 +21,10 @@ type mcpServerStatus struct {
 	Target    string            `json:"target"`
 	Command   string            `json:"command,omitempty"`
 	URL       string            `json:"url,omitempty"`
-	Args      []string          `json:"args,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	Enabled   bool              `json:"enabled"`
+	Args       []string `json:"args,omitempty"`
+	EnvKeys    []string `json:"envKeys,omitempty"`
+	HeaderKeys []string `json:"headerKeys,omitempty"`
+	Enabled    bool     `json:"enabled"`
 	Status    string            `json:"status"` // disabled | connected | connecting | error | configured_unattached
 	ToolCount int               `json:"toolCount"`
 	Error     string            `json:"error,omitempty"`
@@ -123,10 +123,10 @@ func (s *Server) buildMcpServersResponse() map[string]any {
 			Target:    strings.TrimSpace(target),
 			Command:   cmdStr,
 			URL:       urlStr,
-			Args:      args,
-			Env:       mapToStringMap(entry["env"]),
-			Headers:   mapToStringMap(entry["headers"]),
-			Enabled:   !disabled,
+			Args:       args,
+			EnvKeys:    sortedMapKeys(mapToStringMap(entry["env"])),
+			HeaderKeys: sortedMapKeys(mapToStringMap(entry["headers"])),
+			Enabled:    !disabled,
 			Status:    mcpclient.StatusConfiguredUnattached,
 			Tools:     []string{},
 		}
@@ -152,22 +152,34 @@ func (s *Server) buildMcpServersResponse() map[string]any {
 	}
 }
 
+func sortedMapKeys(m map[string]string) []string {
+	if len(m) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func (s *Server) handleMcpServers(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.buildMcpServersResponse())
 }
 
 func (s *Server) handleMcpReload(w http.ResponseWriter, r *http.Request) {
-	resp := s.buildMcpServersResponse()
+	var reloadErr error
 	if s.mcp != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		if err := s.mcp.Reload(ctx); err != nil {
-			resp["reloadError"] = err.Error()
-		}
-		resp = s.buildMcpServersResponse()
-		if errText, ok := resp["reloadError"]; ok {
-			_ = errText
-		}
+		reloadErr = s.mcp.Reload(ctx)
+	}
+	resp := s.buildMcpServersResponse()
+	if reloadErr != nil {
+		resp["reloadError"] = reloadErr.Error()
+		writeJSON(w, http.StatusBadGateway, resp)
+		return
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -505,6 +517,44 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func updateSkillFrontmatter(existing, name, desc string, disabled bool, skillText string) string {
+	norm := strings.ReplaceAll(existing, "\r\n", "\n")
+	var kept []string
+	if strings.HasPrefix(norm, "---\n") {
+		if end := strings.Index(norm[4:], "\n---"); end >= 0 {
+			header := norm[4 : 4+end]
+			for _, line := range strings.Split(header, "\n") {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "name:") ||
+					strings.HasPrefix(trimmed, "description:") ||
+					strings.HasPrefix(trimmed, "disabled:") ||
+					strings.HasPrefix(trimmed, "enabled:") {
+					continue
+				}
+				kept = append(kept, line)
+			}
+		}
+	}
+	var b strings.Builder
+	b.WriteString("---\n")
+	b.WriteString("name: " + name + "\n")
+	if desc != "" {
+		b.WriteString("description: " + desc + "\n")
+	}
+	if disabled {
+		b.WriteString("disabled: true\n")
+	}
+	for _, line := range kept {
+		b.WriteString(line + "\n")
+	}
+	b.WriteString("---\n\n")
+	b.WriteString(skillText)
+	if !strings.HasSuffix(b.String(), "\n") {
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
 func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !skillNamePattern.MatchString(name) {
@@ -520,16 +570,46 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 		Description *string `json:"description"`
 		Body        *string `json:"body"`
 		Enabled     *bool   `json:"enabled"`
+		Path        string  `json:"path"`
+		Root        string  `json:"root"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be a JSON object")
 		return
 	}
-	dir := filepath.Join(ruyiHome, "skills", name)
-	skillPath := filepath.Join(dir, "SKILL.md")
+	sourceLabel := "~/.ruyi"
+	var dir, skillPath string
+	if trimmedPath := strings.TrimSpace(body.Path); trimmedPath != "" {
+		target := filepath.Clean(trimmedPath)
+		if !filepath.IsAbs(target) || filepath.Base(target) != "SKILL.md" {
+			writeError(w, http.StatusBadRequest, "INVALID_PATH", "path must be an absolute path to SKILL.md")
+			return
+		}
+		allowed := false
+		for _, sr := range s.skillRoots(s.resolveQueryRoot(body.Root)) {
+			root := filepath.Clean(sr.Dir)
+			rel, err := filepath.Rel(root, target)
+			if err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+				allowed = true
+				sourceLabel = sr.Label
+				break
+			}
+		}
+		if !allowed {
+			writeError(w, http.StatusForbidden, "FORBIDDEN", "path is outside known skill directories")
+			return
+		}
+		skillPath = target
+		dir = filepath.Dir(target)
+	} else {
+		dir = filepath.Join(ruyiHome, "skills", name)
+		skillPath = filepath.Join(dir, "SKILL.md")
+	}
 	existing, _ := os.ReadFile(skillPath)
 	oldName, oldDesc := parseSkillFrontmatter(string(existing))
-	_ = oldName
+	if strings.TrimSpace(body.Path) != "" && oldName != "" {
+		name = oldName
+	}
 	desc := oldDesc
 	if body.Description != nil {
 		desc = strings.TrimSpace(strings.ReplaceAll(*body.Description, "\n", " "))
@@ -549,21 +629,14 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	var b strings.Builder
-	b.WriteString("---\n")
-	b.WriteString("name: " + name + "\n")
-	if desc != "" {
-		b.WriteString("description: " + desc + "\n")
+	outContent := updateSkillFrontmatter(string(existing), name, desc, disabled, skillText)
+	tmp := skillPath + ".tmp"
+	if err := os.WriteFile(tmp, []byte(outContent), 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
 	}
-	if disabled {
-		b.WriteString("disabled: true\n")
-	}
-	b.WriteString("---\n\n")
-	b.WriteString(skillText)
-	if !strings.HasSuffix(b.String(), "\n") {
-		b.WriteString("\n")
-	}
-	if err := os.WriteFile(skillPath, []byte(b.String()), 0o600); err != nil {
+	if err := os.Rename(tmp, skillPath); err != nil {
+		_ = os.Remove(tmp)
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
@@ -572,7 +645,7 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 		"skill": skillSummary{
 			Name:        name,
 			Description: desc,
-			Source:      "~/.ruyi",
+			Source:      sourceLabel,
 			Path:        skillPath,
 			Enabled:     !disabled,
 		},
@@ -590,11 +663,19 @@ func (s *Server) handleSkillDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "NO_HOME", "ruyi home directory is unavailable")
 		return
 	}
-	base := filepath.Join(ruyiHome, "skills")
+	base := filepath.Clean(filepath.Join(ruyiHome, "skills"))
 	dir := filepath.Join(base, name)
+	if rawPath := strings.TrimSpace(r.URL.Query().Get("path")); rawPath != "" {
+		target := filepath.Clean(rawPath)
+		if !filepath.IsAbs(target) || filepath.Base(target) != "SKILL.md" {
+			writeError(w, http.StatusBadRequest, "INVALID_PATH", "path must be an absolute path to SKILL.md")
+			return
+		}
+		dir = filepath.Dir(target)
+	}
 	rel, err := filepath.Rel(base, dir)
-	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-		writeError(w, http.StatusForbidden, "FORBIDDEN", "invalid skill path")
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "only user skills under ~/.ruyi/skills can be deleted from here")
 		return
 	}
 	info, err := os.Stat(dir)
