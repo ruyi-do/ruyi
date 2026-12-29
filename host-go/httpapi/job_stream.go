@@ -60,6 +60,9 @@ func (s *Server) handleJobOutputStream(w http.ResponseWriter, r *http.Request) {
 	defer heartbeat.Stop()
 
 	for {
+		if r.Context().Err() != nil {
+			return
+		}
 		slice, exists := s.jobs.PeekOutput(jobID, offset, 65536)
 		if !exists {
 			send("done", map[string]any{"offset": offset, "eof": true, "missing": true})
@@ -86,6 +89,9 @@ func (s *Server) handleJobOutputStream(w http.ResponseWriter, r *http.Request) {
 				"eof":        true,
 			})
 			return
+		}
+		if offset < slice.TotalBytes {
+			continue
 		}
 		select {
 		case <-r.Context().Done():
