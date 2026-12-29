@@ -422,6 +422,27 @@ func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string
 				return errResp(id, -32602, "log.append event data must be a JSON object", map[string]string{"code": "INVALID_EVENT"})
 			}
 		}
+		if ev.Type == "user/message" {
+			inputID, _ := data["inputId"].(string)
+			if inputID == "" {
+				if src, ok := data["source"].(map[string]any); ok {
+					inputID, _ = src["inputId"].(string)
+				}
+			}
+			if inputID != "" {
+				if rec, found, err := s.store.GetInput(sessionID, inputID); err == nil && found {
+					var content map[string]any
+					if json.Unmarshal(rec.Content, &content) == nil {
+						if dt, ok := content["displayText"].(string); ok && dt != "" {
+							data["displayText"] = dt
+						}
+						if sk, ok := content["skill"].(string); ok && sk != "" {
+							data["skill"] = sk
+						}
+					}
+				}
+			}
+		}
 		inputs = append(inputs, eventstore.EventInput{
 			Type:            ev.Type,
 			Data:            data,

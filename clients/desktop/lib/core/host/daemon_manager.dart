@@ -44,6 +44,29 @@ class HostDaemonManager {
   DaemonEndpoint? get endpoint => _endpoint;
   List<String> get logs => List<String>.unmodifiable(_logs);
 
+  static String redactLogLine(String line) {
+    return line
+        .replaceAll(RegExp(r'--token\s+[0-9a-fA-F]+'), '--token ***')
+        .replaceAll(RegExp(r'Bearer\s+[A-Za-z0-9._\-]+'), 'Bearer ***')
+        .replaceAll(RegExp(r'(token|api[_-]?key|secret)\s*[=:]\s*\S+', caseSensitive: false), '***');
+  }
+
+  /// Sanitized diagnostics snapshot safe to copy or share (never includes tokens).
+  Map<String, Object?> getDiagnostics() {
+    final ep = _endpoint;
+    final tail = _logs.length > 50 ? _logs.sublist(_logs.length - 50) : _logs;
+    return <String, Object?>{
+      'generatedAt': DateTime.now().toIso8601String(),
+      'connected': ep != null,
+      'managed': ep?.managed ?? false,
+      'baseUrl': ep?.baseUrl,
+      'hostBinary': ep?.hostBinary,
+      'kernelBinary': ep?.kernelBinary,
+      'processRunning': _process != null,
+      'logTail': tail.map(redactLogLine).toList(growable: false),
+    };
+  }
+
   /// Fires with the process exit code when a managed ruyi-host exits unexpectedly.
   Stream<int> get unexpectedExits => _exitController.stream;
 

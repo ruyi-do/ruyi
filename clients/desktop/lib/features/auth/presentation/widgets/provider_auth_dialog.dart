@@ -1,7 +1,10 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../app/di/injection.dart';
+import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
 import '../cubit/auth_cubit.dart';
 import '../cubit/auth_state.dart';
@@ -41,6 +44,8 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
   String? _syncMessage;
   bool _syncOk = false;
   int? _liveMagpieCount;
+  final Set<String> _testing = <String>{};
+  final Map<String, ({bool ok, String text})> _testResults = <String, ({bool ok, String text})>{};
 
   void _syncControllers(Map<String, String> entries, {required bool loadedCleanly}) {
     if (_initialized) return;
@@ -107,6 +112,51 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
         _syncing = false;
         _syncOk = false;
         _syncMessage = e.toString().replaceFirst(RegExp(r'^(Exception|StateError):\s*'), '');
+      });
+    }
+  }
+
+  Future<void> _handleTestConnection(String providerId) async {
+    if (_testing.contains(providerId)) return;
+    setState(() {
+      _testing.add(providerId);
+      _testResults.remove(providerId);
+    });
+    try {
+      if (!sl.isRegistered<RuyiApiClientManager>()) {
+        throw StateError(tr(context, en: 'Host client is not configured', zh: '宿主客户端未配置'));
+      }
+      final apiKey = _controllers[providerId]!.text.trim();
+      final provider = _providerFor(providerId);
+      final body = <String, dynamic>{
+        'provider': providerId,
+        if (apiKey.isNotEmpty) 'apiKey': apiKey,
+        if (provider != null && provider.baseUrl.isNotEmpty) 'baseUrl': provider.baseUrl,
+      };
+      final res = await sl<RuyiApiClientManager>()
+          .requireClient()
+          .requestJson('POST', '/providers/test', body: body);
+      if (!mounted) return;
+      final ok = res['ok'] == true;
+      final latency = (res['latencyMs'] as num?)?.toInt();
+      final msg = (res['message'] as String?) ?? '';
+      setState(() {
+        _testing.remove(providerId);
+        _testResults[providerId] = (
+          ok: ok,
+          text: ok
+              ? [if (msg.isNotEmpty) msg, if (latency != null) '${latency}ms'].join(' · ')
+              : msg,
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testing.remove(providerId);
+        _testResults[providerId] = (
+          ok: false,
+          text: e.toString().replaceFirst(RegExp(r'^(Exception|StateError):\s*'), ''),
+        );
       });
     }
   }
@@ -263,6 +313,9 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               if (!_revealed.remove('deepseek')) _revealed.add('deepseek');
                             }),
                             onChanged: () => setState(() {}),
+                            onTestConnection: () => _handleTestConnection('deepseek'),
+                            testingConnection: _testing.contains('deepseek'),
+                            testResult: _testResults['deepseek'],
                           ),
                           const SizedBox(height: 14),
 
@@ -294,6 +347,9 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               if (!_revealed.remove('magpie')) _revealed.add('magpie');
                             }),
                             onChanged: () => setState(() {}),
+                            onTestConnection: () => _handleTestConnection('magpie'),
+                            testingConnection: _testing.contains('magpie'),
+                            testResult: _testResults['magpie'],
                             footer: widget.onSyncMagpie == null
                                 ? null
                                 : Row(
@@ -419,6 +475,9 @@ class _ProviderCard extends StatelessWidget {
     required this.onToggleReveal,
     required this.onChanged,
     this.footer,
+    this.onTestConnection,
+    this.testingConnection = false,
+    this.testResult,
   });
 
   final RuyiPalette palette;
@@ -437,6 +496,9 @@ class _ProviderCard extends StatelessWidget {
   final VoidCallback onToggleReveal;
   final VoidCallback onChanged;
   final Widget? footer;
+  final VoidCallback? onTestConnection;
+  final bool testingConnection;
+  final ({bool ok, String text})? testResult;
 
   @override
   Widget build(BuildContext context) {
@@ -591,6 +653,51 @@ class _ProviderCard extends StatelessWidget {
               ),
             ),
           ),
+          if (onTestConnection != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: testingConnection ? null : onTestConnection,
+                  icon: testingConnection
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.6),
+                        )
+                      : const Icon(Icons.wifi_tethering_outlined, size: 14),
+                  label: Text(
+                    tr(context, en: 'Test connection', zh: '测试连接'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
+                ),
+                if (testResult != null) ...[
+                  const SizedBox(width: 8),
+                  Icon(
+                    testResult!.ok ? Icons.check_circle_outline : Icons.error_outline,
+                    size: 14,
+                    color: testResult!.ok ? palette.success : palette.error,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      testResult!.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: testResult!.ok ? palette.success : palette.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
           if (footer != null) ...[
             const SizedBox(height: 10),
             footer!,

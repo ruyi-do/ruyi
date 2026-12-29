@@ -1,24 +1,34 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"time"
 
+	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
 )
 
 type mcpServerStatus struct {
-	Name      string   `json:"name"`
-	Transport string   `json:"transport"`
-	Target    string   `json:"target"`
-	Enabled   bool     `json:"enabled"`
-	Status    string   `json:"status"` // disabled | connected | configured_unattached
-	ToolCount int      `json:"toolCount"`
-	Args      []string `json:"args,omitempty"`
+	Name      string            `json:"name"`
+	Transport string            `json:"transport"`
+	Target    string            `json:"target"`
+	Command   string            `json:"command,omitempty"`
+	URL       string            `json:"url,omitempty"`
+	Args      []string          `json:"args,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Enabled   bool              `json:"enabled"`
+	Status    string            `json:"status"` // disabled | connected | connecting | error | configured_unattached
+	ToolCount int               `json:"toolCount"`
+	Error     string            `json:"error,omitempty"`
+	Tools     []string          `json:"tools,omitempty"`
 }
 
 type skillSummary struct {
@@ -26,86 +36,328 @@ type skillSummary struct {
 	Description string `json:"description"`
 	Source      string `json:"source"`
 	Path        string `json:"path"`
+	Enabled     bool   `json:"enabled"`
 }
 
-func (s *Server) handleMcpServers(w http.ResponseWriter, r *http.Request) {
-	ruyiHome := provider.RuyiHome(os.Getenv)
-	runtimeAttached := s.sessions != nil && s.sessions.MCP != nil
-	runtimeToolCount := 0
-	if runtimeAttached {
-		runtimeToolCount = len(s.sessions.MCP.ListTools())
-	}
+var skillNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
-	out := []mcpServerStatus{}
-	if ruyiHome != "" {
-		cfgPath := filepath.Join(ruyiHome, "mcp.json")
-		if raw, err := os.ReadFile(cfgPath); err == nil {
-			var doc struct {
-				Servers map[string]map[string]any `json:"mcpServers"`
+func readMcpConfigAt(path string) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	var doc struct {
+		Servers map[string]map[string]any `json:"mcpServers"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return out
+	}
+	for name, entry := range doc.Servers {
+		out[name] = entry
+	}
+	return out
+}
+
+func mapToStringMap(raw any) map[string]string {
+	src, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range src {
+		if s, ok := v.(string); ok {
+			out[k] = s
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (s *Server) buildMcpServersResponse() map[string]any {
+	runtimeAttached := s.mcp != nil
+	cfgPath := mcpclient.DefaultConfigPath()
+	var statuses map[string]mcpclient.ServerStatusInfo
+	if s.mcp != nil {
+		cfgPath = s.mcp.ConfigFilePath()
+		statuses = s.mcp.Statuses()
+	}
+	cfgs := readMcpConfigAt(cfgPath)
+	out := make([]mcpServerStatus, 0, len(cfgs))
+	for name, entry := range cfgs {
+		urlStr, _ := entry["url"].(string)
+		cmdStr, _ := entry["command"].(string)
+		transport, _ := entry["transport"].(string)
+		if transport == "" {
+			if urlStr != "" && cmdStr == "" {
+				transport = "http"
+			} else {
+				transport = "stdio"
 			}
-			if json.Unmarshal(raw, &doc) == nil {
-				for name, entry := range doc.Servers {
-					urlStr, _ := entry["url"].(string)
-					cmdStr, _ := entry["command"].(string)
-					transport, _ := entry["transport"].(string)
-					if transport == "" {
-						if urlStr != "" && cmdStr == "" {
-							transport = "http"
-						} else {
-							transport = "stdio"
-						}
-					}
-					disabled, _ := entry["disabled"].(bool)
-					if enabledVal, ok := entry["enabled"].(bool); ok && !enabledVal {
-						disabled = true
-					}
-					var args []string
-					if rawArgs, ok := entry["args"].([]any); ok {
-						for _, a := range rawArgs {
-							if str, ok := a.(string); ok {
-								args = append(args, str)
-							}
-						}
-					}
-					target := urlStr
-					if transport != "http" {
-						if len(args) > 0 {
-							target = cmdStr + " " + strings.Join(args, " ")
-						} else {
-							target = cmdStr
-						}
-					}
-					status := "configured_unattached"
-					if disabled {
-						status = "disabled"
-					} else if runtimeAttached {
-						status = "connected"
-					}
-					out = append(out, mcpServerStatus{
-						Name:      name,
-						Transport: transport,
-						Target:    strings.TrimSpace(target),
-						Enabled:   !disabled,
-						Status:    status,
-						ToolCount: func() int {
-							if status == "connected" {
-								return runtimeToolCount
-							}
-							return 0
-						}(),
-						Args: args,
-					})
+		}
+		disabled, _ := entry["disabled"].(bool)
+		if enabledVal, ok := entry["enabled"].(bool); ok && !enabledVal {
+			disabled = true
+		}
+		var args []string
+		if rawArgs, ok := entry["args"].([]any); ok {
+			for _, a := range rawArgs {
+				if str, ok := a.(string); ok {
+					args = append(args, str)
 				}
 			}
 		}
+		target := urlStr
+		if transport != "http" {
+			if len(args) > 0 {
+				target = cmdStr + " " + strings.Join(args, " ")
+			} else {
+				target = cmdStr
+			}
+		}
+		item := mcpServerStatus{
+			Name:      name,
+			Transport: transport,
+			Target:    strings.TrimSpace(target),
+			Command:   cmdStr,
+			URL:       urlStr,
+			Args:      args,
+			Env:       mapToStringMap(entry["env"]),
+			Headers:   mapToStringMap(entry["headers"]),
+			Enabled:   !disabled,
+			Status:    mcpclient.StatusConfiguredUnattached,
+			Tools:     []string{},
+		}
+		if disabled {
+			item.Status = mcpclient.StatusDisabled
+		}
+		if info, ok := statuses[name]; ok {
+			item.Status = info.Status
+			item.ToolCount = info.ToolCount
+			item.Error = info.Error
+			if len(info.ToolNames) > 0 {
+				item.Tools = append([]string(nil), info.ToolNames...)
+			}
+		}
+		out = append(out, item)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
-	writeJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"runtimeAttached": runtimeAttached,
 		"servers":         out,
+	}
+}
+
+func (s *Server) handleMcpServers(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.buildMcpServersResponse())
+}
+
+func (s *Server) handleMcpReload(w http.ResponseWriter, r *http.Request) {
+	resp := s.buildMcpServersResponse()
+	if s.mcp != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		if err := s.mcp.Reload(ctx); err != nil {
+			resp["reloadError"] = err.Error()
+		}
+		resp = s.buildMcpServersResponse()
+		if errText, ok := resp["reloadError"]; ok {
+			_ = errText
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func validMcpServerName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	if strings.ContainsAny(name, "/\\") || strings.Contains(name, "..") {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func validateMcpServerConfig(cfg map[string]any) error {
+	transport, _ := cfg["transport"].(string)
+	urlStr, _ := cfg["url"].(string)
+	cmdStr, _ := cfg["command"].(string)
+	if transport == "" {
+		if urlStr != "" && cmdStr == "" {
+			transport = "http"
+			cfg["transport"] = transport
+		} else {
+			transport = "stdio"
+			cfg["transport"] = transport
+		}
+	}
+	if transport != "stdio" && transport != "http" {
+		return errInvalid("transport must be stdio or http")
+	}
+	if transport == "http" && strings.TrimSpace(urlStr) == "" {
+		return errInvalid("http transport requires url")
+	}
+	if transport == "stdio" && strings.TrimSpace(cmdStr) == "" {
+		return errInvalid("stdio transport requires command")
+	}
+	if enabledVal, ok := cfg["enabled"].(bool); ok {
+		cfg["disabled"] = !enabledVal
+		delete(cfg, "enabled")
+	}
+	return nil
+}
+
+type errInvalid string
+
+func (e errInvalid) Error() string { return string(e) }
+
+func (s *Server) handleMcpServerPut(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !validMcpServerName(name) {
+		writeError(w, http.StatusBadRequest, "INVALID_NAME", "invalid MCP server name")
+		return
+	}
+	var cfg map[string]any
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&cfg); err != nil || cfg == nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be a JSON object")
+		return
+	}
+	if err := validateMcpServerConfig(cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_CONFIG", err.Error())
+		return
+	}
+	if s.mcp != nil {
+		if err := s.mcp.UpsertServerConfig(name, cfg); err != nil {
+			writeError(w, http.StatusInternalServerError, "CONFIG_WRITE_FAILED", err.Error())
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		_ = s.mcp.ReconnectServer(ctx, name)
+	} else {
+		if err := mcpclient.UpsertServer(name, cfg); err != nil {
+			writeError(w, http.StatusInternalServerError, "CONFIG_WRITE_FAILED", err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.buildMcpServersResponse())
+}
+
+func (s *Server) handleMcpServerDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !validMcpServerName(name) {
+		writeError(w, http.StatusBadRequest, "INVALID_NAME", "invalid MCP server name")
+		return
+	}
+	if s.mcp != nil {
+		if err := s.mcp.DeleteServerConfig(name); err != nil {
+			writeError(w, http.StatusInternalServerError, "CONFIG_WRITE_FAILED", err.Error())
+			return
+		}
+		s.mcp.RemoveServer(name)
+	} else {
+		if err := mcpclient.DeleteServer(name); err != nil {
+			writeError(w, http.StatusInternalServerError, "CONFIG_WRITE_FAILED", err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.buildMcpServersResponse())
+}
+
+func (s *Server) handleMcpServerTest(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !validMcpServerName(name) {
+		writeError(w, http.StatusBadRequest, "INVALID_NAME", "invalid MCP server name")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	var (
+		count int
+		tools []string
+		err   error
+	)
+	if s.mcp != nil {
+		count, tools, err = s.mcp.TestServer(ctx, name)
+	} else {
+		cfgs, rerr := mcpclient.ReadServers()
+		if rerr != nil {
+			writeError(w, http.StatusInternalServerError, "CONFIG_READ_FAILED", rerr.Error())
+			return
+		}
+		cfg, ok := cfgs[name]
+		if !ok {
+			writeError(w, http.StatusNotFound, "SERVER_NOT_FOUND", "unknown MCP server: "+name)
+			return
+		}
+		count, tools, err = mcpclient.TestConfig(ctx, cfg)
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), "unknown MCP server") {
+			writeError(w, http.StatusNotFound, "SERVER_NOT_FOUND", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        false,
+			"toolCount": 0,
+			"tools":     []string{},
+			"error":     err.Error(),
+		})
+		return
+	}
+	if tools == nil {
+		tools = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"toolCount": count,
+		"tools":     tools,
 	})
+}
+
+// --- skills ---
+
+type skillRootDir struct {
+	Label string
+	Dir   string
+}
+
+func (s *Server) skillRoots(workspaceRoot string) []skillRootDir {
+	root := strings.TrimSpace(workspaceRoot)
+	if root == "" {
+		root = s.resolveQueryRoot("")
+	}
+	home, _ := os.UserHomeDir()
+	ruyiHome := provider.RuyiHome(os.Getenv)
+	var roots []skillRootDir
+	if root != "" {
+		roots = append(roots,
+			skillRootDir{"workspace", filepath.Join(root, ".ruyi", "skills")},
+			skillRootDir{"workspace", filepath.Join(root, ".agents", "skills")},
+			skillRootDir{"workspace", filepath.Join(root, ".claude", "skills")},
+		)
+	}
+	if ruyiHome != "" {
+		roots = append(roots, skillRootDir{"~/.ruyi", filepath.Join(ruyiHome, "skills")})
+	}
+	if home != "" {
+		roots = append(roots,
+			skillRootDir{"~/.agents", filepath.Join(home, ".agents", "skills")},
+			skillRootDir{"~/.claude", filepath.Join(home, ".claude", "skills")},
+			skillRootDir{"~/.gemini", filepath.Join(home, ".gemini", "config", "skills")},
+		)
+	}
+	return roots
 }
 
 func parseSkillFrontmatter(raw string) (name, description string) {
@@ -129,38 +381,93 @@ func parseSkillFrontmatter(raw string) (name, description string) {
 	return name, description
 }
 
+func parseSkillDisabled(raw string) bool {
+	norm := strings.ReplaceAll(raw, "\r\n", "\n")
+	if !strings.HasPrefix(norm, "---\n") {
+		return false
+	}
+	end := strings.Index(norm[4:], "\n---")
+	if end < 0 {
+		return false
+	}
+	header := norm[4 : 4+end]
+	for _, line := range strings.Split(header, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "disabled:") {
+			v := strings.ToLower(strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "disabled:")), `"'`))
+			return v == "true" || v == "yes" || v == "1"
+		}
+		if strings.HasPrefix(trimmed, "enabled:") {
+			v := strings.ToLower(strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "enabled:")), `"'`))
+			if v == "false" || v == "no" || v == "0" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func skillBody(raw string) string {
+	norm := strings.ReplaceAll(raw, "\r\n", "\n")
+	if !strings.HasPrefix(norm, "---\n") {
+		return strings.TrimSpace(norm)
+	}
+	rest := norm[4:]
+	idx := strings.Index(rest, "\n---")
+	if idx < 0 {
+		return strings.TrimSpace(norm)
+	}
+	body := rest[idx+4:]
+	return strings.TrimSpace(body)
+}
+
+func setSkillFrontmatterDisabled(raw string, disabled bool, fallbackName string) string {
+	norm := strings.ReplaceAll(raw, "\r\n", "\n")
+	if !strings.HasPrefix(norm, "---\n") {
+		if !disabled {
+			return raw
+		}
+		name := fallbackName
+		if name == "" {
+			name = "skill"
+		}
+		return "---\nname: " + name + "\ndisabled: true\n---\n\n" + norm
+	}
+	rest := norm[4:]
+	idx := strings.Index(rest, "\n---")
+	if idx < 0 {
+		return raw
+	}
+	header := rest[:idx]
+	tail := rest[idx+4:]
+	lines := strings.Split(header, "\n")
+	kept := make([]string, 0, len(lines)+1)
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "disabled:") {
+			continue
+		}
+		if !disabled && strings.HasPrefix(trimmed, "enabled:") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if disabled {
+		kept = append(kept, "disabled: true")
+	}
+	out := "---\n" + strings.Join(kept, "\n") + "\n---" + tail
+	if !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	return out
+}
+
 func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	root := s.resolveQueryRoot(r.URL.Query().Get("root"))
-	home, _ := os.UserHomeDir()
-	ruyiHome := provider.RuyiHome(os.Getenv)
-
-	type skillRoot struct {
-		label string
-		dir   string
-	}
-	var roots []skillRoot
-	if root != "" {
-		roots = append(roots,
-			skillRoot{"workspace", filepath.Join(root, ".ruyi", "skills")},
-			skillRoot{"workspace", filepath.Join(root, ".agents", "skills")},
-			skillRoot{"workspace", filepath.Join(root, ".claude", "skills")},
-		)
-	}
-	if ruyiHome != "" {
-		roots = append(roots, skillRoot{"~/.ruyi", filepath.Join(ruyiHome, "skills")})
-	}
-	if home != "" {
-		roots = append(roots,
-			skillRoot{"~/.agents", filepath.Join(home, ".agents", "skills")},
-			skillRoot{"~/.claude", filepath.Join(home, ".claude", "skills")},
-			skillRoot{"~/.gemini", filepath.Join(home, ".gemini", "config", "skills")},
-		)
-	}
-
 	seen := map[string]bool{}
 	out := []skillSummary{}
-	for _, sr := range roots {
-		entries, err := os.ReadDir(sr.dir)
+	for _, sr := range s.skillRoots(root) {
+		entries, err := os.ReadDir(sr.Dir)
 		if err != nil {
 			continue
 		}
@@ -168,7 +475,7 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 			if !entry.IsDir() {
 				continue
 			}
-			skillPath := filepath.Join(sr.dir, entry.Name(), "SKILL.md")
+			skillPath := filepath.Join(sr.Dir, entry.Name(), "SKILL.md")
 			if seen[skillPath] {
 				continue
 			}
@@ -184,8 +491,9 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 			out = append(out, skillSummary{
 				Name:        name,
 				Description: desc,
-				Source:      sr.label,
+				Source:      sr.Label,
 				Path:        skillPath,
+				Enabled:     !parseSkillDisabled(string(raw)),
 			})
 		}
 	}
@@ -195,4 +503,213 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"skills": out,
 	})
+}
+
+func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !skillNamePattern.MatchString(name) {
+		writeError(w, http.StatusBadRequest, "INVALID_NAME", "skill name must match [a-zA-Z0-9][a-zA-Z0-9._-]*")
+		return
+	}
+	ruyiHome := provider.RuyiHome(os.Getenv)
+	if ruyiHome == "" {
+		writeError(w, http.StatusInternalServerError, "NO_HOME", "ruyi home directory is unavailable")
+		return
+	}
+	var body struct {
+		Description *string `json:"description"`
+		Body        *string `json:"body"`
+		Enabled     *bool   `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be a JSON object")
+		return
+	}
+	dir := filepath.Join(ruyiHome, "skills", name)
+	skillPath := filepath.Join(dir, "SKILL.md")
+	existing, _ := os.ReadFile(skillPath)
+	oldName, oldDesc := parseSkillFrontmatter(string(existing))
+	_ = oldName
+	desc := oldDesc
+	if body.Description != nil {
+		desc = strings.TrimSpace(strings.ReplaceAll(*body.Description, "\n", " "))
+	}
+	skillText := skillBody(string(existing))
+	if body.Body != nil {
+		skillText = strings.TrimSpace(*body.Body)
+	}
+	disabled := false
+	if len(existing) > 0 {
+		disabled = parseSkillDisabled(string(existing))
+	}
+	if body.Enabled != nil {
+		disabled = !*body.Enabled
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	var b strings.Builder
+	b.WriteString("---\n")
+	b.WriteString("name: " + name + "\n")
+	if desc != "" {
+		b.WriteString("description: " + desc + "\n")
+	}
+	if disabled {
+		b.WriteString("disabled: true\n")
+	}
+	b.WriteString("---\n\n")
+	b.WriteString(skillText)
+	if !strings.HasSuffix(b.String(), "\n") {
+		b.WriteString("\n")
+	}
+	if err := os.WriteFile(skillPath, []byte(b.String()), 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true,
+		"skill": skillSummary{
+			Name:        name,
+			Description: desc,
+			Source:      "~/.ruyi",
+			Path:        skillPath,
+			Enabled:     !disabled,
+		},
+	})
+}
+
+func (s *Server) handleSkillDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !skillNamePattern.MatchString(name) {
+		writeError(w, http.StatusBadRequest, "INVALID_NAME", "invalid skill name")
+		return
+	}
+	ruyiHome := provider.RuyiHome(os.Getenv)
+	if ruyiHome == "" {
+		writeError(w, http.StatusInternalServerError, "NO_HOME", "ruyi home directory is unavailable")
+		return
+	}
+	base := filepath.Join(ruyiHome, "skills")
+	dir := filepath.Join(base, name)
+	rel, err := filepath.Rel(base, dir)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "invalid skill path")
+		return
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		writeError(w, http.StatusForbidden, "NOT_USER_SKILL", "only user skills under ~/.ruyi/skills can be deleted from here")
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleSkillSetEnabled(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path    string `json:"path"`
+		Enabled bool   `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be JSON with path and enabled")
+		return
+	}
+	target := filepath.Clean(strings.TrimSpace(body.Path))
+	if target == "" || !filepath.IsAbs(target) || filepath.Base(target) != "SKILL.md" {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", "path must be an absolute path to SKILL.md")
+		return
+	}
+	allowed := false
+	for _, sr := range s.skillRoots("") {
+		root := filepath.Clean(sr.Dir)
+		rel, err := filepath.Rel(root, target)
+		if err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "path is outside known skill directories")
+		return
+	}
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "SKILL.md not found")
+		return
+	}
+	fallbackName := filepath.Base(filepath.Dir(target))
+	updated := setSkillFrontmatterDisabled(string(raw), !body.Enabled, fallbackName)
+	tmp := target + ".tmp"
+	if err := os.WriteFile(tmp, []byte(updated), 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		_ = os.Remove(tmp)
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "enabled": body.Enabled})
+}
+
+// expandSkillPrompt expands a leading "/skill-name args" prompt into the skill
+// instructions plus user args, returning the original display text and skill name.
+func (s *Server) expandSkillPrompt(workspaceRoot, text string) (expanded, display, skillName string) {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "/") || len(trimmed) < 2 {
+		return text, "", ""
+	}
+	rest := trimmed[1:]
+	cmd := rest
+	args := ""
+	if idx := strings.IndexAny(rest, " \t\n"); idx >= 0 {
+		cmd = rest[:idx]
+		args = strings.TrimSpace(rest[idx+1:])
+	}
+	if cmd == "" {
+		return text, "", ""
+	}
+	for _, sr := range s.skillRoots(workspaceRoot) {
+		entries, err := os.ReadDir(sr.Dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			path := filepath.Join(sr.Dir, entry.Name(), "SKILL.md")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			name, _ := parseSkillFrontmatter(string(raw))
+			if name == "" {
+				name = entry.Name()
+			}
+			if name != cmd {
+				continue
+			}
+			if parseSkillDisabled(string(raw)) {
+				return text, "", ""
+			}
+			body := skillBody(string(raw))
+			if body == "" {
+				return text, "", ""
+			}
+			var b strings.Builder
+			b.WriteString("<skill name=\"" + name + "\">\n")
+			b.WriteString(body)
+			b.WriteString("\n</skill>")
+			if args != "" {
+				b.WriteString("\n\n" + args)
+			}
+			return b.String(), trimmed, name
+		}
+	}
+	return text, "", ""
 }

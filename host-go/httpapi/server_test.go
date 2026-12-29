@@ -83,7 +83,13 @@ func TestServerSessionsPromptAndSSEWithSQLite(t *testing.T) {
 	}
 	defer store.Close()
 
-	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	fakeKernel := filepath.Join(t.TempDir(), "fake-kernel.sh")
+	if err := os.WriteFile(fakeKernel, []byte("#!/bin/sh\nread -r _ || true\n"), 0o755); err != nil {
+		t.Fatalf("write fake kernel: %v", err)
+	}
+	sm := ehabi.NewSessionManager(store, nil, nil, fakeKernel, "")
+	defer sm.StopAll()
+	srv := New(Options{Store: store, Sessions: sm, DefaultRoots: []string{"/tmp"}})
 
 	// Create session.
 	req := httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewBufferString(`{"sessionId":"ses_sse"}`))

@@ -1,8 +1,41 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class MacosBridge {
   static const MethodChannel _channel = MethodChannel('run.oldbird.ruyi/native');
+  static final StreamController<Map<String, dynamic>> _events =
+      StreamController<Map<String, dynamic>>.broadcast();
+  static void Function(String sessionId)? _notificationHandler;
+  static bool _handlerInstalled = false;
+
+  /// Native events forwarded from macOS: `urlOpened`, `quickAction`, `globalHotkey`.
+  static Stream<Map<String, dynamic>> get nativeEvents => _events.stream;
+
+  static void _ensureHandler() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      final raw = call.arguments;
+      final args = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      if (call.method == 'notificationClicked') {
+        final sid = '${args['sessionId'] ?? ''}'.trim();
+        if (sid.isNotEmpty) _notificationHandler?.call(sid);
+        return null;
+      }
+      if (call.method == 'urlOpened' ||
+          call.method == 'quickAction' ||
+          call.method == 'globalHotkey') {
+        _events.add(<String, dynamic>{'method': call.method, ...args});
+      }
+      return null;
+    });
+  }
 
   static Future<String?> pickDirectory({String? initialPath}) async {
     try {
@@ -71,21 +104,8 @@ class MacosBridge {
   }
 
   static void setNotificationClickHandler(void Function(String sessionId)? handler) {
-    if (handler == null) {
-      _channel.setMethodCallHandler(null);
-      return;
-    }
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == 'notificationClicked') {
-        final args = call.arguments;
-        if (args is Map) {
-          final sid = '${args['sessionId'] ?? ''}'.trim();
-          if (sid.isNotEmpty) {
-            handler(sid);
-          }
-        }
-      }
-    });
+    _notificationHandler = handler;
+    _ensureHandler();
   }
 
   static Future<void> postNotification({
@@ -123,6 +143,93 @@ class MacosBridge {
     } on FlutterError {
       return const <String, String>{};
     }
+  }
+
+  /// Opens [path] in VS Code / Cursor when available, falling back to the
+  /// default macOS editor via `open -t` (or Finder for directories).
+  static Future<bool> openInEditor(
+    String path, {
+    int? line,
+    String editor = 'auto',
+  }) async {
+    if (path.trim().isEmpty) return false;
+    final candidates = switch (editor) {
+      'vscode' || 'code' => const <String>['code'],
+      'cursor' => const <String>['cursor'],
+      _ => const <String>['code', 'cursor'],
+    };
+    for (final cli in candidates) {
+      try {
+        final args = line != null && line > 0 ? <String>['-g', '$path:$line'] : <String>[path];
+        final res = await Process.run(cli, args);
+        if (res.exitCode == 0) return true;
+      } catch (_) {
+        // Editor CLI not installed; try the next candidate.
+      }
+    }
+    try {
+      final args = line != null && line > 0 ? <String>['-t', path] : <String>[path];
+      final res = await Process.run('open', args);
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> openExternalUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return false;
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (launched) return true;
+    } catch (_) {
+      // Fall through to native channel / open command.
+    }
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'openUrl',
+        <String, dynamic>{'url': url},
+      );
+      if (ok == true) return true;
+    } on MissingPluginException {
+      // Native channel unavailable (headless/tests).
+    } on FlutterError {
+      // Binding not initialized.
+    } on PlatformException {
+      // Method channel error; fall through.
+    }
+    try {
+      final res = await Process.run('open', <String>[url]);
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> flashDock() async {
+    try {
+      await _channel.invokeMethod<bool>('flashDock');
+    } on MissingPluginException {
+      // Native channel unavailable (headless/tests).
+    } on FlutterError {
+      // Binding not initialized.
+    } on PlatformException {
+      // Method channel error; fall through.
+    }
+  }
+
+  static Future<Map<String, String>> getSystemDiagnostics() async {
+    String osVersion = '';
+    try {
+      final res = await Process.run('/usr/bin/sw_vers', const <String>['-productVersion']);
+      osVersion = '${res.stdout ?? ''}'.trim();
+    } catch (_) {}
+    final app = await getAppVersion();
+    return <String, String>{
+      ...app,
+      'osVersion': osVersion,
+      'platform': Platform.operatingSystemVersion,
+    };
   }
 
   static Future<bool> openUrl(String url) async {

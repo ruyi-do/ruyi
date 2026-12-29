@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS session (
   parent_id TEXT,
   archived_at INTEGER,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS event (
@@ -210,6 +211,7 @@ func Open(dsn string) (*Store, error) {
 	}
 	// One-time forward migration for pre-redo revert tables; duplicate-column errors are ignored.
 	_, _ = db.Exec(`ALTER TABLE revert ADD COLUMN redo_snapshot_id TEXT`)
+	_, _ = db.Exec(`ALTER TABLE session ADD COLUMN title TEXT NOT NULL DEFAULT ''`)
 	return &Store{
 		db:        db,
 		listeners: map[int]Listener{},
@@ -369,9 +371,9 @@ func (s *Store) GetSession(sessionID string) (SessionSummary, bool, error) {
 	var parent sql.NullString
 	var archived sql.NullInt64
 	err := s.db.QueryRow(
-		`SELECT id, format_version, header_json, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session WHERE id = ?`,
+		`SELECT id, format_version, header_json, workspace_roots_json, parent_id, archived_at, created_at, updated_at, title FROM session WHERE id = ?`,
 		sessionID,
-	).Scan(&out.SessionID, &out.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &out.CreatedAt, &out.UpdatedAt)
+	).Scan(&out.SessionID, &out.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &out.CreatedAt, &out.UpdatedAt, &out.Title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionSummary{}, false, nil
 	}
@@ -379,7 +381,9 @@ func (s *Store) GetSession(sessionID string) (SessionSummary, bool, error) {
 		return SessionSummary{}, false, err
 	}
 	out.Mode = parseSessionMode(headerJSON)
-	out.Title = s.firstPromptTitle(out.SessionID)
+	if out.Title == "" {
+		out.Title = s.firstPromptTitle(out.SessionID)
+	}
 	_ = json.Unmarshal([]byte(rootsJSON), &out.WorkspaceRoots)
 	if parent.Valid {
 		v := parent.String
@@ -393,7 +397,7 @@ func (s *Store) GetSession(sessionID string) (SessionSummary, bool, error) {
 }
 
 func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
-	q := `SELECT id, format_version, header_json, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session`
+	q := `SELECT id, format_version, header_json, workspace_roots_json, parent_id, archived_at, created_at, updated_at, title FROM session`
 	if !includeArchived {
 		q += ` WHERE archived_at IS NULL`
 	}
@@ -410,7 +414,7 @@ func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
 		var rootsJSON string
 		var parent sql.NullString
 		var archived sql.NullInt64
-		if err := rows.Scan(&item.SessionID, &item.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.SessionID, &item.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &item.CreatedAt, &item.UpdatedAt, &item.Title); err != nil {
 			return nil, err
 		}
 		item.Mode = parseSessionMode(headerJSON)
@@ -429,9 +433,72 @@ func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
 		return nil, err
 	}
 	for i := range out {
-		out[i].Title = s.firstPromptTitle(out[i].SessionID)
+		if out[i].Title == "" {
+			out[i].Title = s.firstPromptTitle(out[i].SessionID)
+		}
 	}
 	return out, nil
+}
+
+func (s *Store) SetSessionTitle(sessionID, title string) error {
+	res, err := s.db.Exec(`UPDATE session SET title = ?, updated_at = ? WHERE id = ?`, title, time.Now().UnixMilli(), sessionID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrSessionNotFound
+	}
+	return nil
+}
+
+func (s *Store) SetSessionTitleIfEmpty(sessionID, title string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE session SET title = ? WHERE id = ? AND (title IS NULL OR title = '')`, title, sessionID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (s *Store) MaxEventSeq(sessionID string) (int, error) {
+	var seq int
+	err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), -1) FROM event WHERE session_id = ?`, sessionID).Scan(&seq)
+	return seq, err
+}
+
+func (s *Store) GetInput(sessionID, inputID string) (InputRecord, bool, error) {
+	var r InputRecord
+	var content string
+	var source sql.NullString
+	var admSeq, promSeq sql.NullInt64
+	var reason sql.NullString
+	err := s.db.QueryRow(
+		`SELECT input_id, session_id, delivery, kind, idempotency_key, content_json, source_json, status, admitted_at, admitted_seq, promoted_seq, reason FROM input WHERE session_id = ? AND input_id = ?`,
+		sessionID, inputID,
+	).Scan(&r.InputID, &r.SessionID, &r.Delivery, &r.Kind, &r.IdempotencyKey, &content, &source, &r.Status, &r.AdmittedAt, &admSeq, &promSeq, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return InputRecord{}, false, nil
+	}
+	if err != nil {
+		return InputRecord{}, false, err
+	}
+	r.Content = json.RawMessage(content)
+	if source.Valid && source.String != "" {
+		r.Source = json.RawMessage(source.String)
+	}
+	if admSeq.Valid {
+		v := int(admSeq.Int64)
+		r.AdmittedSeq = &v
+	}
+	if promSeq.Valid {
+		v := int(promSeq.Int64)
+		r.PromotedSeq = &v
+	}
+	if reason.Valid {
+		v := reason.String
+		r.Reason = &v
+	}
+	return r, true, nil
 }
 
 func (s *Store) ArchiveSession(sessionID string, archived bool) error {

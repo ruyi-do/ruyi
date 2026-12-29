@@ -9,12 +9,14 @@ class WorkbenchState extends Equatable {
     this.inspectorOpen = true,
     this.showArchived = false,
     this.errorMessage,
+    this.errorCode,
     this.providers = const [],
     this.models = const [],
     this.defaultModel = '',
     this.activeModel = '',
     this.preset = 'build',
     this.approvalPolicy = 'ask',
+    this.thinkingLevel = 'auto',
     this.policyDigest = '',
     this.sessions = const [],
     this.activeSessionId,
@@ -27,6 +29,9 @@ class WorkbenchState extends Equatable {
     this.savedRules = const [],
     this.snapshots = const [],
     this.activeDiff,
+    this.diffScope = 'turn',
+    this.diffFromSnapshotId,
+    this.diffToSnapshotId,
     this.reverts = const [],
     this.stagedRevertSeq,
     this.lastPreSnapId,
@@ -39,6 +44,21 @@ class WorkbenchState extends Equatable {
     this.streamingReasoning = '',
     this.sessionSummaries = const {},
     this.gitStatus,
+    this.lastFailedPrompt,
+    this.failedPromptNonce = 0,
+    this.kernelAvailable = true,
+    this.kernelError,
+    this.inputHistory = const {},
+    this.drafts = const {},
+    this.pinnedSessionIds = const {},
+    this.unreadSessionIds = const {},
+    this.summaryStreamConnected = true,
+    this.gitRefreshNonce = 0,
+    this.skills = const [],
+    this.skillsLoaded = false,
+    this.trustByTurn = const {},
+    this.planSteps = const [],
+    this.showAuditCards = false,
   });
 
   final bool connected;
@@ -46,6 +66,7 @@ class WorkbenchState extends Equatable {
   final bool inspectorOpen;
   final bool showArchived;
   final String? errorMessage;
+  final String? errorCode;
 
   final List<ProviderEntity> providers;
   final List<ModelEntity> models;
@@ -53,6 +74,7 @@ class WorkbenchState extends Equatable {
   final String activeModel;
   final String preset;
   final String approvalPolicy;
+  final String thinkingLevel;
   final String policyDigest;
 
   final List<SessionEntity> sessions;
@@ -67,6 +89,9 @@ class WorkbenchState extends Equatable {
   final List<RuleEntity> savedRules;
   final List<SnapshotEntity> snapshots;
   final SnapshotDiffEntity? activeDiff;
+  final String diffScope;
+  final String? diffFromSnapshotId;
+  final String? diffToSnapshotId;
   final List<RevertEntity> reverts;
   final int? stagedRevertSeq;
   final String? lastPreSnapId;
@@ -80,6 +105,30 @@ class WorkbenchState extends Equatable {
   final Map<String, SessionSummaryEntity> sessionSummaries;
   final GitStatusEntity? gitStatus;
 
+  /// Prompt text preserved when submission fails so the composer can restore it.
+  final String? lastFailedPrompt;
+  final int failedPromptNonce;
+  final bool kernelAvailable;
+  final String? kernelError;
+  final Map<String, List<String>> inputHistory;
+  final Map<String, String> drafts;
+  final Set<String> pinnedSessionIds;
+  final Set<String> unreadSessionIds;
+  final bool summaryStreamConnected;
+  final int gitRefreshNonce;
+  final List<SkillEntity> skills;
+  final bool skillsLoaded;
+  final Map<int, TurnTrustStats> trustByTurn;
+  final List<PlanStep> planSteps;
+  final bool showAuditCards;
+
+  List<TimelineCard> get visibleCards {
+    if (showAuditCards) return cards;
+    return cards
+        .where((c) => c.kind != TimelineCardKind.audit)
+        .toList(growable: false);
+  }
+
   WorkbenchState copyWith({
     bool? connected,
     bool? turnRunning,
@@ -87,12 +136,15 @@ class WorkbenchState extends Equatable {
     bool? showArchived,
     String? errorMessage,
     bool clearError = false,
+    String? errorCode,
+    bool clearErrorCode = false,
     List<ProviderEntity>? providers,
     List<ModelEntity>? models,
     String? defaultModel,
     String? activeModel,
     String? preset,
     String? approvalPolicy,
+    String? thinkingLevel,
     String? policyDigest,
     List<SessionEntity>? sessions,
     String? activeSessionId,
@@ -107,6 +159,11 @@ class WorkbenchState extends Equatable {
     List<SnapshotEntity>? snapshots,
     SnapshotDiffEntity? activeDiff,
     bool clearActiveDiff = false,
+    String? diffScope,
+    String? diffFromSnapshotId,
+    bool clearDiffFromSnapshotId = false,
+    String? diffToSnapshotId,
+    bool clearDiffToSnapshotId = false,
     List<RevertEntity>? reverts,
     int? stagedRevertSeq,
     bool clearStagedRevertSeq = false,
@@ -127,6 +184,23 @@ class WorkbenchState extends Equatable {
     Map<String, SessionSummaryEntity>? sessionSummaries,
     GitStatusEntity? gitStatus,
     bool clearGitStatus = false,
+    String? lastFailedPrompt,
+    bool clearLastFailedPrompt = false,
+    int? failedPromptNonce,
+    bool? kernelAvailable,
+    String? kernelError,
+    bool clearKernelError = false,
+    Map<String, List<String>>? inputHistory,
+    Map<String, String>? drafts,
+    Set<String>? pinnedSessionIds,
+    Set<String>? unreadSessionIds,
+    bool? summaryStreamConnected,
+    int? gitRefreshNonce,
+    List<SkillEntity>? skills,
+    bool? skillsLoaded,
+    Map<int, TurnTrustStats>? trustByTurn,
+    List<PlanStep>? planSteps,
+    bool? showAuditCards,
   }) {
     return WorkbenchState(
       connected: connected ?? this.connected,
@@ -134,12 +208,14 @@ class WorkbenchState extends Equatable {
       inspectorOpen: inspectorOpen ?? this.inspectorOpen,
       showArchived: showArchived ?? this.showArchived,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      errorCode: clearError || clearErrorCode ? null : (errorCode ?? this.errorCode),
       providers: providers ?? this.providers,
       models: models ?? this.models,
       defaultModel: defaultModel ?? this.defaultModel,
       activeModel: activeModel ?? this.activeModel,
       preset: preset ?? this.preset,
       approvalPolicy: approvalPolicy ?? this.approvalPolicy,
+      thinkingLevel: thinkingLevel ?? this.thinkingLevel,
       policyDigest: policyDigest ?? this.policyDigest,
       sessions: sessions ?? this.sessions,
       activeSessionId: clearActiveSession ? null : (activeSessionId ?? this.activeSessionId),
@@ -152,6 +228,13 @@ class WorkbenchState extends Equatable {
       savedRules: savedRules ?? this.savedRules,
       snapshots: snapshots ?? this.snapshots,
       activeDiff: clearActiveDiff ? null : (activeDiff ?? this.activeDiff),
+      diffScope: diffScope ?? this.diffScope,
+      diffFromSnapshotId: clearDiffFromSnapshotId
+          ? null
+          : (diffFromSnapshotId ?? this.diffFromSnapshotId),
+      diffToSnapshotId: clearDiffToSnapshotId
+          ? null
+          : (diffToSnapshotId ?? this.diffToSnapshotId),
       reverts: reverts ?? this.reverts,
       stagedRevertSeq: clearStagedRevertSeq ? null : (stagedRevertSeq ?? this.stagedRevertSeq),
       lastPreSnapId: clearLastPreSnapId ? null : (lastPreSnapId ?? this.lastPreSnapId),
@@ -165,6 +248,23 @@ class WorkbenchState extends Equatable {
           clearStreaming ? '' : (streamingReasoning ?? this.streamingReasoning),
       sessionSummaries: sessionSummaries ?? this.sessionSummaries,
       gitStatus: clearGitStatus ? null : (gitStatus ?? this.gitStatus),
+      lastFailedPrompt: clearLastFailedPrompt
+          ? null
+          : (lastFailedPrompt ?? this.lastFailedPrompt),
+      failedPromptNonce: failedPromptNonce ?? this.failedPromptNonce,
+      kernelAvailable: kernelAvailable ?? this.kernelAvailable,
+      kernelError: clearKernelError ? null : (kernelError ?? this.kernelError),
+      inputHistory: inputHistory ?? this.inputHistory,
+      drafts: drafts ?? this.drafts,
+      pinnedSessionIds: pinnedSessionIds ?? this.pinnedSessionIds,
+      unreadSessionIds: unreadSessionIds ?? this.unreadSessionIds,
+      summaryStreamConnected: summaryStreamConnected ?? this.summaryStreamConnected,
+      gitRefreshNonce: gitRefreshNonce ?? this.gitRefreshNonce,
+      skills: skills ?? this.skills,
+      skillsLoaded: skillsLoaded ?? this.skillsLoaded,
+      trustByTurn: trustByTurn ?? this.trustByTurn,
+      planSteps: planSteps ?? this.planSteps,
+      showAuditCards: showAuditCards ?? this.showAuditCards,
     );
   }
 
@@ -175,12 +275,14 @@ class WorkbenchState extends Equatable {
         inspectorOpen,
         showArchived,
         errorMessage,
+        errorCode,
         providers,
         models,
         defaultModel,
         activeModel,
         preset,
         approvalPolicy,
+        thinkingLevel,
         policyDigest,
         sessions,
         activeSessionId,
@@ -193,6 +295,9 @@ class WorkbenchState extends Equatable {
         savedRules,
         snapshots,
         activeDiff,
+        diffScope,
+        diffFromSnapshotId,
+        diffToSnapshotId,
         reverts,
         stagedRevertSeq,
         lastPreSnapId,
@@ -205,5 +310,20 @@ class WorkbenchState extends Equatable {
         streamingReasoning,
         sessionSummaries,
         gitStatus,
+        lastFailedPrompt,
+        failedPromptNonce,
+        kernelAvailable,
+        kernelError,
+        inputHistory,
+        drafts,
+        pinnedSessionIds,
+        unreadSessionIds,
+        summaryStreamConnected,
+        gitRefreshNonce,
+        skills,
+        skillsLoaded,
+        trustByTurn,
+        planSteps,
+        showAuditCards,
       ];
 }

@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -12,6 +14,8 @@ import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
+import 'mermaid_preview.dart';
+import 'trust_bar.dart';
 
 class TimelinePane extends StatefulWidget {
   const TimelinePane({
@@ -30,6 +34,7 @@ class TimelinePane extends StatefulWidget {
 class _TimelinePaneState extends State<TimelinePane> {
   static const _diffParser = UnifiedDiffParser();
   bool _pinnedToBottom = true;
+  int _lastCardCount = 0;
 
   @override
   void initState() {
@@ -52,12 +57,19 @@ class _TimelinePaneState extends State<TimelinePane> {
     }
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool animate = true}) {
     if (!widget.scrollController.hasClients) return;
+    final pos = widget.scrollController.position;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) == true ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+    if (!animate || reduceMotion) {
+      pos.jumpTo(pos.maxScrollExtent);
+      return;
+    }
     widget.scrollController.animateTo(
-      widget.scrollController.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOut,
+      pos.maxScrollExtent,
+      duration: RuyiMotion.micro,
+      curve: RuyiMotion.curve,
     );
   }
 
@@ -69,17 +81,24 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.streamingText.length != n.streamingText.length ||
           p.streamingReasoning.length != n.streamingReasoning.length,
       listener: (context, state) {
+        final cardsChanged = state.cards.length != _lastCardCount;
+        _lastCardCount = state.cards.length;
         if (_pinnedToBottom &&
-            (state.cards.isNotEmpty ||
+            (state.visibleCards.isNotEmpty ||
                 state.streamingText.isNotEmpty ||
                 state.streamingReasoning.isNotEmpty)) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _scrollToBottom(animate: cardsChanged),
+          );
         }
       },
       buildWhen: (p, n) =>
           p.connected != n.connected ||
           p.activeSessionId != n.activeSessionId ||
           p.cards != n.cards ||
+          p.trustByTurn != n.trustByTurn ||
+          p.planSteps != n.planSteps ||
+          p.showAuditCards != n.showAuditCards ||
           p.activeDiff != n.activeDiff ||
           p.turnRunning != n.turnRunning ||
           p.streamingText != n.streamingText ||
@@ -95,7 +114,9 @@ class _TimelinePaneState extends State<TimelinePane> {
           return Container(
             color: palette.bgCanvas,
             child: Center(
-              child: ConstrainedBox(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -194,9 +215,40 @@ class _TimelinePaneState extends State<TimelinePane> {
                         icon: const Icon(Icons.add, size: 16),
                         label: Text(l10n.createSession),
                       ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 10,
+                        runSpacing: 6,
+                        children: [
+                          _OnboardHint(
+                            keys: '⌘N',
+                            label: tr(context, en: 'New session', zh: '新建会话'),
+                          ),
+                          _OnboardHint(
+                            keys: '⌘K',
+                            label: tr(context, en: 'Command center', zh: '命令中心'),
+                          ),
+                          _OnboardHint(
+                            keys: '⌘O',
+                            label: tr(context, en: 'Open workspace', zh: '打开工作区'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        tr(
+                          context,
+                          en: 'Tip: real turns run in your workspace with shadow-git snapshots; use /dry-run to simulate or /replay to reuse recorded effects.',
+                          zh: '提示：real 模式会在工作区真实执行并自动记录 Shadow-Git 快照；使用 /dry-run 预演，或 /replay 回放已记录的效应。',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11.5, height: 1.45, color: palette.textMuted),
+                      ),
                     ],
                   ),
                 ),
+              ),
               ),
             ),
           );
@@ -209,24 +261,64 @@ class _TimelinePaneState extends State<TimelinePane> {
         final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
         final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
         final hasDiffSummary = diff != null && diff.paths.isNotEmpty;
-        final showJump = !_pinnedToBottom && state.cards.isNotEmpty;
+        final visibleCards = state.visibleCards;
+        final showJump = !_pinnedToBottom && visibleCards.isNotEmpty;
 
         final hasStreaming =
             state.streamingText.isNotEmpty || state.streamingReasoning.isNotEmpty;
-        final totalItems = state.cards.length + (hasStreaming ? 1 : 0);
-
         return Container(
           color: palette.bgCanvas,
           child: Stack(
             children: [
-              SelectionArea(
-                child: ListView.builder(
-                  controller: widget.scrollController,
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
-                  itemCount: totalItems,
-                  itemBuilder: (context, index) {
-                    if (index == state.cards.length && hasStreaming) {
-                      return Center(
+              Column(
+                children: [
+                  Expanded(
+                    child: SelectionArea(
+                      child: ListView.builder(
+                        controller: widget.scrollController,
+                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
+                        itemCount: visibleCards.length,
+                        itemBuilder: (context, index) {
+                          final card = visibleCards[index];
+                          final isTurnEnd = card.kind == TimelineCardKind.system &&
+                              (card.title == 'turn/end' ||
+                                  card.title.startsWith('turn/abort') ||
+                                  card.title.startsWith('turn/cancel') ||
+                                  card.title.startsWith('turn/interrupt'));
+                          final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
+                          Widget cardWidget = _CardItem(
+                            key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
+                            card: card,
+                          );
+                          if (trust != null) {
+                            cardWidget = Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                cardWidget,
+                                TurnTrustBar(
+                                  stats: trust,
+                                  onOpenDiffTab: widget.onOpenDiffTab,
+                                ),
+                              ],
+                            );
+                          }
+                          return Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 820),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: RepaintBoundary(child: cardWidget),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  if (hasStreaming)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
+                      child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 820),
                           child: SizedBox(
@@ -237,23 +329,9 @@ class _TimelinePaneState extends State<TimelinePane> {
                             ),
                           ),
                         ),
-                      );
-                    }
-                    final card = state.cards[index];
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 820),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: _CardItem(
-                            key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
-                            card: card,
-                          ),
-                        ),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                ],
               ),
               if (hasDiffSummary || showJump)
                 Positioned(
@@ -393,7 +471,8 @@ class _CardItemState extends State<_CardItem> {
   void initState() {
     super.initState();
     _expanded = widget.card.kind != TimelineCardKind.reasoning &&
-        widget.card.kind != TimelineCardKind.tool;
+        widget.card.kind != TimelineCardKind.tool &&
+        widget.card.kind != TimelineCardKind.audit;
   }
 
   @override
@@ -410,16 +489,49 @@ class _CardItemState extends State<_CardItem> {
           alignment: Alignment.centerRight,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: palette.bgUserBubble,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: _FormattedBody(
-                body: card.body,
-                parseFences: true,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: palette.bgUserBubble,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: _FormattedBody(
+                    body: card.body,
+                    parseFences: true,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _MiniAction(
+                      icon: Icons.copy,
+                      label: l10n.copy,
+                      onTap: () => _copyWithToast(context, card.rawPrompt ?? card.body),
+                    ),
+                    const SizedBox(width: 4),
+                    if (card.seq > 0)
+                      _MiniAction(
+                        icon: Icons.call_split,
+                        label: tr(context, en: 'Fork here', zh: '从此分叉'),
+                        onTap: () => context
+                            .read<WorkbenchBloc>()
+                            .add(WorkbenchForkAtSeq(card.seq - 1)),
+                      ),
+                    const SizedBox(width: 4),
+                    _MiniAction(
+                      icon: Icons.replay,
+                      label: tr(context, en: 'Retry', zh: '重试'),
+                      onTap: () => context.read<WorkbenchBloc>().add(
+                            WorkbenchRetryPrompt(card.rawPrompt ?? card.body),
+                          ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
@@ -484,6 +596,7 @@ class _CardItemState extends State<_CardItem> {
       final isErrorResult =
           card.toolStatus == 'error' || (isToolResult && card.title.contains('error'));
       final isRunning = !isReasoning && card.toolStatus == 'running';
+      final isInterrupted = !isReasoning && card.toolStatus == 'interrupted';
       final isOk = !isReasoning && card.toolStatus == 'ok';
       final displayTitle = isReasoning
           ? l10n.reasoningLabel
@@ -549,19 +662,23 @@ class _CardItemState extends State<_CardItem> {
                                 ? Icons.psychology_outlined
                                 : isErrorResult
                                     ? Icons.error_outline
-                                    : isOk
-                                        ? Icons.check_circle_outline
-                                        : isToolResult
-                                            ? Icons.subdirectory_arrow_right
-                                            : Icons.terminal_outlined,
+                                    : isInterrupted
+                                        ? Icons.block
+                                        : isOk
+                                            ? Icons.check_circle_outline
+                                            : isToolResult
+                                                ? Icons.subdirectory_arrow_right
+                                                : Icons.terminal_outlined,
                             size: 13.5,
                             color: isErrorResult
                                 ? palette.error
-                                : isOk
-                                    ? palette.success
-                                    : isCompact
-                                        ? palette.textMuted
-                                        : palette.textSecondary,
+                                : isInterrupted
+                                    ? palette.warning
+                                    : isOk
+                                        ? palette.success
+                                        : isCompact
+                                            ? palette.textMuted
+                                            : palette.textSecondary,
                           ),
                         ),
                       if (isCompact)
@@ -638,7 +755,7 @@ class _CardItemState extends State<_CardItem> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'ARGS',
+                            tr(context, en: 'ARGS', zh: '参数'),
                             style: TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w700,
@@ -660,7 +777,9 @@ class _CardItemState extends State<_CardItem> {
                           Row(
                             children: [
                               Text(
-                                isErrorResult ? 'ERROR' : 'OUTPUT',
+                                isErrorResult
+                                    ? tr(context, en: 'ERROR', zh: '错误')
+                                    : tr(context, en: 'OUTPUT', zh: '输出'),
                                 style: TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w700,
@@ -683,9 +802,7 @@ class _CardItemState extends State<_CardItem> {
                                   size: 12.5,
                                   color: palette.textMuted,
                                 ),
-                                onPressed: () => Clipboard.setData(
-                                  ClipboardData(text: card.toolOutput!),
-                                ),
+                                onPressed: () => _copyWithToast(context, card.toolOutput!),
                               ),
                             ],
                           ),
@@ -728,8 +845,7 @@ class _CardItemState extends State<_CardItem> {
                               size: 13,
                               color: palette.textMuted,
                             ),
-                            onPressed: () =>
-                                Clipboard.setData(ClipboardData(text: card.body)),
+                            onPressed: () => _copyWithToast(context, card.body),
                           ),
                         ],
                       ),
@@ -793,9 +909,28 @@ class _CardItemState extends State<_CardItem> {
                               ),
                             ),
                           ),
+                          if (card.errorCode != null && card.errorCode!.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: palette.bgCanvas,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: Text(
+                                card.errorCode!,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontFamily: 'Menlo',
+                                  color: accentColor,
+                                ),
+                              ),
+                            ),
+                          ],
                           if (card.body.isNotEmpty)
                             InkWell(
-                              onTap: () => Clipboard.setData(ClipboardData(text: card.body)),
+                              onTap: () => _copyWithToast(context, card.body),
                               borderRadius: BorderRadius.circular(4),
                               child: Padding(
                                 padding: const EdgeInsets.all(2),
@@ -822,11 +957,160 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         ),
                       ],
+                      if (isError && (card.rawPrompt ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        _MiniAction(
+                          icon: Icons.replay,
+                          label: tr(context, en: 'Retry last prompt', zh: '重试上一条提示词'),
+                          onTap: () => context.read<WorkbenchBloc>().add(
+                                WorkbenchRetryPrompt(card.rawPrompt!),
+                              ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
             ],
+          ),
+        ),
+      );
+    }
+
+    if (card.kind == TimelineCardKind.plan) {
+      final lines = card.body
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList(growable: false);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: palette.bgSidebar,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: palette.borderHairline),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.checklist, size: 14, color: palette.accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    card.title.isNotEmpty && card.title != 'plan'
+                        ? card.title
+                        : tr(context, en: 'Plan', zh: '计划'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              if (lines.isNotEmpty) const SizedBox(height: 6),
+              for (final line in lines)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.radio_button_unchecked,
+                          size: 11,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          line.replaceFirst(RegExp(r'^[-*]\s+'), ''),
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (card.kind == TimelineCardKind.audit) {
+      final status = card.toolStatus;
+      final isErr = status == 'error';
+      final isOk = status == 'ok';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.verified_outlined,
+                        size: 12.5,
+                        color: isErr
+                            ? palette.error
+                            : isOk
+                                ? palette.success
+                                : palette.textMuted,
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          card.meta != null && card.meta!.isNotEmpty
+                              ? '${card.title} · ${card.meta}'
+                              : card.title,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'Menlo',
+                            color: isErr ? palette.error : palette.textMuted,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        _expanded ? Icons.expand_more : Icons.chevron_right,
+                        size: 13,
+                        color: palette.textMuted,
+                      ),
+                    ],
+                  ),
+                  if (_expanded && card.body.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3, left: 17),
+                      child: Text(
+                        card.body,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.4,
+                          fontFamily: 'Menlo',
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       );
@@ -840,26 +1124,35 @@ class _CardItemState extends State<_CardItem> {
         children: [
           _FormattedBody(body: card.body, parseFences: true),
           const SizedBox(height: 4),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: InkWell(
-              onTap: () => Clipboard.setData(ClipboardData(text: card.body)),
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.copy, size: 12, color: palette.textMuted),
-                    const SizedBox(width: 4),
-                    Text(
-                      l10n.copy,
-                      style: TextStyle(fontSize: 11, color: palette.textMuted),
-                    ),
-                  ],
-                ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _MiniAction(
+                icon: Icons.copy,
+                label: l10n.copy,
+                onTap: () => _copyWithToast(context, card.body),
               ),
-            ),
+              if ((card.rawPrompt ?? '').trim().isNotEmpty) ...[
+                const SizedBox(width: 6),
+                _MiniAction(
+                  icon: Icons.replay,
+                  label: tr(context, en: 'Retry', zh: '重试'),
+                  onTap: () => context
+                      .read<WorkbenchBloc>()
+                      .add(WorkbenchRetryPrompt(card.rawPrompt!)),
+                ),
+              ],
+              if (card.endSeq != null && card.endSeq! >= 0) ...[
+                const SizedBox(width: 6),
+                _MiniAction(
+                  icon: Icons.call_split,
+                  label: tr(context, en: 'Fork here', zh: '从此分叉'),
+                  onTap: () => context
+                      .read<WorkbenchBloc>()
+                      .add(WorkbenchForkAtSeq(card.endSeq!)),
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -1000,6 +1293,11 @@ class _FormattedBody extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (seg.lang.toLowerCase() == 'mermaid')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                      child: MermaidPreview(source: seg.text),
+                    ),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.all(10),
@@ -1476,4 +1774,94 @@ TextSpan _highlightCode(
     spans.add(TextSpan(text: code.substring(cursor)));
   }
   return TextSpan(style: baseStyle, children: spans);
+}
+
+
+void _copyWithToast(BuildContext context, String text) {
+  Clipboard.setData(ClipboardData(text: text));
+  RuyiToast.show(
+    context,
+    tr(context, en: 'Copied to clipboard', zh: '已复制到剪贴板'),
+    kind: RuyiToastKind.success,
+    duration: const Duration(milliseconds: 1400),
+  );
+}
+
+class _MiniAction extends StatelessWidget {
+  const _MiniAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(4),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        hoverColor: palette.bgHover,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 12, color: palette.textMuted),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(fontSize: 11, color: palette.textMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _OnboardHint extends StatelessWidget {
+  const _OnboardHint({required this.keys, required this.label});
+
+  final String keys;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          decoration: BoxDecoration(
+            color: palette.bgSubtle,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: palette.borderHairline),
+          ),
+          child: Text(
+            keys,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontFamily: 'Menlo',
+              color: palette.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(fontSize: 11, color: palette.textMuted),
+        ),
+      ],
+    );
+  }
 }

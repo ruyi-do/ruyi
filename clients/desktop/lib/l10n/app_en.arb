@@ -1,5 +1,4 @@
 {
-  "@@locale": "en",
   "appTitle": "ruyi",
   "menuFile": "File",
   "menuSession": "Session",
@@ -38,7 +37,7 @@
   "offlineLabel": "Offline",
   "providerApiKeys": "Provider API Keys",
   "hostConnection": "Host Connection",
-  "missingAuthBanner": "No API key configured for {providerName}. Configure your key in auth.json to run real turns.",
+  "missingAuthBanner": "No API key configured for {providerName}. Configure or test it in Settings / Provider Keys (~/.ruyi/auth.json) to run real turns.",
   "@missingAuthBanner": {
     "placeholders": {
       "providerName": {
@@ -52,7 +51,7 @@
   "filterSessionsHint": "Filter sessions…",
   "workspaces": "Workspaces",
   "archived": "Archived",
-  "archivedOn": "Archived: On",
+  "archivedOn": "Archived",
   "noSessionsYet": "No sessions yet",
   "deleteSessionTitle": "Delete Session?",
   "deleteSessionBody": "Delete {sessionId} and its SQLite event log permanently?",
@@ -369,7 +368,7 @@
   "refreshAction": "Refresh",
   "mcpConfigHint": "Saved to ~/.ruyi/mcp.json",
   "providersSection": "Model Providers",
-  "providersDialogSubtitle": "Supports DeepSeek Official and Magpie local gateway. Keys are stored in ~/.ruyi/auth.json.",
+  "providersDialogSubtitle": "Supports DeepSeek Official, Magpie local gateway, and OpenAI-compatible custom gateways. Keys are stored in ~/.ruyi/auth.json.",
   "providerDeepSeekTitle": "DeepSeek Official",
   "providerDeepSeekDesc": "Direct API with built-in deepseek-flash, deepseek-chat, and deepseek-v4-pro",
   "providerMagpieTitle": "Magpie Local Gateway",
@@ -400,5 +399,25 @@
       }
     }
   },
-  "syncModelsEmpty": "No models found — make sure Magpie is running"
+  "syncModelsEmpty": "No models found — make sure Magpie is running",
+  "retry": "Retry",
+  "rename": "Rename",
+  "copied": "Copied to clipboard",
+  "openInEditor": "Open in editor",
+  "close": "Close",
+  "save": "Save",
+  "delete": "Delete",
+  "testConnection": "Test connection",
+  "modeReal": "Real",
+  "modeDryRun": "Dry-run",
+  "modeReplay": "Replay",
+  "forkAtMessage": "Fork from here",
+  "rollbackToHere": "Rollback to here",
+  "kernelMissingTitle": "Kernel not connected",
+  "kernelMissingBody": "Kernel binary is unavailable. Prompts cannot run until the host and kernel are ready.",
+  "dataManagement": "Data management",
+  "clearUnusedBlobs": "Clean unused blobs",
+  "updateChannel": "Update channel",
+  "confirmDeleteTitle": "Confirm delete",
+  "@@locale": "en"
 }

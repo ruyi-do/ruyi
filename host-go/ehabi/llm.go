@@ -31,6 +31,9 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	if err := json.Unmarshal(rawParams, &p); err != nil {
 		return errResp(id, -32602, "invalid llm.call params", nil)
 	}
+	if tm := PolicyThinking(s.store, sessionID); tm != "" {
+		p.Request.Config.ThinkingMode = tm
+	}
 	if s.providers == nil {
 		return okResp(id, map[string]any{
 			"finishReason": "error",

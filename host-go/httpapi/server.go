@@ -9,14 +9,20 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ruyi.local/host/blob"
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
+	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
 )
 
@@ -38,6 +44,7 @@ type Options struct {
 	Jobs         *jobs.Manager
 	Sessions     *ehabi.SessionManager
 	Snapshots    SnapshotService
+	MCP          *mcpclient.Manager
 	DefaultRoots []string
 }
 
@@ -49,8 +56,12 @@ type Server struct {
 	jobs         *jobs.Manager
 	sessions     *ehabi.SessionManager
 	snapshots    SnapshotService
+	mcp          *mcpclient.Manager
 	defaultRoots []string
 	mux          *http.ServeMux
+
+	summaryCacheMu sync.Mutex
+	summaryCache   map[string]cachedSessionSummary
 }
 
 func New(opts Options) *Server {
@@ -66,8 +77,10 @@ func New(opts Options) *Server {
 		jobs:         opts.Jobs,
 		sessions:     opts.Sessions,
 		snapshots:    opts.Snapshots,
+		mcp:          opts.MCP,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
+		summaryCache: map[string]cachedSessionSummary{},
 	}
 	if s.store != nil && s.jobs != nil {
 		ehabi.AttachJobHooks(s.store, s.jobs, s.blobs)
@@ -76,6 +89,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /providers", s.handleProviders)
 	s.mux.HandleFunc("POST /providers/reload", s.handleReloadProviders)
+	s.mux.HandleFunc("POST /providers/test", s.handleProviderTest)
 	s.mux.HandleFunc("GET /models", s.handleModels)
 	s.mux.HandleFunc("GET /blobs", s.handleListBlobs)
 	s.mux.HandleFunc("POST /blobs/gc", s.handleBlobsGC)
@@ -86,7 +100,14 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /workspace/files", s.handleWorkspaceFiles)
 	s.mux.HandleFunc("GET /workspace/git/status", s.handleWorkspaceGitStatus)
 	s.mux.HandleFunc("GET /mcp/servers", s.handleMcpServers)
+	s.mux.HandleFunc("POST /mcp/reload", s.handleMcpReload)
+	s.mux.HandleFunc("PUT /mcp/servers/{name}", s.handleMcpServerPut)
+	s.mux.HandleFunc("DELETE /mcp/servers/{name}", s.handleMcpServerDelete)
+	s.mux.HandleFunc("POST /mcp/servers/{name}/test", s.handleMcpServerTest)
 	s.mux.HandleFunc("GET /skills", s.handleListSkills)
+	s.mux.HandleFunc("PUT /skills/{name}", s.handleSkillPut)
+	s.mux.HandleFunc("DELETE /skills/{name}", s.handleSkillDelete)
+	s.mux.HandleFunc("POST /skills/enabled", s.handleSkillSetEnabled)
 	s.mux.HandleFunc("POST /sessions", s.handleCreateSession)
 	s.mux.HandleFunc("GET /sessions/{id}", s.handleGetSession)
 	s.mux.HandleFunc("DELETE /sessions/{id}", s.handleDeleteSession)
@@ -95,6 +116,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /sessions/{id}/fork", s.handleForkSession)
 	s.mux.HandleFunc("POST /sessions/{id}/interrupt", s.handleInterruptSession)
 	s.mux.HandleFunc("POST /sessions/{id}/mode", s.handleSetMode)
+	s.mux.HandleFunc("POST /sessions/{id}/rename", s.handleRenameSession)
 	s.mux.HandleFunc("GET /sessions/{id}/export", s.handleExportSession)
 	s.mux.HandleFunc("GET /sessions/{id}/metrics", s.handleSessionMetrics)
 	s.mux.HandleFunc("GET /sessions/{id}/events", s.handleGetEvents)
@@ -116,6 +138,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /sessions/{id}/control", s.handleSessionControl)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs", s.handleListJobs)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs/{jobId}/output", s.handleJobOutput)
+	s.mux.HandleFunc("GET /sessions/{id}/jobs/{jobId}/output/stream", s.handleJobOutputStream)
 	s.mux.HandleFunc("POST /sessions/{id}/jobs/{jobId}/input", s.handleJobInput)
 	s.mux.HandleFunc("POST /sessions/{id}/jobs/{jobId}/kill", s.handleJobKill)
 	s.mux.HandleFunc("GET /sessions/{id}/stream", s.handleStream)
@@ -183,11 +206,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
+func (s *Server) kernelAvailable() bool {
+	if s.sessions == nil || s.sessions.KernelBinary == "" {
+		return false
+	}
+	info, err := os.Stat(s.sessions.KernelBinary)
+	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	mcpTools := 0
+	if s.mcp != nil {
+		mcpTools = len(s.mcp.ListTools())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"service": "ruyi-host-go",
-		"version": HostVersion,
+		"ok":              true,
+		"service":         "ruyi-host-go",
+		"version":         HostVersion,
+		"kernelAvailable": s.kernelAvailable(),
+		"mcpAttached":     s.mcp != nil,
+		"mcpToolCount":    mcpTools,
 	})
 }
 
@@ -577,12 +615,18 @@ func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 		Preset   string `json:"preset"`
 		Approval string `json:"approval"`
 		Route    string `json:"route"`
+		Thinking string `json:"thinking"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be valid JSON object")
 		return
 	}
 	body.Route = strings.TrimSpace(body.Route)
+	body.Thinking = strings.ToLower(strings.TrimSpace(body.Thinking))
+	if body.Thinking != "" && body.Thinking != "off" && body.Thinking != "low" && body.Thinking != "medium" && body.Thinking != "high" && body.Thinking != "max" && body.Thinking != "auto" {
+		writeError(w, http.StatusBadRequest, "INVALID_THINKING", "thinking must be off, low, medium, high, max, or auto")
+		return
+	}
 	if body.Route != "" {
 		parsed := provider.ParseModelRef(body.Route, "deepseek")
 		if parsed.ProviderID == "" || parsed.ModelID == "" {
@@ -612,8 +656,11 @@ func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 		}
 		events = append(events, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "approval", "value": body.Approval}})
 	}
+	if body.Thinking != "" {
+		events = append(events, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "thinking", "value": body.Thinking}})
+	}
 	if len(events) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_BODY", "provide route, preset and/or approval")
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "provide route, preset, approval and/or thinking")
 		return
 	}
 	if _, err := s.store.Append(ses.SessionID, events); err != nil {
@@ -633,6 +680,7 @@ func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 			"approval":     approval,
 			"savedRules":   rules,
 			"route":        ehabi.PolicyRoute(s.store, ses.SessionID),
+			"thinking":     ehabi.PolicyThinking(s.store, ses.SessionID),
 		},
 	})
 }
@@ -892,7 +940,40 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires a non-empty text field")
 		return
 	}
-	in, dup, err := s.store.AdmitInput(sid, body.Delivery, "prompt", body.IdempotencyKey, map[string]string{"text": body.Text})
+	ses, found, err := s.store.GetSession(sid)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
+	if !s.kernelAvailable() {
+		writeError(w, http.StatusServiceUnavailable, "KERNEL_UNAVAILABLE", "kernel binary is not configured or unavailable; prompt was not admitted")
+		return
+	}
+	if s.sessions != nil && !s.sessions.IsLive(sid) {
+		roots := ses.WorkspaceRoots
+		if len(roots) == 0 {
+			roots = s.defaultRoots
+		}
+		if err := s.sessions.StartSession(context.Background(), sid, roots, ""); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "KERNEL_UNAVAILABLE", err.Error())
+			return
+		}
+	}
+	workspaceRoot := ""
+	if len(ses.WorkspaceRoots) > 0 {
+		workspaceRoot = ses.WorkspaceRoots[0]
+	}
+	expanded, display, skillName := s.expandSkillPrompt(workspaceRoot, body.Text)
+	content := map[string]any{"text": expanded}
+	if skillName != "" {
+		content["displayText"] = display
+		content["skill"] = skillName
+	}
+	in, dup, err := s.store.AdmitInput(sid, body.Delivery, "prompt", body.IdempotencyKey, content)
 	if err != nil {
 		if errors.Is(err, eventstore.ErrSessionNotFound) {
 			writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
@@ -1086,12 +1167,63 @@ func (s *Server) handleSnapshotDiff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	fromID := strings.TrimSpace(r.URL.Query().Get("from"))
+	toID := strings.TrimSpace(r.URL.Query().Get("to"))
+	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
+	if scope == "worktree" || toID == "worktree" {
+		worktree := s.revertWorktree(ses)
+		if worktree == "" {
+			writeError(w, http.StatusConflict, "WORKSPACE_UNAVAILABLE", "session has no workspace root for worktree diff")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		diffCmd := exec.CommandContext(ctx, "git", "-C", worktree, "diff", "--no-color", "--no-ext-diff", "--unified=3", "HEAD")
+		rawDiff, err := diffCmd.Output()
+		if err != nil {
+			if ctx.Err() != nil {
+				writeError(w, http.StatusGatewayTimeout, "DIFF_TIMEOUT", "git diff timed out")
+				return
+			}
+			writeError(w, http.StatusConflict, "NOT_A_GIT_REPO", "workspace is not a git repository with a HEAD commit")
+			return
+		}
+		nameCmd := exec.CommandContext(ctx, "git", "-C", worktree, "diff", "--name-only", "HEAD")
+		nameOut, _ := nameCmd.Output()
+		paths := []string{}
+		for _, line := range strings.Split(strings.TrimSpace(string(nameOut)), "\n") {
+			if t := strings.TrimSpace(line); t != "" {
+				paths = append(paths, t)
+			}
+		}
+		untrackedCmd := exec.CommandContext(ctx, "git", "-C", worktree, "ls-files", "--others", "--exclude-standard")
+		untrackedOut, _ := untrackedCmd.Output()
+		for _, line := range strings.Split(strings.TrimSpace(string(untrackedOut)), "\n") {
+			if t := strings.TrimSpace(line); t != "" {
+				paths = append(paths, t)
+			}
+		}
+		diffText := string(rawDiff)
+		truncated := false
+		if len(diffText) > 1<<20 {
+			diffText = diffText[:1<<20]
+			truncated = true
+		}
+		sort.Strings(paths)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"fromSnapshotId": "HEAD",
+			"toSnapshotId":   "WORKTREE",
+			"scope":          "worktree",
+			"paths":          paths,
+			"diff":           diffText,
+			"truncated":      truncated,
+		})
+		return
+	}
 	if s.snapshots == nil {
 		writeError(w, http.StatusConflict, "SNAPSHOTS_UNAVAILABLE", "snapshot service is not configured")
 		return
 	}
-	fromID := strings.TrimSpace(r.URL.Query().Get("from"))
-	toID := strings.TrimSpace(r.URL.Query().Get("to"))
 	if fromID == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_QUERY", "from snapshotId is required")
 		return
@@ -1275,8 +1407,9 @@ func (s *Server) handleStageRevert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		TargetSeq  int    `json:"targetSeq"`
-		SnapshotID string `json:"snapshotId"`
+		TargetSeq  int      `json:"targetSeq"`
+		SnapshotID string   `json:"snapshotId"`
+		Paths      []string `json:"paths"`
 	}
 	if !decodeJSONBody(w, r, 1<<20, &body, false) {
 		return
@@ -1333,6 +1466,30 @@ func (s *Server) handleStageRevert(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "REVERT_FAILED", "diff snapshots: "+err.Error())
 			return
 		}
+		if len(body.Paths) > 0 {
+			changed := make(map[string]bool, len(paths))
+			for _, pth := range paths {
+				changed[strings.TrimPrefix(filepath.Clean(pth), "./")] = true
+			}
+			filtered := make([]string, 0, len(body.Paths))
+			seen := map[string]bool{}
+			for _, rawPath := range body.Paths {
+				clean := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(strings.TrimSpace(rawPath))), "./")
+				if clean == "" || clean == "." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
+					writeError(w, http.StatusBadRequest, "INVALID_PATH", "paths must be workspace-relative without traversal")
+					return
+				}
+				if changed[clean] && !seen[clean] {
+					seen[clean] = true
+					filtered = append(filtered, clean)
+				}
+			}
+			if len(filtered) == 0 {
+				writeError(w, http.StatusBadRequest, "NO_MATCHING_PATHS", "none of the requested paths differ from the target snapshot")
+				return
+			}
+			paths = filtered
+		}
 		if len(paths) > 0 {
 			restored, deleted, err = s.snapshots.RestorePaths(ses.SessionID, worktree, snap.RepoOID, paths)
 			if err != nil {
@@ -1345,8 +1502,12 @@ func (s *Server) handleStageRevert(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
+	stagedData := map[string]any{"targetSeq": body.TargetSeq, "snapshotId": snap.SnapshotID}
+	if len(body.Paths) > 0 {
+		stagedData["paths"] = body.Paths
+	}
 	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{
-		{Type: "revert/staged", Data: map[string]any{"targetSeq": body.TargetSeq, "snapshotId": snap.SnapshotID}},
+		{Type: "revert/staged", Data: stagedData},
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return

@@ -326,7 +326,7 @@ abstract class AppLocalizations {
   /// No description provided for @missingAuthBanner.
   ///
   /// In en, this message translates to:
-  /// **'No API key configured for {providerName}. Configure your key in auth.json to run real turns.'**
+  /// **'No API key configured for {providerName}. Configure or test it in Settings / Provider Keys (~/.ruyi/auth.json) to run real turns.'**
   String missingAuthBanner(String providerName);
 
   /// No description provided for @configureKey.
@@ -368,7 +368,7 @@ abstract class AppLocalizations {
   /// No description provided for @archivedOn.
   ///
   /// In en, this message translates to:
-  /// **'Archived: On'**
+  /// **'Archived'**
   String get archivedOn;
 
   /// No description provided for @noSessionsYet.
@@ -1322,7 +1322,7 @@ abstract class AppLocalizations {
   /// No description provided for @providersDialogSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Supports DeepSeek Official and Magpie local gateway. Keys are stored in ~/.ruyi/auth.json.'**
+  /// **'Supports DeepSeek Official, Magpie local gateway, and OpenAI-compatible custom gateways. Keys are stored in ~/.ruyi/auth.json.'**
   String get providersDialogSubtitle;
 
   /// No description provided for @providerDeepSeekTitle.
@@ -1426,6 +1426,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No models found — make sure Magpie is running'**
   String get syncModelsEmpty;
+
+  /// No description provided for @retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retry;
+
+  /// No description provided for @rename.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get rename;
+
+  /// No description provided for @copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied to clipboard'**
+  String get copied;
+
+  /// No description provided for @openInEditor.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in editor'**
+  String get openInEditor;
+
+  /// No description provided for @close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close;
+
+  /// No description provided for @save.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get save;
+
+  /// No description provided for @delete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get delete;
+
+  /// No description provided for @testConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Test connection'**
+  String get testConnection;
+
+  /// No description provided for @modeReal.
+  ///
+  /// In en, this message translates to:
+  /// **'Real'**
+  String get modeReal;
+
+  /// No description provided for @modeDryRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Dry-run'**
+  String get modeDryRun;
+
+  /// No description provided for @modeReplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Replay'**
+  String get modeReplay;
+
+  /// No description provided for @forkAtMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Fork from here'**
+  String get forkAtMessage;
+
+  /// No description provided for @rollbackToHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Rollback to here'**
+  String get rollbackToHere;
+
+  /// No description provided for @kernelMissingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Kernel not connected'**
+  String get kernelMissingTitle;
+
+  /// No description provided for @kernelMissingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Kernel binary is unavailable. Prompts cannot run until the host and kernel are ready.'**
+  String get kernelMissingBody;
+
+  /// No description provided for @dataManagement.
+  ///
+  /// In en, this message translates to:
+  /// **'Data management'**
+  String get dataManagement;
+
+  /// No description provided for @clearUnusedBlobs.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean unused blobs'**
+  String get clearUnusedBlobs;
+
+  /// No description provided for @updateChannel.
+  ///
+  /// In en, this message translates to:
+  /// **'Update channel'**
+  String get updateChannel;
+
+  /// No description provided for @confirmDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm delete'**
+  String get confirmDeleteTitle;
 }
 
 class _AppLocalizationsDelegate

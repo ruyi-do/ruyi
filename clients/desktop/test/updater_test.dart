@@ -238,6 +238,7 @@ class _FakeUpdateService extends AppUpdateService {
   @override
   Future<AppUpdateInfo?> checkForUpdate({
     required AppVersion currentVersion,
+    bool includePrerelease = false,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     if (throwOnCheck) {

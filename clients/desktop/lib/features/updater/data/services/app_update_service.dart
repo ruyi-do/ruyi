@@ -19,6 +19,7 @@ class AppUpdateService {
   AppUpdateService({
     HttpClient? httpClient,
     this.repository = 'ruyi-do/ruyi',
+    this.apiBaseUrl = 'https://api.github.com',
     Future<Map<String, String>> Function()? appVersionLoader,
     Future<bool> Function(String url)? urlOpener,
     Future<String> Function({
@@ -35,6 +36,7 @@ class AppUpdateService {
 
   final HttpClient? _http;
   final String repository;
+  final String apiBaseUrl;
   final Future<Map<String, String>> Function() _appVersionLoader;
   final Future<bool> Function(String url) _urlOpener;
   final Future<String> Function({
@@ -45,7 +47,10 @@ class AppUpdateService {
   final Directory? _tempDirectory;
 
   String get latestReleaseApiUrl =>
-      'https://api.github.com/repos/$repository/releases/latest';
+      '$apiBaseUrl/repos/$repository/releases/latest';
+
+  String get releasesListApiUrl =>
+      '$apiBaseUrl/repos/$repository/releases?per_page=20';
 
   String get releasesPageUrl => 'https://github.com/$repository/releases/latest';
 
@@ -65,11 +70,36 @@ class AppUpdateService {
   /// Returns `AppUpdateInfo` if a newer version exists, or `null` if up to date.
   Future<AppUpdateInfo?> checkForUpdate({
     required AppVersion currentVersion,
+    bool includePrerelease = false,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     final client = _http ?? HttpClient();
     final ownsClient = _http == null;
     try {
+      if (includePrerelease) {
+        final uri = Uri.parse(releasesListApiUrl);
+        final req = await client.getUrl(uri).timeout(timeout);
+        req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+        req.headers.set(
+          HttpHeaders.userAgentHeader,
+          'ruyi-desktop/${currentVersion.display}',
+        );
+        final res = await req.close().timeout(timeout);
+        final body = await utf8.decodeStream(res).timeout(timeout);
+        if (res.statusCode == 404) return null;
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          throw UpdateException('GitHub API returned HTTP ${res.statusCode}');
+        }
+        final decoded = jsonDecode(body);
+        if (decoded is! List) {
+          throw const UpdateException('Invalid releases payload');
+        }
+        return pickBestFromReleases(
+          decoded,
+          currentVersion: currentVersion,
+          fallbackPageUrl: releasesPageUrl,
+        );
+      }
       final uri = Uri.parse(latestReleaseApiUrl);
       final req = await client.getUrl(uri).timeout(timeout);
       req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
@@ -98,6 +128,30 @@ class AppUpdateService {
         client.close(force: true);
       }
     }
+  }
+
+  /// Selects the highest non-draft release newer than [currentVersion] from a
+  /// GitHub Releases list payload (used by the preview/insiders channel).
+  static AppUpdateInfo? pickBestFromReleases(
+    List<dynamic> releases, {
+    required AppVersion currentVersion,
+    required String fallbackPageUrl,
+  }) {
+    AppUpdateInfo? best;
+    for (final raw in releases) {
+      if (raw is! Map) continue;
+      if (raw['draft'] == true) continue;
+      final info = parseReleasePayload(
+        Map<String, dynamic>.from(raw),
+        fallbackPageUrl: fallbackPageUrl,
+      );
+      if (info == null) continue;
+      if (info.latestVersion <= currentVersion) continue;
+      if (best == null || info.latestVersion > best.latestVersion) {
+        best = info;
+      }
+    }
+    return best;
   }
 
   /// Parses a GitHub Releases API JSON object into [AppUpdateInfo].
@@ -243,8 +297,8 @@ class AppUpdateService {
   }
 
   /// Verifies the downloaded DMG against the release's `.sha256` sidecar file.
-  /// Returns `true` if verified or if no checksum URL is published.
-  /// Throws [UpdateException] if the checksum mismatches.
+  /// Fails closed when no checksum URL is published, and throws
+  /// [UpdateException] if the checksum mismatches.
   Future<bool> verifyChecksum(
     AppUpdateInfo info,
     String dmgPath, {
@@ -252,7 +306,9 @@ class AppUpdateService {
   }) async {
     final shaUrl = info.sha256DownloadUrl;
     if (shaUrl == null || shaUrl.isEmpty) {
-      return true;
+      throw const UpdateException(
+        'Release checksum (.sha256) is missing; refusing to install an unverified update',
+      );
     }
 
     final client = _http ?? HttpClient();

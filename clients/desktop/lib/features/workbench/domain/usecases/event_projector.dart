@@ -17,6 +17,8 @@ class ProjectionOutcome {
     required this.updatedCards,
     required this.refreshAux,
     required this.notifyUser,
+    this.trustByTurn = const {},
+    this.planSteps = const [],
   });
 
   final bool turnRunning;
@@ -32,11 +34,20 @@ class ProjectionOutcome {
   final List<TimelineCard> updatedCards;
   final bool refreshAux;
   final bool notifyUser;
+  final Map<int, TurnTrustStats> trustByTurn;
+  final List<PlanStep> planSteps;
 }
 
 /// Pure deterministic event-to-view projection (zero Flutter/IO dependencies).
+///
+/// Trust-by-turn map is keyed by kernel turn number (`turn/start.data.turn`,
+/// 1-based in the kernel). `startsSeries` reflects whether any request/header
+/// in the turn started a new cache series; `seriesReason` preserves the most
+/// recent series-switch reason. `revertTargetSeq` equals the turn's first event
+/// seq (`startSeq`) so rollback targets revert before the turn's work.
 class EventProjector {
   const EventProjector();
+
 
   ProjectionOutcome applyBatch({
     required List<EventEntity> events,
@@ -51,6 +62,8 @@ class EventProjector {
     required int? lastPreSnapSeq,
     required int? stagedRevertSeq,
     List<TimelineCard> existingCards = const [],
+    Map<int, TurnTrustStats> existingTrustByTurn = const {},
+    List<PlanStep> existingPlanSteps = const [],
   }) {
     var nextTurnRunning = turnRunning;
     var nextTurn = turn;
@@ -61,18 +74,41 @@ class EventProjector {
     var nextPreSnapId = lastPreSnapId;
     var nextPreSnapSeq = lastPreSnapSeq;
     var nextStagedRevert = stagedRevertSeq;
+    var nextPlanSteps = List<PlanStep>.from(existingPlanSteps);
     var refreshAux = false;
     var notifyUser = false;
     final added = <TimelineCard>[];
     final merged = List<TimelineCard>.from(existingCards);
     final callIndex = <String, int>{};
+    final effectCardIndex = <String, int>{};
     for (var i = 0; i < merged.length; i++) {
       final cid = merged[i].callId;
-      if (cid != null && cid.isNotEmpty && merged[i].kind == TimelineCardKind.tool) {
-        callIndex[cid] = i;
+      if (cid != null && cid.isNotEmpty) {
+        if (merged[i].kind == TimelineCardKind.tool) callIndex[cid] = i;
+        if (merged[i].kind == TimelineCardKind.audit &&
+            merged[i].title != 'fs/observed') {
+          effectCardIndex[cid] = i;
+        }
       }
     }
-    var cursor = lastSeq;
+
+    final nextTrust = <int, TurnTrustStats>{...existingTrustByTurn};
+    final turnStartTimes = <int, int>{};
+    final toolCallTimes = <String, int>{};
+    final effectStartTimes = <String, int>{};
+    final effectKinds = <String, String>{};
+    final lastEffectUsageSig = <int, String>{};
+    final observedPathsByTurn = <int, Set<String>>{};
+    final baseObservedCounts = <int, int>{};
+    final observedAuditIdxByTurn = <int, int>{};
+    var planCardIdx = merged.indexWhere((c) => c.kind == TimelineCardKind.plan);
+
+    TurnTrustStats trustFor(int turnIdx) =>
+        nextTrust[turnIdx] ?? TurnTrustStats(turnIndex: turnIdx);
+
+    void putTrust(int turnIdx, TurnTrustStats stats) {
+      nextTrust[turnIdx] = stats;
+    }
 
     void appendCard(TimelineCard card) {
       added.add(card);
@@ -84,6 +120,33 @@ class EventProjector {
       }
     }
 
+    void upsertAuditByEffectId(TimelineCard card) {
+      final key = card.callId ?? 'seq:${card.seq}';
+      final idx = effectCardIndex[key];
+      if (idx != null) {
+        merged[idx] = card.copyWith(seq: merged[idx].seq);
+        added.removeWhere((c) => c.seq == merged[idx].seq && c.callId == key);
+        return;
+      }
+      effectCardIndex[key] = merged.length;
+      appendCard(card);
+    }
+
+    String? findLastUserPrompt() {
+      for (var i = merged.length - 1; i >= 0; i--) {
+        final c = merged[i];
+        if (c.kind == TimelineCardKind.user) {
+          final raw = (c.rawPrompt != null && c.rawPrompt!.isNotEmpty)
+              ? c.rawPrompt!
+              : c.body;
+          if (raw.trim().isNotEmpty) return raw;
+        }
+      }
+      return null;
+    }
+
+    var cursor = lastSeq;
+
     for (final ev in events) {
       if (ev.seq <= cursor) continue;
       cursor = ev.seq;
@@ -92,72 +155,250 @@ class EventProjector {
       switch (ev.type) {
         case 'turn/start':
           nextTurnRunning = true;
-          nextTurn = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          nextTurn = (data['turn'] as num?)?.toInt() ?? (nextTurn + 1);
+          turnStartTimes[nextTurn] = ev.time;
+          final existingT = trustFor(nextTurn);
+          putTrust(
+            nextTurn,
+            existingT.copyWith(
+              startSeq: ev.seq,
+              revertTargetSeq: ev.seq,
+              endSeq: ev.seq,
+            ),
+          );
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: nextTurn,
             kind: TimelineCardKind.system,
             title: 'turn/start',
             body: 'Turn $nextTurn started',
           ));
         case 'turn/end':
+        case 'turn/abort':
+        case 'turn/aborted':
+        case 'turn/cancel':
+        case 'turn/cancelled':
+        case 'turn/interrupted':
           nextTurnRunning = false;
           refreshAux = true;
-          final reason = (data['reason'] as String?) ?? 'completed';
-          // Mark any still-running tool cards as finished when turn ends.
+          final endedTurn = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final isAbort = ev.type != 'turn/end' ||
+              (data['reason'] as String?) == 'interrupted' ||
+              (data['reason'] as String?) == 'cancelled';
+          final reason = (data['reason'] as String?) ??
+              (isAbort ? 'interrupted' : 'completed');
+          // Tools that never produced a result must never be reported as ok.
           for (var i = 0; i < merged.length; i++) {
             if (merged[i].kind == TimelineCardKind.tool &&
                 merged[i].toolStatus == 'running') {
-              merged[i] = merged[i].copyWith(toolStatus: 'ok');
+              final prev = merged[i];
+              merged[i] = prev.copyWith(
+                toolStatus: 'interrupted',
+                toolOutput: prev.toolOutput ??
+                    'Tool call interrupted before a result was received.',
+              );
             }
           }
+          final prevTrust = trustFor(endedTurn);
+          final startMs = turnStartTimes[endedTurn];
+          final explicitDur = (data['durationMs'] as num?)?.toInt();
+          final wallDur = (startMs != null && ev.time >= startMs)
+              ? ev.time - startMs
+              : null;
+          putTrust(
+            endedTurn,
+            prevTrust.copyWith(
+              durationMs: explicitDur ?? wallDur ?? prevTrust.durationMs,
+              endSeq: ev.seq,
+            ),
+          );
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: endedTurn,
             kind: TimelineCardKind.system,
-            title: 'turn/end',
+            title: ev.type == 'turn/end' ? 'turn/end' : ev.type,
             body: reason,
             meta: nextPreSnapId != null ? 'snap:$nextPreSnapId' : null,
           ));
         case 'step/start':
           nextStep = (data['step'] as num?)?.toInt() ?? nextStep;
+          if (data['turn'] is num) {
+            nextTurn = (data['turn'] as num).toInt();
+          }
         case 'request/header':
           final startsSeries = data['startsSeries'] == true;
+          final reason = data['reason'] as String?;
+          final headerMap = data['header'] is Map
+              ? Map<String, dynamic>.from(data['header'] as Map)
+              : null;
+          final configMap = headerMap?['config'] is Map
+              ? Map<String, dynamic>.from(headerMap!['config'] as Map)
+              : null;
+          final headerModel = (data['model'] as String?) ??
+              (configMap?['model'] as String?);
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final prevT = trustFor(turnIdx);
+          putTrust(
+            turnIdx,
+            prevT.copyWith(
+              model: (headerModel != null && headerModel.isNotEmpty)
+                  ? headerModel
+                  : prevT.model,
+              seriesReason: (startsSeries && reason != null && reason.isNotEmpty)
+                  ? reason
+                  : (prevT.seriesReason ?? reason),
+              startsSeries: prevT.startsSeries || startsSeries,
+            ),
+          );
           if (startsSeries) {
-            final reason = (data['reason'] as String?) ?? 'series';
-            final seriesId = (data['seriesId'] as String?) ?? '';
-            final label = seriesId.isNotEmpty
-                ? 'cache series $seriesId ($reason)'
-                : 'cache series reset ($reason)';
+            final seriesReason = reason ?? 'series';
+            final seriesId = (data['seriesId'] as String?) ??
+                (headerMap?['headerId'] as String?) ??
+                '';
+            final label = seriesId.isNotEmpty && data['seriesId'] != null
+                ? 'cache series $seriesId ($seriesReason)'
+                : 'cache series reset ($seriesReason)';
             appendCard(TimelineCard(
               seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: turnIdx,
               kind: TimelineCardKind.system,
               title: 'request/header',
               body: label,
+              model: headerModel,
+              seriesReason: seriesReason,
             ));
           }
         case 'user/message':
+          final display = data['displayText'];
+          final textVal = data['text'];
+          final contentText = _extractContentText(data['content']);
+          final nestedMsg = data['message'] is Map
+              ? _extractContentText(
+                  (data['message'] as Map)['content'],
+                )
+              : '';
+          final body = display is String
+              ? display
+              : (textVal is String
+                  ? textVal
+                  : (contentText.isNotEmpty ? contentText : nestedMsg));
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final imgs = data['imagePaths'] is List
+              ? (data['imagePaths'] as List).map((e) => '$e').toList()
+              : null;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: turnIdx,
             kind: TimelineCardKind.user,
             title: 'user',
-            body: _extractContentText(data['content']),
+            body: body,
+            rawPrompt: body,
+            imagePaths: imgs,
           ));
         case 'assistant/message':
           refreshAux = true;
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final msgObj = data['message'];
+          String? msgModel;
+          if (msgObj is Map && msgObj['model'] is String) {
+            msgModel = msgObj['model'] as String;
+          }
+          final usage = data['usage'] is Map
+              ? Map<String, dynamic>.from(data['usage'] as Map)
+              : null;
+          var cardInTokens = (usage?['inputTokens'] as num?)?.toInt() ??
+              (usage?['input'] as num?)?.toInt();
+          var cardOutTokens = (usage?['outputTokens'] as num?)?.toInt() ??
+              (usage?['output'] as num?)?.toInt();
+          var cardCacheTokens = (usage?['cacheReadTokens'] as num?)?.toInt() ??
+              (usage?['cacheRead'] as num?)?.toInt();
+          final cardDur = (usage?['durationMs'] as num?)?.toInt() ??
+              (data['durationMs'] as num?)?.toInt();
+          final costMap = data['cost'] is Map ? data['cost'] as Map : null;
+          final costUsd = (data['costUsd'] as num?)?.toDouble() ??
+              (usage?['costUsd'] as num?)?.toDouble() ??
+              (costMap?['totalUsd'] as num?)?.toDouble();
+
+          final prevT = trustFor(turnIdx);
+          var nextIn = prevT.inputTokens;
+          var nextOut = prevT.outputTokens;
+          var nextCache = prevT.cacheReadTokens;
+          var nextDur = prevT.durationMs;
+
+          if (usage != null) {
+            final usageSig = '$cardInTokens:$cardOutTokens:$cardCacheTokens';
+            final dupFromEffect = lastEffectUsageSig.remove(turnIdx) == usageSig;
+            if (!dupFromEffect) {
+              if (cardInTokens != null) nextIn = (nextIn ?? 0) + cardInTokens;
+              if (cardOutTokens != null) nextOut = (nextOut ?? 0) + cardOutTokens;
+              if (cardCacheTokens != null) {
+                nextCache = (nextCache ?? 0) + cardCacheTokens;
+              }
+              if (cardDur != null) nextDur = (nextDur ?? 0) + cardDur;
+            }
+          }
+          final effectiveModel = (msgModel != null && msgModel.isNotEmpty)
+              ? msgModel
+              : (prevT.model ?? (nextModel.isNotEmpty ? nextModel : null));
+          final totalIn = nextIn ?? 0;
+          final hitPct = totalIn > 0
+              ? (((nextCache ?? 0) / totalIn) * 100).clamp(0.0, 100.0)
+              : null;
+
+          putTrust(
+            turnIdx,
+            prevT.copyWith(
+              model: effectiveModel,
+              inputTokens: nextIn,
+              outputTokens: nextOut,
+              cacheReadTokens: nextCache,
+              cacheHitPercent: hitPct ?? prevT.cacheHitPercent,
+              durationMs: nextDur,
+              costUsd: costUsd ?? prevT.costUsd,
+              endSeq: ev.seq,
+            ),
+          );
+
+          final promptForTurn = findLastUserPrompt();
+          final effectiveCache = usage != null ? (nextCache) : prevT.cacheReadTokens;
+
+          void appendAssistant(TimelineCard card) {
+            appendCard(card.copyWith(
+              turnIndex: turnIdx,
+              model: effectiveModel,
+              inputTokens: cardInTokens ?? nextIn,
+              outputTokens: cardOutTokens ?? nextOut,
+              cacheReadTokens: cardCacheTokens ?? effectiveCache,
+              cacheHitPercent: hitPct,
+              durationMs: cardDur,
+              costUsd: costUsd,
+              snapshotId: nextPreSnapId,
+              seriesReason: prevT.seriesReason,
+              rawPrompt: promptForTurn,
+            ));
+          }
+
           if (msgObj is Map) {
             final content = msgObj['content'];
             if (content is String && content.isNotEmpty) {
-              appendCard(TimelineCard(
+              appendAssistant(TimelineCard(
                 seq: ev.seq,
+                endSeq: ev.seq,
                 kind: TimelineCardKind.assistant,
                 title: 'assistant',
                 body: content,
               ));
             } else {
-              final reasoning = _extractTypedBlocks(content, 'reasoning', 'thinking');
+              final reasoning =
+                  _extractTypedBlocks(content, 'reasoning', 'thinking');
               if (reasoning.isNotEmpty) {
-                appendCard(TimelineCard(
+                appendAssistant(TimelineCard(
                   seq: ev.seq,
+                  endSeq: ev.seq,
                   kind: TimelineCardKind.reasoning,
                   title: 'reasoning',
                   body: reasoning,
@@ -165,35 +406,68 @@ class EventProjector {
               }
               final text = _extractTypedBlocks(content, 'text', 'text');
               if (text.isNotEmpty) {
-                appendCard(TimelineCard(
+                appendAssistant(TimelineCard(
                   seq: ev.seq,
+                  endSeq: ev.seq,
                   kind: TimelineCardKind.assistant,
                   title: 'assistant',
                   body: text,
                 ));
               }
             }
-          } else if (data['content'] is String && (data['content'] as String).isNotEmpty) {
-            appendCard(TimelineCard(
+          } else if (data['content'] is String &&
+              (data['content'] as String).isNotEmpty) {
+            appendAssistant(TimelineCard(
               seq: ev.seq,
+              endSeq: ev.seq,
               kind: TimelineCardKind.assistant,
               title: 'assistant',
               body: data['content'] as String,
             ));
+          } else if (usage != null) {
+            // Token-only update still attaches metrics to the latest assistant card
+            // of this turn if present so Trust Bar fields stay current.
+            for (var i = merged.length - 1; i >= 0; i--) {
+              if (merged[i].kind == TimelineCardKind.assistant &&
+                  merged[i].turnIndex == turnIdx) {
+                merged[i] = merged[i].copyWith(
+                  inputTokens: nextIn,
+                  outputTokens: nextOut,
+                  cacheReadTokens: nextCache,
+                  cacheHitPercent: hitPct,
+                  durationMs: nextDur,
+                  endSeq: ev.seq,
+                );
+                break;
+              }
+            }
           }
+          cardInTokens = null;
+          cardOutTokens = null;
+          cardCacheTokens = null;
         case 'assistant/attempt':
+          final failure = data['failure'];
+          final code = failure is Map ? failure['code'] as String? : null;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.error,
             title: 'assistant/attempt',
             body: _formatAttemptFailure(data),
+            errorCode: code,
+            rawPrompt: findLastUserPrompt(),
           ));
         case 'tool/call':
           final name = (data['name'] as String?) ?? 'tool';
           final args = (data['argumentsRaw'] as String?) ?? jsonEncode(data);
           final callId = _extractCallId(data);
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          if (callId != null) toolCallTimes[callId] = ev.time;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: turnIdx,
             kind: TimelineCardKind.tool,
             title: 'tool: $name',
             body: args,
@@ -205,32 +479,275 @@ class EventProjector {
           ));
         case 'tool/result':
           final msg = data['message'];
-          final isErr = (msg is Map && msg['isError'] == true) || data['error'] != null;
+          final isErr = (msg is Map && msg['isError'] == true) ||
+              (data['message'] is Map && (data['message'] as Map)['isError'] == true) ||
+              data['isError'] == true ||
+              data['error'] != null;
           final text = msg is Map ? _extractContentText(msg['content']) : '';
           final resultBody = text.isNotEmpty
               ? text
               : const JsonEncoder.withIndent('  ').convert(data);
           final callId = _extractCallId(data) ??
-              (msg is Map ? _extractCallId(Map<String, dynamic>.from(msg)) : null);
+              (msg is Map
+                  ? _extractCallId(Map<String, dynamic>.from(msg))
+                  : null);
           final existingIdx = callId != null ? callIndex[callId] : null;
+          final durMs = (data['durationMs'] as num?)?.toInt() ??
+              (msg is Map ? (msg['durationMs'] as num?)?.toInt() : null) ??
+              (callId != null && toolCallTimes.containsKey(callId) &&
+                      ev.time >= toolCallTimes[callId]!
+                  ? ev.time - toolCallTimes[callId]!
+                  : null);
           if (existingIdx != null) {
             final prev = merged[existingIdx];
             merged[existingIdx] = prev.copyWith(
               toolOutput: resultBody,
               toolStatus: isErr ? 'error' : 'ok',
               body: resultBody,
+              durationMs: durMs,
+              endSeq: ev.seq,
             );
           } else {
             appendCard(TimelineCard(
               seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
               kind: TimelineCardKind.tool,
               title: isErr ? 'tool/result (error)' : 'tool/result',
               body: resultBody,
               callId: callId,
               toolOutput: resultBody,
               toolStatus: isErr ? 'error' : 'ok',
+              durationMs: durMs,
             ));
           }
+        case 'effect/intent':
+          final effectId = (data['effectId'] as String?) ??
+              (data['id'] as String?) ??
+              'effect-${ev.seq}';
+          final kind = (data['kind'] as String?) ?? 'Effect';
+          effectKinds[effectId] = kind;
+          effectStartTimes[effectId] = ev.time;
+          final cap = data['capability'] is Map
+              ? Map<String, dynamic>.from(data['capability'] as Map)
+              : null;
+          final resource = (cap?['resource'] as String?) ??
+              (cap?['target'] as String?) ??
+              (data['resource'] as String?) ??
+              '';
+          final capKind = (cap?['kind'] as String?) ?? '';
+          final isWrite = cap?['write'] == true;
+          final mode = (data['mode'] as String?) ?? '';
+          final toolCallId = data['callId'] as String?;
+          final summaryParts = <String>[
+            if (capKind.isNotEmpty) capKind,
+            if (resource.isNotEmpty) resource,
+            if (isWrite) 'write' else if (cap != null && kind != 'LLMCall') 'read',
+            if (mode.isNotEmpty) mode,
+          ];
+          final summaryBody = summaryParts.isNotEmpty
+              ? summaryParts.join(' · ')
+              : (toolCallId != null ? 'call: $toolCallId' : kind);
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          putTrust(
+            turnIdx,
+            trustFor(turnIdx).copyWith(
+              effectCount: trustFor(turnIdx).effectCount + 1,
+              endSeq: ev.seq,
+            ),
+          );
+          upsertAuditByEffectId(TimelineCard(
+            seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: turnIdx,
+            kind: TimelineCardKind.audit,
+            title: 'effect/$kind',
+            body: summaryBody,
+            callId: effectId,
+            toolName: kind,
+            toolArgs: cap != null ? jsonEncode(cap) : null,
+            toolStatus: 'running',
+            meta: toolCallId != null ? 'toolCall:$toolCallId' : resource,
+          ));
+        case 'effect/outcome':
+          final effectId = (data['effectId'] as String?) ?? '';
+          final rawStatus = (data['status'] as String?) ?? 'ok';
+          final status = switch (rawStatus) {
+            'ok' || 'simulated' || 'replayed' => 'ok',
+            'error' || 'failed' => 'error',
+            'interrupted' || 'cancelled' || 'aborted' || 'not_applied' =>
+              'interrupted',
+            _ => 'ok',
+          };
+          final errMap = data['error'] is Map
+              ? Map<String, dynamic>.from(data['error'] as Map)
+              : null;
+          final errCode = errMap?['code'] as String?;
+          final errMsg = errMap?['message'] as String?;
+          final kind = effectKinds[effectId] ??
+              (data['kind'] as String?) ??
+              'Effect';
+          final usage = data['usage'] is Map
+              ? Map<String, dynamic>.from(data['usage'] as Map)
+              : null;
+          final outDur = (data['durationMs'] as num?)?.toInt() ??
+              (usage?['durationMs'] as num?)?.toInt() ??
+              (effectStartTimes.containsKey(effectId) &&
+                      ev.time >= effectStartTimes[effectId]!
+                  ? ev.time - effectStartTimes[effectId]!
+                  : null);
+          if (usage != null) {
+            final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+            final inT = (usage['inputTokens'] as num?)?.toInt();
+            final outT = (usage['outputTokens'] as num?)?.toInt();
+            final crT = (usage['cacheReadTokens'] as num?)?.toInt();
+            final prevT = trustFor(turnIdx);
+            final nextIn = inT != null ? (prevT.inputTokens ?? 0) + inT : prevT.inputTokens;
+            final nextOut =
+                outT != null ? (prevT.outputTokens ?? 0) + outT : prevT.outputTokens;
+            final nextCache =
+                crT != null ? (prevT.cacheReadTokens ?? 0) + crT : prevT.cacheReadTokens;
+            final hitPct = (nextIn ?? 0) > 0
+                ? (((nextCache ?? 0) / nextIn!) * 100).clamp(0.0, 100.0)
+                : null;
+            putTrust(
+              turnIdx,
+              prevT.copyWith(
+                inputTokens: nextIn,
+                outputTokens: nextOut,
+                cacheReadTokens: nextCache,
+                cacheHitPercent: hitPct ?? prevT.cacheHitPercent,
+                endSeq: ev.seq,
+              ),
+            );
+            lastEffectUsageSig[turnIdx] = '$inT:$outT:$crT';
+          }
+          if (effectId.isNotEmpty) {
+            final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+            final outcomeLine = errMsg != null && errMsg.isNotEmpty
+                ? '$rawStatus: $errMsg'
+                : (rawStatus == 'ok' ? 'ok' : rawStatus);
+            final idx = effectCardIndex[effectId];
+            if (idx != null) {
+              final prev = merged[idx];
+              merged[idx] = prev.copyWith(
+                body: '${prev.body}\n→ $outcomeLine',
+                toolStatus: status,
+                toolOutput: outcomeLine,
+                durationMs: outDur,
+                errorCode: errCode,
+                endSeq: ev.seq,
+              );
+            } else {
+              effectCardIndex[effectId] = merged.length;
+              appendCard(TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: turnIdx,
+                kind: TimelineCardKind.audit,
+                title: 'effect/$kind',
+                body: outcomeLine,
+                callId: effectId,
+                toolName: kind,
+                toolStatus: status,
+                toolOutput: outcomeLine,
+                durationMs: outDur,
+                errorCode: errCode,
+              ));
+            }
+          }
+        case 'fs/observed':
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final paths = observedPathsByTurn.putIfAbsent(turnIdx, () => <String>{});
+          baseObservedCounts.putIfAbsent(
+            turnIdx,
+            () => trustFor(turnIdx).observedFileCount,
+          );
+          final singlePath = data['path'] as String? ?? data['resource'] as String?;
+          if (singlePath != null && singlePath.isNotEmpty) {
+            paths.add(singlePath);
+          }
+          for (final listKey in ['paths', 'files']) {
+            final rawList = data[listKey];
+            if (rawList is List) {
+              for (final p in rawList) {
+                if (p is String && p.isNotEmpty) paths.add(p);
+              }
+            }
+          }
+          if (paths.isEmpty ||
+              (singlePath == null &&
+                  data['paths'] == null &&
+                  data['files'] == null)) {
+            paths.add('seq:${ev.seq}');
+          }
+          final count = baseObservedCounts[turnIdx]! + paths.length;
+          putTrust(
+            turnIdx,
+            trustFor(turnIdx).copyWith(
+              observedFileCount: count,
+              endSeq: ev.seq,
+            ),
+          );
+          final sample = paths.take(3).join(', ');
+          final summaryBody = '$count file${count == 1 ? '' : 's'} observed'
+              '${sample.isNotEmpty ? ' ($sample${paths.length > 3 ? ', …' : ''})' : ''}';
+          final obsIdx = observedAuditIdxByTurn[turnIdx] ??
+              merged.indexWhere((c) =>
+                  c.kind == TimelineCardKind.audit &&
+                  c.title == 'fs/observed' &&
+                  c.turnIndex == turnIdx);
+          if (obsIdx >= 0 && merged[obsIdx].title == 'fs/observed') {
+            observedAuditIdxByTurn[turnIdx] = obsIdx;
+            merged[obsIdx] = merged[obsIdx].copyWith(
+              body: summaryBody,
+              endSeq: ev.seq,
+            );
+          } else {
+            observedAuditIdxByTurn[turnIdx] = merged.length;
+            appendCard(TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: turnIdx,
+              kind: TimelineCardKind.audit,
+              title: 'fs/observed',
+              body: summaryBody,
+              toolStatus: 'ok',
+              meta: 'fs-observed-turn-$turnIdx',
+            ));
+          }
+        case 'control/applied':
+          final control = (data['control'] as String?) ?? 'control';
+          final outcome = (data['outcome'] as String?) ?? '';
+          final presetVal = data['preset'] as String?;
+          final approvalVal = data['approval'] as String?;
+          final routeVal = (data['route'] as String?) ?? (data['model'] as String?);
+          if (presetVal != null && presetVal.isNotEmpty) nextPreset = presetVal;
+          if (approvalVal != null && approvalVal.isNotEmpty) {
+            nextApproval = approvalVal;
+          }
+          if (routeVal != null && routeVal.isNotEmpty) nextModel = routeVal;
+          final details = <String>[
+            if (presetVal != null && presetVal.isNotEmpty) 'preset=$presetVal',
+            if (approvalVal != null && approvalVal.isNotEmpty)
+              'approval=$approvalVal',
+            if (routeVal != null && routeVal.isNotEmpty) 'route=$routeVal',
+          ];
+          final summary = [
+            '$control applied${outcome.isNotEmpty ? ': $outcome' : ''}',
+            if (details.isNotEmpty) details.join(' · '),
+          ].join(' — ');
+          appendCard(TimelineCard(
+            seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
+            kind: TimelineCardKind.system,
+            title: 'control/applied',
+            body: summary,
+            meta: (presetVal != null && presetVal.isNotEmpty)
+                ? presetVal
+                : (data['mode'] as String?) ?? control,
+          ));
         case 'policy/set':
           refreshAux = true;
           final key = data['key'] as String?;
@@ -246,13 +763,19 @@ class EventProjector {
           final strategy = (data['strategy'] as String?) ?? '';
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.system,
             title: 'compaction',
-            body: strategy.isNotEmpty ? 'context compacted ($strategy)' : 'context compacted',
+            body: strategy.isNotEmpty
+                ? 'context compacted ($strategy)'
+                : 'context compacted',
           ));
         case 'loop/tripped':
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.error,
             title: 'loop/tripped',
             body: '${data['rule'] ?? ''} ${data['action'] ?? ''}'.trim(),
@@ -262,7 +785,15 @@ class EventProjector {
           if (data['phase'] == 'pre') {
             nextPreSnapSeq = ev.seq;
             final sid = data['snapshotId'] as String?;
-            if (sid != null && sid.isNotEmpty) nextPreSnapId = sid;
+            if (sid != null && sid.isNotEmpty) {
+              nextPreSnapId = sid;
+              final turnIdx =
+                  (data['turn'] as num?)?.toInt() ?? (nextTurn > 0 ? nextTurn : 0);
+              putTrust(
+                turnIdx,
+                trustFor(turnIdx).copyWith(snapshotId: sid),
+              );
+            }
           }
         case 'revert/staged':
           refreshAux = true;
@@ -276,6 +807,8 @@ class EventProjector {
           notifyUser = true;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
+            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.approval,
             title: 'approval/asked',
             body: '${data['toolName'] ?? ''} · ${data['resource'] ?? ''}'.trim(),
@@ -287,6 +820,7 @@ class EventProjector {
           refreshAux = true;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'job/started',
             body: '${data['jobId'] ?? ''} (${data['kind'] ?? 'shell'})'.trim(),
@@ -295,6 +829,7 @@ class EventProjector {
           refreshAux = true;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'job/exited',
             body: '${data['jobId'] ?? ''} exit=${data['exitCode'] ?? '?'}'.trim(),
@@ -303,6 +838,7 @@ class EventProjector {
           refreshAux = true;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'job/killed',
             body: (data['jobId'] as String?) ?? '',
@@ -312,10 +848,59 @@ class EventProjector {
           notifyUser = true;
           appendCard(TimelineCard(
             seq: ev.seq,
+            endSeq: ev.seq,
             kind: TimelineCardKind.system,
             title: 'question/asked',
             body: _extractQuestionPrompt(data),
           ));
+        case 'todo/write':
+        case 'todo/updated':
+        case 'plan/updated':
+          final rawList = (data['todos'] as List?) ??
+              (data['items'] as List?) ??
+              (data['steps'] as List?);
+          if (rawList != null) {
+            nextPlanSteps = rawList
+                .whereType<Map>()
+                .map((m) => PlanStep.fromMap(Map<String, dynamic>.from(m)))
+                .where((s) => s.title.isNotEmpty)
+                .toList(growable: false);
+            final done =
+                nextPlanSteps.where((s) => s.isDone).length;
+            final total = nextPlanSteps.length;
+            final bodyLines = nextPlanSteps
+                .map((s) =>
+                    '- [${s.isDone ? 'x' : (s.status == 'in_progress' ? '>' : ' ')}] ${s.title}')
+                .join('\n');
+            final planCard = TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
+              kind: TimelineCardKind.plan,
+              title: 'Plan ($done/$total)',
+              body: bodyLines,
+            );
+            if (planCardIdx >= 0) {
+              merged[planCardIdx] = planCard.copyWith(seq: merged[planCardIdx].seq);
+            } else {
+              planCardIdx = merged.length;
+              appendCard(planCard);
+            }
+          }
+      }
+
+      // Keep per-turn seq bounds current for Fork upToSeq and rollback targets.
+      final touchTurn = (data['turn'] as num?)?.toInt() ?? nextTurn;
+      if (touchTurn != 0 || nextTrust.containsKey(touchTurn)) {
+        final t = trustFor(touchTurn);
+        putTrust(
+          touchTurn,
+          t.copyWith(
+            startSeq: t.startSeq ?? ev.seq,
+            revertTargetSeq: t.revertTargetSeq ?? ev.seq,
+            endSeq: ev.seq,
+          ),
+        );
       }
     }
 
@@ -333,6 +918,8 @@ class EventProjector {
       updatedCards: merged,
       refreshAux: refreshAux,
       notifyUser: notifyUser,
+      trustByTurn: nextTrust,
+      planSteps: nextPlanSteps,
     );
   }
 

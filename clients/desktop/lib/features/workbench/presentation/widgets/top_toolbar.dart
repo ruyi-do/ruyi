@@ -22,9 +22,11 @@ class TopToolbar extends StatelessWidget {
     required this.onGoForward,
     required this.onOpenAuth,
     required this.onOpenHost,
+    this.sidebarWidth = 288,
   });
 
   final bool sidebarOpen;
+  final double sidebarWidth;
   final bool canGoBack;
   final bool canGoForward;
   final VoidCallback onToggleSidebar;
@@ -46,7 +48,7 @@ class TopToolbar extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: sidebarOpen ? 288 : 176,
+            width: sidebarOpen ? sidebarWidth : 176,
             height: double.infinity,
             padding: const EdgeInsets.only(left: 74, right: 8),
             decoration: BoxDecoration(
@@ -223,6 +225,46 @@ class TopToolbar extends StatelessWidget {
                                       wb.add(const WorkbenchResumeRequested());
                                     case 'compact':
                                       wb.add(const WorkbenchCompactRequested());
+                                    case 'rename':
+                                      final ctrl = TextEditingController(
+                                        text: activeSession!.title.isNotEmpty
+                                            ? activeSession.title
+                                            : activeSession.sessionId,
+                                      );
+                                      final title = await showDialog<String>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: Text(l10n.rename),
+                                          content: SizedBox(
+                                            width: 360,
+                                            child: TextField(
+                                              controller: ctrl,
+                                              autofocus: true,
+                                              onSubmitted: (v) =>
+                                                  Navigator.of(ctx).pop(v.trim()),
+                                              decoration: InputDecoration(isDense: true),
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.of(ctx).pop(),
+                                              child: Text(l10n.cancel),
+                                            ),
+                                            FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.of(ctx).pop(ctrl.text.trim()),
+                                              child: Text(l10n.save),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      ctrl.dispose();
+                                      if (title != null && title.isNotEmpty) {
+                                        wb.add(WorkbenchRenameSession(
+                                          activeSession!.sessionId,
+                                          title,
+                                        ));
+                                      }
                                     case 'fork':
                                       wb.add(const WorkbenchForkRequested());
                                     case 'archive':
@@ -263,6 +305,7 @@ class TopToolbar extends StatelessWidget {
                                 },
                                 itemBuilder: (_) => [
                                   PopupMenuItem(value: 'resume', child: Text(l10n.resume)),
+                                  PopupMenuItem(value: 'rename', child: Text(l10n.rename)),
                                   PopupMenuItem(value: 'compact', child: Text(l10n.compactContext)),
                                   PopupMenuItem(value: 'fork', child: Text(l10n.forkSession)),
                                   PopupMenuItem(

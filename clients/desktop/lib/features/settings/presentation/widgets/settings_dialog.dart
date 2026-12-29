@@ -1,8 +1,15 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
+import '../../../../core/network/ruyi_api_client_manager.dart';
+import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../../../updater/presentation/cubit/update_state.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
@@ -485,39 +492,281 @@ class _GeneralPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final langKey = state.localeCode ?? 'system';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SettingsCard(
+          palette: palette,
+          children: [
+            _SettingsRow(
+              palette: palette,
+              title: l10n.themeSection,
+              trailing: _CompactSegments<ThemeMode>(
+                palette: palette,
+                value: state.themeMode,
+                items: [
+                  (ThemeMode.system, Icons.brightness_auto_outlined, l10n.themeSystem),
+                  (ThemeMode.light, Icons.light_mode_outlined, l10n.themeLight),
+                  (ThemeMode.dark, Icons.dark_mode_outlined, l10n.themeDark),
+                ],
+                onChanged: cubit.setThemeMode,
+              ),
+            ),
+            _SettingsRow(
+              palette: palette,
+              title: l10n.languageSection,
+              trailing: _CompactSegments<String>(
+                palette: palette,
+                value: langKey,
+                items: [
+                  ('system', null, l10n.languageSystem),
+                  ('en', null, l10n.languageEnglish),
+                  ('zh', null, l10n.languageChinese),
+                ],
+                onChanged: (v) => cubit.setLocaleCode(v == 'system' ? null : v),
+              ),
+            ),
+            _SettingsRow(
+              palette: palette,
+              title: l10n.updateChannel,
+              trailing: _CompactSegments<String>(
+                palette: palette,
+                value: state.updateChannel,
+                items: [
+                  ('stable', Icons.verified_outlined, tr(context, en: 'Stable', zh: '稳定版')),
+                  ('preview', Icons.science_outlined, tr(context, en: 'Preview', zh: '预览版')),
+                ],
+                onChanged: cubit.setUpdateChannel,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _DataDiagnosticsCard(palette: palette),
+      ],
+    );
+  }
+}
+
+class _DataDiagnosticsCard extends StatefulWidget {
+  const _DataDiagnosticsCard({required this.palette});
+
+  final RuyiPalette palette;
+
+  @override
+  State<_DataDiagnosticsCard> createState() => _DataDiagnosticsCardState();
+}
+
+class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
+  bool _busy = false;
+  String? _status;
+  bool _statusOk = true;
+  String? _summary;
+
+  Future<void> _refreshStatus() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (!sl.isRegistered<RuyiApiClientManager>()) {
+        setState(() {
+          _busy = false;
+          _status = tr(context, en: 'Host is not configured', zh: '宿主未配置');
+          _statusOk = false;
+        });
+        return;
+      }
+      final client = sl<RuyiApiClientManager>().requireClient();
+      final health = await client.health();
+      Map<String, dynamic> blobs = const {};
+      Map<String, dynamic> summary = const {};
+      try {
+        blobs = await client.requestJson('GET', '/blobs');
+      } catch (_) {}
+      try {
+        summary = await client.requestJson('GET', '/sessions/summary');
+      } catch (_) {}
+      if (!mounted) return;
+      final blobList = blobs['blobs'];
+      final summaries = summary['summaries'];
+      final sessionsCount = summaries is List ? summaries.length : 0;
+      final blobCount = blobList is List ? blobList.length : 0;
+      setState(() {
+        _busy = false;
+        _statusOk = true;
+        _summary =
+            'host ${health['version'] ?? '?'} · kernel ${health['kernelAvailable'] == true ? 'ok' : 'missing'} · $sessionsCount sessions · $blobCount blobs';
+        _status = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _statusOk = false;
+        _status = e.toString();
+      });
+    }
+  }
+
+  Future<void> _gcBlobs() async {
+    if (_busy || !sl.isRegistered<RuyiApiClientManager>()) return;
+    final ok = await showRuyiConfirmDialog(
+      context,
+      title: context.l10n.clearUnusedBlobs,
+      message: tr(
+        context,
+        en: 'Unreferenced blob files under ~/.ruyi/blobs will be deleted. Session events are not modified.',
+        zh: '将删除 ~/.ruyi/blobs 下不再被任何事件引用的 Blob 文件，不会修改会话事件记录。',
+      ),
+      confirmLabel: context.l10n.clearUnusedBlobs,
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await sl<RuyiApiClientManager>()
+          .requireClient()
+          .requestJson('POST', '/blobs/gc', body: <String, dynamic>{'dryRun': false});
+      if (!mounted) return;
+      final deleted = res['deleted'];
+      final count = deleted is List ? deleted.length : 0;
+      setState(() {
+        _busy = false;
+        _statusOk = true;
+        _status = tr(
+          context,
+          en: 'Deleted $count unused blobs',
+          zh: '已清理 $count 个未引用 Blob',
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _statusOk = false;
+        _status = e.toString();
+      });
+    }
+  }
+
+  Future<void> _copyDiagnostics() async {
+    final version = await MacosBridge.getAppVersion();
+    String healthLine = '';
+    if (sl.isRegistered<RuyiApiClientManager>()) {
+      try {
+        final health = await sl<RuyiApiClientManager>().requireClient().health();
+        healthLine = 'health=$health';
+      } catch (e) {
+        healthLine = 'healthError=$e';
+      }
+    }
+    final text = <String>[
+      'ruyi desktop diagnostics',
+      'version=${version['version'] ?? '?'} (${version['build'] ?? '?'})',
+      'settings=${SettingsLocalDataSourceDiagnostics.path}',
+      healthLine,
+      if (_summary != null) 'summary=$_summary',
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    RuyiToast.show(
+      context,
+      tr(context, en: 'Diagnostics copied (no secrets included)', zh: '已复制诊断信息（不含密钥）'),
+      kind: RuyiToastKind.success,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final l10n = context.l10n;
     return _SettingsCard(
       palette: palette,
       children: [
-        _SettingsRow(
-          palette: palette,
-          title: l10n.themeSection,
-          trailing: _CompactSegments<ThemeMode>(
-            palette: palette,
-            value: state.themeMode,
-            items: [
-              (ThemeMode.system, Icons.brightness_auto_outlined, l10n.themeSystem),
-              (ThemeMode.light, Icons.light_mode_outlined, l10n.themeLight),
-              (ThemeMode.dark, Icons.dark_mode_outlined, l10n.themeDark),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.dataManagement,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: palette.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _summary ?? '~/.ruyi',
+                style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    onPressed: _busy ? null : _refreshStatus,
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    child: Text(
+                      tr(context, en: 'Check', zh: '检查'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _gcBlobs,
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    child: Text(
+                      l10n.clearUnusedBlobs,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _copyDiagnostics,
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    child: Text(
+                      tr(context, en: 'Copy diagnostics', zh: '复制诊断信息'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
             ],
-            onChanged: cubit.setThemeMode,
           ),
         ),
-        _SettingsRow(
-          palette: palette,
-          title: l10n.languageSection,
-          trailing: _CompactSegments<String>(
-            palette: palette,
-            value: langKey,
-            items: [
-              ('system', null, l10n.languageSystem),
-              ('en', null, l10n.languageEnglish),
-              ('zh', null, l10n.languageChinese),
-            ],
-            onChanged: (v) => cubit.setLocaleCode(v == 'system' ? null : v),
+        if (_status != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Text(
+              _status!,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: _statusOk ? palette.success : palette.error,
+              ),
+            ),
           ),
-        ),
       ],
     );
+  }
+}
+
+class SettingsLocalDataSourceDiagnostics {
+  static String get path => trPathDefault();
+  static String trPathDefault() {
+    final home = Platform.environment['HOME'] ?? '';
+    final ruyiHome = Platform.environment['RUYI_HOME'];
+    return (ruyiHome != null && ruyiHome.trim().isNotEmpty)
+        ? '$ruyiHome/desktop_settings.json'
+        : '$home/.ruyi/desktop_settings.json';
   }
 }
 
@@ -808,7 +1057,10 @@ class _UpdatesPane extends StatelessWidget {
                       state.status == UpdateStatus.upToDate ||
                       state.status == UpdateStatus.error)
                   ? OutlinedButton.icon(
-                      onPressed: () => cubit.checkForUpdates(),
+                      onPressed: () => cubit.checkForUpdates(
+                        includePrerelease:
+                            context.read<SettingsCubit>().state.updateChannel == 'preview',
+                      ),
                       icon: const Icon(Icons.refresh, size: 14),
                       label: Text(
                         state.status == UpdateStatus.error

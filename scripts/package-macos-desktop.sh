@@ -85,6 +85,24 @@ echo "Creating DMG: $DMG_OUT"
 hdiutil create -volname "Ruyi" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
 rm -rf "$STAGE" "$BIN_STAGE"
 
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+  echo "Notarizing DMG with keychain profile ${NOTARY_PROFILE}..."
+  xcrun notarytool submit "$DMG_OUT" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DMG_OUT"
+  xcrun stapler validate "$DMG_OUT"
+elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
+  echo "Notarizing DMG with Apple ID ${APPLE_ID}..."
+  xcrun notarytool submit "$DMG_OUT" \
+    --apple-id "$APPLE_ID" \
+    --team-id "$APPLE_TEAM_ID" \
+    --password "$APPLE_APP_PASSWORD" \
+    --wait
+  xcrun stapler staple "$DMG_OUT"
+  xcrun stapler validate "$DMG_OUT"
+else
+  echo "warning: notarization skipped (set NOTARY_PROFILE, or APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD; and CODESIGN_IDENTITY to a Developer ID Application identity)" >&2
+fi
+
 (cd "$DIST" && shasum -a 256 "$(basename "$DMG_OUT")" > "$(basename "$DMG_OUT").sha256")
 echo "Packaged: $DMG_OUT"
 cat "$DMG_OUT.sha256"

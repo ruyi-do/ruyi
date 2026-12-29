@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'ruyi_tokens.dart';
+
+export 'ruyi_tokens.dart';
 
 /// Design tokens for the light macOS workbench palette.
 class RuyiColors {
   const RuyiColors._();
 
-  static const Color bgCanvas = Color(0xFFFFFFFF);
+  static const Color bgCanvas = Color(0xFFFCFCFD);
   static const Color bgSidebar = Color(0xFFF6F7F9);
   static const Color bgRail = Color(0xFFF2F3F6);
   static const Color bgSubtle = Color(0xFFECEEF2);
@@ -22,7 +25,7 @@ class RuyiColors {
 
   static const Color textPrimary = Color(0xFF111827);
   static const Color textSecondary = Color(0xFF4B5563);
-  static const Color textMuted = Color(0xFF6B7280);
+  static const Color textMuted = Color(0xFF5F6B7A);
 
   static const Color accent = Color(0xFF285943);
   static const Color accentSoft = Color(0xFFE8F1EC);
@@ -164,6 +167,70 @@ class RuyiPalette extends ThemeExtension<RuyiPalette> {
     diffHunkText: Color(0xFF93C5FD),
   );
 
+  /// High-contrast light palette (WCAG AAA body text and stronger borders).
+  static const RuyiPalette highContrastLight = RuyiPalette(
+    bgCanvas: Color(0xFFFFFFFF),
+    bgSidebar: Color(0xFFF3F4F6),
+    bgRail: Color(0xFFEBEDF1),
+    bgSubtle: Color(0xFFE5E7EB),
+    bgHover: Color(0xFFD8DCE3),
+    bgUserBubble: Color(0xFFE5E7EB),
+    bgCode: Color(0xFFF4F5F7),
+    bgDiffAdded: Color(0xFFDCFCE7),
+    bgDiffRemoved: Color(0xFFFEE2E2),
+    bgDiffHunk: Color(0xFFDBEAFE),
+    borderHairline: Color(0xFF9CA3AF),
+    borderStrong: Color(0xFF4B5563),
+    textPrimary: Color(0xFF000000),
+    textSecondary: Color(0xFF1F2937),
+    textMuted: Color(0xFF374151),
+    accent: Color(0xFF17452F),
+    accentSoft: Color(0xFFD5EFE1),
+    blue: Color(0xFF1D4ED8),
+    success: Color(0xFF166534),
+    warning: Color(0xFF92400E),
+    warningBg: Color(0xFFFEF3C7),
+    warningBorder: Color(0xFFB45309),
+    error: Color(0xFFB91C1C),
+    errorBg: Color(0xFFFEE2E2),
+    errorBorder: Color(0xFFDC2626),
+    diffAddedText: Color(0xFF14532D),
+    diffRemovedText: Color(0xFF7F1D1D),
+    diffHunkText: Color(0xFF1E40AF),
+  );
+
+  /// High-contrast dark palette.
+  static const RuyiPalette highContrastDark = RuyiPalette(
+    bgCanvas: Color(0xFF000000),
+    bgSidebar: Color(0xFF0C0E12),
+    bgRail: Color(0xFF080A0D),
+    bgSubtle: Color(0xFF1B1E26),
+    bgHover: Color(0xFF2A2F3A),
+    bgUserBubble: Color(0xFF1F232C),
+    bgCode: Color(0xFF0D0F14),
+    bgDiffAdded: Color(0xFF0E2A1B),
+    bgDiffRemoved: Color(0xFF351419),
+    bgDiffHunk: Color(0xFF122A4D),
+    borderHairline: Color(0xFF6B7280),
+    borderStrong: Color(0xFF9CA3AF),
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFE5E7EB),
+    textMuted: Color(0xFFC4C9D4),
+    accent: Color(0xFF5CCB90),
+    accentSoft: Color(0xFF123624),
+    blue: Color(0xFF93C5FD),
+    success: Color(0xFF4ADE80),
+    warning: Color(0xFFFCD34D),
+    warningBg: Color(0xFF33250A),
+    warningBorder: Color(0xFFD97706),
+    error: Color(0xFFFCA5A5),
+    errorBg: Color(0xFF3B1418),
+    errorBorder: Color(0xFFEF4444),
+    diffAddedText: Color(0xFF86EFAC),
+    diffRemovedText: Color(0xFFFECACA),
+    diffHunkText: Color(0xFFBFDBFE),
+  );
+
   @override
   RuyiPalette copyWith({
     Color? bgCanvas,
@@ -267,88 +334,421 @@ extension RuyiThemeX on BuildContext {
   RuyiPalette get palette =>
       Theme.of(this).extension<RuyiPalette>() ?? RuyiPalette.light;
 
+  RuyiTokens get tokens =>
+      Theme.of(this).extension<RuyiTokens>() ??
+      RuyiTokens.forColors(
+        textPrimary: palette.textPrimary,
+        textSecondary: palette.textSecondary,
+        textMuted: palette.textMuted,
+        overlayColor: const Color(0xFF000000),
+      );
+
   AppLocalizations get l10n =>
       AppLocalizations.of(this) ?? lookupAppLocalizations(const Locale('en'));
 }
 
-ThemeData _buildTheme(Brightness brightness, RuyiPalette palette) {
+/// Tonal button style (soft accent background, accent foreground — no M3 purple).
+ButtonStyle ruyiTonalButtonStyle(RuyiPalette palette) {
+  final isDark = palette.bgCanvas.computeLuminance() < 0.3;
+  final onSoft = isDark ? palette.textPrimary : palette.accent;
+  return ButtonStyle(
+    backgroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return palette.bgSubtle;
+      if (states.contains(WidgetState.hovered)) {
+        return Color.lerp(palette.accentSoft, palette.accent, 0.12);
+      }
+      return palette.accentSoft;
+    }),
+    foregroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return palette.textMuted;
+      return onSoft;
+    }),
+    side: WidgetStatePropertyAll(BorderSide(color: palette.borderHairline)),
+    surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+    shape: WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
+    ),
+    textStyle: const WidgetStatePropertyAll(
+      TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
+class _NoTransitionsBuilder extends PageTransitionsBuilder {
+  const _NoTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) =>
+      child;
+}
+
+ThemeData _buildTheme(
+  Brightness brightness,
+  RuyiPalette palette, {
+  bool reduceMotion = false,
+}) {
   final isDark = brightness == Brightness.dark;
   final base = isDark
       ? ThemeData.dark(useMaterial3: true)
       : ThemeData.light(useMaterial3: true);
-  final colorScheme = (isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
+  final onAccent = palette.accent.computeLuminance() > 0.32
+      ? const Color(0xFF08130D)
+      : Colors.white;
+
+  // Explicitly define every M3 color role so no default lavender/purple leaks.
+  final colorScheme = (isDark ? const ColorScheme.dark() : const ColorScheme.light())
+      .copyWith(
+    brightness: brightness,
     primary: palette.accent,
-    onPrimary: Colors.white,
+    onPrimary: onAccent,
+    primaryContainer: palette.accentSoft,
+    onPrimaryContainer: isDark ? palette.textPrimary : palette.accent,
+    primaryFixed: palette.accentSoft,
+    primaryFixedDim: palette.accentSoft,
+    onPrimaryFixed: palette.textPrimary,
+    onPrimaryFixedVariant: palette.textSecondary,
     secondary: palette.blue,
+    onSecondary: isDark ? palette.bgCanvas : Colors.white,
+    secondaryContainer: palette.bgSubtle,
+    onSecondaryContainer: palette.textPrimary,
+    secondaryFixed: palette.bgSubtle,
+    secondaryFixedDim: palette.bgSubtle,
+    onSecondaryFixed: palette.textPrimary,
+    onSecondaryFixedVariant: palette.textSecondary,
+    tertiary: palette.blue,
+    onTertiary: isDark ? palette.bgCanvas : Colors.white,
+    tertiaryContainer: palette.bgSubtle,
+    onTertiaryContainer: palette.textPrimary,
+    tertiaryFixed: palette.bgSubtle,
+    tertiaryFixedDim: palette.bgSubtle,
+    onTertiaryFixed: palette.textPrimary,
+    onTertiaryFixedVariant: palette.textSecondary,
+    error: palette.error,
+    onError: palette.error.computeLuminance() > 0.4 ? palette.textPrimary : Colors.white,
+    errorContainer: palette.errorBg,
+    onErrorContainer: palette.error,
     surface: palette.bgCanvas,
     onSurface: palette.textPrimary,
-    outline: palette.borderHairline,
-    error: palette.error,
+    surfaceDim: palette.bgSubtle,
+    surfaceBright: palette.bgCanvas,
+    surfaceContainerLowest: palette.bgCanvas,
+    surfaceContainerLow: palette.bgSidebar,
+    surfaceContainer: palette.bgSubtle,
+    surfaceContainerHigh: palette.bgHover,
+    surfaceContainerHighest: palette.bgSubtle,
+    onSurfaceVariant: palette.textSecondary,
+    inverseSurface: palette.textPrimary,
+    onInverseSurface: palette.bgCanvas,
+    inversePrimary: palette.accentSoft,
+    outline: palette.borderStrong,
+    outlineVariant: palette.borderHairline,
+    shadow: const Color(0xFF000000),
+    scrim: const Color(0x80000000),
+    surfaceTint: Colors.transparent,
+  );
+
+  final textTheme = base.textTheme
+      .apply(bodyColor: palette.textPrimary, displayColor: palette.textPrimary)
+      .copyWith(
+        bodyLarge: RuyiTextStyles.body.copyWith(color: palette.textPrimary),
+        bodyMedium: RuyiTextStyles.body.copyWith(color: palette.textPrimary),
+        bodySmall: RuyiTextStyles.bodySmall.copyWith(color: palette.textSecondary),
+        titleLarge: RuyiTextStyles.section.copyWith(color: palette.textPrimary),
+        titleMedium: const TextStyle(fontSize: 14.5, height: 20 / 14.5, fontWeight: FontWeight.w600)
+            .copyWith(color: palette.textPrimary),
+        titleSmall: const TextStyle(fontSize: 13, height: 18 / 13, fontWeight: FontWeight.w600)
+            .copyWith(color: palette.textPrimary),
+        labelLarge: const TextStyle(fontSize: 13, height: 18 / 13, fontWeight: FontWeight.w600)
+            .copyWith(color: palette.textPrimary),
+        labelMedium: RuyiTextStyles.caption.copyWith(
+          color: palette.textSecondary,
+          fontWeight: FontWeight.w500,
+        ),
+        labelSmall: const TextStyle(fontSize: 11.5, height: 16 / 11.5, fontWeight: FontWeight.w400)
+            .copyWith(color: palette.textMuted),
+      );
+
+  final tokens = RuyiTokens.forColors(
+    textPrimary: palette.textPrimary,
+    textSecondary: palette.textSecondary,
+    textMuted: palette.textMuted,
+    overlayColor: const Color(0xFF000000),
+    reduceMotion: reduceMotion,
   );
 
   return base.copyWith(
+    brightness: brightness,
     colorScheme: colorScheme,
     scaffoldBackgroundColor: palette.bgCanvas,
+    canvasColor: palette.bgCanvas,
+    cardColor: palette.bgCanvas,
     dividerColor: palette.borderHairline,
+    splashFactory: NoSplash.splashFactory,
+    splashColor: Colors.transparent,
+    highlightColor: Colors.transparent,
+    hoverColor: palette.bgHover,
+    focusColor: palette.accentSoft,
+    disabledColor: tokens.textDisabled,
+    textTheme: textTheme,
+    primaryTextTheme: textTheme,
+    iconTheme: IconThemeData(color: palette.textSecondary, size: 18),
     dividerTheme: DividerThemeData(
       color: palette.borderHairline,
       thickness: 1,
       space: 1,
     ),
-    cardColor: palette.bgCanvas,
+    cardTheme: CardThemeData(
+      color: palette.bgCanvas,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: RuyiRadius.radiusMd,
+        side: BorderSide(color: palette.borderHairline),
+      ),
+    ),
+    appBarTheme: AppBarThemeData(
+      backgroundColor: palette.bgCanvas,
+      foregroundColor: palette.textPrimary,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
+      titleTextStyle: RuyiTextStyles.title.copyWith(color: palette.textPrimary),
+      contentTextStyle: RuyiTextStyles.bodySmall.copyWith(color: palette.textSecondary),
+      shape: RoundedRectangleBorder(
+        borderRadius: RuyiRadius.radiusLg,
+        side: BorderSide(color: palette.borderHairline),
+      ),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
+      textStyle: RuyiTextStyles.bodySmall.copyWith(color: palette.textPrimary),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: palette.borderHairline),
       ),
     ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return palette.accentSoft;
+          return Colors.transparent;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return palette.accent;
+          if (states.contains(WidgetState.disabled)) return palette.textMuted;
+          return palette.textSecondary;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return BorderSide(color: palette.accent);
+          }
+          return BorderSide(color: palette.borderStrong);
+        }),
+        overlayColor: WidgetStatePropertyAll(palette.accentSoft),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+        ),
+        visualDensity: VisualDensity.compact,
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: palette.bgCanvas,
+      disabledColor: palette.bgSubtle,
+      selectedColor: palette.accentSoft,
+      checkmarkColor: palette.accent,
+      labelStyle: TextStyle(fontSize: 12, color: palette.textSecondary),
+      secondaryLabelStyle: TextStyle(fontSize: 12, color: palette.accent),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      side: BorderSide(color: palette.borderHairline),
+      shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusSm),
+      surfaceTintColor: Colors.transparent,
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return palette.accent.computeLuminance() > 0.4 ? palette.bgCanvas : Colors.white;
+        }
+        return palette.textMuted;
+      }),
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) return palette.accent;
+        return palette.bgSubtle;
+      }),
+      trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) return Colors.transparent;
+        return palette.borderStrong;
+      }),
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: palette.textPrimary,
+      unselectedLabelColor: palette.textSecondary,
+      labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+      unselectedLabelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+      indicatorColor: palette.accent,
+      indicatorSize: TabBarIndicatorSize.tab,
+      dividerColor: palette.borderHairline,
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.dragged)) {
+          return palette.textMuted.withValues(alpha: 0.65);
+        }
+        return palette.borderStrong.withValues(alpha: 0.65);
+      }),
+      trackColor: WidgetStatePropertyAll(Colors.transparent),
+      thumbVisibility: const WidgetStatePropertyAll(false),
+      radius: const Radius.circular(99),
+      thickness: const WidgetStatePropertyAll(6),
+      crossAxisMargin: 2,
+      mainAxisMargin: 4,
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: const Color(0xFF1F2430),
+        borderRadius: RuyiRadius.radiusSm,
+        border: Border.all(color: const Color(0xFF353B48)),
+      ),
+      textStyle: const TextStyle(
+        color: Color(0xFFF9FAFB),
+        fontSize: 11.5,
+        height: 16 / 11.5,
+      ),
+      waitDuration: const Duration(milliseconds: 450),
+      showDuration: const Duration(seconds: 2),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: palette.accent,
+      linearTrackColor: palette.bgSubtle,
+      circularTrackColor: palette.bgSubtle,
+    ),
+    listTileTheme: ListTileThemeData(
+      tileColor: Colors.transparent,
+      iconColor: palette.textSecondary,
+      textColor: palette.textPrimary,
+      dense: true,
+      shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusSm),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: palette.bgCanvas,
+      contentTextStyle: RuyiTextStyles.bodySmall.copyWith(color: palette.textPrimary),
+      shape: RoundedRectangleBorder(
+        borderRadius: RuyiRadius.radiusMd,
+        side: BorderSide(color: palette.borderHairline),
+      ),
+    ),
+    pageTransitionsTheme: reduceMotion
+        ? const PageTransitionsTheme(
+            builders: <TargetPlatform, PageTransitionsBuilder>{
+              TargetPlatform.android: _NoTransitionsBuilder(),
+              TargetPlatform.iOS: _NoTransitionsBuilder(),
+              TargetPlatform.macOS: _NoTransitionsBuilder(),
+              TargetPlatform.windows: _NoTransitionsBuilder(),
+              TargetPlatform.linux: _NoTransitionsBuilder(),
+            },
+          )
+        : base.pageTransitionsTheme,
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: palette.accent,
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return palette.bgSubtle;
+          return palette.accent;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return palette.textMuted;
+          return onAccent;
+        }),
+        overlayColor: WidgetStatePropertyAll(onAccent.withValues(alpha: 0.10)),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        elevation: const WidgetStatePropertyAll(0),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        ),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: palette.textPrimary,
+        backgroundColor: Colors.transparent,
         side: BorderSide(color: palette.borderStrong),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: palette.textSecondary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: palette.bgCanvas,
-      hintStyle: TextStyle(color: palette.textMuted, fontSize: 13),
+      labelStyle: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+      hintStyle: TextStyle(color: palette.textMuted, fontSize: 12.5),
+      helperStyle: TextStyle(fontSize: 11.5, color: palette.textMuted),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         borderSide: BorderSide(color: palette.borderStrong),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         borderSide: BorderSide(color: palette.borderHairline),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         borderSide: BorderSide(color: palette.accent, width: 1.5),
       ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
+        borderSide: BorderSide(color: palette.error),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
+        borderSide: BorderSide(color: palette.error, width: 1.5),
+      ),
     ),
-    extensions: <ThemeExtension<dynamic>>[palette],
+    extensions: <ThemeExtension<dynamic>>[palette, tokens],
   );
 }
 
-ThemeData buildRuyiLightTheme() => _buildTheme(Brightness.light, RuyiPalette.light);
+ThemeData buildRuyiLightTheme({
+  bool highContrast = false,
+  bool reduceMotion = false,
+}) =>
+    _buildTheme(
+      Brightness.light,
+      highContrast ? RuyiPalette.highContrastLight : RuyiPalette.light,
+      reduceMotion: reduceMotion,
+    );
 
-ThemeData buildRuyiDarkTheme() => _buildTheme(Brightness.dark, RuyiPalette.dark);
+ThemeData buildRuyiDarkTheme({
+  bool highContrast = false,
+  bool reduceMotion = false,
+}) =>
+    _buildTheme(
+      Brightness.dark,
+      highContrast ? RuyiPalette.highContrastDark : RuyiPalette.dark,
+      reduceMotion: reduceMotion,
+    );

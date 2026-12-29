@@ -1,17 +1,126 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
+
+type ignoreRule struct {
+	re      *regexp.Regexp
+	negated bool
+	dirOnly bool
+}
+
+type gitignoreMatcher struct {
+	rules []ignoreRule
+}
+
+func globToRegexp(pattern string) string {
+	var b strings.Builder
+	for i := 0; i < len(pattern); i++ {
+		c := pattern[i]
+		switch c {
+		case '*':
+			if i+1 < len(pattern) && pattern[i+1] == '*' {
+				i++
+				if i+1 < len(pattern) && pattern[i+1] == '/' {
+					i++
+					b.WriteString("(?:.*/)?")
+				} else {
+					b.WriteString(".*")
+				}
+			} else {
+				b.WriteString("[^/]*")
+			}
+		case '?':
+			b.WriteString("[^/]")
+		case '.', '+', '(', ')', '|', '^', '$', '{', '}', '[', ']', '\\':
+			b.WriteString("\\")
+			b.WriteRune(rune(c))
+		default:
+			b.WriteRune(rune(c))
+		}
+	}
+	return b.String()
+}
+
+func parseGitignore(content string) *gitignoreMatcher {
+	m := &gitignoreMatcher{}
+	scanner := bufio.NewScanner(strings.NewReader(content))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		neg := false
+		if strings.HasPrefix(line, "!") {
+			neg = true
+			line = strings.TrimSpace(line[1:])
+		}
+		if line == "" {
+			continue
+		}
+		dirOnly := strings.HasSuffix(line, "/")
+		line = strings.TrimSuffix(line, "/")
+		anchored := strings.HasPrefix(line, "/")
+		line = strings.TrimPrefix(line, "/")
+		if line == "" {
+			continue
+		}
+		hasSlash := strings.Contains(line, "/")
+		var expr string
+		if anchored || hasSlash {
+			expr = "^" + globToRegexp(line)
+		} else {
+			expr = "(^|/)" + globToRegexp(line)
+		}
+		expr += "(/.*)?$"
+		re, err := regexp.Compile(expr)
+		if err != nil {
+			continue
+		}
+		m.rules = append(m.rules, ignoreRule{re: re, negated: neg, dirOnly: dirOnly})
+	}
+	return m
+}
+
+func (m *gitignoreMatcher) ignored(relSlash string, isDir bool) bool {
+	if m == nil || len(m.rules) == 0 || relSlash == "" {
+		return false
+	}
+	ignored := false
+	for _, r := range m.rules {
+		if r.dirOnly && !isDir {
+			// dir-only rules still ignore files under a matched directory via (/.*)? pattern,
+			// but only when the matched prefix is a directory; approximate by also checking dirs above.
+			parts := strings.Split(relSlash, "/")
+			matched := false
+			for i := 1; i < len(parts); i++ {
+				if r.re.MatchString(strings.Join(parts[:i], "/")) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		} else if !r.re.MatchString(relSlash) {
+			continue
+		}
+		ignored = !r.negated
+	}
+	return ignored
+}
 
 type workspaceFileItem struct {
 	Path string `json:"path"`
@@ -53,33 +162,43 @@ func (s *Server) handleWorkspaceFiles(w http.ResponseWriter, r *http.Request) {
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	limit := 40
 	if rawLim := strings.TrimSpace(r.URL.Query().Get("limit")); rawLim != "" {
-		if n, err := strconv.Atoi(rawLim); err == nil && n > 0 && n <= 100 {
+		if n, err := strconv.Atoi(rawLim); err == nil && n > 0 && n <= 200 {
 			limit = n
 		}
 	}
+	var matcher *gitignoreMatcher
+	if raw, err := os.ReadFile(filepath.Join(root, ".gitignore")); err == nil {
+		matcher = parseGitignore(string(raw))
+	}
 
-	const maxScanned = 2500
+	const maxScanned = 5000
 	scanned := 0
 	var matches []workspaceFileItem
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
+		rel, relErr := filepath.Rel(root, path)
+		relSlash := ""
+		if relErr == nil {
+			relSlash = filepath.ToSlash(rel)
+		}
 		if d.IsDir() {
-			if path != root && isIgnoredDirName(d.Name()) {
+			if path != root && (isIgnoredDirName(d.Name()) || matcher.ignored(relSlash, true)) {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if matcher.ignored(relSlash, false) {
 			return nil
 		}
 		scanned++
 		if scanned > maxScanned {
 			return filepath.SkipAll
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
+		if relErr != nil {
 			return nil
 		}
-		relSlash := filepath.ToSlash(rel)
 		if q == "" || strings.Contains(strings.ToLower(relSlash), q) {
 			matches = append(matches, workspaceFileItem{
 				Path: relSlash,

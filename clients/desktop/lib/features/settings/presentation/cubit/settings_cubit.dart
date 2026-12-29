@@ -14,7 +14,11 @@ class SettingsCubit extends Cubit<SettingsState> {
 
   Future<void> load() async {
     final data = await _local.load();
-    emit(SettingsState(themeMode: data.themeMode, localeCode: data.localeCode));
+    emit(SettingsState(
+      themeMode: data.themeMode,
+      localeCode: data.localeCode,
+      updateChannel: data.updateChannel,
+    ));
     await _syncNativeAppearance(data.themeMode);
   }
 
@@ -22,7 +26,11 @@ class SettingsCubit extends Cubit<SettingsState> {
     emit(state.copyWith(themeMode: mode));
     await _syncNativeAppearance(mode);
     await _local.save(
-      DesktopSettingsData(themeMode: mode, localeCode: state.localeCode),
+      DesktopSettingsData(
+        themeMode: mode,
+        localeCode: state.localeCode,
+        updateChannel: state.updateChannel,
+      ),
     );
   }
 
@@ -30,7 +38,23 @@ class SettingsCubit extends Cubit<SettingsState> {
     final normalized = (code == 'en' || code == 'zh') ? code : null;
     emit(state.copyWith(localeCode: normalized, clearLocale: normalized == null));
     await _local.save(
-      DesktopSettingsData(themeMode: state.themeMode, localeCode: normalized),
+      DesktopSettingsData(
+        themeMode: state.themeMode,
+        localeCode: normalized,
+        updateChannel: state.updateChannel,
+      ),
+    );
+  }
+
+  Future<void> setUpdateChannel(String channel) async {
+    final normalized = channel == 'preview' ? 'preview' : 'stable';
+    emit(state.copyWith(updateChannel: normalized));
+    await _local.save(
+      DesktopSettingsData(
+        themeMode: state.themeMode,
+        localeCode: state.localeCode,
+        updateChannel: normalized,
+      ),
     );
   }
 

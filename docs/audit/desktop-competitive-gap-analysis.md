@@ -2,7 +2,7 @@
 
 > **定位**：这不是一份简单的功能打勾表，而是结合 `clients/desktop/`、`host-go/`、`kernel/` 实际源码审计，对比 **OpenAI Codex Desktop**、**DeepSeek Harness (DSH)**、**Claude Desktop (Code & Cowork)**、**ZCode (Z.ai)**、**Qoder (Alibaba)** 五款竞品后，拆解出的**产品范式差距、现有架构病灶、未被产品化的内核护城河，以及可落地的跨端补齐方案**。
 >
-> **审计基线**：2026-12-29；关联文档 [desktop-roadmap.md](../desktop-roadmap.md)、[remaining-deliverables.md](./remaining-deliverables.md)、[project-goals.md](../governance/project-goals.md)。
+> **审计基线**：2026-12-29；关联文档 [desktop-roadmap.md](../desktop-roadmap.md)、[remaining-deliverables.md](./remaining-deliverables.md)、[project-goals.md](../governance/project-goals.md)；视觉与交互专项差距及补齐方案见 [desktop-visual-interaction-gap-analysis.md](./desktop-visual-interaction-gap-analysis.md)。
 
 ---
 

@@ -18,6 +18,7 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/httpapi"
 	"ruyi.local/host/jobs"
+	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
 )
@@ -96,11 +97,15 @@ func main() {
 	}()
 	snaps := snapshot.New(sRoot)
 	jobMgr := jobs.NewManager()
+	mcpMgr := mcpclient.NewManager()
+	mcpMgr.StartBackground()
+	defer mcpMgr.Close()
 	var sessions *ehabi.SessionManager
 	if *kernelBin != "" {
 		sessions = ehabi.NewSessionManager(store, reg, snaps, *kernelBin, reg.DefaultModel())
 		sessions.Jobs = jobMgr
 		sessions.PatchEnabled = *enablePatch
+		sessions.MCP = mcpMgr
 	}
 	handler := httpapi.New(httpapi.Options{
 		ClientToken:  *token,
@@ -110,6 +115,7 @@ func main() {
 		Jobs:         jobMgr,
 		Sessions:     sessions,
 		Snapshots:    snaps,
+		MCP:          mcpMgr,
 		DefaultRoots: []string{ws},
 	})
 

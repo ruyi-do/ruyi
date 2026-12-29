@@ -69,6 +69,28 @@ class SessionEntity extends Equatable {
   final String? parentId;
   final int? archivedAt;
 
+  SessionEntity copyWith({
+    String? sessionId,
+    List<String>? workspaceRoots,
+    int? createdAt,
+    int? updatedAt,
+    String? mode,
+    String? title,
+    String? parentId,
+    int? archivedAt,
+  }) {
+    return SessionEntity(
+      sessionId: sessionId ?? this.sessionId,
+      workspaceRoots: workspaceRoots ?? this.workspaceRoots,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      mode: mode ?? this.mode,
+      title: title ?? this.title,
+      parentId: parentId ?? this.parentId,
+      archivedAt: archivedAt ?? this.archivedAt,
+    );
+  }
+
   @override
   List<Object?> get props => [
         sessionId,
@@ -333,6 +355,8 @@ enum TimelineCardKind {
   system,
   approval,
   error,
+  audit,
+  plan,
 }
 
 class TimelineCard extends Equatable {
@@ -347,6 +371,20 @@ class TimelineCard extends Equatable {
     this.toolOutput,
     this.toolStatus,
     this.meta,
+    this.endSeq,
+    this.turnIndex,
+    this.model,
+    this.inputTokens,
+    this.outputTokens,
+    this.cacheReadTokens,
+    this.cacheHitPercent,
+    this.durationMs,
+    this.costUsd,
+    this.snapshotId,
+    this.seriesReason,
+    this.errorCode,
+    this.rawPrompt,
+    this.imagePaths,
   });
 
   final int seq;
@@ -357,8 +395,33 @@ class TimelineCard extends Equatable {
   final String? toolName;
   final String? toolArgs;
   final String? toolOutput;
-  final String? toolStatus; // running | ok | error
+  final String? toolStatus; // running | ok | error | interrupted
   final String? meta;
+
+  /// Last event seq merged into this card (useful for Fork upToSeq).
+  final int? endSeq;
+  final int? turnIndex;
+  final String? model;
+  final int? inputTokens;
+  final int? outputTokens;
+  final int? cacheReadTokens;
+
+  /// Cache hit ratio in the 0..100 range (percent).
+  final double? cacheHitPercent;
+  final int? durationMs;
+  final double? costUsd;
+
+  /// Turn pre-snapshot id when known from nearby snapshot events/meta.
+  final String? snapshotId;
+
+  /// Reason reported by request/header when a new cache series starts.
+  final String? seriesReason;
+  final String? errorCode;
+
+  /// For user cards: original prompt text for retry/copy.
+  /// For assistant cards: last user prompt of that turn for regenerate.
+  final String? rawPrompt;
+  final List<String>? imagePaths;
 
   TimelineCard copyWith({
     int? seq,
@@ -371,6 +434,20 @@ class TimelineCard extends Equatable {
     String? toolOutput,
     String? toolStatus,
     String? meta,
+    int? endSeq,
+    int? turnIndex,
+    String? model,
+    int? inputTokens,
+    int? outputTokens,
+    int? cacheReadTokens,
+    double? cacheHitPercent,
+    int? durationMs,
+    double? costUsd,
+    String? snapshotId,
+    String? seriesReason,
+    String? errorCode,
+    String? rawPrompt,
+    List<String>? imagePaths,
   }) {
     return TimelineCard(
       seq: seq ?? this.seq,
@@ -383,6 +460,20 @@ class TimelineCard extends Equatable {
       toolOutput: toolOutput ?? this.toolOutput,
       toolStatus: toolStatus ?? this.toolStatus,
       meta: meta ?? this.meta,
+      endSeq: endSeq ?? this.endSeq,
+      turnIndex: turnIndex ?? this.turnIndex,
+      model: model ?? this.model,
+      inputTokens: inputTokens ?? this.inputTokens,
+      outputTokens: outputTokens ?? this.outputTokens,
+      cacheReadTokens: cacheReadTokens ?? this.cacheReadTokens,
+      cacheHitPercent: cacheHitPercent ?? this.cacheHitPercent,
+      durationMs: durationMs ?? this.durationMs,
+      costUsd: costUsd ?? this.costUsd,
+      snapshotId: snapshotId ?? this.snapshotId,
+      seriesReason: seriesReason ?? this.seriesReason,
+      errorCode: errorCode ?? this.errorCode,
+      rawPrompt: rawPrompt ?? this.rawPrompt,
+      imagePaths: imagePaths ?? this.imagePaths,
     );
   }
 
@@ -398,6 +489,20 @@ class TimelineCard extends Equatable {
         toolOutput,
         toolStatus,
         meta,
+        endSeq,
+        turnIndex,
+        model,
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheHitPercent,
+        durationMs,
+        costUsd,
+        snapshotId,
+        seriesReason,
+        errorCode,
+        rawPrompt,
+        imagePaths,
       ];
 }
 
@@ -410,6 +515,9 @@ class SessionSummaryEntity extends Equatable {
     this.lastSeq = -1,
     this.lastError,
     this.updatedAt = 0,
+    this.title,
+    this.mode,
+    this.archivedAt,
   });
 
   final String sessionId;
@@ -419,8 +527,37 @@ class SessionSummaryEntity extends Equatable {
   final int lastSeq;
   final String? lastError;
   final int updatedAt;
+  final String? title;
+  final String? mode;
+  final int? archivedAt;
 
   int get pendingCount => pendingApprovals + pendingQuestions;
+
+  SessionSummaryEntity copyWith({
+    String? sessionId,
+    bool? turnRunning,
+    int? pendingApprovals,
+    int? pendingQuestions,
+    int? lastSeq,
+    String? lastError,
+    int? updatedAt,
+    String? title,
+    String? mode,
+    int? archivedAt,
+  }) {
+    return SessionSummaryEntity(
+      sessionId: sessionId ?? this.sessionId,
+      turnRunning: turnRunning ?? this.turnRunning,
+      pendingApprovals: pendingApprovals ?? this.pendingApprovals,
+      pendingQuestions: pendingQuestions ?? this.pendingQuestions,
+      lastSeq: lastSeq ?? this.lastSeq,
+      lastError: lastError ?? this.lastError,
+      updatedAt: updatedAt ?? this.updatedAt,
+      title: title ?? this.title,
+      mode: mode ?? this.mode,
+      archivedAt: archivedAt ?? this.archivedAt,
+    );
+  }
 
   @override
   List<Object?> get props => [
@@ -431,7 +568,216 @@ class SessionSummaryEntity extends Equatable {
         lastSeq,
         lastError,
         updatedAt,
+        title,
+        mode,
+        archivedAt,
       ];
+}
+
+/// Per-turn trust and usage metrics computed from real kernel/host events.
+/// Keyed by kernel turn number (1-based from `turn/start.data.turn`) in
+/// WorkbenchState.trustByTurn and ProjectionOutcome.trustByTurn.
+class TurnTrustStats extends Equatable {
+  const TurnTrustStats({
+    required this.turnIndex,
+    this.model,
+    this.inputTokens,
+    this.outputTokens,
+    this.cacheReadTokens,
+    this.cacheHitPercent,
+    this.durationMs,
+    this.costUsd,
+    this.snapshotId,
+    this.seriesReason,
+    this.startsSeries = false,
+    this.observedFileCount = 0,
+    this.effectCount = 0,
+    this.startSeq,
+    this.endSeq,
+    this.revertTargetSeq,
+  });
+
+  final int turnIndex;
+  final String? model;
+  final int? inputTokens;
+  final int? outputTokens;
+  final int? cacheReadTokens;
+
+  /// Cache hit ratio in the 0..100 range (percent).
+  final double? cacheHitPercent;
+  final int? durationMs;
+  final double? costUsd;
+
+  /// Latest pre-snapshot id for this turn.
+  final String? snapshotId;
+  final String? seriesReason;
+  final bool startsSeries;
+  final int observedFileCount;
+  final int effectCount;
+
+  /// First seq of this turn (turn/start seq when known).
+  final int? startSeq;
+
+  /// Last event seq of this turn (for Fork upToSeq).
+  final int? endSeq;
+
+  /// Rollback target seq for reverting before this turn (first seq of turn).
+  final int? revertTargetSeq;
+
+  int get totalTokens => (inputTokens ?? 0) + (outputTokens ?? 0);
+
+  TurnTrustStats copyWith({
+    int? turnIndex,
+    String? model,
+    int? inputTokens,
+    int? outputTokens,
+    int? cacheReadTokens,
+    double? cacheHitPercent,
+    int? durationMs,
+    double? costUsd,
+    String? snapshotId,
+    String? seriesReason,
+    bool? startsSeries,
+    int? observedFileCount,
+    int? effectCount,
+    int? startSeq,
+    int? endSeq,
+    int? revertTargetSeq,
+  }) {
+    return TurnTrustStats(
+      turnIndex: turnIndex ?? this.turnIndex,
+      model: model ?? this.model,
+      inputTokens: inputTokens ?? this.inputTokens,
+      outputTokens: outputTokens ?? this.outputTokens,
+      cacheReadTokens: cacheReadTokens ?? this.cacheReadTokens,
+      cacheHitPercent: cacheHitPercent ?? this.cacheHitPercent,
+      durationMs: durationMs ?? this.durationMs,
+      costUsd: costUsd ?? this.costUsd,
+      snapshotId: snapshotId ?? this.snapshotId,
+      seriesReason: seriesReason ?? this.seriesReason,
+      startsSeries: startsSeries ?? this.startsSeries,
+      observedFileCount: observedFileCount ?? this.observedFileCount,
+      effectCount: effectCount ?? this.effectCount,
+      startSeq: startSeq ?? this.startSeq,
+      endSeq: endSeq ?? this.endSeq,
+      revertTargetSeq: revertTargetSeq ?? this.revertTargetSeq,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        turnIndex,
+        model,
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheHitPercent,
+        durationMs,
+        costUsd,
+        snapshotId,
+        seriesReason,
+        startsSeries,
+        observedFileCount,
+        effectCount,
+        startSeq,
+        endSeq,
+        revertTargetSeq,
+      ];
+}
+
+/// A single plan / todo step. Kernel currently emits no dedicated todo event
+/// type; kept populated defensively when plan/todo events are present.
+class PlanStep extends Equatable {
+  const PlanStep({
+    required this.title,
+    this.status = 'pending',
+  });
+
+  final String title;
+
+  /// e.g. pending | in_progress | completed (passes host status through).
+  final String status;
+
+  bool get isDone => status == 'completed' || status == 'done';
+
+  factory PlanStep.fromMap(Map<String, dynamic> map) {
+    return PlanStep(
+      title: (map['title'] as String?) ??
+          (map['content'] as String?) ??
+          (map['text'] as String?) ??
+          '',
+      status: (map['status'] as String?) ?? 'pending',
+    );
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'title': title,
+        'status': status,
+      };
+
+  PlanStep copyWith({String? title, String? status}) => PlanStep(
+        title: title ?? this.title,
+        status: status ?? this.status,
+      );
+
+  @override
+  List<Object?> get props => [title, status];
+}
+
+class SkillEntity extends Equatable {
+  const SkillEntity({
+    required this.name,
+    this.description = '',
+    this.source = '',
+    this.path = '',
+    this.enabled = true,
+  });
+
+  final String name;
+  final String description;
+  final String source;
+  final String path;
+  final bool enabled;
+
+  factory SkillEntity.fromJson(Map<String, dynamic> json) =>
+      SkillEntity.fromMap(json);
+
+  factory SkillEntity.fromMap(Map<String, dynamic> map) {
+    return SkillEntity(
+      name: (map['name'] as String?) ?? '',
+      description: (map['description'] as String?) ?? '',
+      source: (map['source'] as String?) ?? '',
+      path: (map['path'] as String?) ?? '',
+      enabled: map['enabled'] != false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'name': name,
+        'description': description,
+        'source': source,
+        'path': path,
+        'enabled': enabled,
+      };
+
+  SkillEntity copyWith({
+    String? name,
+    String? description,
+    String? source,
+    String? path,
+    bool? enabled,
+  }) {
+    return SkillEntity(
+      name: name ?? this.name,
+      description: description ?? this.description,
+      source: source ?? this.source,
+      path: path ?? this.path,
+      enabled: enabled ?? this.enabled,
+    );
+  }
+
+  @override
+  List<Object?> get props => [name, description, source, path, enabled];
 }
 
 class WorkspaceFileEntity extends Equatable {
@@ -472,6 +818,10 @@ class McpServerStatusEntity extends Equatable {
     this.enabled = true,
     this.status = 'configured_unattached',
     this.toolCount = 0,
+    this.error = '',
+    this.command = '',
+    this.url = '',
+    this.tools = const <String>[],
   });
 
   final String name;
@@ -480,7 +830,12 @@ class McpServerStatusEntity extends Equatable {
   final bool enabled;
   final String status;
   final int toolCount;
+  final String error;
+  final String command;
+  final String url;
+  final List<String> tools;
 
   @override
-  List<Object?> get props => [name, transport, target, enabled, status, toolCount];
+  List<Object?> get props =>
+      [name, transport, target, enabled, status, toolCount, error, command, url, tools];
 }

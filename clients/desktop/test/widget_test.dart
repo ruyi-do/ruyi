@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ruyi_desktop/app/app.dart';
@@ -16,6 +18,7 @@ import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_re
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/sessions_sidebar.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
 void main() {
@@ -400,6 +403,111 @@ void main() {
 
     await authCubit.close();
   });
+
+  testWidgets('Command palette keyboard flow toggles audit and resize handle exposes semantics',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final wbBloc = WorkbenchBloc(repository: _TestRepo());
+    final hostBloc = sl<HostBloc>();
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<HostBloc>.value(value: hostBloc),
+          BlocProvider<WorkbenchBloc>.value(value: wbBloc),
+        ],
+        child: const MaterialApp(home: WorkbenchPage()),
+      ),
+    );
+    wbBloc.add(const WorkbenchHostConnected());
+    await tester.pump();
+    await tester.pump();
+
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel(RegExp('Resize sidebar')), findsWidgets);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.meta);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(Dialog), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, 'audit');
+    await tester.pump();
+    expect(find.textContaining('audit trail'), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(wbBloc.state.showAuditCards, isTrue);
+
+    final before = tester.getSize(find.byType(SessionsSidebar)).width;
+    await tester.drag(find.bySemanticsLabel(RegExp('Resize sidebar')).first, const Offset(60, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final after = tester.getSize(find.byType(SessionsSidebar)).width;
+    expect(after, greaterThan(before));
+    semantics.dispose();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.runAsync(() async {
+      await wbBloc.close();
+      await hostBloc.close();
+    });
+  });
+
+  testWidgets('New session dialog supports Replay mode and creates session with that mode',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repo = _TestRepo();
+    final wbBloc = WorkbenchBloc(repository: repo);
+    final hostBloc = sl<HostBloc>();
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<HostBloc>(create: (_) => hostBloc),
+          BlocProvider<WorkbenchBloc>(create: (_) => wbBloc),
+        ],
+        child: const MaterialApp(home: WorkbenchPage()),
+      ),
+    );
+    wbBloc.add(const WorkbenchHostConnected());
+    await tester.pump();
+    await tester.pump();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.meta);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('New session'), findsOneWidget);
+    expect(find.text('Execution mode'), findsOneWidget);
+
+    await tester.tap(find.text('Replay'));
+    await tester.pump();
+    await tester.tap(find.text('Create Session').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    expect(repo.createCalls, isNotEmpty);
+    expect(repo.createCalls.last.mode, 'replay');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
 }
 
 class _TestAuthRepo implements AuthRepository {
@@ -426,10 +534,22 @@ class _TestRepo implements WorkbenchRepository {
   final List<ModelEntity> models;
   final List<ApprovalEntity> approvals;
   final List<String> resumedSessionIds = <String>[];
+  final List<({String mode, List<String> roots})> createCalls =
+      <({String mode, List<String> roots})>[];
 
   @override
   Future<void> resumeSession(String sessionId) async {
     resumedSessionIds.add(sessionId);
+  }
+
+  @override
+  Future<({String sessionId, String mode})> createSession({
+    String? sessionId,
+    List<String>? workspaceRoots,
+    String mode = 'real',
+  }) async {
+    createCalls.add((mode: mode, roots: workspaceRoots ?? const <String>[]));
+    return (sessionId: sessionId ?? 'ses_new', mode: mode);
   }
 
   @override
@@ -517,8 +637,9 @@ class _TestRepo implements WorkbenchRepository {
   @override
   Future<SnapshotDiffEntity> getSnapshotDiff(
     String sessionId, {
-    required String fromSnapshotId,
+    String? fromSnapshotId,
     String? toSnapshotId,
+    String? scope,
   }) async =>
       const SnapshotDiffEntity(
         fromSnapshotId: 'snap_1',

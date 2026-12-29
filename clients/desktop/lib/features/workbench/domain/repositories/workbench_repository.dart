@@ -16,7 +16,14 @@ abstract interface class WorkbenchRepository {
   Future<void> interruptSession(String sessionId);
   Future<void> compactSession(String sessionId);
   Future<void> prompt(String sessionId, {required String text, String delivery = 'steer'});
-  Future<void> setMode(String sessionId, {String? preset, String? approval, String? route});
+  Future<void> setMode(
+    String sessionId, {
+    String? preset,
+    String? approval,
+    String? route,
+    String? thinking,
+  });
+  Future<void> renameSession(String sessionId, String title);
   Future<PolicyEntity> getPolicy(String sessionId);
   Future<void> removeRule(String sessionId, String ruleId);
   Future<List<ApprovalEntity>> listApprovals(String sessionId);
@@ -31,15 +38,26 @@ abstract interface class WorkbenchRepository {
   Future<List<SnapshotEntity>> listSnapshots(String sessionId);
   Future<SnapshotDiffEntity> getSnapshotDiff(
     String sessionId, {
-    required String fromSnapshotId,
+    String? fromSnapshotId,
     String? toSnapshotId,
+    String? scope,
   });
   Future<List<RevertEntity>> listReverts(String sessionId);
-  Future<void> stageRevert(String sessionId, {int? targetSeq, String? snapshotId});
+  Future<void> stageRevert(
+    String sessionId, {
+    int? targetSeq,
+    String? snapshotId,
+    List<String>? paths,
+  });
   Future<void> commitRevert(String sessionId, {int? targetSeq});
   Future<void> cancelRevert(String sessionId, {int? targetSeq});
   Future<List<JobEntity>> listJobs(String sessionId);
   Future<JobOutputEntity> getJobOutput(String sessionId, String jobId, {int offset = 0, int limit = 65536});
+  Stream<({String event, Map<String, dynamic> data})> subscribeJobOutputStream(
+    String sessionId,
+    String jobId, {
+    int offset = 0,
+  });
   Future<void> sendJobInput(String sessionId, String jobId, String data);
   Future<void> killJob(String sessionId, String jobId);
   Future<String> exportSessionJsonl(String sessionId, {String format = 'jsonl'});
@@ -49,4 +67,6 @@ abstract interface class WorkbenchRepository {
   Future<List<WorkspaceFileEntity>> listWorkspaceFiles({String? root, String? query, int limit = 40});
   Future<GitStatusEntity> getWorkspaceGitStatus({String? root});
   Future<({bool runtimeAttached, List<McpServerStatusEntity> servers})> listMcpServers();
+  Future<List<SkillEntity>> listSkills({String? root});
+  Future<Map<String, dynamic>> checkHealth();
 }

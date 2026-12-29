@@ -140,7 +140,6 @@ func TestRealBloodKernelServeTurnWithGoHost(t *testing.T) {
 	}
 }
 
-
 func TestRealBloodKernelServeMultiTurnProjectionAndControl(t *testing.T) {
 	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
 	if _, err := os.Stat(kernelBin); err != nil {

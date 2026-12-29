@@ -87,6 +87,6 @@ void main() {
     expect(plain, 'PASS done');
     final children = span.children!.cast<TextSpan>();
     expect(children.first.style?.fontWeight, FontWeight.w700);
-    expect(children.first.style?.color, const Color(0xFF16A34A));
+    expect(children.first.style?.color, const Color(0xFF15803D));
   });
 }

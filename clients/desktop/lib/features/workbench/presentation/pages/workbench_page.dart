@@ -1,11 +1,18 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 import '../../../auth/presentation/widgets/provider_auth_dialog.dart';
@@ -16,6 +23,8 @@ import '../../../plugins/presentation/widgets/plugins_view.dart';
 import '../../../settings/presentation/cubit/settings_cubit.dart';
 import '../../../settings/presentation/widgets/settings_dialog.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
+import '../../domain/entities/workbench_entities.dart';
+import '../../domain/repositories/workbench_repository.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -36,13 +45,17 @@ class WorkbenchPage extends StatefulWidget {
 
 class _WorkbenchPageState extends State<WorkbenchPage> {
   final TextEditingController _promptCtrl = TextEditingController();
+  final FocusNode _composerFocus = FocusNode();
   final ScrollController _timelineScroll = ScrollController();
   final List<String> _history = <String>[];
   int _historyIndex = -1;
   bool _navigatingHistory = false;
+  StreamSubscription<Map<String, dynamic>>? _nativeSub;
 
   String _delivery = 'steer';
   bool _sidebarOpen = true;
+  double _sidebarWidth = 240;
+  double _inspectorWidth = 330;
   bool _pluginsOpen = false;
   bool _pluginsMounted = false;
   int _inspectorTab = 0;
@@ -54,11 +67,77 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       if (!mounted) return;
       context.read<WorkbenchBloc>().add(WorkbenchSelectSessionRequested(sid));
     });
+    _nativeSub = MacosBridge.nativeEvents.listen(_handleNativeEvent);
+    _loadLayoutPrefs();
+  }
+
+  Future<void> _loadLayoutPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final sw = prefs.getDouble('ruyi_sidebar_width');
+      final iw = prefs.getDouble('ruyi_inspector_width');
+      if (!mounted) return;
+      setState(() {
+        if (sw != null) _sidebarWidth = sw.clamp(200.0, 360.0);
+        if (iw != null) _inspectorWidth = iw.clamp(260.0, 520.0);
+      });
+    } catch (_) {
+      // Layout preferences are optional.
+    }
+  }
+
+  Future<void> _saveLayoutPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble('ruyi_sidebar_width', _sidebarWidth);
+      await prefs.setDouble('ruyi_inspector_width', _inspectorWidth);
+    } catch (_) {}
+  }
+
+  void _handleNativeEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    final method = event['method'];
+    if (method == 'urlOpened') {
+      final raw = '${event['url'] ?? ''}';
+      final uri = Uri.tryParse(raw);
+      if (uri == null || uri.scheme != 'ruyi') return;
+      final host = uri.host;
+      if (host == 'session') {
+        final sid = uri.pathSegments.isNotEmpty ? uri.pathSegments.first : '';
+        if (sid.isNotEmpty) {
+          context.read<WorkbenchBloc>().add(WorkbenchSelectSessionRequested(sid));
+        }
+        return;
+      }
+      if (host == 'new' || host == 'new-session' || uri.path == '/new') {
+        _openNewSessionDialog(
+          initialPrompt: uri.queryParameters['prompt'],
+          initialMode: uri.queryParameters['mode'] ?? 'real',
+        );
+      }
+      return;
+    }
+    if (method == 'quickAction' || method == 'globalHotkey') {
+      final action = '${event['action'] ?? 'quickComposer'}';
+      if (action == 'newSession') {
+        _openNewSessionDialog();
+      } else {
+        _focusComposer();
+      }
+    }
+  }
+
+  void _focusComposer() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _composerFocus.requestFocus();
+    });
   }
 
   @override
   void dispose() {
     MacosBridge.setNotificationClickHandler(null);
+    _nativeSub?.cancel();
+    _composerFocus.dispose();
     _promptCtrl.dispose();
     _timelineScroll.dispose();
     super.dispose();
@@ -114,19 +193,43 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     if (text.isEmpty) return;
     final wb = context.read<WorkbenchBloc>();
     final ws = context.read<HostBloc>().state.workspaceRoot;
+    if (!wb.state.connected) {
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Host is not connected', zh: '宿主未连接'),
+        kind: RuyiToastKind.error,
+      );
+      return;
+    }
     if (text == '/new') {
-      if (!wb.state.connected) return;
       _promptCtrl.clear();
-      wb.add(WorkbenchCreateSessionRequested(workspaceRoot: ws));
+      _openNewSessionDialog();
       return;
     }
     if (text == '/dry-run') {
-      if (!wb.state.connected) return;
       _promptCtrl.clear();
       wb.add(WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'dry-run'));
       return;
     }
-    if (wb.state.activeSessionId == null || !wb.state.connected) {
+    if (text == '/replay') {
+      _promptCtrl.clear();
+      wb.add(WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'replay'));
+      return;
+    }
+    if (wb.state.activeSessionId == null) {
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Select or create a session first', zh: '请先选择或新建会话'),
+        kind: RuyiToastKind.warning,
+      );
+      return;
+    }
+    if (!wb.state.kernelAvailable) {
+      RuyiToast.show(
+        context,
+        context.l10n.kernelMissingBody,
+        kind: RuyiToastKind.error,
+      );
       return;
     }
     _promptCtrl.clear();
@@ -141,21 +244,233 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         wb.add(const WorkbenchPresetChanged('build'));
         return;
     }
-    wb.add(
-      WorkbenchPromptSubmitted(text: text, delivery: _delivery),
+    wb.add(WorkbenchPromptSubmitted(text: text, delivery: _delivery));
+  }
+
+  Future<void> _openNewSessionDialog({
+    String? initialPrompt,
+    String? initialMode,
+  }) async {
+    final wb = context.read<WorkbenchBloc>();
+    final ws = context.read<HostBloc>().state.workspaceRoot;
+    final req = await showDialog<_NewSessionRequest>(
+      context: context,
+      builder: (_) => _NewSessionDialog(
+        initialWorkspace: ws,
+        initialPrompt: initialPrompt,
+        initialMode: initialMode ?? 'real',
+        models: wb.state.models,
+        activeModel: wb.state.activeModel,
+        thinkingLevel: wb.state.thinkingLevel,
+      ),
     );
-    if (_timelineScroll.hasClients) {
-      _timelineScroll.animateTo(
-        _timelineScroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
+    if (req == null || !mounted) return;
+    wb.add(WorkbenchCreateSessionRequested(
+      workspaceRoot: req.workspaceRoot,
+      mode: req.mode,
+      model: req.model,
+      preset: req.preset,
+      approval: req.approval,
+      initialPrompt: req.initialPrompt,
+    ));
+  }
+
+  Future<void> _showShortcutsHelp() async {
+    final l10n = context.l10n;
+    final rows = <(String, String)>[
+      ('⌘N', l10n.newSession),
+      ('⌘K', l10n.commandPaletteMenu),
+      ('⌘F', tr(context, en: 'Search workspace files', zh: '搜索工作区文件')),
+      ('⌘O', l10n.openWorkspace),
+      ('⌘,', l10n.preferencesMenu),
+      ('⇧⌘K', l10n.providerKeysMenu),
+      ('⌘1 / ⌘2 / ⌘3 / ⌘4', tr(context, en: 'Inspector: Overview / Diff / Jobs / Policy', zh: '检查器：概览 / Diff / 任务 / 策略')),
+      ('⌘\\', l10n.toggleSidebar),
+      ('⇧⌘I', l10n.toggleInspector),
+      ('⌘J', tr(context, en: 'Toggle inspector', zh: '切换检查器')),
+      ('⌥Space', tr(context, en: 'Global quick composer', zh: '全局快速输入')),
+      ('⌘.', l10n.interruptTurn),
+      ('⌘/ ', tr(context, en: 'Shortcut help', zh: '快捷键帮助')),
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final palette = ctx.palette;
+        return AlertDialog(
+          backgroundColor: palette.bgCanvas,
+          surfaceTintColor: Colors.transparent,
+          title: Text(tr(ctx, en: 'Keyboard shortcuts', zh: '键盘快捷键')),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final row in rows)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Container(
+                            constraints: const BoxConstraints(minWidth: 120),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: palette.bgSubtle,
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(color: palette.borderHairline),
+                            ),
+                            child: Text(
+                              row.$1,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontFamily: 'Menlo',
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              row.$2,
+                              style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(ctx.l10n.close),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _exportSessionMarkdown() async {
+    final wb = context.read<WorkbenchBloc>();
+    final state = wb.state;
+    final sid = state.activeSessionId;
+    if (sid == null) {
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Select a session first', zh: '请先选择会话'),
+        kind: RuyiToastKind.warning,
       );
+      return;
+    }
+    final outPath = await MacosBridge.saveFile(suggestedName: '$sid.md');
+    if (outPath == null || outPath.isEmpty || !mounted) return;
+    String title = sid;
+    for (final s in state.sessions) {
+      if (s.sessionId == sid && s.title.isNotEmpty) {
+        title = s.title;
+        break;
+      }
+    }
+    final buffer = StringBuffer()
+      ..writeln('# ruyi session: $title')
+      ..writeln()
+      ..writeln('- session: `$sid`')
+      ..writeln('- exported: ${DateTime.now().toIso8601String()}')
+      ..writeln('- model: `${state.activeModel}` · preset: `${state.preset}` · approval: `${state.approvalPolicy}`')
+      ..writeln();
+    for (final card in state.visibleCards) {
+      switch (card.kind) {
+        case TimelineCardKind.user:
+          buffer
+            ..writeln('## User')
+            ..writeln()
+            ..writeln(card.body)
+            ..writeln();
+        case TimelineCardKind.assistant:
+          final trust = card.turnIndex != null ? state.trustByTurn[card.turnIndex!] : null;
+          buffer.writeln('## Assistant');
+          if (trust != null) {
+            final meta = <String>[
+              if (trust.model != null) trust.model!,
+              if (trust.cacheHitPercent != null)
+                'cache ${trust.cacheHitPercent!.toStringAsFixed(0)}%',
+              if (trust.durationMs != null)
+                '${(trust.durationMs! / 1000).toStringAsFixed(1)}s',
+              if (trust.snapshotId != null) 'snapshot ${trust.snapshotId}',
+            ].join(' · ');
+            if (meta.isNotEmpty) {
+              buffer
+                ..writeln()
+                ..writeln('> $meta');
+            }
+          }
+          buffer
+            ..writeln()
+            ..writeln(card.body)
+            ..writeln();
+        case TimelineCardKind.tool:
+          buffer
+            ..writeln('### Tool `${card.toolName ?? card.title}` (${card.toolStatus ?? ''})')
+            ..writeln();
+          if ((card.toolArgs ?? '').isNotEmpty) {
+            buffer
+              ..writeln('```')
+              ..writeln(card.toolArgs)
+              ..writeln('```')
+              ..writeln();
+          }
+          if ((card.toolOutput ?? '').isNotEmpty) {
+            buffer
+              ..writeln('```')
+              ..writeln(card.toolOutput)
+              ..writeln('```')
+              ..writeln();
+          }
+        case TimelineCardKind.reasoning:
+          buffer
+            ..writeln('### Reasoning')
+            ..writeln()
+            ..writeln(card.body)
+            ..writeln();
+        case TimelineCardKind.error:
+        case TimelineCardKind.approval:
+          buffer
+            ..writeln('> **${card.title}**${card.errorCode != null ? ' (`${card.errorCode}`)' : ''}: ${card.body}')
+            ..writeln();
+        case TimelineCardKind.system:
+        case TimelineCardKind.audit:
+        case TimelineCardKind.plan:
+          if (card.body.isNotEmpty) {
+            buffer
+              ..writeln('---')
+              ..writeln()
+              ..writeln('*${card.title}: ${card.body}*')
+              ..writeln();
+          }
+      }
+    }
+    try {
+      await File(outPath).writeAsString(buffer.toString(), flush: true);
+      if (!mounted) return;
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Session report exported to Markdown', zh: '已导出会话 Markdown 报告'),
+        kind: RuyiToastKind.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
     }
   }
 
   Future<void> _openCommandPalette() async {
     final wbBloc = context.read<WorkbenchBloc>();
     final hostBloc = context.read<HostBloc>();
+    wbBloc.add(const WorkbenchSkillsRequested());
     await showDialog<void>(
       context: context,
       builder: (_) => _CommandPaletteDialog(
@@ -166,6 +481,13 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         onOpenAuth: _openAuthDialog,
         onOpenHost: _openHostDialog,
         onOpenSettings: _openSettingsDialog,
+        onNewSession: _openNewSessionDialog,
+        onExportMarkdown: _exportSessionMarkdown,
+        onInsertPrompt: (text) {
+          _promptCtrl.text = text;
+          _promptCtrl.selection = TextSelection.collapsed(offset: text.length);
+          _focusComposer();
+        },
       ),
     );
   }
@@ -181,7 +503,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     }
     if (settingsCubit == null) return;
     if (checkForUpdates && sl.isRegistered<UpdateCubit>()) {
-      sl<UpdateCubit>().checkForUpdates();
+      final channel = settingsCubit.state.updateChannel;
+      sl<UpdateCubit>().checkForUpdates(includePrerelease: channel == 'preview');
     }
     final wbBloc = context.read<WorkbenchBloc>();
     await showDialog<void>(
@@ -264,6 +587,29 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final palette = context.palette;
     final l10n = context.l10n;
 
+    final appProvidedMenus = <PlatformMenuItem>[
+      for (final type in const [
+        PlatformProvidedMenuItemType.about,
+        PlatformProvidedMenuItemType.servicesSubmenu,
+        PlatformProvidedMenuItemType.hide,
+        PlatformProvidedMenuItemType.hideOtherApplications,
+        PlatformProvidedMenuItemType.showAllApplications,
+        PlatformProvidedMenuItemType.quit,
+      ])
+        if (PlatformProvidedMenuItem.hasMenu(type))
+          PlatformProvidedMenuItem(type: type),
+    ];
+    final windowProvidedMenus = <PlatformMenuItem>[
+      for (final type in const [
+        PlatformProvidedMenuItemType.minimizeWindow,
+        PlatformProvidedMenuItemType.zoomWindow,
+        PlatformProvidedMenuItemType.toggleFullScreen,
+        PlatformProvidedMenuItemType.arrangeWindowsInFront,
+      ])
+        if (PlatformProvidedMenuItem.hasMenu(type))
+          PlatformProvidedMenuItem(type: type),
+    ];
+
     return MultiBlocListener(
       listeners: [
         BlocListener<WorkbenchBloc, WorkbenchState>(
@@ -279,18 +625,31 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
             }
           },
         ),
+        BlocListener<WorkbenchBloc, WorkbenchState>(
+          listenWhen: (p, n) =>
+              p.gitRefreshNonce != n.gitRefreshNonce && n.connected,
+          listener: (context, state) {
+            final ws = context.read<HostBloc>().state.workspaceRoot;
+            if (ws.isNotEmpty) {
+              context.read<WorkbenchBloc>().add(WorkbenchGitStatusRefreshRequested(ws));
+            }
+          },
+        ),
       ],
       child: PlatformMenuBar(
         menus: [
+          if (appProvidedMenus.isNotEmpty)
+            PlatformMenu(
+              label: l10n.appTitle,
+              menus: appProvidedMenus,
+            ),
           PlatformMenu(
             label: l10n.menuFile,
             menus: [
               PlatformMenuItem(
                 label: l10n.newSession,
                 shortcut: const SingleActivator(LogicalKeyboardKey.keyN, meta: true),
-                onSelected: () => wbBloc.add(
-                  WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
-                ),
+                onSelected: _openNewSessionDialog,
               ),
               PlatformMenuItem(
                 label: l10n.openWorkspace,
@@ -303,6 +662,15 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                     hostBloc.add(HostWorkspacePicked(picked));
                   }
                 },
+              ),
+              PlatformMenuItem(
+                label: l10n.providerKeysMenu,
+                shortcut: const SingleActivator(
+                  LogicalKeyboardKey.keyK,
+                  meta: true,
+                  shift: true,
+                ),
+                onSelected: _openAuthDialog,
               ),
               PlatformMenuItem(
                 label: l10n.preferencesMenu,
@@ -348,12 +716,46 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
               ),
             ],
           ),
+          if (windowProvidedMenus.isNotEmpty)
+            PlatformMenu(
+              label: tr(context, en: 'Window', zh: '窗口'),
+              menus: windowProvidedMenus,
+            ),
         ],
-        child: Scaffold(
+        child: CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
+                _openInspectorTab(0),
+            const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
+                _openInspectorTab(1),
+            const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
+                _openInspectorTab(2),
+            const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
+                _openInspectorTab(3),
+            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () {
+              _openCommandPalette();
+            },
+            const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () {
+              _openCommandPalette();
+            },
+            const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () {
+              _openNewSessionDialog();
+            },
+            const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): () =>
+                wbBloc.add(const WorkbenchInspectorToggled()),
+            const SingleActivator(LogicalKeyboardKey.keyT, meta: true): () =>
+                _openNewSessionDialog(),
+            const SingleActivator(LogicalKeyboardKey.slash, meta: true): () =>
+                _showShortcutsHelp(),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
           backgroundColor: palette.bgCanvas,
           body: Column(
             children: [
               TopToolbar(
+                sidebarWidth: _sidebarOpen ? 48 + _sidebarWidth : 176,
                 sidebarOpen: _sidebarOpen,
                 canGoBack: _historyIndex > 0,
                 canGoForward: _historyIndex + 1 < _history.length,
@@ -387,20 +789,41 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                         children: [
                           Row(
                             children: [
-                              if (_sidebarOpen) const SessionsSidebar(),
+                              if (_sidebarOpen) ...[
+                                SizedBox(
+                                  width: _sidebarWidth,
+                                  child: SessionsSidebar(width: _sidebarWidth),
+                                ),
+                                _PanelResizeHandle(
+                                  tooltip: tr(context, en: 'Resize sidebar', zh: '调整侧栏宽度'),
+                                  onDrag: (dx) => setState(() {
+                                    _sidebarWidth = (_sidebarWidth + dx).clamp(200.0, 360.0);
+                                  }),
+                                  onDragEnd: _saveLayoutPrefs,
+                                  onDoubleTap: () {
+                                    setState(() => _sidebarWidth = 240);
+                                    _saveLayoutPrefs();
+                                  },
+                                ),
+                              ],
                               Expanded(
                                 child: Column(
                                   children: [
+                                    const _ModeBanner(),
                                     Expanded(
                                       child: TimelinePane(
                                         scrollController: _timelineScroll,
                                         onOpenDiffTab: () => _openInspectorTab(1),
                                       ),
                                     ),
-                                    const InteractionDock(),
+                                    const Flexible(
+                                      fit: FlexFit.loose,
+                                      child: InteractionDock(),
+                                    ),
                                     _MissingAuthBanner(onConfigure: _openAuthDialog),
                                     ComposerBar(
                                       promptController: _promptCtrl,
+                                      focusNode: _composerFocus,
                                       delivery: _delivery,
                                       onDeliveryChanged: (v) => setState(() => _delivery = v),
                                       onSubmit: _submitPrompt,
@@ -413,16 +836,37 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                     s.inspectorOpen && s.activeSessionId != null,
                                 builder: (context, open) {
                                   if (!open) return const SizedBox.shrink();
-                                  return InspectorPane(
-                                    selectedTab: _inspectorTab,
-                                    onSelectTab: (idx) => setState(() => _inspectorTab = idx),
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _PanelResizeHandle(
+                                        tooltip: tr(context, en: 'Resize inspector', zh: '调整检查器宽度'),
+                                        onDrag: (dx) => setState(() {
+                                          _inspectorWidth =
+                                              (_inspectorWidth - dx).clamp(260.0, 520.0);
+                                        }),
+                                        onDragEnd: _saveLayoutPrefs,
+                                        onDoubleTap: () {
+                                          setState(() => _inspectorWidth = 330);
+                                          _saveLayoutPrefs();
+                                        },
+                                      ),
+                                      InspectorPane(
+                                        width: _inspectorWidth,
+                                        selectedTab: _inspectorTab,
+                                        onSelectTab: (idx) => setState(() => _inspectorTab = idx),
+                                      ),
+                                    ],
                                   );
                                 },
                               ),
                             ],
                           ),
                           if (_pluginsMounted)
-                            PluginsView(workspaceRoot: workspaceRoot)
+                            PluginsView(
+                              workspaceRoot: workspaceRoot,
+                              onClose: () => setState(() => _pluginsOpen = false),
+                            )
                           else
                             const SizedBox.shrink(),
                         ],
@@ -432,6 +876,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 ),
               ),
             ],
+          ),
+          ),
           ),
         ),
       ),
@@ -511,6 +957,8 @@ class _ErrorBanner extends StatelessWidget {
     final palette = context.palette;
     final hostError = context.select((HostBloc b) => b.state.errorMessage);
     final wbError = context.select((WorkbenchBloc b) => b.state.errorMessage);
+    final wbErrorCode = context.select((WorkbenchBloc b) => b.state.errorCode);
+    final lastFailedPrompt = context.select((WorkbenchBloc b) => b.state.lastFailedPrompt);
     final message = wbError ?? hostError;
     if (message == null) return const SizedBox.shrink();
     return Container(
@@ -524,12 +972,46 @@ class _ErrorBanner extends StatelessWidget {
         children: [
           Icon(Icons.error_outline, size: 16, color: palette.error),
           const SizedBox(width: 8),
+          if (wbError != null && wbErrorCode != null && wbErrorCode.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: palette.bgCanvas,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: palette.errorBorder),
+              ),
+              child: Text(
+                wbErrorCode,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontFamily: 'Menlo',
+                  color: palette.error,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: SelectableText(
               message,
               style: TextStyle(fontSize: 12, color: palette.error),
             ),
           ),
+          if (wbError != null &&
+              (wbErrorCode == 'KERNEL_UNAVAILABLE' || wbErrorCode == 'HTTP_503'))
+            TextButton(
+              onPressed: () =>
+                  context.read<WorkbenchBloc>().add(const WorkbenchKernelHealthRequested()),
+              style: TextButton.styleFrom(foregroundColor: palette.error),
+              child: Text(context.l10n.retry),
+            )
+          else if (wbError != null && lastFailedPrompt != null)
+            TextButton(
+              onPressed: () =>
+                  context.read<WorkbenchBloc>().add(WorkbenchRetryPrompt(lastFailedPrompt)),
+              style: TextButton.styleFrom(foregroundColor: palette.error),
+              child: Text(context.l10n.retry),
+            ),
           IconButton(
             icon: Icon(Icons.close, size: 14, color: palette.error),
             onPressed: () {
@@ -546,6 +1028,614 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
+class _ModeBanner extends StatelessWidget {
+  const _ModeBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return BlocBuilder<WorkbenchBloc, WorkbenchState>(
+      buildWhen: (prev, next) =>
+          prev.connected != next.connected ||
+          prev.activeSessionId != next.activeSessionId ||
+          prev.sessions != next.sessions ||
+          prev.preset != next.preset ||
+          prev.approvalPolicy != next.approvalPolicy ||
+          prev.thinkingLevel != next.thinkingLevel ||
+          prev.kernelAvailable != next.kernelAvailable ||
+          prev.summaryStreamConnected != next.summaryStreamConnected ||
+          prev.showAuditCards != next.showAuditCards ||
+          prev.turnRunning != next.turnRunning,
+      builder: (context, state) {
+        if (!state.connected) return const SizedBox.shrink();
+        String mode = 'real';
+        for (final s in state.sessions) {
+          if (s.sessionId == state.activeSessionId) {
+            mode = s.mode.isEmpty ? 'real' : s.mode;
+            break;
+          }
+        }
+        final modeColor = switch (mode) {
+          'dry-run' => palette.warning,
+          'replay' => palette.blue,
+          _ => palette.accent,
+        };
+        final modeLabel = switch (mode) {
+          'dry-run' => 'DRY-RUN',
+          'replay' => 'REPLAY',
+          _ => 'REAL',
+        };
+        final kernelMissing = !state.kernelAvailable;
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          decoration: BoxDecoration(
+            color: palette.bgRail,
+            border: Border(bottom: BorderSide(color: palette.borderHairline)),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+            children: [
+              Tooltip(
+                message: tr(
+                  context,
+                  en: 'Execution mode: real applies changes, dry-run simulates effects, replay reuses recorded outcomes.',
+                  zh: '执行模式：real 真实执行，dry-run 预演效应，replay 回放已记录结果。',
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: modeColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: modeColor.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        mode == 'replay'
+                            ? Icons.replay_circle_filled_outlined
+                            : mode == 'dry-run'
+                                ? Icons.science_outlined
+                                : Icons.bolt,
+                        size: 11.5,
+                        color: modeColor,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        modeLabel,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'Menlo',
+                          color: modeColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              _bannerChip(
+                palette,
+                Icons.checklist,
+                '${tr(context, en: 'preset', zh: '预设')}: ${state.preset}',
+                palette.textSecondary,
+              ),
+              _bannerChip(
+                palette,
+                Icons.shield_outlined,
+                '${tr(context, en: 'approval', zh: '审批')}: ${state.approvalPolicy}',
+                palette.textSecondary,
+              ),
+              _bannerChip(
+                palette,
+                Icons.psychology_alt_outlined,
+                '${tr(context, en: 'thinking', zh: '推理')}: ${state.thinkingLevel}',
+                palette.textSecondary,
+              ),
+              if (kernelMissing)
+                _bannerChip(
+                  palette,
+                  Icons.warning_amber_rounded,
+                  context.l10n.kernelMissingTitle,
+                  palette.error,
+                ),
+              if (!state.summaryStreamConnected)
+                _bannerChip(
+                  palette,
+                  Icons.sync_problem,
+                  tr(context, en: 'Reconnecting', zh: '重连中'),
+                  palette.warning,
+                ),
+              const SizedBox(width: 4),
+              TextButton(
+                onPressed: () => context
+                    .read<WorkbenchBloc>()
+                    .add(WorkbenchAuditVisibilityChanged(!state.showAuditCards)),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  state.showAuditCards
+                      ? tr(context, en: 'Hide audit trail', zh: '隐藏审计轨迹')
+                      : tr(context, en: 'Show audit trail', zh: '显示审计轨迹'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: state.showAuditCards ? palette.accent : palette.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _bannerChip(RuyiPalette palette, IconData icon, String label, Color color) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11.5, color: color),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: TextStyle(fontSize: 11, color: color, fontFamily: 'Menlo'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NewSessionRequest {
+  const _NewSessionRequest({
+    required this.workspaceRoot,
+    required this.mode,
+    this.model,
+    this.preset,
+    this.approval,
+    this.initialPrompt,
+  });
+
+  final String workspaceRoot;
+  final String mode;
+  final String? model;
+  final String? preset;
+  final String? approval;
+  final String? initialPrompt;
+}
+
+class _NewSessionDialog extends StatefulWidget {
+  const _NewSessionDialog({
+    required this.initialWorkspace,
+    required this.initialPrompt,
+    required this.initialMode,
+    required this.models,
+    required this.activeModel,
+    required this.thinkingLevel,
+  });
+
+  final String initialWorkspace;
+  final String? initialPrompt;
+  final String initialMode;
+  final List<ModelEntity> models;
+  final String activeModel;
+  final String thinkingLevel;
+
+  @override
+  State<_NewSessionDialog> createState() => _NewSessionDialogState();
+}
+
+class _NewSessionDialogState extends State<_NewSessionDialog> {
+  late final TextEditingController _workspaceCtrl;
+  late final TextEditingController _promptCtrl;
+  late String _mode;
+  String _preset = 'build';
+  String _approval = 'ask';
+  String? _model;
+  late String _thinking;
+  List<String> _recent = const <String>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _workspaceCtrl = TextEditingController(text: widget.initialWorkspace);
+    _promptCtrl = TextEditingController(text: widget.initialPrompt ?? '');
+    _mode = const ['real', 'dry-run', 'replay'].contains(widget.initialMode)
+        ? widget.initialMode
+        : 'real';
+    _model = widget.models.any((m) => m.id == widget.activeModel)
+        ? widget.activeModel
+        : null;
+    _thinking = widget.thinkingLevel;
+    _loadRecent();
+  }
+
+  Future<void> _loadRecent() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final items = prefs.getStringList('ruyi_recent_workspaces') ?? const <String>[];
+      if (mounted && items.isNotEmpty) {
+        setState(() => _recent = items.take(6).toList(growable: false));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _rememberWorkspace(String path) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final items = prefs.getStringList('ruyi_recent_workspaces') ?? const <String>[];
+      final next = [path, ...items.where((x) => x != path)].take(8).toList(growable: false);
+      await prefs.setStringList('ruyi_recent_workspaces', next);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _workspaceCtrl.dispose();
+    _promptCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickWorkspace() async {
+    final picked = await MacosBridge.pickDirectory(
+      initialPath: _workspaceCtrl.text.trim(),
+    );
+    if (picked != null && picked.isNotEmpty && mounted) {
+      setState(() => _workspaceCtrl.text = picked);
+    }
+  }
+
+  void _submit() {
+    final ws = _workspaceCtrl.text.trim();
+    if (ws.isEmpty) {
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Workspace path is required', zh: '请填写工作区路径'),
+        kind: RuyiToastKind.warning,
+      );
+      return;
+    }
+    _rememberWorkspace(ws);
+    final prompt = _promptCtrl.text.trim();
+    Navigator.of(context).pop(_NewSessionRequest(
+      workspaceRoot: ws,
+      mode: _mode,
+      model: _model,
+      preset: _preset,
+      approval: _approval,
+      initialPrompt: prompt.isEmpty ? null : prompt,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final selectedModel = _model ?? (widget.models.isNotEmpty ? widget.models.first.id : null);
+    return Dialog(
+      backgroundColor: palette.bgCanvas,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.borderHairline),
+      ),
+      child: SizedBox(
+        width: 560,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.add_circle_outline, size: 18, color: palette.accent),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        tr(context, en: 'New session', zh: '新建会话'),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.close, size: 16, color: palette.textMuted),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  tr(context, en: 'Workspace', zh: '工作区'),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _workspaceCtrl,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: '/path/to/project',
+                          suffixIcon: IconButton(
+                            tooltip: l10n.openWorkspace,
+                            icon: const Icon(Icons.folder_open_outlined, size: 16),
+                            onPressed: _pickWorkspace,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_recent.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final path in _recent)
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            p.basename(path).isEmpty ? path : p.basename(path),
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          onPressed: () => setState(() => _workspaceCtrl.text = path),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Text(
+                  tr(context, en: 'Execution mode', zh: '执行模式'),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: 'real',
+                      label: Text(l10n.modeReal),
+                      icon: const Icon(Icons.bolt, size: 14),
+                    ),
+                    ButtonSegment(
+                      value: 'dry-run',
+                      label: Text(l10n.modeDryRun),
+                      icon: const Icon(Icons.science_outlined, size: 14),
+                    ),
+                    ButtonSegment(
+                      value: 'replay',
+                      label: Text(l10n.modeReplay),
+                      icon: const Icon(Icons.replay_circle_filled_outlined, size: 14),
+                    ),
+                  ],
+                  selected: {_mode},
+                  onSelectionChanged: (sel) {
+                    if (sel.isNotEmpty) setState(() => _mode = sel.first);
+                  },
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  switch (_mode) {
+                    'dry-run' => tr(
+                        context,
+                        en: 'Simulates side effects without touching your workspace.',
+                        zh: '预演所有副作用，不会真正改动工作区。',
+                      ),
+                    'replay' => tr(
+                        context,
+                        en: 'Replays recorded effect outcomes from fixtures for deterministic runs.',
+                        zh: '回放已记录的效应结果（fixtures），用于确定性重放。',
+                      ),
+                    _ => tr(
+                        context,
+                        en: 'Executes real effects against your workspace with shadow-git snapshots.',
+                        zh: '真实执行并修改工作区，同时由 Shadow-Git 记录快照。',
+                      ),
+                  },
+                  style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr(context, en: 'Preset', zh: '预设'),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                          ),
+                          const SizedBox(height: 6),
+                          SegmentedButton<String>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment(value: 'build', label: Text(l10n.presetBuild)),
+                              ButtonSegment(value: 'plan', label: Text(l10n.presetPlan)),
+                            ],
+                            selected: {_preset},
+                            onSelectionChanged: (sel) {
+                              if (sel.isNotEmpty) setState(() => _preset = sel.first);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr(context, en: 'Approval', zh: '审批策略'),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                          ),
+                          const SizedBox(height: 6),
+                          SegmentedButton<String>(
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment(value: 'ask', label: Text(l10n.approvalAsk)),
+                              ButtonSegment(value: 'never', label: Text(l10n.approvalNever)),
+                            ],
+                            selected: {_approval},
+                            onSelectionChanged: (sel) {
+                              if (sel.isNotEmpty) setState(() => _approval = sel.first);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    if (widget.models.isNotEmpty) ...[
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.selectModel,
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                            ),
+                            const SizedBox(height: 6),
+                            DropdownButtonFormField<String>(
+                              key: ValueKey('model-$selectedModel'),
+                              initialValue: selectedModel,
+                              isExpanded: true,
+                              decoration: const InputDecoration(isDense: true),
+                              items: [
+                                for (final m in widget.models)
+                                  DropdownMenuItem(
+                                    value: m.id,
+                                    child: Text(
+                                      m.id,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12, fontFamily: 'Menlo'),
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (v) => setState(() => _model = v),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr(context, en: 'Reasoning effort', zh: '推理强度'),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                          ),
+                          const SizedBox(height: 6),
+                          DropdownButtonFormField<String>(
+                            key: ValueKey('thinking-$_thinking'),
+                            initialValue: _thinking,
+                            decoration: const InputDecoration(isDense: true),
+                            items: [
+                              for (final lvl in const ['auto', 'off', 'low', 'medium', 'high', 'max'])
+                                DropdownMenuItem(
+                                  value: lvl,
+                                  child: Text(lvl, style: const TextStyle(fontSize: 12)),
+                                ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _thinking = v);
+                                context
+                                    .read<WorkbenchBloc>()
+                                    .add(WorkbenchThinkingLevelChanged(v));
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  tr(context, en: 'Initial prompt (optional)', zh: '初始提示词（可选）'),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _promptCtrl,
+                  minLines: 2,
+                  maxLines: 4,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: tr(
+                      context,
+                      en: 'Explain the task, or start with /skill-name…',
+                      zh: '描述任务，或以 /技能名 开头…',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: Text(l10n.cancel),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: _submit,
+                      icon: const Icon(Icons.arrow_forward, size: 15),
+                      label: Text(l10n.createSession),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaletteEntry {
+  const _PaletteEntry({
+    required this.section,
+    required this.label,
+    required this.hint,
+    required this.icon,
+    required this.run,
+  });
+
+  final String section;
+  final String label;
+  final String hint;
+  final IconData icon;
+  final FutureOr<void> Function() run;
+}
+
 class _CommandPaletteDialog extends StatefulWidget {
   const _CommandPaletteDialog({
     required this.wbBloc,
@@ -555,6 +1645,9 @@ class _CommandPaletteDialog extends StatefulWidget {
     required this.onOpenAuth,
     required this.onOpenHost,
     required this.onOpenSettings,
+    required this.onNewSession,
+    required this.onExportMarkdown,
+    required this.onInsertPrompt,
   });
 
   final WorkbenchBloc wbBloc;
@@ -564,6 +1657,9 @@ class _CommandPaletteDialog extends StatefulWidget {
   final VoidCallback onOpenAuth;
   final VoidCallback onOpenHost;
   final VoidCallback onOpenSettings;
+  final Future<void> Function({String? initialPrompt, String? initialMode}) onNewSession;
+  final Future<void> Function() onExportMarkdown;
+  final ValueChanged<String> onInsertPrompt;
 
   @override
   State<_CommandPaletteDialog> createState() => _CommandPaletteDialogState();
@@ -571,28 +1667,61 @@ class _CommandPaletteDialog extends StatefulWidget {
 
 class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   final TextEditingController _ctrl = TextEditingController();
+  final FocusNode _focus = FocusNode();
   String _query = '';
+  int _active = 0;
+  List<WorkspaceFileEntity> _files = const <WorkspaceFileEntity>[];
+  Timer? _fileTimer;
+  int _fileSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.requestFocus();
+  }
 
   @override
   void dispose() {
+    _fileTimer?.cancel();
+    _focus.dispose();
     _ctrl.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
+  void _onQueryChanged(String value) {
+    setState(() {
+      _query = value;
+      _active = 0;
+    });
+    _fileTimer?.cancel();
+    final q = value.trim();
+    if (q.isEmpty || !sl.isRegistered<WorkbenchRepository>()) {
+      if (_files.isNotEmpty) setState(() => _files = const <WorkspaceFileEntity>[]);
+      return;
+    }
+    _fileTimer = Timer(const Duration(milliseconds: 120), () async {
+      final seq = ++_fileSeq;
+      try {
+        final res = await sl<WorkbenchRepository>().listWorkspaceFiles(query: q, limit: 8);
+        if (!mounted || seq != _fileSeq) return;
+        setState(() => _files = res);
+      } catch (_) {}
+    });
+  }
+
+  List<_PaletteEntry> _buildEntries(WorkbenchState wbState) {
     final l10n = context.l10n;
-    final wbState = widget.wbBloc.state;
     final ws = widget.hostBloc.state.workspaceRoot;
-    final items = <({String label, String hint, IconData icon, VoidCallback run})>[
-      (
+    final entries = <_PaletteEntry>[
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.newRealSession,
         hint: '⌘N',
         icon: Icons.add,
-        run: () => widget.wbBloc.add(WorkbenchCreateSessionRequested(workspaceRoot: ws)),
+        run: () => widget.onNewSession(),
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.newDryRunSession,
         hint: '/dry-run',
         icon: Icons.science_outlined,
@@ -600,7 +1729,17 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'dry-run'),
         ),
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
+        label: tr(context, en: 'New Replay Session', zh: '新建回放会话'),
+        hint: '/replay',
+        icon: Icons.replay_circle_filled_outlined,
+        run: () => widget.wbBloc.add(
+          WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'replay'),
+        ),
+      ),
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openWorkspace,
         hint: '⌘O',
         icon: Icons.create_new_folder_outlined,
@@ -612,55 +1751,76 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         },
       ),
       if (wbState.activeSessionId != null)
-        (
+        _PaletteEntry(
+          section: tr(context, en: 'Actions', zh: '操作'),
           label: l10n.compactContext,
           hint: '/compact',
           icon: Icons.compress_outlined,
           run: () => widget.wbBloc.add(const WorkbenchCompactRequested()),
         ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openOverviewCmd,
-        hint: '1',
+        hint: '⌘1',
         icon: Icons.space_dashboard_outlined,
         run: () => widget.onOpenInspectorTab(0),
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openDiffCmd,
-        hint: '2',
+        hint: '⌘2',
         icon: Icons.difference_outlined,
         run: () => widget.onOpenInspectorTab(1),
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openJobsCmd,
-        hint: '3',
+        hint: '⌘3',
         icon: Icons.terminal_outlined,
         run: () => widget.onOpenInspectorTab(2),
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openPolicyCmd,
-        hint: '4',
+        hint: '⌘4',
         icon: Icons.verified_user_outlined,
         run: () => widget.onOpenInspectorTab(3),
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.toggleSidebar,
         hint: '⌘\\',
         icon: Icons.view_sidebar_outlined,
         run: widget.onToggleSidebar,
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
+        label: tr(
+          context,
+          en: wbState.showAuditCards ? 'Hide audit trail' : 'Show audit trail',
+          zh: wbState.showAuditCards ? '隐藏审计轨迹' : '显示审计轨迹',
+        ),
+        hint: '',
+        icon: Icons.policy_outlined,
+        run: () => widget.wbBloc
+            .add(WorkbenchAuditVisibilityChanged(!wbState.showAuditCards)),
+      ),
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.providerKeysMenu,
-        hint: '⌘,',
+        hint: '⇧⌘K',
         icon: Icons.key_outlined,
         run: widget.onOpenAuth,
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.preferencesMenu,
-        hint: l10n.themeSection,
+        hint: '⌘,',
         icon: Icons.tune_outlined,
         run: widget.onOpenSettings,
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.checkForUpdatesCmd,
         hint: l10n.updatesSection,
         icon: Icons.system_update_alt_outlined,
@@ -671,85 +1831,264 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           widget.onOpenSettings();
         },
       ),
-      (
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.hostConnection,
         hint: '${l10n.localLabel} / ${l10n.remoteLabel}',
         icon: Icons.dns_outlined,
         run: widget.onOpenHost,
       ),
+      if (wbState.activeSessionId != null)
+        _PaletteEntry(
+          section: tr(context, en: 'Actions', zh: '操作'),
+          label: tr(context, en: 'Export session as Markdown report', zh: '导出会话为 Markdown 报告'),
+          hint: '.md',
+          icon: Icons.article_outlined,
+          run: widget.onExportMarkdown,
+        ),
       for (final s in wbState.sessions)
-        (
+        _PaletteEntry(
+          section: tr(context, en: 'Sessions', zh: '会话'),
           label: s.title.isNotEmpty ? s.title : s.sessionId,
           hint: s.sessionId,
           icon: Icons.chat_bubble_outline,
           run: () => widget.wbBloc.add(WorkbenchSelectSessionRequested(s.sessionId)),
         ),
+      for (final sk in wbState.skills)
+        if (sk.enabled)
+          _PaletteEntry(
+            section: tr(context, en: 'Skills', zh: '技能'),
+            label: '/${sk.name}',
+            hint: sk.description.isNotEmpty ? sk.description : sk.source,
+            icon: Icons.auto_awesome_outlined,
+            run: () => widget.onInsertPrompt('/${sk.name} '),
+          ),
+      for (final f in _files)
+        _PaletteEntry(
+          section: tr(context, en: 'Files', zh: '文件'),
+          label: f.path,
+          hint: f.name,
+          icon: Icons.description_outlined,
+          run: () => widget.onInsertPrompt('@${f.path} '),
+        ),
     ];
-
     final q = _query.trim().toLowerCase();
-    final filtered = q.isEmpty
-        ? items
-        : items
-            .where((it) =>
-                it.label.toLowerCase().contains(q) || it.hint.toLowerCase().contains(q))
-            .toList(growable: false);
+    if (q.isEmpty) return entries;
+    return entries
+        .where((e) =>
+            e.label.toLowerCase().contains(q) ||
+            e.hint.toLowerCase().contains(q) ||
+            e.section.toLowerCase().contains(q))
+        .toList(growable: false);
+  }
+
+  KeyEventResult _handleKey(WorkbenchState wbState, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final entries = _buildEntries(wbState);
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      Navigator.of(context).pop();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown && entries.isNotEmpty) {
+      setState(() => _active = (_active + 1) % entries.length);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp && entries.isNotEmpty) {
+      setState(() => _active = (_active - 1 + entries.length) % entries.length);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter && entries.isNotEmpty) {
+      _run(entries[_active.clamp(0, entries.length - 1)]);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _run(_PaletteEntry entry) {
+    Navigator.of(context).pop();
+    entry.run();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final wbState = widget.wbBloc.state;
+    final entries = _buildEntries(wbState);
+
+    final rows = <Widget>[];
+    String? lastSection;
+    for (var i = 0; i < entries.length; i++) {
+      final item = entries[i];
+      if (item.section != lastSection) {
+        lastSection = item.section;
+        rows.add(Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+          child: Text(
+            item.section.toUpperCase(),
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+              color: palette.textMuted,
+            ),
+          ),
+        ));
+      }
+      final selected = i == _active;
+      rows.add(InkWell(
+        onTap: () => _run(item),
+        onHover: (_) => setState(() => _active = i),
+        child: Container(
+          color: selected ? palette.bgSubtle : Colors.transparent,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            children: [
+              Icon(item.icon, size: 16, color: palette.textSecondary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  item.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: palette.textPrimary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              if (item.hint.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    item.hint,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontFamily: 'Menlo',
+                      color: palette.textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ));
+    }
 
     return Dialog(
+      backgroundColor: palette.bgCanvas,
+      surfaceTintColor: Colors.transparent,
       child: SizedBox(
-        width: 520,
-        height: 400,
+        width: 560,
+        height: 460,
         child: Column(
           children: [
             Padding(
               padding: const EdgeInsets.all(12),
-              child: TextField(
-                controller: _ctrl,
-                autofocus: true,
-                onChanged: (v) => setState(() => _query = v),
-                onSubmitted: (_) {
-                  if (filtered.isNotEmpty) {
-                    Navigator.of(context).pop();
-                    filtered.first.run();
-                  }
-                },
-                decoration: InputDecoration(
-                  hintText: l10n.commandPaletteHint,
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  isDense: true,
+              child: Focus(
+                onKeyEvent: (_, event) => _handleKey(wbState, event),
+                child: TextField(
+                  controller: _ctrl,
+                  focusNode: _focus,
+                  autofocus: true,
+                  onChanged: _onQueryChanged,
+                  decoration: InputDecoration(
+                    hintText: l10n.commandPaletteHint,
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    isDense: true,
+                    suffixIcon: Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text(
+                        '↑↓ · ⏎ · esc',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontFamily: 'Menlo',
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ),
+                    suffixIconConstraints: const BoxConstraints(minWidth: 80),
+                  ),
                 ),
               ),
             ),
             const Divider(height: 1),
             Expanded(
-              child: ListView.builder(
-                itemCount: filtered.length,
-                itemBuilder: (context, index) {
-                  final item = filtered[index];
-                  return ListTile(
-                    dense: true,
-                    leading: Icon(item.icon, size: 16, color: palette.textSecondary),
-                    title: Text(
-                      item.label,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: palette.textPrimary),
-                    ),
-                    trailing: Text(
-                      item.hint,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontFamily: 'Menlo',
-                        color: palette.textMuted,
+              child: rows.isEmpty
+                  ? Center(
+                      child: Text(
+                        tr(context, en: 'No matching commands', zh: '没有匹配的命令'),
+                        style: TextStyle(fontSize: 12.5, color: palette.textMuted),
                       ),
-                    ),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      item.run();
-                    },
-                  );
-                },
-              ),
+                    )
+                  : ListView(children: rows),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _PanelResizeHandle extends StatefulWidget {
+  const _PanelResizeHandle({
+    required this.tooltip,
+    required this.onDrag,
+    this.onDragEnd,
+    this.onDoubleTap,
+  });
+
+  final String tooltip;
+  final ValueChanged<double> onDrag;
+  final VoidCallback? onDragEnd;
+  final VoidCallback? onDoubleTap;
+
+  @override
+  State<_PanelResizeHandle> createState() => _PanelResizeHandleState();
+}
+
+class _PanelResizeHandleState extends State<_PanelResizeHandle> {
+  bool _hover = false;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final active = _hover || _dragging;
+    return Semantics(
+      label: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => setState(() => _dragging = true),
+          onHorizontalDragUpdate: (details) => widget.onDrag(details.delta.dx),
+          onHorizontalDragEnd: (_) {
+            setState(() => _dragging = false);
+            widget.onDragEnd?.call();
+          },
+          onDoubleTap: widget.onDoubleTap,
+          child: Tooltip(
+            message: widget.tooltip,
+            waitDuration: const Duration(milliseconds: 600),
+            child: SizedBox(
+              width: 6,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: RuyiMotion.instant,
+                  width: active ? 2 : 1,
+                  color: active ? palette.accent : palette.borderHairline,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

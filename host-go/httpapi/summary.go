@@ -10,9 +10,17 @@ import (
 	"ruyi.local/host/eventstore"
 )
 
+type cachedSessionSummary struct {
+	seq       int
+	title     string
+	updatedAt int64
+	sum       SessionSummary
+}
+
 // SessionSummary is a lightweight cross-session status snapshot for desktop sidebars and badges.
 type SessionSummary struct {
 	SessionID        string `json:"sessionId"`
+	Title            string `json:"title,omitempty"`
 	TurnRunning      bool   `json:"turnRunning"`
 	PendingApprovals int    `json:"pendingApprovals"`
 	PendingQuestions int    `json:"pendingQuestions"`
@@ -30,6 +38,23 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 	if s.store == nil {
 		return sum
 	}
+	title := ""
+	if ses, ok, err := s.store.GetSession(sessionID); err == nil && ok {
+		title = ses.Title
+		if ses.UpdatedAt > sum.UpdatedAt {
+			sum.UpdatedAt = ses.UpdatedAt
+		}
+	}
+	maxSeq, _ := s.store.MaxEventSeq(sessionID)
+	s.summaryCacheMu.Lock()
+	if cached, ok := s.summaryCache[sessionID]; ok &&
+		cached.seq == maxSeq && cached.title == title && cached.updatedAt == sum.UpdatedAt {
+		sum = cached.sum
+		s.summaryCacheMu.Unlock()
+		return sum
+	}
+	s.summaryCacheMu.Unlock()
+	sum.Title = title
 	events, err := s.store.ReadAfter(sessionID, -1)
 	if err != nil {
 		return sum
@@ -108,6 +133,17 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 		sum.PendingApprovals = len(openApprovals)
 		sum.PendingQuestions = len(openQuestions)
 	}
+	s.summaryCacheMu.Lock()
+	if len(s.summaryCache) > 512 {
+		s.summaryCache = map[string]cachedSessionSummary{}
+	}
+	s.summaryCache[sessionID] = cachedSessionSummary{
+		seq:       maxSeq,
+		title:     title,
+		updatedAt: sum.UpdatedAt,
+		sum:       sum,
+	}
+	s.summaryCacheMu.Unlock()
 	return sum
 }
 
@@ -137,7 +173,8 @@ func isSummaryRelevantEvent(evType string) bool {
 	case "turn/start", "turn/end", "user/message",
 		"assistant/message", "assistant/attempt", "loop/tripped",
 		"approval/asked", "approval/decided",
-		"question/asked", "question/answered":
+		"question/asked", "question/answered",
+		"session/renamed", "session/archived", "session/deleted":
 		return true
 	default:
 		return strings.HasPrefix(evType, "job/")

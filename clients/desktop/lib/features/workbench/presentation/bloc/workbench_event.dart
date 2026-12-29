@@ -25,13 +25,22 @@ final class WorkbenchCreateSessionRequested extends WorkbenchEvent {
   const WorkbenchCreateSessionRequested({
     required this.workspaceRoot,
     this.mode = 'real',
+    this.model,
+    this.preset,
+    this.approval,
+    this.initialPrompt,
   });
 
   final String workspaceRoot;
   final String mode;
+  final String? model;
+  final String? preset;
+  final String? approval;
+  final String? initialPrompt;
 
   @override
-  List<Object?> get props => [workspaceRoot, mode];
+  List<Object?> get props =>
+      [workspaceRoot, mode, model, preset, approval, initialPrompt];
 }
 
 final class WorkbenchSelectSessionRequested extends WorkbenchEvent {
@@ -84,7 +93,12 @@ final class WorkbenchResumeRequested extends WorkbenchEvent {
 }
 
 final class WorkbenchForkRequested extends WorkbenchEvent {
-  const WorkbenchForkRequested();
+  const WorkbenchForkRequested({this.upToSeq});
+
+  final int? upToSeq;
+
+  @override
+  List<Object?> get props => [upToSeq];
 }
 
 final class WorkbenchArchiveSessionRequested extends WorkbenchEvent {
@@ -150,7 +164,7 @@ final class WorkbenchQuestionAnswered extends WorkbenchEvent {
   });
 
   final String questionId;
-  final String answer;
+  final Object answer;
 
   @override
   List<Object?> get props => [questionId, answer];
@@ -170,13 +184,14 @@ final class WorkbenchSnapshotDiffRequested extends WorkbenchEvent {
 }
 
 final class WorkbenchStageRevertRequested extends WorkbenchEvent {
-  const WorkbenchStageRevertRequested({this.targetSeq, this.snapshotId});
+  const WorkbenchStageRevertRequested({this.targetSeq, this.snapshotId, this.paths});
 
   final int? targetSeq;
   final String? snapshotId;
+  final List<String>? paths;
 
   @override
-  List<Object?> get props => [targetSeq, snapshotId];
+  List<Object?> get props => [targetSeq, snapshotId, paths];
 }
 
 final class WorkbenchCommitRevertRequested extends WorkbenchEvent {
@@ -264,13 +279,14 @@ final class WorkbenchStreamDeltasReceived extends WorkbenchEvent {
 }
 
 final class WorkbenchStreamErrorOccurred extends WorkbenchEvent {
-  const WorkbenchStreamErrorOccurred(this.sessionId, this.message);
+  const WorkbenchStreamErrorOccurred(this.sessionId, this.message, {this.statusCode});
 
   final String sessionId;
   final String message;
+  final int? statusCode;
 
   @override
-  List<Object?> get props => [sessionId, message];
+  List<Object?> get props => [sessionId, message, statusCode];
 }
 
 final class WorkbenchSummariesReceived extends WorkbenchEvent {
@@ -290,4 +306,205 @@ final class WorkbenchGitStatusRefreshRequested extends WorkbenchEvent {
 
   @override
   List<Object?> get props => [workspaceRoot];
+}
+
+
+final class WorkbenchRetryPrompt extends WorkbenchEvent {
+  const WorkbenchRetryPrompt(this.text);
+
+  final String text;
+
+  @override
+  List<Object?> get props => [text];
+}
+
+final class WorkbenchForkAtSeq extends WorkbenchEvent {
+  const WorkbenchForkAtSeq(this.upToSeq);
+
+  final int upToSeq;
+
+  @override
+  List<Object?> get props => [upToSeq];
+}
+
+final class WorkbenchRollbackToSnapshot extends WorkbenchEvent {
+  const WorkbenchRollbackToSnapshot(this.snapshotId);
+
+  final String snapshotId;
+
+  @override
+  List<Object?> get props => [snapshotId];
+}
+
+final class WorkbenchRollbackToSeq extends WorkbenchEvent {
+  const WorkbenchRollbackToSeq(this.targetSeq);
+
+  final int targetSeq;
+
+  @override
+  List<Object?> get props => [targetSeq];
+}
+
+final class WorkbenchRenameSession extends WorkbenchEvent {
+  const WorkbenchRenameSession(this.sessionId, this.title);
+
+  final String sessionId;
+  final String title;
+
+  @override
+  List<Object?> get props => [sessionId, title];
+}
+
+final class WorkbenchTogglePinSession extends WorkbenchEvent {
+  const WorkbenchTogglePinSession(this.sessionId);
+
+  final String sessionId;
+
+  @override
+  List<Object?> get props => [sessionId];
+}
+
+final class WorkbenchMarkSessionRead extends WorkbenchEvent {
+  const WorkbenchMarkSessionRead(this.sessionId);
+
+  final String sessionId;
+
+  @override
+  List<Object?> get props => [sessionId];
+}
+
+final class WorkbenchDraftChanged extends WorkbenchEvent {
+  const WorkbenchDraftChanged(this.sessionId, this.text);
+
+  final String sessionId;
+  final String text;
+
+  @override
+  List<Object?> get props => [sessionId, text];
+}
+
+final class WorkbenchSkillsRequested extends WorkbenchEvent {
+  const WorkbenchSkillsRequested();
+}
+
+final class WorkbenchThinkingLevelChanged extends WorkbenchEvent {
+  const WorkbenchThinkingLevelChanged(this.level);
+
+  final String level;
+
+  @override
+  List<Object?> get props => [level];
+}
+
+final class WorkbenchDiffScopeChanged extends WorkbenchEvent {
+  const WorkbenchDiffScopeChanged({this.scope, this.fromSnapshotId, this.toSnapshotId});
+
+  final String? scope;
+  final String? fromSnapshotId;
+  final String? toSnapshotId;
+
+  @override
+  List<Object?> get props => [scope, fromSnapshotId, toSnapshotId];
+}
+
+final class WorkbenchAuditVisibilityChanged extends WorkbenchEvent {
+  const WorkbenchAuditVisibilityChanged(this.show);
+
+  final bool show;
+
+  @override
+  List<Object?> get props => [show];
+}
+
+final class WorkbenchKernelHealthRequested extends WorkbenchEvent {
+  const WorkbenchKernelHealthRequested();
+}
+
+final class WorkbenchSummariesConnectionChanged extends WorkbenchEvent {
+  const WorkbenchSummariesConnectionChanged(this.connected);
+
+  final bool connected;
+
+  @override
+  List<Object?> get props => [connected];
+}
+
+final class WorkbenchSummariesReconnectRequested extends WorkbenchEvent {
+  const WorkbenchSummariesReconnectRequested();
+}
+
+
+final class WorkbenchPrefsLoaded extends WorkbenchEvent {
+  const WorkbenchPrefsLoaded({
+    required this.pinned,
+    this.thinkingLevel,
+    this.showAudit,
+  });
+
+  final Set<String> pinned;
+  final String? thinkingLevel;
+  final bool? showAudit;
+
+  @override
+  List<Object?> get props => [pinned, thinkingLevel, showAudit];
+}
+
+final class WorkbenchKernelHealthUpdated extends WorkbenchEvent {
+  const WorkbenchKernelHealthUpdated(this.available, {this.reason});
+
+  final bool available;
+  final String? reason;
+
+  @override
+  List<Object?> get props => [available, reason];
+}
+
+final class WorkbenchSkillsUpdated extends WorkbenchEvent {
+  const WorkbenchSkillsUpdated(this.skills);
+
+  final List<SkillEntity> skills;
+
+  @override
+  List<Object?> get props => [skills];
+}
+
+
+final class WorkbenchDraftAppended extends WorkbenchEvent {
+  const WorkbenchDraftAppended(this.text);
+
+  final String text;
+
+  @override
+  List<Object?> get props => [text];
+}
+
+
+final class WorkbenchJobOutputChunk extends WorkbenchEvent {
+  const WorkbenchJobOutputChunk({
+    required this.jobId,
+    required this.content,
+    required this.nextOffset,
+    this.totalBytes = 0,
+    this.truncated = false,
+    this.eof = false,
+  });
+
+  final String jobId;
+  final String content;
+  final int nextOffset;
+  final int totalBytes;
+  final bool truncated;
+  final bool eof;
+
+  @override
+  List<Object?> get props => [jobId, content, nextOffset, totalBytes, truncated, eof];
+}
+
+final class WorkbenchJobStreamEnded extends WorkbenchEvent {
+  const WorkbenchJobStreamEnded(this.jobId);
+
+  final String jobId;
+
+  @override
+  List<Object?> get props => [jobId];
 }

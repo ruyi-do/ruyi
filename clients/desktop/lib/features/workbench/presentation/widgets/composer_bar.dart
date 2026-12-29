@@ -1,30 +1,39 @@
+import 'dart:async';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
+import '../../domain/repositories/workbench_repository.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 
-class ComposerBar extends StatelessWidget {
+class ComposerBar extends StatefulWidget {
   const ComposerBar({
     super.key,
     required this.promptController,
     required this.delivery,
     required this.onDeliveryChanged,
     required this.onSubmit,
+    this.focusNode,
   });
 
   final TextEditingController promptController;
   final String delivery;
   final ValueChanged<String> onDeliveryChanged;
   final VoidCallback onSubmit;
+  final FocusNode? focusNode;
 
   static String formatCompactTokens(int tokens) {
     if (tokens >= 1000000) {
@@ -37,10 +46,336 @@ class ComposerBar extends StatelessWidget {
   }
 
   @override
+  State<ComposerBar> createState() => _ComposerBarState();
+}
+
+class _ComposerBarState extends State<ComposerBar> {
+  final FocusNode _internalFocus = FocusNode();
+  FocusNode get _focusNode => widget.focusNode ?? _internalFocus;
+  TextEditingController get _ctrl => widget.promptController;
+
+  bool _programmaticText = false;
+  String? _lastSessionId;
+  final List<String> _attachments = <String>[];
+  List<WorkspaceFileEntity> _fileSuggestions = const <WorkspaceFileEntity>[];
+  Timer? _fileSearchTimer;
+  bool _fileSearchLoading = false;
+  int _suggestionIndex = 0;
+  String? _fileQuery;
+  int _historyIdx = -1;
+  int _restoredNonce = 0;
+  bool _requestedSkills = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(_onTextChanged);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeListener(_onTextChanged);
+    _fileSearchTimer?.cancel();
+    _internalFocus.dispose();
+    super.dispose();
+  }
+
+  void _setText(String value, {int? caret}) {
+    _programmaticText = true;
+    _ctrl.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: caret ?? value.length),
+    );
+    _programmaticText = false;
+  }
+
+  void _onTextChanged() {
+    if (_programmaticText) return;
+    final text = _ctrl.text;
+    final wb = context.read<WorkbenchBloc>();
+    final sid = wb.state.activeSessionId;
+    if (sid != null) {
+      wb.add(WorkbenchDraftChanged(sid, text));
+    }
+    _updateSuggestions(text);
+    if (mounted) setState(() {});
+  }
+
+  void _updateSuggestions(String text) {
+    final atMatch = RegExp(r'(?:^|\s)@([^\s@]*)$').firstMatch(text);
+    if (atMatch != null) {
+      final query = atMatch.group(1) ?? '';
+      if (query != _fileQuery) {
+        _fileQuery = query;
+        _searchFiles(query);
+      }
+      _suggestionIndex = 0;
+      return;
+    }
+    if (_fileQuery != null) {
+      _fileQuery = null;
+      _fileSuggestions = const <WorkspaceFileEntity>[];
+      _fileSearchTimer?.cancel();
+      _fileSearchLoading = false;
+    }
+    _suggestionIndex = 0;
+  }
+
+  void _searchFiles(String query) {
+    _fileSearchTimer?.cancel();
+    if (!sl.isRegistered<WorkbenchRepository>()) return;
+    setState(() => _fileSearchLoading = true);
+    _fileSearchTimer = Timer(const Duration(milliseconds: 120), () async {
+      try {
+        final files = await sl<WorkbenchRepository>().listWorkspaceFiles(
+          query: query,
+          limit: 12,
+        );
+        if (!mounted || _fileQuery != query) return;
+        setState(() {
+          _fileSuggestions = files;
+          _fileSearchLoading = false;
+          _suggestionIndex = 0;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _fileSuggestions = const <WorkspaceFileEntity>[];
+          _fileSearchLoading = false;
+        });
+      }
+    });
+  }
+
+  bool get _slashSuggestionActive {
+    final t = _ctrl.text;
+    if (!t.startsWith('/') || t.contains('\n') || t.contains(' ')) return false;
+    return t.length <= 32;
+  }
+
+  void _ensureSkillsLoaded(bool loaded) {
+    if (loaded || _requestedSkills) return;
+    _requestedSkills = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<WorkbenchBloc>().add(const WorkbenchSkillsRequested());
+    });
+  }
+
+  bool get _fileSuggestionActive => _fileQuery != null;
+
+  List<_SuggestionItem> _slashItems(WorkbenchState state) {
+    final trCtx = context;
+    final raw = _ctrl.text;
+    final q = raw.substring(1).toLowerCase();
+    final items = <_SuggestionItem>[
+      _SuggestionItem(
+        insert: '/plan',
+        label: '/plan',
+        description: tr(trCtx, en: 'Switch preset to plan mode', zh: '切换到计划模式'),
+        icon: Icons.checklist,
+        submitNow: true,
+      ),
+      _SuggestionItem(
+        insert: '/build',
+        label: '/build',
+        description: tr(trCtx, en: 'Switch preset to build mode', zh: '切换到构建模式'),
+        icon: Icons.build_outlined,
+        submitNow: true,
+      ),
+      _SuggestionItem(
+        insert: '/compact',
+        label: '/compact',
+        description: tr(trCtx, en: 'Compact conversation context', zh: '压缩会话上下文'),
+        icon: Icons.compress_outlined,
+        submitNow: true,
+      ),
+      _SuggestionItem(
+        insert: '/dry-run',
+        label: '/dry-run',
+        description: tr(trCtx, en: 'Create a dry-run session', zh: '创建预演会话'),
+        icon: Icons.science_outlined,
+        submitNow: true,
+      ),
+      _SuggestionItem(
+        insert: '/replay',
+        label: '/replay',
+        description: tr(trCtx, en: 'Create a replay session', zh: '创建回放会话'),
+        icon: Icons.replay_circle_filled_outlined,
+        submitNow: true,
+      ),
+      _SuggestionItem(
+        insert: '/new',
+        label: '/new',
+        description: tr(trCtx, en: 'Create a new session', zh: '新建会话'),
+        icon: Icons.add,
+        submitNow: true,
+      ),
+      for (final sk in state.skills)
+        if (sk.enabled)
+          _SuggestionItem(
+            insert: '/${sk.name} ',
+            label: '/${sk.name}',
+            description: sk.description.isNotEmpty
+                ? sk.description
+                : tr(trCtx, en: 'Skill', zh: '技能'),
+            icon: Icons.auto_awesome_outlined,
+            submitNow: false,
+          ),
+    ];
+    if (q.isEmpty) return items;
+    return items
+        .where((it) =>
+            it.label.toLowerCase().contains(q) ||
+            it.description.toLowerCase().contains(q))
+        .toList(growable: false);
+  }
+
+  void _applySuggestion(_SuggestionItem item) {
+    if (item.submitNow) {
+      _setText(item.insert);
+      widget.onSubmit();
+    } else {
+      _setText(item.insert);
+      _focusNode.requestFocus();
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _applyFileSuggestion(WorkspaceFileEntity file) {
+    final text = _ctrl.text;
+    final match = RegExp(r'(?:^|\s)@([^\s@]*)$').firstMatch(text);
+    if (match == null) return;
+    final start = match.start + (text.substring(match.start).startsWith('@') ? 0 : 1);
+    final replaced = '${text.substring(0, start)}@${file.path} ';
+    _setText(replaced);
+    _fileQuery = null;
+    _fileSuggestions = const <WorkspaceFileEntity>[];
+    if (mounted) setState(() {});
+    _focusNode.requestFocus();
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final meta = HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed;
+
+    final wb = context.read<WorkbenchBloc>();
+    final state = wb.state;
+    final slashItems = _slashSuggestionActive ? _slashItems(state) : const <_SuggestionItem>[];
+    final showingSuggestions = slashItems.isNotEmpty || _fileSuggestionActive;
+
+    if (showingSuggestions) {
+      final count = slashItems.isNotEmpty ? slashItems.length : _fileSuggestions.length;
+      if (key == LogicalKeyboardKey.arrowDown && count > 0) {
+        setState(() => _suggestionIndex = (_suggestionIndex + 1) % count);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp && count > 0) {
+        setState(() => _suggestionIndex = (_suggestionIndex - 1 + count) % count);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.escape) {
+        setState(() {
+          _fileQuery = null;
+          _fileSuggestions = const <WorkspaceFileEntity>[];
+          _setText('');
+        });
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.enter && !shift && !meta && count > 0) {
+        if (slashItems.isNotEmpty) {
+          _applySuggestion(slashItems[_suggestionIndex.clamp(0, slashItems.length - 1)]);
+        } else {
+          _applyFileSuggestion(
+            _fileSuggestions[_suggestionIndex.clamp(0, _fileSuggestions.length - 1)],
+          );
+        }
+        return KeyEventResult.handled;
+      }
+    }
+
+    if (key == LogicalKeyboardKey.enter && !shift && !meta) {
+      widget.onSubmit();
+      return KeyEventResult.handled;
+    }
+
+    if ((key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) &&
+        !shift &&
+        !meta) {
+      final sid = state.activeSessionId;
+      final history = sid == null
+          ? const <String>[]
+          : (state.inputHistory[sid] ?? const <String>[]);
+      if (history.isEmpty) return KeyEventResult.ignored;
+      final sel = _ctrl.selection;
+      final text = _ctrl.text;
+      final collapsed = sel.isCollapsed;
+      final atEdge = key == LogicalKeyboardKey.arrowUp
+          ? sel.baseOffset <= 0
+          : sel.baseOffset >= text.length;
+      if (!collapsed || !atEdge) return KeyEventResult.ignored;
+      if (key == LogicalKeyboardKey.arrowUp) {
+        if (_historyIdx < 0) {
+          _historyIdx = history.length - 1;
+        } else {
+          _historyIdx = (_historyIdx - 1).clamp(0, history.length - 1);
+        }
+        _setText(history[_historyIdx]);
+      } else {
+        if (_historyIdx < 0) return KeyEventResult.ignored;
+        _historyIdx += 1;
+        if (_historyIdx >= history.length) {
+          _historyIdx = -1;
+          _setText('');
+        } else {
+          _setText(history[_historyIdx]);
+        }
+      }
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _pickAttachments() async {
+    try {
+      final files = await openFiles();
+      if (files.isEmpty || !mounted) return;
+      final paths = files.map((f) => f.path).where((p) => p.isNotEmpty).toList();
+      setState(() {
+        for (final path in paths) {
+          if (!_attachments.contains(path)) _attachments.add(path);
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Unable to open file picker', zh: '无法打开文件选择器'),
+        kind: RuyiToastKind.error,
+      );
+    }
+  }
+
+  void _submitWithAttachments() {
+    if (_attachments.isNotEmpty) {
+      final refs = _attachments.map((a) => '@$a').join('\n');
+      final base = _ctrl.text.trimRight();
+      _setText(base.isEmpty ? refs : '$base\n\n$refs');
+      setState(() => _attachments.clear());
+    }
+    _historyIdx = -1;
+    widget.onSubmit();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
-    return BlocBuilder<WorkbenchBloc, WorkbenchState>(
+    return BlocConsumer<WorkbenchBloc, WorkbenchState>(
       buildWhen: (pState, nState) =>
           pState.connected != nState.connected ||
           pState.activeSessionId != nState.activeSessionId ||
@@ -49,15 +384,65 @@ class ComposerBar extends StatelessWidget {
           pState.step != nState.step ||
           pState.preset != nState.preset ||
           pState.approvalPolicy != nState.approvalPolicy ||
+          pState.thinkingLevel != nState.thinkingLevel ||
           pState.models != nState.models ||
           pState.activeModel != nState.activeModel ||
-          pState.metrics != nState.metrics,
+          pState.metrics != nState.metrics ||
+          pState.skills != nState.skills ||
+          pState.kernelAvailable != nState.kernelAvailable ||
+          pState.connected != nState.connected,
+      listenWhen: (pState, nState) =>
+          pState.activeSessionId != nState.activeSessionId ||
+          pState.failedPromptNonce != nState.failedPromptNonce ||
+          pState.lastFailedPrompt != nState.lastFailedPrompt ||
+          pState.drafts != nState.drafts,
+      listener: (context, state) {
+        final sid = state.activeSessionId;
+        if (sid != _lastSessionId) {
+          final old = _lastSessionId;
+          if (old != null) {
+            context.read<WorkbenchBloc>().add(WorkbenchDraftChanged(old, _ctrl.text));
+          }
+          _lastSessionId = sid;
+          final draft = sid == null ? '' : (state.drafts[sid] ?? '');
+          _setText(draft);
+          _fileQuery = null;
+          _fileSuggestions = const <WorkspaceFileEntity>[];
+          _historyIdx = -1;
+          if (mounted) setState(() {});
+        }
+        if (sid != null && sid == _lastSessionId) {
+          final draft = state.drafts[sid] ?? '';
+          if (draft != _ctrl.text) {
+            _setText(draft);
+            _focusNode.requestFocus();
+          }
+        }
+      },
       builder: (context, state) {
         final hostState = context.watch<HostBloc>().state;
         final workspaceRoot = hostState.workspaceRoot;
         final wsName = p.basename(workspaceRoot).isEmpty
             ? workspaceRoot
             : p.basename(workspaceRoot);
+
+        // Restore failed prompt draft (must be synchronous with build listener).
+        if (state.lastFailedPrompt != null && state.failedPromptNonce > 0) {
+          final pending = state.lastFailedPrompt!;
+          final nonce = state.failedPromptNonce;
+          if (_restoredNonce != nonce) {
+            _restoredNonce = nonce;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              _setText(pending);
+              RuyiToast.show(
+                context,
+                tr(context, en: 'Send failed — draft restored', zh: '发送失败，已恢复输入草稿'),
+                kind: RuyiToastKind.error,
+              );
+            });
+          }
+        }
 
         ModelEntity? currentModel;
         for (final m in state.models) {
@@ -81,8 +466,21 @@ class ComposerBar extends StatelessWidget {
         final tpsText = tpsValue > 0
             ? '${tpsValue >= 100 ? tpsValue.round() : tpsValue.toStringAsFixed(1)} tok/s'
             : '-- tok/s';
-        final totalTokensText = '${formatCompactTokens(metrics?.totalTokens ?? 0)} tok';
+        final totalTokensText = '${ComposerBar.formatCompactTokens(metrics?.totalTokens ?? 0)} tok';
         final cacheHitPct = ((metrics?.cacheHitRate ?? 0.0) * 100).round();
+
+        if (_slashSuggestionActive) _ensureSkillsLoaded(state.skillsLoaded);
+        final slashItems = _slashSuggestionActive ? _slashItems(state) : const <_SuggestionItem>[];
+        final canSend = state.activeSessionId != null &&
+            state.connected &&
+            state.kernelAvailable;
+        final sendBlockedReason = !state.connected
+            ? tr(context, en: 'Host is not connected', zh: '宿主未连接')
+            : !state.kernelAvailable
+                ? l10n.kernelMissingTitle
+                : state.activeSessionId == null
+                    ? l10n.selectOrCreateSession
+                    : l10n.sendShortcut;
 
         return Container(
           color: palette.bgCanvas,
@@ -93,6 +491,55 @@ class ComposerBar extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (!state.kernelAvailable && state.connected)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: palette.warningBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: palette.warningBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded, size: 14, color: palette.warning),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${l10n.kernelMissingTitle} — ${l10n.kernelMissingBody}',
+                                style: TextStyle(fontSize: 11.5, color: palette.textPrimary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (slashItems.isNotEmpty)
+                    _SuggestionPanel(
+                      items: slashItems
+                          .map((it) => (icon: it.icon, label: it.label, description: it.description))
+                          .toList(growable: false),
+                      selectedIndex: _suggestionIndex,
+                      onHover: (i) => setState(() => _suggestionIndex = i),
+                      onTap: (i) => _applySuggestion(slashItems[i]),
+                    ),
+                  if (_fileSuggestionActive)
+                    _SuggestionPanel(
+                      items: _fileSuggestions
+                          .map((f) => (
+                                icon: Icons.description_outlined,
+                                label: f.path,
+                                description: f.name,
+                              ))
+                          .toList(growable: false),
+                      selectedIndex: _suggestionIndex,
+                      loading: _fileSearchLoading,
+                      emptyLabel: tr(context, en: 'No matching workspace files', zh: '没有匹配的工作区文件'),
+                      onHover: (i) => setState(() => _suggestionIndex = i),
+                      onTap: (i) => _applyFileSuggestion(_fileSuggestions[i]),
+                    ),
                   Container(
                     decoration: BoxDecoration(
                       color: palette.bgSidebar,
@@ -109,15 +556,41 @@ class ComposerBar extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (_attachments.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  for (final att in _attachments)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      avatar: Icon(
+                                        Icons.attach_file,
+                                        size: 13,
+                                        color: palette.textSecondary,
+                                      ),
+                                      label: Text(
+                                        p.basename(att),
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                      onDeleted: () => setState(() => _attachments.remove(att)),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                          child: CallbackShortcuts(
-                            bindings: <ShortcutActivator, VoidCallback>{
-                              const SingleActivator(LogicalKeyboardKey.enter, meta: true):
-                                  onSubmit,
-                            },
+                          child: Focus(
+                            onKeyEvent: _handleKey,
                             child: TextField(
-                              controller: promptController,
+                              controller: _ctrl,
+                              focusNode: _focusNode,
                               minLines: 2,
                               maxLines: 6,
                               style: TextStyle(
@@ -160,7 +633,7 @@ class ComposerBar extends StatelessWidget {
                                       children: [
                                         PopupMenuButton<String>(
                                           tooltip: l10n.quickActions,
-                                          enabled: state.connected,
+                                          enabled: state.connected && state.kernelAvailable,
                                           padding: EdgeInsets.zero,
                                           style: IconButton.styleFrom(
                                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -178,7 +651,9 @@ class ComposerBar extends StatelessWidget {
                                           ),
                                           onSelected: (act) async {
                                             final wb = context.read<WorkbenchBloc>();
-                                            if (act == 'open_ws') {
+                                            if (act == 'attach') {
+                                              await _pickAttachments();
+                                            } else if (act == 'open_ws') {
                                               final picked = await MacosBridge.pickDirectory(
                                                 initialPath: workspaceRoot,
                                               );
@@ -207,7 +682,19 @@ class ComposerBar extends StatelessWidget {
                                               value: 'dry-run',
                                               child: Text(l10n.newDryRunSession),
                                             ),
+                                            PopupMenuItem(
+                                              value: 'replay',
+                                              child: Text(
+                                                tr(context, en: 'New Replay Session', zh: '新建回放会话'),
+                                              ),
+                                            ),
                                             const PopupMenuDivider(),
+                                            PopupMenuItem(
+                                              value: 'attach',
+                                              child: Text(
+                                                tr(context, en: 'Attach files…', zh: '添加附件…'),
+                                              ),
+                                            ),
                                             PopupMenuItem(
                                               value: 'open_ws',
                                               child: Text(l10n.openWorkspace),
@@ -262,6 +749,7 @@ class ComposerBar extends StatelessWidget {
                                             ),
                                           ],
                                           child: Container(
+                                            constraints: const BoxConstraints(maxWidth: 200),
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 7,
                                               vertical: 4,
@@ -282,12 +770,16 @@ class ComposerBar extends StatelessWidget {
                                                   color: palette.textSecondary,
                                                 ),
                                                 const SizedBox(width: 4),
-                                                Text(
-                                                  '${state.preset} · ${state.approvalPolicy}',
-                                                  style: TextStyle(
-                                                    fontSize: 11.5,
-                                                    color: palette.textSecondary,
-                                                    fontWeight: FontWeight.w500,
+                                                Flexible(
+                                                  child: Text(
+                                                    '${state.preset == 'plan' ? l10n.presetPlan : l10n.presetBuild} · ${state.approvalPolicy == 'never' ? l10n.approvalNever : l10n.approvalAsk}',
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: palette.textSecondary,
+                                                      fontWeight: FontWeight.w500,
+                                                    ),
                                                   ),
                                                 ),
                                                 Icon(
@@ -299,21 +791,74 @@ class ComposerBar extends StatelessWidget {
                                             ),
                                           ),
                                         ),
-                                        const SizedBox(width: 6),
+                                        const SizedBox(width: 4),
+                                        PopupMenuButton<String>(
+                                          tooltip: tr(
+                                            context,
+                                            en: 'Reasoning effort',
+                                            zh: '推理强度',
+                                          ),
+                                          enabled: state.activeSessionId != null,
+                                          onSelected: (val) => context
+                                              .read<WorkbenchBloc>()
+                                              .add(WorkbenchThinkingLevelChanged(val)),
+                                          itemBuilder: (_) => [
+                                            for (final lvl in const ['auto', 'off', 'low', 'medium', 'high', 'max'])
+                                              PopupMenuItem(
+                                                value: lvl,
+                                                child: Text(
+                                                  '$lvl${state.thinkingLevel == lvl ? ' ✓' : ''}',
+                                                ),
+                                              ),
+                                          ],
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: palette.bgSidebar,
+                                              borderRadius: BorderRadius.circular(8),
+                                              border: Border.all(
+                                                color: palette.borderHairline,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.psychology_alt_outlined,
+                                                  size: 13,
+                                                  color: palette.textSecondary,
+                                                ),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  state.thinkingLevel,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: palette.textSecondary,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
                                         PopupMenuButton<String>(
                                           tooltip: l10n.promptDelivery,
-                                          onSelected: onDeliveryChanged,
+                                          onSelected: widget.onDeliveryChanged,
                                           itemBuilder: (_) => [
                                             PopupMenuItem(
                                               value: 'steer',
                                               child: Text(
-                                                'steer${delivery == 'steer' ? ' ✓' : ''}',
+                                                '${tr(context, en: 'Steer', zh: '即时插入')}${widget.delivery == 'steer' ? ' ✓' : ''}',
                                               ),
                                             ),
                                             PopupMenuItem(
                                               value: 'queue',
                                               child: Text(
-                                                'queue${delivery == 'queue' ? ' ✓' : ''}',
+                                                '${tr(context, en: 'Queue', zh: '排队')}${widget.delivery == 'queue' ? ' ✓' : ''}',
                                               ),
                                             ),
                                           ],
@@ -326,7 +871,9 @@ class ComposerBar extends StatelessWidget {
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 Text(
-                                                  delivery,
+                                                  widget.delivery == 'queue'
+                                                      ? tr(context, en: 'Queue', zh: '排队')
+                                                      : tr(context, en: 'Steer', zh: '即时'),
                                                   style: TextStyle(
                                                     fontSize: 11.5,
                                                     color: palette.textSecondary,
@@ -400,25 +947,21 @@ class ComposerBar extends StatelessWidget {
                                 const SizedBox(width: 6),
                               ],
                               Tooltip(
-                                message: l10n.sendShortcut,
+                                message: sendBlockedReason,
                                 child: InkWell(
-                                  onTap: state.activeSessionId == null ? null : onSubmit,
+                                  onTap: canSend ? _submitWithAttachments : null,
                                   borderRadius: BorderRadius.circular(8),
                                   child: Container(
                                     width: 30,
                                     height: 30,
                                     decoration: BoxDecoration(
-                                      color: state.activeSessionId == null
-                                          ? palette.bgSubtle
-                                          : palette.accent,
+                                      color: canSend ? palette.accent : palette.bgSubtle,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Icon(
                                       Icons.arrow_upward_rounded,
                                       size: 17,
-                                      color: state.activeSessionId == null
-                                          ? palette.textMuted
-                                          : Colors.white,
+                                      color: canSend ? Colors.white : palette.textMuted,
                                     ),
                                   ),
                                 ),
@@ -503,7 +1046,7 @@ class ComposerBar extends StatelessWidget {
                           if (state.activeSessionId != null && (turnsCount > 0 || stepsCount > 0))
                             Tooltip(
                               message: metrics == null
-                                  ? 'Context window limit: ${formatCompactTokens(contextLimit)} tok'
+                                  ? 'Context window limit: ${ComposerBar.formatCompactTokens(contextLimit)} tok'
                                   : 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} ($cacheHitPct%)\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
                               child: Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -599,6 +1142,119 @@ class ComposerBar extends StatelessWidget {
   }
 }
 
+class _SuggestionItem {
+  const _SuggestionItem({
+    required this.insert,
+    required this.label,
+    required this.description,
+    required this.icon,
+    required this.submitNow,
+  });
+
+  final String insert;
+  final String label;
+  final String description;
+  final IconData icon;
+  final bool submitNow;
+}
+
+class _SuggestionPanel extends StatelessWidget {
+  const _SuggestionPanel({
+    required this.items,
+    required this.selectedIndex,
+    required this.onTap,
+    this.onHover,
+    this.loading = false,
+    this.emptyLabel,
+  });
+
+  final List<({IconData icon, String label, String description})> items;
+  final int selectedIndex;
+  final ValueChanged<int> onTap;
+  final ValueChanged<int>? onHover;
+  final bool loading;
+  final String? emptyLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      constraints: const BoxConstraints(maxHeight: 220),
+      decoration: BoxDecoration(
+        color: palette.bgCanvas,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.borderHairline),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: loading && items.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.all(10),
+              child: SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 1.8),
+              ),
+            )
+          : items.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Text(
+                    emptyLabel ?? '',
+                    style: TextStyle(fontSize: 12, color: palette.textMuted),
+                  ),
+                )
+              : ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    final selected = index == selectedIndex;
+                    return InkWell(
+                      onTap: () => onTap(index),
+                      onHover: (_) => onHover?.call(index),
+                      child: Container(
+                        color: selected ? palette.bgSubtle : Colors.transparent,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(item.icon, size: 14, color: palette.textSecondary),
+                            const SizedBox(width: 8),
+                            Text(
+                              item.label,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontFamily: 'Menlo',
+                                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                item.description,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+}
 
 class _ModelPickerButton extends StatefulWidget {
   const _ModelPickerButton({

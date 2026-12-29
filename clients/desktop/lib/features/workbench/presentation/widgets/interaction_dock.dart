@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
@@ -13,7 +17,6 @@ class InteractionDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
           p.pendingApprovals != n.pendingApprovals ||
@@ -39,91 +42,233 @@ class InteractionDock extends StatelessWidget {
                 ),
                 child: SingleChildScrollView(
                   child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final a in state.pendingApprovals)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.approvalRequired(a.toolName, a.action),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: palette.warning,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (state.pendingApprovals.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            children: [
+                              Icon(Icons.shield_outlined, size: 14, color: palette.warning),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  tr(
+                                    context,
+                                    en: 'Action requires your approval',
+                                    zh: '操作需要你的确认',
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.warning,
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              a.resource,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontFamily: 'Menlo',
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                            if (a.suggestedRule != null)
+                              const SizedBox(width: 6),
                               Text(
-                                l10n.saveRuleLabel(
-                                  a.suggestedRule!.action,
-                                  a.suggestedRule!.resource,
+                                tr(
+                                  context,
+                                  en: '⌘⏎ allow · ⌘⌫ deny',
+                                  zh: '⌘⏎ 允许 · ⌘⌫ 拒绝',
                                 ),
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  color: palette.textSecondary,
+                                  fontSize: 10.5,
+                                  color: palette.textMuted,
                                 ),
                               ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                FilledButton(
-                                  onPressed: () => context.read<WorkbenchBloc>().add(
-                                        WorkbenchApprovalResponded(
-                                          approval: a,
-                                          decision: 'allow',
-                                        ),
-                                      ),
-                                  child: Text(l10n.allowOnce),
-                                ),
-                                if (a.suggestedRule != null)
-                                  OutlinedButton(
-                                    onPressed: () => context.read<WorkbenchBloc>().add(
-                                          WorkbenchApprovalResponded(
-                                            approval: a,
-                                            decision: 'allow',
-                                            saveRule: true,
-                                          ),
-                                        ),
-                                    child: Text(l10n.allowAlways),
-                                  ),
-                                TextButton(
-                                  onPressed: () => context.read<WorkbenchBloc>().add(
-                                        WorkbenchApprovalResponded(
-                                          approval: a,
-                                          decision: 'deny',
-                                        ),
-                                      ),
-                                  child: Text(l10n.reject),
-                                ),
-                              ],
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    for (final q in state.pendingQuestions)
-                      _QuestionPromptRow(key: ValueKey(q.questionId), question: q),
-                  ],
-                ),
+                      for (final a in state.pendingApprovals)
+                        _ApprovalCard(key: ValueKey(a.approvalId), approval: a),
+                      for (final q in state.pendingQuestions)
+                        _QuestionPromptRow(key: ValueKey(q.questionId), question: q),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _ApprovalCard extends StatefulWidget {
+  const _ApprovalCard({super.key, required this.approval});
+
+  final ApprovalEntity approval;
+
+  @override
+  State<_ApprovalCard> createState() => _ApprovalCardState();
+}
+
+class _ApprovalCardState extends State<_ApprovalCard> {
+  bool _busy = false;
+  Timer? _unlockTimer;
+
+  @override
+  void dispose() {
+    _unlockTimer?.cancel();
+    super.dispose();
+  }
+
+  void _respond(String decision, {bool saveRule = false}) {
+    if (_busy) return;
+    setState(() => _busy = true);
+    context.read<WorkbenchBloc>().add(
+          WorkbenchApprovalResponded(
+            approval: widget.approval,
+            decision: decision,
+            saveRule: saveRule,
+          ),
+        );
+    _unlockTimer?.cancel();
+    _unlockTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _busy = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final a = widget.approval;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: palette.bgCanvas,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: palette.warningBorder.withValues(alpha: 0.7)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.gpp_maybe_outlined, size: 15, color: palette.warning),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    l10n.approvalRequired(a.toolName, a.action),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: palette.warningBg,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: palette.warningBorder),
+                  ),
+                  child: Text(
+                    tr(context, en: 'Risk: write/exec', zh: '风险：写入/执行'),
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: palette.warning,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: palette.bgSubtle,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: palette.borderHairline),
+              ),
+              child: Text(
+                a.resource,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontFamily: 'Menlo',
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+            if (a.reason != null && a.reason!.trim().isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(Icons.info_outline, size: 12.5, color: palette.textMuted),
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '${tr(context, en: 'Reason', zh: '原因')}: ${a.reason!.trim()}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (a.suggestedRule != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                l10n.saveRuleLabel(
+                  a.suggestedRule!.action,
+                  a.suggestedRule!.resource,
+                ),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: palette.textSecondary,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                Semantics(
+                  button: true,
+                  label: l10n.allowOnce,
+                  child: FilledButton.icon(
+                    onPressed: _busy ? null : () => _respond('allow'),
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 11,
+                            height: 11,
+                            child: CircularProgressIndicator(strokeWidth: 1.6),
+                          )
+                        : const Icon(Icons.check, size: 14),
+                    label: Text(l10n.allowOnce),
+                  ),
+                ),
+                if (a.suggestedRule != null)
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _respond('allow', saveRule: true),
+                    child: Text(l10n.allowAlways),
+                  ),
+                TextButton(
+                  onPressed: _busy ? null : () => _respond('deny'),
+                  child: Text(l10n.reject),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -139,6 +284,9 @@ class _QuestionPromptRow extends StatefulWidget {
 
 class _QuestionPromptRowState extends State<_QuestionPromptRow> {
   final TextEditingController _ansCtrl = TextEditingController();
+  final Set<String> _selected = <String>{};
+  bool _multi = false;
+  bool _busy = false;
 
   @override
   void dispose() {
@@ -146,67 +294,123 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
     super.dispose();
   }
 
+  void _send(Object answer) {
+    if (_busy) return;
+    setState(() => _busy = true);
+    context.read<WorkbenchBloc>().add(
+          WorkbenchQuestionAnswered(
+            questionId: widget.question.questionId,
+            answer: answer,
+          ),
+        );
+  }
+
+  void _submitCustom() {
+    final text = _ansCtrl.text.trim();
+    if (text.isNotEmpty) _send(text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
     final q = widget.question;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          q.prompt,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: palette.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final opt in q.options)
-              OutlinedButton(
-                onPressed: () => context.read<WorkbenchBloc>().add(
-                      WorkbenchQuestionAnswered(
-                        questionId: q.questionId,
-                        answer: opt,
-                      ),
-                    ),
-                child: Text(opt),
-              ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _ansCtrl,
-                decoration: InputDecoration(
-                  hintText: l10n.customAnswerHint,
-                  isDense: true,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.help_outline, size: 14, color: palette.warning),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  q.prompt,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
+              if (q.options.length > 1)
+                IconButton(
+                  tooltip: _multi
+                      ? tr(context, en: 'Single choice', zh: '单选')
+                      : tr(context, en: 'Multi-select', zh: '多选'),
+                  icon: Icon(
+                    _multi ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+                    size: 15,
+                    color: _multi ? palette.accent : palette.textMuted,
+                  ),
+                  onPressed: () => setState(() {
+                    _multi = !_multi;
+                    if (!_multi) _selected.clear();
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final opt in q.options)
+                _multi
+                    ? FilterChip(
+                        label: Text(opt),
+                        selected: _selected.contains(opt),
+                        onSelected: _busy
+                            ? null
+                            : (v) => setState(() {
+                                  if (v) {
+                                    _selected.add(opt);
+                                  } else {
+                                    _selected.remove(opt);
+                                  }
+                                }),
+                      )
+                    : OutlinedButton(
+                        onPressed: _busy ? null : () => _send(opt),
+                        child: Text(opt),
+                      ),
+            ],
+          ),
+          if (_multi && _selected.isNotEmpty) ...[
+            const SizedBox(height: 6),
             FilledButton(
-              onPressed: () {
-                final text = _ansCtrl.text.trim();
-                if (text.isNotEmpty) {
-                  context.read<WorkbenchBloc>().add(
-                        WorkbenchQuestionAnswered(
-                          questionId: q.questionId,
-                          answer: text,
-                        ),
-                      );
-                }
-              },
+              onPressed: _busy ? null : () => _send(_selected.toList(growable: false)),
               child: Text(l10n.submit),
             ),
           ],
-        ),
-      ],
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: CallbackShortcuts(
+                  bindings: <ShortcutActivator, VoidCallback>{
+                    const SingleActivator(LogicalKeyboardKey.enter): _submitCustom,
+                  },
+                  child: TextField(
+                    controller: _ansCtrl,
+                    enabled: !_busy,
+                    decoration: InputDecoration(
+                      hintText: l10n.customAnswerHint,
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _submitCustom(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _busy ? null : _submitCustom,
+                child: Text(l10n.submit),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

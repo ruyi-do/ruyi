@@ -125,7 +125,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String missingAuthBanner(String providerName) {
-    return 'No API key configured for $providerName. Configure your key in auth.json to run real turns.';
+    return 'No API key configured for $providerName. Configure or test it in Settings / Provider Keys (~/.ruyi/auth.json) to run real turns.';
   }
 
   @override
@@ -147,7 +147,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get archived => 'Archived';
 
   @override
-  String get archivedOn => 'Archived: On';
+  String get archivedOn => 'Archived';
 
   @override
   String get noSessionsYet => 'No sessions yet';
@@ -686,7 +686,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get providersDialogSubtitle =>
-      'Supports DeepSeek Official and Magpie local gateway. Keys are stored in ~/.ruyi/auth.json.';
+      'Supports DeepSeek Official, Magpie local gateway, and OpenAI-compatible custom gateways. Keys are stored in ~/.ruyi/auth.json.';
 
   @override
   String get providerDeepSeekTitle => 'DeepSeek Official';
@@ -751,4 +751,62 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncModelsEmpty => 'No models found — make sure Magpie is running';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get rename => 'Rename';
+
+  @override
+  String get copied => 'Copied to clipboard';
+
+  @override
+  String get openInEditor => 'Open in editor';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get testConnection => 'Test connection';
+
+  @override
+  String get modeReal => 'Real';
+
+  @override
+  String get modeDryRun => 'Dry-run';
+
+  @override
+  String get modeReplay => 'Replay';
+
+  @override
+  String get forkAtMessage => 'Fork from here';
+
+  @override
+  String get rollbackToHere => 'Rollback to here';
+
+  @override
+  String get kernelMissingTitle => 'Kernel not connected';
+
+  @override
+  String get kernelMissingBody =>
+      'Kernel binary is unavailable. Prompts cannot run until the host and kernel are ready.';
+
+  @override
+  String get dataManagement => 'Data management';
+
+  @override
+  String get clearUnusedBlobs => 'Clean unused blobs';
+
+  @override
+  String get updateChannel => 'Update channel';
+
+  @override
+  String get confirmDeleteTitle => 'Confirm delete';
 }

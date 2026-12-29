@@ -88,7 +88,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportOtlp => '导出 OTLP 链路…';
 
   @override
-  String get revealInFinder => '在访达中显示';
+  String get revealInFinder => '在 Finder 中显示';
 
   @override
   String get deleteAction => '删除';
@@ -125,7 +125,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String missingAuthBanner(String providerName) {
-    return '尚未配置 $providerName 的 API 密钥，请在 auth.json 中配置后再运行真实对话。';
+    return '尚未配置 $providerName 的 API 密钥，请在设置/模型密钥（~/.ruyi/auth.json）中配置或测试连接后再运行真实对话。';
   }
 
   @override
@@ -147,7 +147,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get archived => '已归档';
 
   @override
-  String get archivedOn => '已归档：显示';
+  String get archivedOn => '已归档';
 
   @override
   String get noSessionsYet => '暂无会话';
@@ -579,17 +579,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String minutesAgo(int count) {
-    return '$count分钟';
+    return '$count分钟前';
   }
 
   @override
   String hoursAgo(int count) {
-    return '$count小时';
+    return '$count小时前';
   }
 
   @override
   String daysAgo(int count) {
-    return '$count天';
+    return '$count天前';
   }
 
   @override
@@ -666,7 +666,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get providersDialogSubtitle =>
-      '仅支持 DeepSeek 官方与 Magpie 本地网关，密钥保存在 ~/.ruyi/auth.json';
+      '支持 DeepSeek 官方、Magpie 本地网关及 OpenAI 兼容的自定义网关，密钥保存在 ~/.ruyi/auth.json';
 
   @override
   String get providerDeepSeekTitle => 'DeepSeek 官方';
@@ -723,4 +723,61 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get syncModelsEmpty => '未检测到可用模型，请确认 Magpie 已启动';
+
+  @override
+  String get retry => '重试';
+
+  @override
+  String get rename => '重命名';
+
+  @override
+  String get copied => '已复制到剪贴板';
+
+  @override
+  String get openInEditor => '在编辑器中打开';
+
+  @override
+  String get close => '关闭';
+
+  @override
+  String get save => '保存';
+
+  @override
+  String get delete => '删除';
+
+  @override
+  String get testConnection => '测试连接';
+
+  @override
+  String get modeReal => '执行';
+
+  @override
+  String get modeDryRun => '预演';
+
+  @override
+  String get modeReplay => '回放';
+
+  @override
+  String get forkAtMessage => '从此处分叉';
+
+  @override
+  String get rollbackToHere => '回滚到此处';
+
+  @override
+  String get kernelMissingTitle => '内核未连接';
+
+  @override
+  String get kernelMissingBody => '内核二进制不可用，恢复前无法执行提示词。';
+
+  @override
+  String get dataManagement => '数据管理';
+
+  @override
+  String get clearUnusedBlobs => '清理未引用 Blob';
+
+  @override
+  String get updateChannel => '更新通道';
+
+  @override
+  String get confirmDeleteTitle => '确认删除';
 }

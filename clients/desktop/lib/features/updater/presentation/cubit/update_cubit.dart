@@ -22,7 +22,10 @@ class UpdateCubit extends Cubit<UpdateState> {
     );
   }
 
-  Future<void> checkForUpdates({bool silent = false}) async {
+  Future<void> checkForUpdates({
+    bool silent = false,
+    bool includePrerelease = false,
+  }) async {
     if (state.isBusy) return;
     if (!_versionLoaded) {
       await loadCurrentVersion();
@@ -38,6 +41,7 @@ class UpdateCubit extends Cubit<UpdateState> {
     try {
       final update = await _service.checkForUpdate(
         currentVersion: state.currentVersion,
+        includePrerelease: includePrerelease,
       );
       if (isClosed) return;
       if (update != null) {

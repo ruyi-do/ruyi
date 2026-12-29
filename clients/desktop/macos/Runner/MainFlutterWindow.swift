@@ -1,9 +1,12 @@
+import Carbon
 import Cocoa
 import FlutterMacOS
 import UserNotifications
 
 class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private var nativeChannel: FlutterMethodChannel?
+  private var hotKeyRef: EventHotKeyRef?
+  private var hotKeyHandler: EventHandlerRef?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -156,6 +159,12 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           "bundlePath": bundlePath,
         ])
 
+      case "flashDock":
+        DispatchQueue.main.async {
+          NSApp.requestUserAttention(.informationalRequest)
+          result(true)
+        }
+
       case "openUrl":
         guard let args = call.arguments as? [String: Any],
               let urlStr = args["url"] as? String,
@@ -205,7 +214,89 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       }
     }
 
+    registerGlobalHotkey()
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleQuickAction(_:)),
+      name: .ruyiQuickAction,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleUrlOpened(_:)),
+      name: .ruyiUrlOpened,
+      object: nil
+    )
+    let pendingUrls = AppDelegate.pendingUrls
+    AppDelegate.pendingUrls.removeAll()
+    for url in pendingUrls {
+      channel.invokeMethod("urlOpened", arguments: ["url": url])
+    }
+
     super.awakeFromNib()
+  }
+
+  private func registerGlobalHotkey() {
+    let hotKeyID = EventHotKeyID(signature: OSType(0x52555949), id: 1)
+    var eventType = EventTypeSpec(
+      eventClass: OSType(kEventClassKeyboard),
+      eventKind: UInt32(kEventHotKeyPressed)
+    )
+    let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+    InstallEventHandler(
+      GetApplicationEventTarget(),
+      { (_, _, userData) -> OSStatus in
+        guard let userData = userData else { return noErr }
+        let window = Unmanaged<MainFlutterWindow>.fromOpaque(userData).takeUnretainedValue()
+        DispatchQueue.main.async {
+          NSApp.activate(ignoringOtherApps: true)
+          window.makeKeyAndOrderFront(nil)
+          window.nativeChannel?.invokeMethod(
+            "globalHotkey",
+            arguments: ["action": "quickComposer"]
+          )
+        }
+        return noErr
+      },
+      1,
+      &eventType,
+      selfPtr,
+      &hotKeyHandler
+    )
+    RegisterEventHotKey(
+      UInt32(kVK_Space),
+      UInt32(optionKey),
+      hotKeyID,
+      GetApplicationEventTarget(),
+      0,
+      &hotKeyRef
+    )
+  }
+
+  @objc private func handleQuickAction(_ note: Notification) {
+    let action = (note.object as? String) ?? "quickComposer"
+    DispatchQueue.main.async { [weak self] in
+      NSApp.activate(ignoringOtherApps: true)
+      self?.makeKeyAndOrderFront(nil)
+      self?.nativeChannel?.invokeMethod("quickAction", arguments: ["action": action])
+    }
+  }
+
+  @objc private func handleUrlOpened(_ note: Notification) {
+    guard let url = note.object as? String else { return }
+    DispatchQueue.main.async { [weak self] in
+      self?.nativeChannel?.invokeMethod("urlOpened", arguments: ["url": url])
+    }
+  }
+
+  deinit {
+    if let ref = hotKeyRef {
+      UnregisterEventHotKey(ref)
+    }
+    if let handler = hotKeyHandler {
+      RemoveEventHandler(handler)
+    }
+    NotificationCenter.default.removeObserver(self)
   }
 
   func userNotificationCenter(

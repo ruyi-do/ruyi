@@ -31,11 +31,11 @@ type SessionManager struct {
 	KernelBinary string
 	DefaultModel string
 
-	mu             sync.Mutex
-	sessions       map[string]*liveEntry
-	streamSubs     map[int]StreamDeltaFn
-	nextStreamSub  int
-	wg             sync.WaitGroup
+	mu            sync.Mutex
+	sessions      map[string]*liveEntry
+	streamSubs    map[int]StreamDeltaFn
+	nextStreamSub int
+	wg            sync.WaitGroup
 }
 
 func NewSessionManager(store *eventstore.Store, providers *provider.Registry, snapshots *snapshot.ShadowGit, kernelBinary, defaultModel string) *SessionManager {

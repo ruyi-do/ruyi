@@ -148,6 +148,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     String? preset,
     String? approval,
     String? route,
+    String? thinking,
   }) async {
     await _apiManager.requireClient().requestJson(
       'POST',
@@ -156,7 +157,17 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
         'preset': ?preset,
         'approval': ?approval,
         'route': ?route,
+        'thinking': ?thinking,
       },
+    );
+  }
+
+  @override
+  Future<void> renameSession(String sessionId, String title) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/rename',
+      body: <String, dynamic>{'title': title},
     );
   }
 
@@ -245,13 +256,15 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   @override
   Future<SnapshotDiffEntity> getSnapshotDiff(
     String sessionId, {
-    required String fromSnapshotId,
+    String? fromSnapshotId,
     String? toSnapshotId,
+    String? scope,
   }) async {
     final query = Uri(
       queryParameters: <String, String>{
-        'from': fromSnapshotId,
+        if (fromSnapshotId != null && fromSnapshotId.isNotEmpty) 'from': fromSnapshotId,
         if (toSnapshotId != null && toSnapshotId.isNotEmpty) 'to': toSnapshotId,
+        if (scope != null && scope.isNotEmpty) 'scope': scope,
       },
     ).query;
     final data = await _apiManager.requireClient().requestJson(
@@ -276,7 +289,12 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
-  Future<void> stageRevert(String sessionId, {int? targetSeq, String? snapshotId}) async {
+  Future<void> stageRevert(
+    String sessionId, {
+    int? targetSeq,
+    String? snapshotId,
+    List<String>? paths,
+  }) async {
     if (targetSeq == null && (snapshotId == null || snapshotId.isEmpty)) {
       throw ArgumentError('stageRevert requires either targetSeq or snapshotId');
     }
@@ -337,6 +355,17 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Stream<({String event, Map<String, dynamic> data})> subscribeJobOutputStream(
+    String sessionId,
+    String jobId, {
+    int offset = 0,
+  }) {
+    return _apiManager.requireClient().subscribeSse(
+          '/sessions/${Uri.encodeComponent(sessionId)}/jobs/${Uri.encodeComponent(jobId)}/output/stream?offset=$offset',
+        );
+  }
+
+  @override
   Future<void> sendJobInput(String sessionId, String jobId, String data) async {
     await _apiManager.requireClient().requestJson(
       'POST',
@@ -379,15 +408,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   static SessionSummaryEntity _summaryFromJson(Map<String, dynamic> raw) {
-    return SessionSummaryEntity(
-      sessionId: (raw['sessionId'] as String?) ?? '',
-      turnRunning: raw['turnRunning'] == true,
-      pendingApprovals: (raw['pendingApprovals'] as num?)?.toInt() ?? 0,
-      pendingQuestions: (raw['pendingQuestions'] as num?)?.toInt() ?? 0,
-      lastSeq: (raw['lastSeq'] as num?)?.toInt() ?? -1,
-      lastError: raw['lastError'] as String?,
-      updatedAt: (raw['updatedAt'] as num?)?.toInt() ?? 0,
-    );
+    return WorkbenchDtos.sessionSummaryFromJson(raw);
   }
 
   @override
@@ -467,9 +488,36 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
                 enabled: e['enabled'] != false,
                 status: (e['status'] as String?) ?? 'configured_unattached',
                 toolCount: (e['toolCount'] as num?)?.toInt() ?? 0,
+                error: (e['error'] as String?) ?? '',
+                command: (e['command'] as String?) ?? '',
+                url: (e['url'] as String?) ?? '',
+                tools: (e['tools'] is List)
+                    ? (e['tools'] as List).map((x) => x.toString()).toList(growable: false)
+                    : const <String>[],
               ))
           .where((s) => s.name.isNotEmpty)
           .toList(growable: false),
     );
+  }
+
+  @override
+  Future<List<SkillEntity>> listSkills({String? root}) async {
+    final qs = (root != null && root.isNotEmpty)
+        ? '?root=${Uri.encodeQueryComponent(root)}'
+        : '';
+    final data = await _apiManager
+        .requireClient()
+        .requestJson('GET', '/skills$qs');
+    final raw = data['skills'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.skillFromJson(Map<String, dynamic>.from(e)))
+        .where((s) => s.name.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<Map<String, dynamic>> checkHealth() {
+    return _apiManager.requireClient().health();
   }
 }

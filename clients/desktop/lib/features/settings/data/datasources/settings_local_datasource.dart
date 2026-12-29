@@ -8,28 +8,57 @@ class DesktopSettingsData {
   const DesktopSettingsData({
     this.themeMode = ThemeMode.system,
     this.localeCode,
+    this.updateChannel = 'stable',
   });
 
   final ThemeMode themeMode;
   final String? localeCode;
+  final String updateChannel;
 }
 
 /// Persists stateless UI preferences (theme & locale) in desktop_settings.json.
 class SettingsLocalDataSource {
   SettingsLocalDataSource({String? settingsFilePath})
-      : settingsFilePath = settingsFilePath ?? defaultSettingsFilePath();
+      : _explicitPath = settingsFilePath != null,
+        settingsFilePath = settingsFilePath ?? defaultSettingsFilePath();
 
+  final bool _explicitPath;
   final String settingsFilePath;
 
   static String defaultSettingsFilePath({Map<String, String>? env}) {
     final environment = env ?? Platform.environment;
     final explicit = environment['RUYI_SETTINGS_FILE']?.trim();
     if (explicit != null && explicit.isNotEmpty) return explicit;
+    final ruyiHome = environment['RUYI_HOME']?.trim();
+    if (ruyiHome != null && ruyiHome.isNotEmpty) {
+      return p.join(ruyiHome, 'desktop_settings.json');
+    }
+    final home = environment['HOME'] ?? environment['USERPROFILE'] ?? '.';
+    return p.join(home, '.ruyi', 'desktop_settings.json');
+  }
+
+  static String legacySettingsFilePath({Map<String, String>? env}) {
+    final environment = env ?? Platform.environment;
     final home = environment['HOME'] ?? environment['USERPROFILE'] ?? '.';
     return p.join(home, '.local', 'share', 'ruyi', 'desktop_settings.json');
   }
 
+  Future<void> _migrateLegacyIfNeeded() async {
+    if (_explicitPath) return;
+    if (Platform.environment['RUYI_SETTINGS_FILE']?.trim().isNotEmpty == true) return;
+    final file = File(settingsFilePath);
+    if (file.existsSync()) return;
+    final legacy = File(legacySettingsFilePath());
+    if (!legacy.existsSync()) return;
+    try {
+      await file.parent.create(recursive: true);
+      final content = await legacy.readAsString();
+      await file.writeAsString(content, flush: true);
+    } catch (_) {}
+  }
+
   Future<DesktopSettingsData> load() async {
+    await _migrateLegacyIfNeeded();
     final file = File(settingsFilePath);
     if (!file.existsSync()) return const DesktopSettingsData();
     try {
@@ -43,7 +72,13 @@ class SettingsLocalDataSource {
       };
       final loc = (raw['localeCode'] as String?)?.trim();
       final validLoc = (loc == 'en' || loc == 'zh') ? loc : null;
-      return DesktopSettingsData(themeMode: themeMode, localeCode: validLoc);
+      final channelRaw = (raw['updateChannel'] as String?)?.trim();
+      final channel = channelRaw == 'preview' ? 'preview' : 'stable';
+      return DesktopSettingsData(
+        themeMode: themeMode,
+        localeCode: validLoc,
+        updateChannel: channel,
+      );
     } catch (_) {
       return const DesktopSettingsData();
     }
@@ -59,9 +94,13 @@ class SettingsLocalDataSource {
         ThemeMode.system => 'system',
       },
       'localeCode': data.localeCode,
+      'updateChannel': data.updateChannel,
     };
     final tmp = File('$settingsFilePath.tmp-$pid');
     await tmp.writeAsString('${const JsonEncoder.withIndent('  ').convert(payload)}\n', flush: true);
     await tmp.rename(settingsFilePath);
+    try {
+      await Process.run('chmod', ['600', settingsFilePath]);
+    } catch (_) {}
   }
 }

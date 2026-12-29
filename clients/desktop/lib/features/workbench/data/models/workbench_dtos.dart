@@ -40,6 +40,24 @@ class WorkbenchDtos {
     );
   }
 
+  static SessionSummaryEntity sessionSummaryFromJson(Map<String, dynamic> json) {
+    return SessionSummaryEntity(
+      sessionId: (json['sessionId'] as String?) ?? '',
+      turnRunning: json['turnRunning'] == true,
+      pendingApprovals: (json['pendingApprovals'] as num?)?.toInt() ?? 0,
+      pendingQuestions: (json['pendingQuestions'] as num?)?.toInt() ?? 0,
+      lastSeq: (json['lastSeq'] as num?)?.toInt() ?? -1,
+      lastError: json['lastError'] as String?,
+      updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+      title: json['title'] is String ? json['title'] as String : null,
+      mode: json['mode'] is String ? json['mode'] as String : null,
+      archivedAt: (json['archivedAt'] as num?)?.toInt(),
+    );
+  }
+
+  static SkillEntity skillFromJson(Map<String, dynamic> json) =>
+      SkillEntity.fromJson(json);
+
   static EventEntity eventFromJson(Map<String, dynamic> json) {
     final rawData = json['data'];
     return EventEntity(

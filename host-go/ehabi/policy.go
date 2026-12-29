@@ -108,6 +108,33 @@ func marshalNoEscapeHTML(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
+// PolicyThinking returns the latest policy/set key "thinking" override, if any.
+func PolicyThinking(store *eventstore.Store, sessionID string) string {
+	thinking := ""
+	if store == nil || sessionID == "" {
+		return thinking
+	}
+	events, err := store.ReadAfter(sessionID, -1)
+	if err != nil {
+		return thinking
+	}
+	for _, ev := range events {
+		if ev.Type != "policy/set" {
+			continue
+		}
+		var data map[string]any
+		if json.Unmarshal(ev.Data, &data) != nil {
+			continue
+		}
+		if key, _ := data["key"].(string); key == "thinking" {
+			if v, ok := data["value"].(string); ok && v != "" {
+				thinking = v
+			}
+		}
+	}
+	return thinking
+}
+
 func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string, rules []PolicyRule) {
 	return FoldPolicy(s.store, sessionID, s.roots)
 }

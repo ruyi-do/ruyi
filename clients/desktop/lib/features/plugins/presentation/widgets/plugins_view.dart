@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
+import '../../../../core/network/ruyi_api_client_manager.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/paths/ruyi_paths.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
@@ -18,10 +21,12 @@ class PluginsView extends StatefulWidget {
     super.key,
     required this.workspaceRoot,
     this.service = const LocalPluginsService(),
+    this.onClose,
   });
 
   final String workspaceRoot;
   final LocalPluginsService service;
+  final VoidCallback? onClose;
 
   @override
   State<PluginsView> createState() => _PluginsViewState();
@@ -37,6 +42,10 @@ class _PluginsViewState extends State<PluginsView> {
   bool _mcpRuntimeAttached = false;
   Map<String, McpServerStatusEntity> _mcpStatusByName = const {};
   SkillEntry? _selectedSkill;
+  final Map<String, ({bool ok, String message})> _testResults =
+      <String, ({bool ok, String message})>{};
+  final Set<String> _testing = <String>{};
+  bool _reloadingMcp = false;
 
   @override
   void initState() {
@@ -98,6 +107,229 @@ class _PluginsViewState extends State<PluginsView> {
       }
       _loading = false;
     });
+  }
+
+  bool get _apiAvailable {
+    if (!sl.isRegistered<RuyiApiClientManager>()) return false;
+    try {
+      sl<RuyiApiClientManager>().requireClient();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _reloadMcpRuntime() async {
+    if (_reloadingMcp) return;
+    setState(() => _reloadingMcp = true);
+    try {
+      if (_apiAvailable) {
+        await sl<RuyiApiClientManager>().requireClient().requestJson(
+              'POST',
+              '/mcp/reload',
+              timeout: const Duration(seconds: 15),
+            );
+      }
+      await _reload();
+      if (mounted) {
+        RuyiToast.show(
+          context,
+          tr(context, en: 'MCP runtime reloaded', zh: '已重载 MCP 运行时'),
+          kind: RuyiToastKind.success,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        RuyiToast.show(
+          context,
+          '${tr(context, en: 'Reload failed', zh: '重载失败')}: $e',
+          kind: RuyiToastKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _reloadingMcp = false);
+    }
+  }
+
+  Future<void> _syncRuntimeAfterConfigChange() async {
+    try {
+      if (_apiAvailable) {
+        await sl<RuyiApiClientManager>().requireClient().requestJson(
+              'POST',
+              '/mcp/reload',
+              timeout: const Duration(seconds: 15),
+            );
+      }
+    } catch (_) {}
+    await _reload();
+  }
+
+  Future<void> _testMcpServer(String name) async {
+    if (_testing.contains(name) || !_apiAvailable) return;
+    setState(() {
+      _testing.add(name);
+      _testResults.remove(name);
+    });
+    try {
+      final res = await sl<RuyiApiClientManager>().requireClient().requestJson(
+            'POST',
+            '/mcp/servers/${Uri.encodeComponent(name)}/test',
+            timeout: const Duration(seconds: 15),
+          );
+      if (!mounted) return;
+      final ok = res['ok'] == true;
+      final tools = res['tools'] is List
+          ? (res['tools'] as List).map((e) => e.toString()).toList()
+          : const <String>[];
+      final message = ok
+          ? tr(context,
+              en: 'Connected · ${res['toolCount'] ?? tools.length} tools',
+              zh: '连接成功 · ${res['toolCount'] ?? tools.length} 个工具')
+          : ((res['error'] as String?) ?? tr(context, en: 'Connection failed', zh: '连接失败'));
+      setState(() {
+        _testing.remove(name);
+        _testResults[name] = (ok: ok, message: message);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testing.remove(name);
+        _testResults[name] = (ok: false, message: e.toString());
+      });
+    }
+  }
+
+  bool _skillEnabled(SkillEntry s) {
+    final raw = s.content;
+    final m = RegExp(r'^\s*disabled:\s*(true|yes|1)\s*$', caseSensitive: false, multiLine: true)
+        .firstMatch(raw);
+    if (m != null) return false;
+    final e = RegExp(r'^\s*enabled:\s*(false|no|0)\s*$', caseSensitive: false, multiLine: true)
+        .firstMatch(raw);
+    return e == null;
+  }
+
+  Future<void> _toggleSkill(SkillEntry s, bool enabled) async {
+    if (!_apiAvailable) {
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Host API is not connected', zh: '宿主 API 未连接'),
+        kind: RuyiToastKind.error,
+      );
+      return;
+    }
+    try {
+      await sl<RuyiApiClientManager>().requireClient().requestJson(
+            'POST',
+            '/skills/enabled',
+            body: <String, dynamic>{'path': s.skillFilePath, 'enabled': enabled},
+          );
+      await _reload();
+    } catch (e) {
+      if (mounted) {
+        RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
+      }
+    }
+  }
+
+  Future<void> _editSkill(SkillEntry s) async {
+    final descCtrl = TextEditingController(text: s.description);
+    final bodyCtrl = TextEditingController(text: _skillBody(s.content));
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr(context, en: 'Edit skill', zh: '编辑技能')),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: descCtrl,
+                decoration: InputDecoration(
+                  labelText: tr(context, en: 'Description', zh: '描述'),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: bodyCtrl,
+                minLines: 6,
+                maxLines: 12,
+                style: const TextStyle(fontFamily: 'Menlo', fontSize: 12),
+                decoration: InputDecoration(
+                  labelText: tr(context, en: 'Instructions (Markdown)', zh: '指令（Markdown）'),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(context.l10n.save),
+          ),
+        ],
+      ),
+    );
+    if (saved == true && mounted) {
+      try {
+        if (!_apiAvailable) throw StateError('Host API is not connected');
+        await sl<RuyiApiClientManager>().requireClient().requestJson(
+              'PUT',
+              '/skills/${Uri.encodeComponent(s.name)}',
+              body: <String, dynamic>{
+                'description': descCtrl.text.trim(),
+                'body': bodyCtrl.text,
+                'enabled': _skillEnabled(s),
+              },
+            );
+        await _reload();
+      } catch (e) {
+        if (mounted) RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
+      }
+    }
+    descCtrl.dispose();
+    bodyCtrl.dispose();
+  }
+
+  Future<void> _deleteSkill(SkillEntry s) async {
+    final ok = await showRuyiConfirmDialog(
+      context,
+      title: tr(context, en: 'Delete skill?', zh: '删除技能？'),
+      message: tr(
+        context,
+        en: 'This removes ~/.ruyi/skills/${s.name}. Only user skills under ~/.ruyi can be deleted here.',
+        zh: '将删除 ~/.ruyi/skills/${s.name}。此处仅允许删除 ~/.ruyi 下的用户技能。',
+      ),
+      confirmLabel: context.l10n.deleteAction,
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      if (!_apiAvailable) throw StateError('Host API is not connected');
+      await sl<RuyiApiClientManager>().requireClient().requestJson(
+            'DELETE',
+            '/skills/${Uri.encodeComponent(s.name)}',
+          );
+      await _reload();
+    } catch (e) {
+      if (mounted) RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
+    }
+  }
+
+  static String _skillBody(String raw) {
+    final norm = raw.replaceAll('\r\n', '\n');
+    if (!norm.startsWith('---\n')) return norm.trim();
+    final idx = norm.indexOf('\n---', 4);
+    if (idx < 0) return norm.trim();
+    return norm.substring(idx + 4).trim();
   }
 
   Future<void> _openCreateSkill() async {
@@ -216,7 +448,7 @@ class _PluginsViewState extends State<PluginsView> {
                 TextField(
                   controller: nameCtrl,
                   autofocus: existing == null,
-                  enabled: existing == null,
+                  enabled: true,
                   decoration: InputDecoration(
                     labelText: l10n.mcpNameLabel,
                     hintText: 'filesystem',
@@ -312,7 +544,7 @@ class _PluginsViewState extends State<PluginsView> {
         nextEntry,
       ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       await widget.service.saveMcpServers(nextList);
-      await _reload();
+      await _syncRuntimeAfterConfigChange();
     }
     nameCtrl.dispose();
     cmdCtrl.dispose();
@@ -337,12 +569,26 @@ class _PluginsViewState extends State<PluginsView> {
     ];
     setState(() => _servers = nextList);
     await widget.service.saveMcpServers(nextList);
+    await _syncRuntimeAfterConfigChange();
   }
 
   Future<void> _deleteMcp(McpServerEntry entry) async {
+    final ok = await showRuyiConfirmDialog(
+      context,
+      title: tr(context, en: 'Delete MCP server?', zh: '删除 MCP 服务器？'),
+      message: tr(
+        context,
+        en: 'Remove "${entry.name}" from ~/.ruyi/mcp.json? Running sessions will lose its tools after reload.',
+        zh: '将从 ~/.ruyi/mcp.json 移除“${entry.name}”。重载后会话将不再可用其工具。',
+      ),
+      confirmLabel: context.l10n.deleteAction,
+      danger: true,
+    );
+    if (!ok) return;
     final nextList = _servers.where((s) => s.name != entry.name).toList();
     setState(() => _servers = nextList);
     await widget.service.saveMcpServers(nextList);
+    await _syncRuntimeAfterConfigChange();
   }
 
   @override
@@ -387,14 +633,25 @@ class _PluginsViewState extends State<PluginsView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-                  child: Text(
-                    l10n.pluginsTitle,
+                  padding: const EdgeInsets.fromLTRB(12, 14, 16, 10),
+                  child: Row(
+                    children: [
+                      if (widget.onClose != null)
+                        IconButton(
+                          tooltip: tr(context, en: 'Back to workbench', zh: '返回工作台'),
+                          icon: const Icon(Icons.arrow_back, size: 16),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onClose,
+                        ),
+                      Text(
+                        l10n.pluginsTitle,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: palette.textPrimary,
                     ),
+                  ),
+                    ],
                   ),
                 ),
                 Padding(
@@ -521,13 +778,23 @@ class _PluginsViewState extends State<PluginsView> {
                       ),
                       const Spacer(),
                       IconButton(
-                        tooltip: l10n.refreshAction,
-                        onPressed: _reload,
-                        icon: Icon(
-                          Icons.refresh,
-                          size: 18,
-                          color: palette.textSecondary,
-                        ),
+                        tooltip: _active == _PluginsSection.mcp
+                            ? tr(context, en: 'Reload MCP runtime', zh: '重载 MCP 运行时')
+                            : l10n.refreshAction,
+                        onPressed: (_active == _PluginsSection.mcp && _apiAvailable)
+                            ? _reloadMcpRuntime
+                            : _reload,
+                        icon: (_reloadingMcp)
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 1.7),
+                              )
+                            : Icon(
+                                Icons.refresh,
+                                size: 18,
+                                color: palette.textSecondary,
+                              ),
                         visualDensity: VisualDensity.compact,
                         splashRadius: 16,
                       ),
@@ -712,7 +979,22 @@ class _PluginsViewState extends State<PluginsView> {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
+                          Switch(
+                            value: _skillEnabled(_selectedSkill!),
+                            onChanged: (v) => _toggleSkill(_selectedSkill!, v),
+                          ),
+                          IconButton(
+                            tooltip: tr(context, en: 'Edit skill', zh: '编辑技能'),
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            onPressed: () => _editSkill(_selectedSkill!),
+                          ),
+                          if (_selectedSkill!.sourceLabel == '~/.ruyi')
+                            IconButton(
+                              tooltip: context.l10n.deleteAction,
+                              icon: const Icon(Icons.delete_outline, size: 16),
+                              onPressed: () => _deleteSkill(_selectedSkill!),
+                            ),
                           OutlinedButton.icon(
                             onPressed: () => MacosBridge.revealInFinder(
                               _selectedSkill!.directoryPath,
@@ -771,7 +1053,11 @@ class _PluginsViewState extends State<PluginsView> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Config only: ruyi-host MCP runtime transport is not attached yet. Changes are saved to ~/.ruyi/mcp.json.',
+                    tr(
+                      context,
+                      en: 'MCP runtime is not attached. Changes are saved to ~/.ruyi/mcp.json and take effect after the host starts its MCP runtime.',
+                      zh: 'MCP 运行时尚未挂载。配置已保存到 ~/.ruyi/mcp.json，宿主启动 MCP 运行时后生效。',
+                    ),
                     style: TextStyle(fontSize: 12, color: palette.textPrimary),
                   ),
                 ),
@@ -807,16 +1093,29 @@ class _PluginsViewState extends State<PluginsView> {
                   itemBuilder: (_, idx) {
                     final s = servers[idx];
                     final liveStatus = _mcpStatusByName[s.name];
-                    final badgeLabel = !s.enabled
+                    final status = !s.enabled
                         ? 'disabled'
-                        : (liveStatus?.status == 'connected'
-                            ? 'connected (${liveStatus!.toolCount} tools)'
-                            : 'config only');
-                    final badgeColor = !s.enabled
-                        ? palette.textMuted
-                        : (liveStatus?.status == 'connected'
-                            ? palette.success
-                            : palette.warning);
+                        : (liveStatus?.status ?? 'configured_unattached');
+                    final badgeLabel = switch (status) {
+                      'connected' => tr(
+                          context,
+                          en: 'connected · ${liveStatus?.toolCount ?? 0} tools',
+                          zh: '已连接 · ${liveStatus?.toolCount ?? 0} 个工具',
+                        ),
+                      'connecting' => tr(context, en: 'connecting', zh: '连接中'),
+                      'error' => tr(context, en: 'error', zh: '错误'),
+                      'disabled' => tr(context, en: 'disabled', zh: '已停用'),
+                      _ => tr(context, en: 'not attached', zh: '未挂载'),
+                    };
+                    final badgeColor = switch (status) {
+                      'connected' => palette.success,
+                      'connecting' => palette.blue,
+                      'error' => palette.error,
+                      'disabled' => palette.textMuted,
+                      _ => palette.warning,
+                    };
+                    final testResult = _testResults[s.name];
+                    final isTesting = _testing.contains(s.name);
                     return Align(
                       alignment: Alignment.centerLeft,
                       child: ConstrainedBox(
@@ -902,8 +1201,69 @@ class _PluginsViewState extends State<PluginsView> {
                                         color: palette.textSecondary,
                                       ),
                                     ),
+                                    if ((liveStatus?.error ?? '').isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          liveStatus!.error,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: palette.error,
+                                          ),
+                                        ),
+                                      ),
+                                    if (testResult != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              testResult.ok
+                                                  ? Icons.check_circle_outline
+                                                  : Icons.error_outline,
+                                              size: 12.5,
+                                              color: testResult.ok
+                                                  ? palette.success
+                                                  : palette.error,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: Text(
+                                                testResult.message,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: testResult.ok
+                                                      ? palette.success
+                                                      : palette.error,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                   ],
                                 ),
+                              ),
+                              IconButton(
+                                tooltip: tr(context, en: 'Test connection', zh: '测试连接'),
+                                onPressed: isTesting ? null : () => _testMcpServer(s.name),
+                                icon: isTesting
+                                    ? const SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(strokeWidth: 1.6),
+                                      )
+                                    : Icon(
+                                        Icons.wifi_tethering_outlined,
+                                        size: 16,
+                                        color: palette.textSecondary,
+                                      ),
+                                visualDensity: VisualDensity.compact,
+                                splashRadius: 16,
                               ),
                               Switch(
                                 value: s.enabled,

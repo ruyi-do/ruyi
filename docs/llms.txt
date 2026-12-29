@@ -31,6 +31,7 @@
 - [隐私与数据流](./privacy.zh.md): 本地数据路径、凭证权限、数据外发边界与幂等恢复
 - [安全策略](../SECURITY.md): 私密漏洞报告
 - [贡献指南](../CONTRIBUTING.md): 架构硬规则与 PR 检查清单
+- [Workspace 代码审查报告（2026-12-29）](./audit/2026-12-29-workspace-code-review.md): 工作区未提交改动的委托模式审查快照与问题清单
 - [文档规范](./AGENTS.md): 分层原则与零 Node 约束
 - [ADR 0005](./adr/0005-desktop-only-client-consolidation.md): 桌面单端化收口
 - [ADR 0006](./adr/0006-retire-typescript-contract-layer.md): 退役 TypeScript 契约层

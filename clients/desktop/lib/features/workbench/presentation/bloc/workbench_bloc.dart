@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
@@ -40,6 +43,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchCommitRevertRequested>(_onCommitRevert);
     on<WorkbenchCancelRevertRequested>(_onCancelRevert);
     on<WorkbenchJobOutputRequested>(_onJobOutput);
+    on<WorkbenchJobOutputChunk>(_onJobOutputChunk);
+    on<WorkbenchJobStreamEnded>(_onJobStreamEnded);
     on<WorkbenchJobInputSent>(_onJobInput);
     on<WorkbenchJobKilled>(_onJobKilled);
     on<WorkbenchExportSessionRequested>(_onExportSession);
@@ -50,6 +55,25 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchStreamErrorOccurred>(_onStreamError);
     on<WorkbenchSummariesReceived>(_onSummariesReceived);
     on<WorkbenchGitStatusRefreshRequested>(_onGitStatusRefresh);
+    on<WorkbenchRetryPrompt>(_onRetryPrompt);
+    on<WorkbenchForkAtSeq>(_onForkAtSeq);
+    on<WorkbenchRollbackToSnapshot>(_onRollbackToSnapshot);
+    on<WorkbenchRollbackToSeq>(_onRollbackToSeq);
+    on<WorkbenchRenameSession>(_onRenameSession);
+    on<WorkbenchTogglePinSession>(_onTogglePinSession);
+    on<WorkbenchMarkSessionRead>(_onMarkSessionRead);
+    on<WorkbenchDraftChanged>(_onDraftChanged);
+    on<WorkbenchDraftAppended>(_onDraftAppended);
+    on<WorkbenchSkillsRequested>(_onSkillsRequested);
+    on<WorkbenchThinkingLevelChanged>(_onThinkingLevelChanged);
+    on<WorkbenchDiffScopeChanged>(_onDiffScopeChanged);
+    on<WorkbenchAuditVisibilityChanged>(_onAuditVisibilityChanged);
+    on<WorkbenchKernelHealthRequested>(_onKernelHealthRequested);
+    on<WorkbenchSummariesConnectionChanged>(_onSummariesConnectionChanged);
+    on<WorkbenchSummariesReconnectRequested>(_onSummariesReconnectRequested);
+    on<WorkbenchPrefsLoaded>(_onPrefsLoaded);
+    on<WorkbenchKernelHealthUpdated>(_onKernelHealthUpdatedEvent);
+    on<WorkbenchSkillsUpdated>(_onSkillsUpdatedEvent);
   }
 
   final WorkbenchRepository _repo;
@@ -57,9 +81,14 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
 
   StreamSubscription<EventEntity>? _sseSub;
   StreamSubscription<List<SessionSummaryEntity>>? _summarySub;
+  Timer? _summaryReconnectTimer;
+  int _summaryReconnectAttempts = 0;
+  bool _suppressSummaryReconnect = false;
   Timer? _flushTimer;
   Timer? _reconnectTimer;
   Timer? _jobPollTimer;
+  StreamSubscription<({String event, Map<String, dynamic> data})>? _jobStreamSub;
+  String? _jobStreamJobId;
   String? _streamSessionId;
   int _reconnectAttempts = 0;
   int _selectToken = 0;
@@ -116,18 +145,76 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     return total;
   }
 
+  Future<void> _loadPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pinned = prefs.getStringList('ruyi_pinned_sessions') ?? const <String>[];
+      final thinking = prefs.getString('ruyi_thinking_level');
+      final showAudit = prefs.getBool('ruyi_show_audit_cards');
+      if (isClosed) return;
+      add(WorkbenchPrefsLoaded(
+        pinned: pinned.toSet(),
+        thinkingLevel: thinking,
+        showAudit: showAudit,
+      ));
+    } catch (_) {
+      // Preferences are optional; defaults remain in effect.
+    }
+  }
+
   void _subscribeSummaries() {
+    _summaryReconnectTimer?.cancel();
+    _summaryReconnectTimer = null;
+    _suppressSummaryReconnect = true;
     _summarySub?.cancel();
+    _suppressSummaryReconnect = false;
     _summarySub = _repo.subscribeSummaries().listen(
       (items) {
-        if (!isClosed && state.connected && items.isNotEmpty) {
-          add(WorkbenchSummariesReceived(items));
+        _summaryReconnectAttempts = 0;
+        if (!isClosed && state.connected) {
+          if (!state.summaryStreamConnected) {
+            add(const WorkbenchSummariesConnectionChanged(true));
+          }
+          add(WorkbenchSummariesReceived(items, isSnapshot: false));
         }
       },
       onError: (_) {
-        // Non-fatal: summary stream is progressive enhancement over single-session SSE.
+        if (!_suppressSummaryReconnect) {
+          _scheduleSummaryReconnect();
+        }
+      },
+      onDone: () {
+        if (!_suppressSummaryReconnect) {
+          _scheduleSummaryReconnect();
+        }
       },
     );
+  }
+
+  void _scheduleSummaryReconnect() {
+    if (isClosed || _summaryReconnectTimer != null) return;
+    if (!state.connected) return;
+    if (state.summaryStreamConnected) {
+      add(const WorkbenchSummariesConnectionChanged(false));
+    }
+    final delaySecs = (1 << _summaryReconnectAttempts.clamp(0, 5)).clamp(1, 30);
+    _summaryReconnectAttempts = (_summaryReconnectAttempts + 1).clamp(0, 8);
+    _summaryReconnectTimer = Timer(Duration(seconds: delaySecs), () {
+      _summaryReconnectTimer = null;
+      if (!isClosed && state.connected) {
+        _subscribeSummaries();
+      }
+    });
+  }
+
+  Future<void> _cancelSummaries() async {
+    _summaryReconnectTimer?.cancel();
+    _summaryReconnectTimer = null;
+    _summaryReconnectAttempts = 0;
+    _suppressSummaryReconnect = true;
+    await _summarySub?.cancel();
+    _summarySub = null;
+    _suppressSummaryReconnect = false;
   }
 
   Future<void> _onHostConnected(
@@ -135,12 +222,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     await _cancelStream();
-    _summarySub?.cancel();
-    _summarySub = null;
+    await _cancelSummaries();
     _sessionCache.clear();
     ++_selectToken;
     unawaited(MacosBridge.setDockBadge(0));
     emit(const WorkbenchState(connected: true));
+    unawaited(_loadPrefs());
     await _refreshCatalogAndSessions(emit);
     _subscribeSummaries();
     if (state.connected && state.activeSessionId == null && state.sessions.isNotEmpty) {
@@ -153,12 +240,53 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     await _cancelStream();
-    _summarySub?.cancel();
-    _summarySub = null;
+    await _cancelSummaries();
     _sessionCache.clear();
     ++_selectToken;
     unawaited(MacosBridge.setDockBadge(0));
-    emit(const WorkbenchState());
+    emit(WorkbenchState(
+      pinnedSessionIds: state.pinnedSessionIds,
+      thinkingLevel: state.thinkingLevel,
+      showAuditCards: state.showAuditCards,
+      drafts: state.drafts,
+    ));
+  }
+
+  void _onPrefsLoaded(
+    WorkbenchPrefsLoaded event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    emit(state.copyWith(
+      pinnedSessionIds: event.pinned,
+      thinkingLevel: event.thinkingLevel ?? state.thinkingLevel,
+      showAuditCards: event.showAudit,
+    ));
+  }
+
+  Future<void> _refreshKernelHealthInto(Emitter<WorkbenchState> emit) async {
+    try {
+      final health = await _repo.checkHealth();
+      if (isClosed) return;
+      final available = health['kernelAvailable'] != false;
+      emit(state.copyWith(
+        kernelAvailable: available,
+        kernelError: available ? null : state.kernelError,
+        clearKernelError: available,
+      ));
+    } catch (_) {
+      // Health probe failure is non-fatal; connected state drives UI.
+    }
+  }
+
+  Future<void> _loadSkillsInto(Emitter<WorkbenchState> emit) async {
+    try {
+      final skills = await _repo.listSkills();
+      if (isClosed) return;
+      emit(state.copyWith(skills: skills, skillsLoaded: true));
+    } catch (_) {
+      if (isClosed) return;
+      emit(state.copyWith(skills: const <SkillEntity>[], skillsLoaded: true));
+    }
   }
 
   Future<void> _onCatalogRefresh(
@@ -190,20 +318,39 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     try {
-      final desiredRoute = state.activeModel.isNotEmpty &&
-              state.activeModel != state.defaultModel
-          ? state.activeModel
-          : null;
+      final desiredRoute = event.model ??
+          (state.activeModel.isNotEmpty && state.activeModel != state.defaultModel
+              ? state.activeModel
+              : null);
       final created = await _repo.createSession(
         workspaceRoots: <String>[event.workspaceRoot],
         mode: event.mode,
       );
       String? modeError;
-      if (created.sessionId.isNotEmpty && desiredRoute != null) {
+      if (created.sessionId.isNotEmpty &&
+          (desiredRoute != null || event.preset != null || event.approval != null)) {
         try {
-          await _repo.setMode(created.sessionId, route: desiredRoute);
+          await _repo.setMode(
+            created.sessionId,
+            route: desiredRoute,
+            preset: event.preset,
+            approval: event.approval,
+          );
         } catch (e) {
           modeError = e.toString();
+        }
+      }
+      if (created.sessionId.isNotEmpty &&
+          event.initialPrompt != null &&
+          event.initialPrompt!.trim().isNotEmpty) {
+        try {
+          await _repo.prompt(
+            created.sessionId,
+            text: event.initialPrompt!.trim(),
+            delivery: 'steer',
+          );
+        } catch (e) {
+          modeError ??= e.toString();
         }
       }
       await _refreshCatalogAndSessions(emit);
@@ -258,6 +405,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       clearMetrics: cached?.metrics == null,
       clearStreaming: true,
       clearError: true,
+      unreadSessionIds: {...state.unreadSessionIds}..remove(sid),
     ));
 
     try {
@@ -272,6 +420,40 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _refreshSessionAuxiliary(sid, emit);
     if (token != _selectToken || state.activeSessionId != sid) return;
     _subscribeStream(sid, afterSeq: cached?.lastSeq ?? -1);
+  }
+
+  Future<SnapshotDiffEntity?> _computeScopedDiff(
+    String sessionId,
+    List<SnapshotEntity> snapshots,
+    String scope,
+  ) async {
+    try {
+      if (scope == 'worktree') {
+        return await _repo.getSnapshotDiff(sessionId, scope: 'worktree');
+      }
+      if (snapshots.isEmpty) return state.activeDiff;
+      SnapshotEntity from;
+      SnapshotEntity to;
+      if (scope == 'session') {
+        from = snapshots.firstWhere((s) => s.phase == 'pre', orElse: () => snapshots.first);
+        to = snapshots.last;
+      } else {
+        final lastTurn = snapshots.last.turn;
+        final turnSnaps = snapshots.where((s) => s.turn == lastTurn).toList();
+        from = turnSnaps.firstWhere((s) => s.phase == 'pre', orElse: () => turnSnaps.first);
+        to = snapshots.last;
+        if (from.snapshotId == to.snapshotId && snapshots.length >= 2) {
+          to = snapshots[snapshots.length - 2];
+        }
+      }
+      return await _repo.getSnapshotDiff(
+        sessionId,
+        fromSnapshotId: from.snapshotId,
+        toSnapshotId: to.snapshotId,
+      );
+    } catch (_) {
+      return state.activeDiff;
+    }
   }
 
   Future<void> _refreshSessionAuxiliary(
@@ -304,18 +486,19 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         if (rv.status == 'staged') staged = rv.targetSeq;
       }
 
-      SnapshotDiffEntity? nextDiff = state.activeDiff;
-      if (snapshots.length >= 2 &&
-          (nextDiff == null || nextDiff.toSnapshotId != snapshots.last.snapshotId)) {
+      SnapshotDiffEntity? nextDiff;
+      if (state.diffFromSnapshotId != null && state.diffFromSnapshotId!.isNotEmpty) {
         try {
           nextDiff = await _repo.getSnapshotDiff(
             sessionId,
-            fromSnapshotId: snapshots.first.snapshotId,
-            toSnapshotId: snapshots.last.snapshotId,
+            fromSnapshotId: state.diffFromSnapshotId,
+            toSnapshotId: state.diffToSnapshotId,
           );
         } catch (_) {
-          // Non-fatal: snapshot diff may be unavailable in non-git workspaces.
+          nextDiff = state.activeDiff;
         }
+      } else {
+        nextDiff = await _computeScopedDiff(sessionId, snapshots, state.diffScope);
       }
       if (state.activeSessionId != sessionId) return;
 
@@ -375,7 +558,11 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       },
       onError: (Object err) {
         if (!isClosed && _streamSessionId == sessionId) {
-          add(WorkbenchStreamErrorOccurred(sessionId, err.toString()));
+          add(WorkbenchStreamErrorOccurred(
+            sessionId,
+            err.toString(),
+            statusCode: err is RuyiApiException ? err.statusCode : null,
+          ));
         }
       },
       onDone: () {
@@ -446,6 +633,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       lastPreSnapSeq: state.lastPreSnapSeq,
       stagedRevertSeq: state.stagedRevertSeq,
       existingCards: state.cards,
+      existingTrustByTurn: state.trustByTurn,
+      existingPlanSteps: state.planSteps,
     );
 
     final nextCards = outcome.updatedCards;
@@ -476,6 +665,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       cards: nextCards,
       clearStreaming: shouldClearStreaming,
       clearError: clearSseError,
+      trustByTurn: outcome.trustByTurn,
+      planSteps: outcome.planSteps,
+      gitRefreshNonce: outcome.refreshAux
+          ? state.gitRefreshNonce + 1
+          : state.gitRefreshNonce,
+      unreadSessionIds: {...state.unreadSessionIds}..remove(event.sessionId),
     ));
 
     final sid = event.sessionId;
@@ -513,22 +708,43 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final nextMap = event.isSnapshot
         ? <String, SessionSummaryEntity>{}
         : Map<String, SessionSummaryEntity>.from(state.sessionSummaries);
+    var unread = {...state.unreadSessionIds};
     for (final item in event.summaries) {
       final prev = state.sessionSummaries[item.sessionId];
       nextMap[item.sessionId] = item;
-      // Notify user when an inactive session newly hits a pending approval/question.
-      if (item.sessionId != state.activeSessionId &&
-          item.pendingCount > (prev?.pendingCount ?? 0)) {
+      if (item.sessionId == state.activeSessionId) {
+        unread.remove(item.sessionId);
+        continue;
+      }
+      final finished = prev != null && prev.turnRunning && !item.turnRunning;
+      final needsInput = prev != null && item.pendingCount > prev.pendingCount;
+      final failed = prev != null &&
+          (prev.lastError ?? '').isEmpty &&
+          (item.lastError ?? '').isNotEmpty;
+      if (finished || needsInput || failed) {
+        unread.add(item.sessionId);
+        final title = finished
+            ? 'ruyi finished a turn'
+            : failed
+                ? 'ruyi hit an error'
+                : 'ruyi needs your input';
+        final body = item.title != null && item.title!.isNotEmpty
+            ? item.title!
+            : finished
+                ? 'A background session finished its turn.'
+                : failed
+                    ? (item.lastError ?? 'A background session failed.')
+                    : 'An approval or question is waiting in a background session.';
         unawaited(
           MacosBridge.postNotification(
-            title: 'ruyi needs your input',
-            body: 'Session ${item.sessionId} has a pending approval or question.',
+            title: title,
+            body: body,
             sessionId: item.sessionId,
           ),
         );
       }
     }
-    emit(state.copyWith(sessionSummaries: nextMap));
+    emit(state.copyWith(sessionSummaries: nextMap, unreadSessionIds: unread));
     unawaited(MacosBridge.setDockBadge(_globalPendingCount()));
   }
 
@@ -565,10 +781,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) {
     if (!state.connected || state.activeSessionId != event.sessionId) return;
     final msg = event.message;
-    // Stop reconnecting on permanent 404 (session deleted) or 401 (unauthorized).
-    final isPermanent = msg.contains('RuyiApiException(404') ||
-        msg.contains('RuyiApiException(401');
-    emit(state.copyWith(errorMessage: 'SSE stream error: $msg'));
+    final isPermanent = event.statusCode == 404 ||
+        event.statusCode == 401;
+    emit(state.copyWith(
+      errorMessage: 'SSE stream error: $msg',
+      errorCode: event.statusCode == null ? null : 'HTTP_${event.statusCode}',
+    ));
     if (!isPermanent && state.connected && state.activeSessionId == event.sessionId) {
       _scheduleReconnect(event.sessionId);
     }
@@ -578,14 +796,82 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchPromptSubmitted event,
     Emitter<WorkbenchState> emit,
   ) async {
+    await _submitPrompt(event.text, emit, delivery: event.delivery);
+  }
+
+  Future<void> _onRetryPrompt(
+    WorkbenchRetryPrompt event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    await _submitPrompt(event.text, emit);
+  }
+
+  Future<void> _submitPrompt(
+    String rawText,
+    Emitter<WorkbenchState> emit, {
+    String delivery = 'steer',
+  }) async {
     final sid = state.activeSessionId;
-    final trimmed = event.text.trim();
+    final trimmed = rawText.trim();
     if (sid == null || trimmed.isEmpty) return;
     try {
-      await _repo.prompt(sid, text: trimmed, delivery: event.delivery);
+      await _repo.prompt(sid, text: trimmed, delivery: delivery);
+      if (isClosed) return;
+      final prev = state.inputHistory[sid] ?? const <String>[];
+      final nextHist = <String>[...prev];
+      if (nextHist.isEmpty || nextHist.last != trimmed) {
+        nextHist.add(trimmed);
+        if (nextHist.length > 50) {
+          nextHist.removeRange(0, nextHist.length - 50);
+        }
+      }
+      emit(state.copyWith(
+        inputHistory: {...state.inputHistory, sid: nextHist},
+        clearError: true,
+        clearLastFailedPrompt: true,
+      ));
     } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
+      if (isClosed) return;
+      final parsed = _parseApiError(e);
+      final kernelDown = parsed.code == 'KERNEL_UNAVAILABLE' ||
+          (e is RuyiApiException && e.statusCode == 503);
+      emit(state.copyWith(
+        errorMessage: e.toString(),
+        errorCode: parsed.code,
+        lastFailedPrompt: rawText,
+        failedPromptNonce: state.failedPromptNonce + 1,
+        kernelAvailable: kernelDown ? false : state.kernelAvailable,
+        kernelError: kernelDown ? parsed.message : state.kernelError,
+        clearKernelError: !kernelDown && state.kernelError == null,
+      ));
     }
+  }
+
+  ({String? code, String message}) _parseApiError(Object error) {
+    String message = error.toString();
+    String? code;
+    if (error is RuyiApiException) {
+      try {
+        final decoded = jsonDecode(error.body);
+        if (decoded is Map) {
+          final err = decoded['error'];
+          if (err is Map) {
+            code = err['code'] as String?;
+            final m = err['message'];
+            if (m is String && m.isNotEmpty) message = m;
+          } else {
+            code = decoded['code'] as String?;
+          }
+        }
+      } catch (_) {
+        // Body may be non-JSON.
+      }
+      if (code == null && error.statusCode == 404) code = 'NOT_FOUND';
+      if (code == null && error.statusCode == 503) code = 'KERNEL_UNAVAILABLE';
+      if (code == null && error.statusCode == 401) code = 'UNAUTHORIZED';
+      code ??= 'HTTP_${error.statusCode}';
+    }
+    return (code: code, message: message);
   }
 
   Future<void> _onPresetChanged(
@@ -672,10 +958,24 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchForkRequested event,
     Emitter<WorkbenchState> emit,
   ) async {
+    await _forkSession(emit, upToSeq: event.upToSeq);
+  }
+
+  Future<void> _onForkAtSeq(
+    WorkbenchForkAtSeq event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    await _forkSession(emit, upToSeq: event.upToSeq);
+  }
+
+  Future<void> _forkSession(
+    Emitter<WorkbenchState> emit, {
+    int? upToSeq,
+  }) async {
     final sid = state.activeSessionId;
     if (sid == null) return;
     try {
-      final forked = await _repo.forkSession(sid);
+      final forked = await _repo.forkSession(sid, upToSeq: upToSeq);
       await _refreshCatalogAndSessions(emit);
       if (forked.childId.isNotEmpty) {
         add(WorkbenchSelectSessionRequested(forked.childId));
@@ -839,7 +1139,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         toSnapshotId: event.toSnapshotId,
       );
       if (state.activeSessionId == sid) {
-        emit(state.copyWith(activeDiff: diff));
+        var next = state.copyWith(activeDiff: diff);
+        next = next.copyWith(
+          diffFromSnapshotId: event.fromSnapshotId,
+          diffToSnapshotId: event.toSnapshotId,
+        );
+        emit(next);
       }
     } catch (e) {
       if (state.activeSessionId == sid) {
@@ -859,7 +1164,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         sid,
         targetSeq: event.targetSeq,
         snapshotId: event.snapshotId,
+        paths: event.paths,
       );
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
@@ -874,6 +1181,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     if (sid == null) return;
     try {
       await _repo.commitRevert(sid, targetSeq: state.stagedRevertSeq);
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
@@ -888,6 +1196,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     if (sid == null) return;
     try {
       await _repo.cancelRevert(sid, targetSeq: state.stagedRevertSeq);
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
@@ -908,10 +1217,103 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       if (state.activeSessionId != sid) return;
       emit(state.copyWith(activeJobId: event.jobId, activeJobOutput: out));
       _syncJobPollTimer(sid, event.jobId);
+      _subscribeJobStream(sid, event.jobId, offset: out.nextOffset);
     } catch (e) {
       if (state.activeSessionId == sid) {
         emit(state.copyWith(errorMessage: e.toString()));
       }
+    }
+  }
+
+  void _subscribeJobStream(String sessionId, String jobId, {required int offset}) {
+    if (_jobStreamJobId == jobId && _jobStreamSub != null) return;
+    _jobStreamSub?.cancel();
+    _jobStreamJobId = jobId;
+    try {
+      _jobStreamSub = _repo
+          .subscribeJobOutputStream(sessionId, jobId, offset: offset)
+          .listen(
+        (ev) {
+          if (isClosed) return;
+          if (ev.event == 'output') {
+            final d = ev.data;
+            add(WorkbenchJobOutputChunk(
+              jobId: jobId,
+              content: '${d['content'] ?? ''}',
+              nextOffset: (d['nextOffset'] as num?)?.toInt() ?? 0,
+              totalBytes: (d['totalBytes'] as num?)?.toInt() ?? 0,
+              truncated: d['truncated'] == true,
+              eof: d['eof'] == true,
+            ));
+          } else if (ev.event == 'done') {
+            add(WorkbenchJobStreamEnded(jobId));
+          }
+        },
+        onError: (_) {
+          // Older host without job SSE: keep the polling fallback alive.
+        },
+        onDone: () {
+          if (_jobStreamJobId == jobId) {
+            _jobStreamSub = null;
+            _jobStreamJobId = null;
+          }
+        },
+      );
+    } catch (_) {
+      _jobStreamSub = null;
+      _jobStreamJobId = null;
+    }
+  }
+
+  void _onJobOutputChunk(
+    WorkbenchJobOutputChunk event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    if (state.activeJobId != event.jobId) return;
+    _jobPollTimer?.cancel();
+    _jobPollTimer = null;
+    final prev = state.activeJobOutput;
+    final next = JobOutputEntity(
+      content: '${prev?.content ?? ''}${event.content}',
+      offset: prev?.offset ?? 0,
+      nextOffset: event.nextOffset,
+      totalBytes: event.totalBytes > 0 ? event.totalBytes : (prev?.totalBytes ?? 0),
+      truncated: (prev?.truncated ?? false) || event.truncated,
+      eof: event.eof || (prev?.eof ?? false),
+    );
+    emit(state.copyWith(
+      activeJobOutput: next,
+      jobs: [
+        for (final j in state.jobs)
+          if (j.jobId == event.jobId && event.eof && j.status == 'running')
+            JobEntity(
+              jobId: j.jobId,
+              sessionId: j.sessionId,
+              command: j.command,
+              status: 'exited',
+              exitCode: j.exitCode,
+            )
+          else
+            j,
+      ],
+    ));
+  }
+
+  void _onJobStreamEnded(
+    WorkbenchJobStreamEnded event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    _jobPollTimer?.cancel();
+    _jobPollTimer = null;
+    _jobPollSessionId = null;
+    _jobPollJobId = null;
+    _jobStreamSub?.cancel();
+    _jobStreamSub = null;
+    _jobStreamJobId = null;
+    if (_jobStreamJobId == event.jobId) {
+      _jobStreamSub?.cancel();
+      _jobStreamSub = null;
+      _jobStreamJobId = null;
     }
   }
 
@@ -932,7 +1334,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     _jobPollTimer?.cancel();
     _jobPollSessionId = sessionId;
     _jobPollJobId = jobId;
-    _jobPollTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+    _jobPollTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
       if (isClosed || state.activeSessionId != sessionId || state.activeJobId != jobId) {
         _jobPollTimer?.cancel();
         _jobPollTimer = null;
@@ -1003,7 +1405,235 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchErrorCleared event,
     Emitter<WorkbenchState> emit,
   ) {
-    emit(state.copyWith(clearError: true));
+    emit(state.copyWith(clearError: true, clearLastFailedPrompt: true));
+  }
+
+  Future<void> _onRollbackToSnapshot(
+    WorkbenchRollbackToSnapshot event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.stageRevert(sid, snapshotId: event.snapshotId);
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
+      await _refreshSessionAuxiliary(sid, emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onRollbackToSeq(
+    WorkbenchRollbackToSeq event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.stageRevert(sid, targetSeq: event.targetSeq);
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
+      await _refreshSessionAuxiliary(sid, emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onRenameSession(
+    WorkbenchRenameSession event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final title = event.title.trim();
+    if (title.isEmpty) return;
+    try {
+      await _repo.renameSession(event.sessionId, title);
+      final sessions = await _repo.listSessions();
+      if (isClosed) return;
+      final nextSummaries = Map<String, SessionSummaryEntity>.from(state.sessionSummaries);
+      final existing = nextSummaries[event.sessionId];
+      if (existing != null) {
+        nextSummaries[event.sessionId] = existing.copyWith(title: title);
+      }
+      emit(state.copyWith(sessions: sessions, sessionSummaries: nextSummaries));
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onTogglePinSession(
+    WorkbenchTogglePinSession event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final next = {...state.pinnedSessionIds};
+    if (!next.add(event.sessionId)) {
+      next.remove(event.sessionId);
+    }
+    emit(state.copyWith(pinnedSessionIds: next));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('ruyi_pinned_sessions', next.toList(growable: false));
+    } catch (_) {}
+  }
+
+  void _onMarkSessionRead(
+    WorkbenchMarkSessionRead event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    if (!state.unreadSessionIds.contains(event.sessionId)) return;
+    emit(state.copyWith(
+      unreadSessionIds: {...state.unreadSessionIds}..remove(event.sessionId),
+    ));
+  }
+
+  void _onDraftChanged(
+    WorkbenchDraftChanged event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    final existing = state.drafts[event.sessionId];
+    if (existing == event.text) return;
+    final next = Map<String, String>.from(state.drafts);
+    if (event.text.isEmpty) {
+      next.remove(event.sessionId);
+    } else {
+      next[event.sessionId] = event.text;
+    }
+    emit(state.copyWith(drafts: next));
+  }
+
+  void _onDraftAppended(
+    WorkbenchDraftAppended event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    final prev = state.drafts[sid] ?? '';
+    final sep = prev.isEmpty || prev.endsWith('\n') ? '' : '\n\n';
+    emit(state.copyWith(drafts: {...state.drafts, sid: '$prev$sep${event.text}'}));
+  }
+
+  Future<void> _onSkillsRequested(
+    WorkbenchSkillsRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    await _loadSkillsInto(emit);
+  }
+
+  Future<void> _onThinkingLevelChanged(
+    WorkbenchThinkingLevelChanged event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final level = event.level.trim();
+    if (level.isEmpty) return;
+    emit(state.copyWith(thinkingLevel: level));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('ruyi_thinking_level', level);
+    } catch (_) {}
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.setMode(sid, thinking: level);
+    } catch (e) {
+      if (!isClosed && state.activeSessionId == sid) {
+        emit(state.copyWith(errorMessage: e.toString()));
+      }
+    }
+  }
+
+  Future<void> _onDiffScopeChanged(
+    WorkbenchDiffScopeChanged event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    final scope = event.scope ?? state.diffScope;
+    final customFrom = event.fromSnapshotId;
+    final customTo = event.toSnapshotId;
+    emit(state.copyWith(
+      diffScope: scope,
+      diffFromSnapshotId: customFrom,
+      clearDiffFromSnapshotId: customFrom == null || customFrom.isEmpty,
+      diffToSnapshotId: customTo,
+      clearDiffToSnapshotId: customTo == null || customTo.isEmpty,
+    ));
+    if (sid == null) return;
+    try {
+      SnapshotDiffEntity? diff;
+      if (customFrom != null && customFrom.isNotEmpty) {
+        diff = await _repo.getSnapshotDiff(
+          sid,
+          fromSnapshotId: customFrom,
+          toSnapshotId: customTo,
+        );
+      } else {
+        var snaps = state.snapshots;
+        if (snaps.isEmpty) {
+          try {
+            snaps = await _repo.listSnapshots(sid);
+          } catch (_) {}
+        }
+        diff = await _computeScopedDiff(sid, snaps, scope);
+      }
+      if (!isClosed && state.activeSessionId == sid && diff != null) {
+        emit(state.copyWith(activeDiff: diff));
+      }
+    } catch (e) {
+      if (!isClosed && state.activeSessionId == sid) {
+        emit(state.copyWith(errorMessage: e.toString()));
+      }
+    }
+  }
+
+  Future<void> _onAuditVisibilityChanged(
+    WorkbenchAuditVisibilityChanged event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    emit(state.copyWith(showAuditCards: event.show));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('ruyi_show_audit_cards', event.show);
+    } catch (_) {}
+  }
+
+  Future<void> _onKernelHealthRequested(
+    WorkbenchKernelHealthRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    await _refreshKernelHealthInto(emit);
+  }
+
+  void _onSummariesConnectionChanged(
+    WorkbenchSummariesConnectionChanged event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    if (state.summaryStreamConnected == event.connected) return;
+    emit(state.copyWith(summaryStreamConnected: event.connected));
+  }
+
+  void _onSummariesReconnectRequested(
+    WorkbenchSummariesReconnectRequested event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    if (!state.connected) return;
+    _subscribeSummaries();
+  }
+
+  void _onKernelHealthUpdatedEvent(
+    WorkbenchKernelHealthUpdated event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    emit(state.copyWith(
+      kernelAvailable: event.available,
+      kernelError: event.available
+          ? null
+          : (event.reason ?? state.kernelError),
+      clearKernelError: event.available,
+    ));
+  }
+
+  void _onSkillsUpdatedEvent(
+    WorkbenchSkillsUpdated event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    emit(state.copyWith(skills: event.skills, skillsLoaded: true));
   }
 
   Future<void> _cancelStream() async {
@@ -1027,8 +1657,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   @override
   Future<void> close() async {
     await _cancelStream();
-    await _summarySub?.cancel();
-    _summarySub = null;
+    await _cancelSummaries();
     return super.close();
   }
 }
@@ -1070,3 +1699,4 @@ class _CachedSessionView {
   final List<JobEntity> jobs;
   final MetricsEntity? metrics;
 }
+

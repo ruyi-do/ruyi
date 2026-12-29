@@ -1,0 +1,353 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../../../core/platform/macos_bridge.dart';
+import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
+import '../bloc/workbench_bloc.dart';
+import '../bloc/workbench_event.dart';
+import 'mermaid_preview.dart';
+
+Future<void> showRuyiFilePreview(
+  BuildContext context, {
+  required String workspaceRoot,
+  required String relativePath,
+}) async {
+  final fullPath = p.isAbsolute(relativePath)
+      ? relativePath
+      : (workspaceRoot.isEmpty ? relativePath : p.join(workspaceRoot, relativePath));
+  await showDialog<void>(
+    context: context,
+    builder: (_) => _FilePreviewDialog(
+      workspaceRoot: workspaceRoot,
+      relativePath: relativePath,
+      fullPath: fullPath,
+    ),
+  );
+}
+
+class _FilePreviewDialog extends StatefulWidget {
+  const _FilePreviewDialog({
+    required this.workspaceRoot,
+    required this.relativePath,
+    required this.fullPath,
+  });
+
+  final String workspaceRoot;
+  final String relativePath;
+  final String fullPath;
+
+  @override
+  State<_FilePreviewDialog> createState() => _FilePreviewDialogState();
+}
+
+class _FilePreviewDialogState extends State<_FilePreviewDialog> {
+  String? _text;
+  List<List<String>>? _table;
+  String? _error;
+  bool _loading = true;
+  bool _started = false;
+
+  static const int _maxTextBytes = 200 * 1024;
+  static const Set<String> _imageExts = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'};
+  static const Set<String> _tableExts = {'.csv', '.tsv'};
+
+  bool get _isImage => _imageExts.contains(p.extension(widget.fullPath).toLowerCase());
+  bool get _isTable => _tableExts.contains(p.extension(widget.fullPath).toLowerCase());
+  bool get _isMermaid =>
+      {'.mmd', '.mermaid'}.contains(p.extension(widget.fullPath).toLowerCase());
+  bool get _isPdfOrHtml =>
+      {'.pdf', '.html', '.htm'}.contains(p.extension(widget.fullPath).toLowerCase());
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    if (widget.fullPath.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = tr(context, en: 'No file path available', zh: '没有可用的文件路径');
+      });
+      return;
+    }
+    final file = File(widget.fullPath);
+    if (!file.existsSync()) {
+      setState(() {
+        _loading = false;
+        _error = tr(context, en: 'File not found on disk', zh: '磁盘上不存在该文件');
+      });
+      return;
+    }
+    if (_isImage || _isPdfOrHtml) {
+      setState(() => _loading = false);
+      return;
+    }
+    try {
+      final size = await file.length();
+      final slice = size > _maxTextBytes
+          ? await file.openRead(0, _maxTextBytes).transform(const SystemEncoding().decoder).join()
+          : await file.readAsString();
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        if (_isTable) {
+          _table = _parseTable(slice);
+        } else {
+          _text = size > _maxTextBytes
+              ? '$slice\n\n… ${tr(context, en: 'truncated for preview', zh: '预览已截断')}'
+              : slice;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  List<List<String>> _parseTable(String raw) {
+    final delim = p.extension(widget.fullPath).toLowerCase() == '.tsv' ? '\t' : ',';
+    final lines = raw.split('\n').where((l) => l.trim().isNotEmpty).take(200).toList();
+    return lines
+        .map((l) => l.split(delim).map((c) => c.trim()).toList(growable: false))
+        .toList(growable: false);
+  }
+
+  void _addToChat() {
+    context.read<WorkbenchBloc>().add(
+          WorkbenchDraftAppended('@${widget.relativePath} '),
+        );
+    Navigator.of(context).pop();
+    RuyiToast.show(
+      context,
+      tr(context, en: 'Reference added to composer', zh: '已把引用添加到输入框'),
+      kind: RuyiToastKind.success,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    return Dialog(
+      backgroundColor: palette.bgCanvas,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: SizedBox(
+        width: 760,
+        height: 560,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+              child: Row(
+                children: [
+                  Icon(Icons.description_outlined, size: 16, color: palette.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.relativePath.isEmpty ? widget.fullPath : widget.relativePath,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontFamily: 'Menlo',
+                        fontWeight: FontWeight.w600,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _addToChat,
+                    child: Text(tr(context, en: 'Add to chat', zh: '添加到对话')),
+                  ),
+                  IconButton(
+                    tooltip: l10n.copy,
+                    icon: Icon(Icons.copy, size: 15, color: palette.textMuted),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(
+                        text: _text ?? widget.relativePath,
+                      ));
+                      RuyiToast.show(
+                        context,
+                        l10n.copied,
+                        kind: RuyiToastKind.success,
+                      );
+                    },
+                  ),
+                  IconButton(
+                    tooltip: l10n.openInEditor,
+                    icon: Icon(Icons.open_in_new, size: 15, color: palette.textMuted),
+                    onPressed: () => MacosBridge.openInEditor(widget.fullPath),
+                  ),
+                  IconButton(
+                    tooltip: l10n.revealInFinder,
+                    icon: Icon(Icons.folder_open_outlined, size: 15, color: palette.textMuted),
+                    onPressed: () => MacosBridge.revealInFinder(widget.fullPath),
+                  ),
+                  IconButton(
+                    tooltip: l10n.close,
+                    icon: Icon(Icons.close, size: 16, color: palette.textMuted),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12.5, color: palette.error),
+                            ),
+                          ),
+                        )
+                      : _isImage
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Image.file(
+                                  File(widget.fullPath),
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, _, _) => Text(
+                                    tr(context, en: 'Unable to decode image', zh: '无法解码图片'),
+                                    style: TextStyle(color: palette.textMuted),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : _isPdfOrHtml
+                              ? Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.picture_as_pdf_outlined, size: 32, color: palette.textMuted),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        tr(
+                                          context,
+                                          en: 'PDF/HTML previews open in your default app.',
+                                          zh: 'PDF/HTML 将在系统默认应用中打开预览。',
+                                        ),
+                                        style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      FilledButton.icon(
+                                        onPressed: () => MacosBridge.openExternalUrl(widget.fullPath),
+                                        icon: const Icon(Icons.open_in_new, size: 15),
+                                        label: Text(l10n.openInEditor),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : _isTable && _table != null
+                                  ? _table!.isEmpty
+                                      ? Center(
+                                          child: Text(
+                                            tr(context, en: 'Empty table', zh: '空表格'),
+                                            style: TextStyle(fontSize: 12.5, color: palette.textMuted),
+                                          ),
+                                        )
+                                      : SingleChildScrollView(
+                                      padding: const EdgeInsets.all(12),
+                                      child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        child: DataTable(
+                                          dataRowMinHeight: 26,
+                                          dataRowMaxHeight: 32,
+                                          headingRowHeight: 30,
+                                          columnSpacing: 16,
+                                          columns: [
+                                            for (var i = 0;
+                                                i < (_table!.isEmpty ? 0 : _table!.first.length);
+                                                i++)
+                                              DataColumn(
+                                                label: Text(
+                                                  i < _table!.first.length
+                                                      ? _table!.first[i]
+                                                      : '',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: palette.textPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                          rows: [
+                                            for (final row in _table!.skip(1).take(199))
+                                              DataRow(
+                                                cells: [
+                                                  for (var i = 0; i < _table!.first.length; i++)
+                                                    DataCell(
+                                                      Text(
+                                                        i < row.length ? row[i] : '',
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          color: palette.textSecondary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : _isMermaid
+                                      ? SingleChildScrollView(
+                                          padding: const EdgeInsets.all(14),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              MermaidPreview(source: _text ?? ''),
+                                              const SizedBox(height: 12),
+                                              SelectableText(
+                                                _text ?? '',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontFamily: 'Menlo',
+                                                  color: palette.textSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      : SingleChildScrollView(
+                                      padding: const EdgeInsets.all(14),
+                                      child: SelectableText(
+                                        _text ?? '',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          height: 1.5,
+                                          fontFamily: 'Menlo',
+                                          color: palette.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

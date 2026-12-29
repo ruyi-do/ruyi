@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/assets/brand/icon-512.png" alt="ruyi（如意）应用图标" width="88" height="88" />
+<img src="./docs/assets/brand/icon-rounded.svg" alt="ruyi（如意）应用图标" width="88" height="88" />
 
 # ruyi（如意）
 

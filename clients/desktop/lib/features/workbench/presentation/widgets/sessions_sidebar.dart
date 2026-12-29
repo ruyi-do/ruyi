@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -13,7 +14,9 @@ import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 
 class SessionsSidebar extends StatefulWidget {
-  const SessionsSidebar({super.key});
+  const SessionsSidebar({super.key, this.width = 240});
+
+  final double width;
 
   @override
   State<SessionsSidebar> createState() => _SessionsSidebarState();
@@ -86,6 +89,46 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
     }
   }
 
+  Future<void> _renameSession(BuildContext context, SessionEntity session) async {
+    final ctrl = TextEditingController(
+      text: session.title.isNotEmpty ? session.title : session.sessionId,
+    );
+    final wbBloc = context.read<WorkbenchBloc>();
+    final l10n = context.l10n;
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.rename),
+        content: SizedBox(
+          width: 380,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: tr(context, en: 'Session title', zh: '会话标题'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (title != null && title.isNotEmpty) {
+      wbBloc.add(WorkbenchRenameSession(session.sessionId, title));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -97,7 +140,9 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           pState.activeSessionId != nState.activeSessionId ||
           pState.turnRunning != nState.turnRunning ||
           pState.showArchived != nState.showArchived ||
-          pState.sessionSummaries != nState.sessionSummaries,
+          pState.sessionSummaries != nState.sessionSummaries ||
+          pState.pinnedSessionIds != nState.pinnedSessionIds ||
+          pState.unreadSessionIds != nState.unreadSessionIds,
       builder: (context, state) {
         final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
         final query = _query.trim().toLowerCase();
@@ -121,9 +166,14 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           final root = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : workspaceRoot;
           grouped.putIfAbsent(root, () => <SessionEntity>[]).add(s);
         }
-        // Sort each workspace's sessions by most recently updated first.
+        // Pinned sessions first, then most recently updated.
         for (final list in grouped.values) {
-          list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+          list.sort((a, b) {
+            final ap = state.pinnedSessionIds.contains(a.sessionId);
+            final bp = state.pinnedSessionIds.contains(b.sessionId);
+            if (ap != bp) return ap ? -1 : 1;
+            return b.updatedAt.compareTo(a.updatedAt);
+          });
         }
 
         final archivedLabel = state.showArchived
@@ -133,7 +183,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                 : l10n.archived;
 
         return SizedBox(
-          width: 240,
+          width: widget.width,
           child: Material(
             color: palette.bgSidebar,
             child: Container(
@@ -300,6 +350,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                   activeSessionId: state.activeSessionId,
                                   turnRunning: state.turnRunning,
                                   sessionSummaries: state.sessionSummaries,
+                                  pinnedSessionIds: state.pinnedSessionIds,
+                                  unreadSessionIds: state.unreadSessionIds,
                                   connected: state.connected,
                                   collapsed: query.isEmpty && _collapsedRoots.contains(entry.key),
                                   onToggleCollapse: () => _toggleCollapse(entry.key),
@@ -315,6 +367,10 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                       .read<WorkbenchBloc>()
                                       .add(WorkbenchSelectSessionRequested(sid)),
                                   onCopySessionId: (sid) => _copySessionId(context, sid),
+                                  onRenameSession: (s) => _renameSession(context, s),
+                                  onTogglePin: (sid) => context
+                                      .read<WorkbenchBloc>()
+                                      .add(WorkbenchTogglePinSession(sid)),
                                   onRevealSessionWorkspace: (wsPath) =>
                                       MacosBridge.revealInFinder(wsPath),
                                   onArchiveSession: (sid, archived) => context
@@ -411,6 +467,8 @@ class _WorkspaceGroup extends StatefulWidget {
     required this.activeSessionId,
     required this.turnRunning,
     this.sessionSummaries = const {},
+    this.pinnedSessionIds = const {},
+    this.unreadSessionIds = const {},
     required this.connected,
     required this.collapsed,
     required this.onToggleCollapse,
@@ -418,6 +476,8 @@ class _WorkspaceGroup extends StatefulWidget {
     required this.onCreateInWorkspace,
     required this.onSelectSession,
     required this.onCopySessionId,
+    required this.onRenameSession,
+    required this.onTogglePin,
     required this.onRevealSessionWorkspace,
     required this.onArchiveSession,
     required this.onExportSession,
@@ -429,6 +489,8 @@ class _WorkspaceGroup extends StatefulWidget {
   final String? activeSessionId;
   final bool turnRunning;
   final Map<String, SessionSummaryEntity> sessionSummaries;
+  final Set<String> pinnedSessionIds;
+  final Set<String> unreadSessionIds;
   final bool connected;
   final bool collapsed;
   final VoidCallback onToggleCollapse;
@@ -436,6 +498,8 @@ class _WorkspaceGroup extends StatefulWidget {
   final VoidCallback onCreateInWorkspace;
   final ValueChanged<String> onSelectSession;
   final ValueChanged<String> onCopySessionId;
+  final ValueChanged<SessionEntity> onRenameSession;
+  final ValueChanged<String> onTogglePin;
   final ValueChanged<String> onRevealSessionWorkspace;
   final void Function(String sessionId, bool archived) onArchiveSession;
   final ValueChanged<String> onExportSession;
@@ -565,8 +629,12 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                       (widget.sessionSummaries[s.sessionId]?.turnRunning == true),
                   pendingCount: widget.sessionSummaries[s.sessionId]?.pendingCount ?? 0,
                   hasError: (widget.sessionSummaries[s.sessionId]?.lastError?.isNotEmpty ?? false),
+                  pinned: widget.pinnedSessionIds.contains(s.sessionId),
+                  unread: widget.unreadSessionIds.contains(s.sessionId),
                   onTap: () => widget.onSelectSession(s.sessionId),
                   onCopyId: () => widget.onCopySessionId(s.sessionId),
+                  onRename: () => widget.onRenameSession(s),
+                  onTogglePin: () => widget.onTogglePin(s.sessionId),
                   onReveal: s.workspaceRoots.isNotEmpty
                       ? () => widget.onRevealSessionWorkspace(s.workspaceRoots.first)
                       : null,
@@ -590,8 +658,12 @@ class _SessionRow extends StatefulWidget {
     required this.running,
     this.pendingCount = 0,
     this.hasError = false,
+    this.pinned = false,
+    this.unread = false,
     required this.onTap,
     required this.onCopyId,
+    required this.onRename,
+    required this.onTogglePin,
     this.onReveal,
     required this.onArchive,
     required this.onExport,
@@ -603,8 +675,12 @@ class _SessionRow extends StatefulWidget {
   final bool running;
   final int pendingCount;
   final bool hasError;
+  final bool pinned;
+  final bool unread;
   final VoidCallback onTap;
   final VoidCallback onCopyId;
+  final VoidCallback onRename;
+  final VoidCallback onTogglePin;
   final VoidCallback? onReveal;
   final VoidCallback onArchive;
   final VoidCallback onExport;
@@ -703,6 +779,23 @@ class _SessionRowState extends State<_SessionRow> {
                         color: palette.textMuted,
                       ),
                     ),
+                  if (widget.pinned)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.push_pin, size: 11, color: palette.textMuted),
+                    ),
+                  if (widget.unread && !widget.active)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: palette.accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -759,6 +852,10 @@ class _SessionRowState extends State<_SessionRow> {
                       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                       onSelected: (act) {
                         switch (act) {
+                          case 'rename':
+                            widget.onRename();
+                          case 'pin':
+                            widget.onTogglePin();
                           case 'copy_id':
                             widget.onCopyId();
                           case 'reveal':
@@ -772,6 +869,18 @@ class _SessionRowState extends State<_SessionRow> {
                         }
                       },
                       itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'rename',
+                          child: Text(l10n.rename),
+                        ),
+                        PopupMenuItem(
+                          value: 'pin',
+                          child: Text(
+                            widget.pinned
+                                ? tr(context, en: 'Unpin', zh: '取消置顶')
+                                : tr(context, en: 'Pin', zh: '置顶'),
+                          ),
+                        ),
                         PopupMenuItem(
                           value: 'copy_id',
                           child: Text(l10n.copySessionId),

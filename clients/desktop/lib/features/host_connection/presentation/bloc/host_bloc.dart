@@ -33,7 +33,47 @@ class HostBloc extends Bloc<HostEvent, HostState> {
 
   final HostRepository _repository;
   StreamSubscription<int>? _exitSub;
+  Timer? _restartTimer;
   int _generation = 0;
+  int _restartAttempts = 0;
+  static const int _maxRestartAttempts = 8;
+
+  void _cancelRestart({bool resetAttempts = true}) {
+    _restartTimer?.cancel();
+    _restartTimer = null;
+    if (resetAttempts) _restartAttempts = 0;
+  }
+
+  int _scheduleRestart(Emitter<HostState> emit, String reason) {
+    if (isClosed) return 0;
+    if (_restartAttempts >= _maxRestartAttempts) {
+      emit(state.copyWith(
+        status: HostConnectionStatus.failure,
+        clearEndpoint: true,
+        logs: _repository.logs,
+        errorMessage:
+            '$reason Auto-restart limit ($_maxRestartAttempts) reached. Use Connect Host to retry manually.',
+      ));
+      return 0;
+    }
+    _restartAttempts += 1;
+    final delaySecs = (1 << (_restartAttempts - 1)).clamp(1, 30);
+    emit(state.copyWith(
+      status: HostConnectionStatus.connecting,
+      clearEndpoint: true,
+      logs: _repository.logs,
+      errorMessage:
+          '$reason Restarting in ${delaySecs}s (attempt $_restartAttempts/$_maxRestartAttempts)…',
+    ));
+    _restartTimer?.cancel();
+    _restartTimer = Timer(Duration(seconds: delaySecs), () {
+      _restartTimer = null;
+      if (!isClosed) {
+        add(HostStartManagedRequested(workspaceRoot: state.workspaceRoot));
+      }
+    });
+    return delaySecs;
+  }
 
   Future<void> _onStartManaged(
     HostStartManagedRequested event,
@@ -41,6 +81,9 @@ class HostBloc extends Bloc<HostEvent, HostState> {
   ) async {
     final gen = ++_generation;
     final root = event.workspaceRoot ?? state.workspaceRoot;
+    _restartTimer?.cancel();
+    _restartTimer = null;
+    final wasRestart = _restartAttempts > 0;
     emit(state.copyWith(
       status: HostConnectionStatus.connecting,
       workspaceRoot: root,
@@ -50,13 +93,19 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     try {
       final ep = await _repository.startManaged(workspaceRoot: root);
       if (gen != _generation) return;
+      _restartAttempts = 0;
       emit(state.copyWith(
         status: HostConnectionStatus.connected,
         endpoint: ep,
         logs: _repository.logs,
+        clearError: true,
       ));
     } catch (e) {
       if (gen != _generation) return;
+      if (wasRestart && _restartAttempts > 0) {
+        _scheduleRestart(emit, 'ruyi-host failed to restart: $e.');
+        return;
+      }
       emit(state.copyWith(
         status: HostConnectionStatus.failure,
         clearEndpoint: true,
@@ -71,6 +120,7 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     Emitter<HostState> emit,
   ) async {
     final gen = ++_generation;
+    _cancelRestart();
     emit(state.copyWith(
       status: HostConnectionStatus.connecting,
       clearEndpoint: true,
@@ -116,6 +166,7 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     Emitter<HostState> emit,
   ) async {
     ++_generation;
+    _cancelRestart();
     await _repository.stop();
     emit(state.copyWith(
       status: HostConnectionStatus.disconnected,
@@ -129,7 +180,15 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     Emitter<HostState> emit,
   ) {
     if (!state.isConnected) return;
+    final managed = state.endpoint?.managed ?? false;
     ++_generation;
+    if (managed) {
+      _scheduleRestart(
+        emit,
+        'ruyi-host exited unexpectedly (code ${event.exitCode}).',
+      );
+      return;
+    }
     emit(state.copyWith(
       status: HostConnectionStatus.failure,
       clearEndpoint: true,
@@ -148,6 +207,7 @@ class HostBloc extends Bloc<HostEvent, HostState> {
   @override
   Future<void> close() async {
     ++_generation;
+    _cancelRestart();
     await _exitSub?.cancel();
     await _repository.stop();
     return super.close();

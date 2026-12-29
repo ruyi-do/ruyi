@@ -73,6 +73,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | [G1 可行性探针报告](./gates/G1.md) | P0 探针证据（Blood 0.0.25、帧解析、沙箱、基准） | macOS 8/8 通过（Linux 待归档） |
 | [性能记录](./gates/perf.md) | EHABI 与运行开销基准 | 参考 |
 | [待办审计（M0–M6）](./audit/remaining-deliverables.md) | 里程碑交付清单与当前状态 | 持续更新 |
+| [Workspace 代码审查报告（2026-12-29）](./audit/2026-12-29-workspace-code-review.md) | 工作区未提交改动的委托模式审查：覆盖、严重度分级问题与行为变化 | 一次性快照 |
 
 ---
 
