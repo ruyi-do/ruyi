@@ -25,11 +25,11 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-150]` `[L3]` `host-go/capability/capability_test.go` | Missing tests for nil/malformed token, session/effect/op/resource mismatch, read-only write, future clock skew | Add table-driven error-path tests | 高
 - `[EV-151]` `[L3]` `host-go/executil/exec_test.go` | Missing tests for `sandboxEscape`, `cappedBuffer`, timeout, and non-zero exit codes | Add deterministic unit/sandbox tests | 中
 - `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-150]` `host-go/capability/capability_test.go` | `go test -race -cover ./capability` + `go vet` PASS | round-10
 - `[EV-149]` `host-go/cmd/ruyi-host/main.go` | `go test -race ./cmd/ruyi-host` + `go vet` PASS | round-9
 - `[EV-148]` `host-go/README.md` | `tests/go` PASS | round-8
 - `[EV-147]` `kernel/README.md` | `tests/go` PASS | round-7
