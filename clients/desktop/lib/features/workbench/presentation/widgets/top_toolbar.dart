@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -61,19 +62,19 @@ class TopToolbar extends StatelessWidget {
               children: [
                 _HeaderIconBtn(
                   tooltip: sidebarOpen ? l10n.hideSidebar : l10n.showSidebar,
-                  icon: Icons.view_sidebar_outlined,
+                  icon: HugeIcons.strokeRoundedSidebarLeft,
                   onPressed: onToggleSidebar,
                 ),
                 const Spacer(),
                 if (canGoBack || canGoForward) ...[
                   _HeaderIconBtn(
                     tooltip: l10n.previousSession,
-                    icon: Icons.arrow_back,
+                    icon: HugeIcons.strokeRoundedArrowLeft01,
                     onPressed: canGoBack ? onGoBack : null,
                   ),
                   _HeaderIconBtn(
                     tooltip: l10n.nextSession,
-                    icon: Icons.arrow_forward,
+                    icon: HugeIcons.strokeRoundedArrowRight01,
                     onPressed: canGoForward ? onGoForward : null,
                   ),
                 ],
@@ -115,8 +116,8 @@ class TopToolbar extends StatelessWidget {
 
                         return Row(
                           children: [
-                            Icon(
-                              Icons.folder_outlined,
+                            HugeIcon(
+                              icon: HugeIcons.strokeRoundedFolder01,
                               size: 15,
                               color: palette.textSecondary,
                             ),
@@ -201,8 +202,8 @@ class TopToolbar extends StatelessWidget {
                             if (activeSession != null)
                               PopupMenuButton<String>(
                                 tooltip: l10n.sessionActions,
-                                icon: Icon(
-                                  Icons.more_horiz,
+                                icon: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedMoreHorizontal,
                                   size: 17,
                                   color: palette.textSecondary,
                                 ),
@@ -381,7 +382,7 @@ class TopToolbar extends StatelessWidget {
                     builder: (context, open) {
                       return _HeaderIconBtn(
                         tooltip: l10n.toggleInspector,
-                        icon: open ? Icons.view_sidebar : Icons.view_sidebar_outlined,
+                        icon: HugeIcons.strokeRoundedSidebarLeft,
                         active: open,
                         onPressed: () => context
                             .read<WorkbenchBloc>()
@@ -408,7 +409,7 @@ class _HeaderIconBtn extends StatelessWidget {
   });
 
   final String tooltip;
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final VoidCallback? onPressed;
   final bool active;
 
@@ -432,14 +433,16 @@ class _HeaderIconBtn extends StatelessWidget {
               color: active ? palette.bgSubtle : Colors.transparent,
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Icon(
-              icon,
-              size: 16,
-              color: onPressed == null
-                  ? palette.textMuted.withValues(alpha: 0.5)
-                  : active
-                      ? palette.textPrimary
-                      : palette.textSecondary,
+            child: Center(
+              child: HugeIcon(
+                icon: icon,
+                size: 16,
+                color: onPressed == null
+                    ? palette.textMuted.withValues(alpha: 0.5)
+                    : active
+                        ? palette.textPrimary
+                        : palette.textSecondary,
+              ),
             ),
           ),
         ),

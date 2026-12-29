@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
@@ -28,19 +29,11 @@ class TurnTrustBar extends StatelessWidget {
     final palette = context.palette;
     final chips = <Widget>[];
 
-    if (s.model != null && s.model!.isNotEmpty) {
-      chips.add(_chip(
-        context,
-        icon: Icons.auto_awesome_outlined,
-        label: s.model!,
-        color: palette.textSecondary,
-      ));
-    }
     if (s.cacheHitPercent != null) {
       final pct = s.cacheHitPercent!.clamp(0, 100);
       chips.add(_chip(
         context,
-        icon: Icons.bolt,
+        icon: HugeIcons.strokeRoundedFlash,
         label: tr(
           context,
           en: 'Cache ${pct.toStringAsFixed(0)}%',
@@ -52,7 +45,7 @@ class TurnTrustBar extends StatelessWidget {
     if (s.inputTokens != null || s.outputTokens != null) {
       chips.add(_chip(
         context,
-        icon: Icons.swap_vert,
+        icon: HugeIcons.strokeRoundedArrowUpDown,
         label: '↑${compactTokens(s.inputTokens ?? 0)} ↓${compactTokens(s.outputTokens ?? 0)}',
         color: palette.textSecondary,
       ));
@@ -60,7 +53,7 @@ class TurnTrustBar extends StatelessWidget {
     if (s.durationMs != null) {
       chips.add(_chip(
         context,
-        icon: Icons.timer_outlined,
+        icon: HugeIcons.strokeRoundedTimer01,
         label: '${(s.durationMs! / 1000).toStringAsFixed(1)}s',
         color: palette.textSecondary,
       ));
@@ -68,7 +61,7 @@ class TurnTrustBar extends StatelessWidget {
     if (s.costUsd != null && s.costUsd! > 0) {
       chips.add(_chip(
         context,
-        icon: Icons.payments_outlined,
+        icon: HugeIcons.strokeRoundedFlash,
         label: '\$${s.costUsd!.toStringAsFixed(4)}',
         color: palette.textSecondary,
       ));
@@ -76,7 +69,7 @@ class TurnTrustBar extends StatelessWidget {
     if (s.snapshotId != null && s.snapshotId!.isNotEmpty) {
       chips.add(_chip(
         context,
-        icon: Icons.camera_outlined,
+        icon: HugeIcons.strokeRoundedCamera01,
         label: _shortId(s.snapshotId!),
         color: palette.textMuted,
       ));
@@ -84,7 +77,7 @@ class TurnTrustBar extends StatelessWidget {
     if (s.startsSeries && (s.seriesReason ?? '').isNotEmpty) {
       chips.add(_chip(
         context,
-        icon: Icons.restart_alt,
+        icon: HugeIcons.strokeRoundedUndo,
         label: tr(
           context,
           en: 'New cache series: ${s.seriesReason}',
@@ -96,7 +89,7 @@ class TurnTrustBar extends StatelessWidget {
     if (s.observedFileCount > 0 || s.effectCount > 0) {
       chips.add(_chip(
         context,
-        icon: Icons.verified_outlined,
+        icon: HugeIcons.strokeRoundedCheckmarkCircle01,
         label: tr(
           context,
           en: 'Read ${s.observedFileCount} · Effects ${s.effectCount}',
@@ -154,7 +147,7 @@ class TurnTrustBar extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
               padding: EdgeInsets.zero,
-              icon: Icon(Icons.summarize_outlined, size: 14, color: palette.textMuted),
+              icon: HugeIcon(icon: HugeIcons.strokeRoundedFile01, size: 14, color: palette.textMuted),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: summary));
                 RuyiToast.show(
@@ -170,7 +163,7 @@ class TurnTrustBar extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
-                icon: Icon(Icons.difference_outlined, size: 14, color: palette.textMuted),
+                icon: HugeIcon(icon: HugeIcons.strokeRoundedGitCompare, size: 14, color: palette.textMuted),
                 onPressed: onOpenDiffTab,
               ),
             if (s.endSeq != null && s.endSeq! >= 0)
@@ -179,7 +172,7 @@ class TurnTrustBar extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
-                icon: Icon(Icons.call_split, size: 14, color: palette.textMuted),
+                icon: HugeIcon(icon: HugeIcons.strokeRoundedGitBranch, size: 14, color: palette.textMuted),
                 onPressed: () => context
                     .read<WorkbenchBloc>()
                     .add(WorkbenchForkAtSeq(s.endSeq!)),
@@ -190,7 +183,7 @@ class TurnTrustBar extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
-                icon: Icon(Icons.undo, size: 14, color: palette.warning),
+                icon: HugeIcon(icon: HugeIcons.strokeRoundedUndo, size: 14, color: palette.warning),
                 onPressed: () => _confirmRollback(context, s.snapshotId!),
               )
             else if (s.revertTargetSeq != null && s.revertTargetSeq! >= 0)
@@ -199,7 +192,7 @@ class TurnTrustBar extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
-                icon: Icon(Icons.undo, size: 14, color: palette.warning),
+                icon: HugeIcon(icon: HugeIcons.strokeRoundedUndo, size: 14, color: palette.warning),
                 onPressed: () => _confirmRollbackSeq(context, s.revertTargetSeq!),
               ),
           ],
@@ -260,14 +253,14 @@ class TurnTrustBar extends StatelessWidget {
 
   Widget _chip(
     BuildContext context, {
-    required IconData icon,
+    required List<List<dynamic>> icon,
     required String label,
     required Color color,
   }) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 12, color: color),
+        HugeIcon(icon: icon, size: 12, color: color),
         const SizedBox(width: 3),
         Text(
           label,

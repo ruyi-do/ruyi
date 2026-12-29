@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -662,8 +663,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                             minimumSize: const Size(28, 28),
                                             padding: EdgeInsets.zero,
                                           ),
-                                          icon: Icon(
-                                            Icons.add_circle_outline,
+                                          icon: HugeIcon(
+                                            icon: HugeIcons.strokeRoundedAddCircle,
                                             size: 18,
                                             color: palette.textSecondary,
                                           ),
@@ -786,8 +787,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Icon(
-                                                  Icons.shield_outlined,
+                                                HugeIcon(
+                                                  icon: HugeIcons.strokeRoundedShield01,
                                                   size: 13,
                                                   color: palette.textSecondary,
                                                 ),
@@ -848,8 +849,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Icon(
-                                                  Icons.psychology_alt_outlined,
+                                                HugeIcon(
+                                                  icon: HugeIcons.strokeRoundedBrain02,
                                                   size: 13,
                                                   color: palette.textSecondary,
                                                 ),
@@ -959,10 +960,12 @@ class _ComposerBarState extends State<ComposerBar> {
                                         borderRadius: BorderRadius.circular(10),
                                         boxShadow: context.tokens.elevationLow,
                                       ),
-                                      child: const Icon(
-                                        Icons.stop_rounded,
-                                        size: 17,
-                                        color: Colors.white,
+                                      child: const Center(
+                                        child: HugeIcon(
+                                          icon: HugeIcons.strokeRoundedStop,
+                                          size: 15,
+                                          color: Colors.white,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -987,10 +990,12 @@ class _ComposerBarState extends State<ComposerBar> {
                                           : Border.all(color: palette.borderHairline),
                                       boxShadow: canSend ? context.tokens.elevationLow : null,
                                     ),
-                                    child: Icon(
-                                      Icons.arrow_upward_rounded,
-                                      size: 17,
-                                      color: canSend ? Colors.white : palette.textMuted,
+                                    child: Center(
+                                      child: HugeIcon(
+                                        icon: HugeIcons.strokeRoundedArrowUp02,
+                                        size: 17,
+                                        color: canSend ? Colors.white : palette.textMuted,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1014,10 +1019,10 @@ class _ComposerBarState extends State<ComposerBar> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                hostState.endpoint?.managed == false
-                                    ? Icons.cloud_outlined
-                                    : Icons.computer_outlined,
+                              HugeIcon(
+                                icon: hostState.endpoint?.managed == false
+                                    ? HugeIcons.strokeRoundedCloud
+                                    : HugeIcons.strokeRoundedComputer,
                                 size: 12,
                                 color: palette.textMuted,
                               ),
@@ -1049,8 +1054,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        Icons.folder_outlined,
+                                      HugeIcon(
+                                        icon: HugeIcons.strokeRoundedFolder01,
                                         size: 12,
                                         color: palette.textMuted,
                                       ),
@@ -1077,8 +1082,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
-                                      Icons.call_split,
+                                    HugeIcon(
+                                      icon: HugeIcons.strokeRoundedGitBranch,
                                       size: 11.5,
                                       color: state.gitStatus!.dirty
                                           ? palette.warning
@@ -1135,8 +1140,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        Icons.speed_outlined,
+                                      HugeIcon(
+                                        icon: HugeIcons.strokeRoundedDashboardSpeed01,
                                         size: 12.5,
                                         color: palette.textMuted,
                                       ),
@@ -1158,8 +1163,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        Icons.storage_outlined,
+                                      HugeIcon(
+                                        icon: HugeIcons.strokeRoundedDatabase,
                                         size: 12.5,
                                         color: palette.textMuted,
                                       ),
@@ -1925,7 +1930,7 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                                 widget.onCompact();
                               }
                             : null,
-                        icon: const Icon(Icons.compress_outlined, size: 15),
+                        icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowShrink, size: 15),
                         label: Text(l10n.compactContext),
                       ),
                     ],

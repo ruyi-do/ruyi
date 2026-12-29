@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
@@ -61,23 +62,21 @@ class IconRail extends StatelessWidget {
                   width: 30,
                   height: 30,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        palette.accentSoft,
-                        Color.lerp(palette.accentSoft, palette.accent, 0.14)!,
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: palette.accent.withValues(alpha: 0.22)),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: palette.borderHairline),
                     boxShadow: context.tokens.elevationLow,
                   ),
-                  child: Center(
-                    child: Icon(
-                      Icons.auto_awesome,
-                      size: 15,
-                      color: palette.accent,
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.asset(
+                    'macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png',
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      color: palette.accentSoft,
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 15,
+                        color: palette.accent,
+                      ),
                     ),
                   ),
                 ),
@@ -85,14 +84,14 @@ class IconRail extends StatelessWidget {
               const SizedBox(height: 14),
               _RailButton(
                 tooltip: l10n.sessionsAndWorkspaces,
-                icon: Icons.chat_bubble_outline,
+                icon: HugeIcons.strokeRoundedBubbleChat,
                 active: !pluginsActive && sidebarOpen,
                 onTap: onToggleSidebar,
               ),
               if (onOpenPlugins != null)
                 _RailButton(
                   tooltip: l10n.pluginsTitle,
-                  icon: Icons.extension_outlined,
+                  icon: HugeIcons.strokeRoundedPuzzle,
                   active: pluginsActive,
                   onTap: onOpenPlugins!,
                 ),
@@ -172,7 +171,7 @@ class _SettingsRailButton extends StatelessWidget {
     if (updateCubit == null) {
       return _RailButton(
         tooltip: tooltip,
-        icon: Icons.tune_outlined,
+        icon: HugeIcons.strokeRoundedSettings02,
         showDot: showWarningDot,
         dotColor: dotColor,
         onTap: onTap,
@@ -184,7 +183,7 @@ class _SettingsRailButton extends StatelessWidget {
       builder: (context, state) {
         return _RailButton(
           tooltip: tooltip,
-          icon: Icons.tune_outlined,
+          icon: HugeIcons.strokeRoundedSettings02,
           showDot: showWarningDot || state.hasUpdate,
           dotColor: dotColor,
           onTap: onTap,
@@ -205,7 +204,7 @@ class _RailButton extends StatelessWidget {
   });
 
   final String tooltip;
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final VoidCallback onTap;
   final bool active;
   final bool showDot;
@@ -262,10 +261,12 @@ class _RailButton extends StatelessWidget {
                               : null,
                           boxShadow: active ? context.tokens.elevationLow : null,
                         ),
-                        child: Icon(
-                          icon,
-                          size: 18,
-                          color: active ? palette.textPrimary : palette.textSecondary,
+                        child: Center(
+                          child: HugeIcon(
+                            icon: icon,
+                            size: 18,
+                            color: active ? palette.textPrimary : palette.textSecondary,
+                          ),
                         ),
                       ),
                       if (showDot)

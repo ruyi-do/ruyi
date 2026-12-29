@@ -27,8 +27,8 @@ class RuyiColors {
   static const Color textSecondary = Color(0xFF475467);
   static const Color textMuted = Color(0xFF667085);
 
-  static const Color accent = Color(0xFF285943);
-  static const Color accentSoft = Color(0xFFE8F1EC);
+  static const Color accent = Color(0xFF2B5B60);
+  static const Color accentSoft = Color(0xFFE7F0F0);
   static const Color blue = Color(0xFF2563EB);
   static const Color success = Color(0xFF16A34A);
   static const Color warning = Color(0xFFD97706);
@@ -152,8 +152,8 @@ class RuyiPalette extends ThemeExtension<RuyiPalette> {
     textPrimary: Color(0xFFF2F4F7),
     textSecondary: Color(0xFFBCC3D0),
     textMuted: Color(0xFF868E9D),
-    accent: Color(0xFF3E9B6E),
-    accentSoft: Color(0xFF172B21),
+    accent: Color(0xFF4F9A9E),
+    accentSoft: Color(0xFF172A2D),
     blue: Color(0xFF60A5FA),
     success: Color(0xFF22C55E),
     warning: Color(0xFFFBBF24),

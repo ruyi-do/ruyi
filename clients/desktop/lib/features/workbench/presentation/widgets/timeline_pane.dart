@@ -153,24 +153,22 @@ class _TimelinePaneState extends State<TimelinePane> {
                         width: 56,
                         height: 56,
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              palette.accentSoft,
-                              Color.lerp(palette.accentSoft, palette.accent, 0.16)!,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: palette.accent.withValues(alpha: 0.22),
-                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: palette.borderHairline),
                           boxShadow: context.tokens.elevationMid,
                         ),
-                        child: Icon(
-                          Icons.auto_awesome,
-                          color: palette.accent,
-                          size: 26,
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset(
+                          'macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png',
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: palette.accentSoft,
+                            child: Icon(
+                              Icons.auto_awesome,
+                              color: palette.accent,
+                              size: 26,
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -329,15 +327,9 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 card: card,
                               );
                               if (trust != null) {
-                                cardWidget = Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    cardWidget,
-                                    TurnTrustBar(
-                                      stats: trust,
-                                      onOpenDiffTab: widget.onOpenDiffTab,
-                                    ),
-                                  ],
+                                cardWidget = TurnTrustBar(
+                                  stats: trust,
+                                  onOpenDiffTab: widget.onOpenDiffTab,
                                 );
                               }
                               return Center(

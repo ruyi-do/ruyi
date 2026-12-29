@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -198,7 +199,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                     child: Column(
                       children: [
                         _SidebarActionRow(
-                          icon: Icons.add,
+                          icon: HugeIcons.strokeRoundedAdd01,
                           label: l10n.newSession,
                           enabled: state.connected,
                           primary: true,
@@ -209,8 +210,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           trailing: PopupMenuButton<String>(
                             enabled: state.connected,
                             tooltip: l10n.newSession,
-                            icon: Icon(
-                              Icons.more_horiz,
+                            icon: HugeIcon(
+                              icon: HugeIcons.strokeRoundedMoreHorizontal,
                               size: 15,
                               color: state.connected ? palette.textSecondary : palette.textMuted,
                             ),
@@ -230,7 +231,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         ),
                         const SizedBox(height: 2),
                         _SidebarActionRow(
-                          icon: Icons.create_new_folder_outlined,
+                          icon: HugeIcons.strokeRoundedFolderAdd,
                           label: l10n.openWorkspace,
                           shortcut: '⌘O',
                           onTap: () async {
@@ -243,7 +244,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           },
                         ),
                         _SidebarActionRow(
-                          icon: Icons.search,
+                          icon: HugeIcons.strokeRoundedSearch01,
                           label: _searching ? l10n.hideSearch : l10n.search,
                           shortcut: _searching ? 'esc' : null,
                           onTap: () {
@@ -271,10 +272,13 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           style: TextStyle(fontSize: 12, color: palette.textPrimary),
                           decoration: InputDecoration(
                             hintText: l10n.filterSessionsHint,
-                            prefixIcon: Icon(
-                              Icons.search,
-                              size: 14,
-                              color: palette.textMuted,
+                            prefixIcon: Padding(
+                              padding: const EdgeInsets.all(7),
+                              child: HugeIcon(
+                                icon: HugeIcons.strokeRoundedSearch01,
+                                size: 14,
+                                color: palette.textMuted,
+                              ),
                             ),
                             prefixIconConstraints: const BoxConstraints(
                               minWidth: 28,
@@ -437,7 +441,7 @@ class _SidebarActionRow extends StatelessWidget {
     this.trailing,
   });
 
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final String label;
   final VoidCallback onTap;
   final bool enabled;
@@ -466,8 +470,8 @@ class _SidebarActionRow extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: 8, vertical: primary ? 5.5 : 5),
           child: Row(
             children: [
-              Icon(
-                icon,
+              HugeIcon(
+                icon: icon,
                 size: 15.5,
                 color: !enabled
                     ? palette.textMuted
@@ -591,8 +595,8 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                         color: palette.textMuted,
                       ),
                       const SizedBox(width: 2),
-                      Icon(
-                        Icons.folder_outlined,
+                      HugeIcon(
+                        icon: HugeIcons.strokeRoundedFolder01,
                         size: 14,
                         color: palette.textSecondary,
                       ),
@@ -647,8 +651,8 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                               borderRadius: BorderRadius.circular(4),
                               child: Padding(
                                 padding: const EdgeInsets.all(2),
-                                child: Icon(
-                                  Icons.add,
+                                child: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedAdd01,
                                   size: 14,
                                   color: _hovered ? palette.textPrimary : palette.textMuted,
                                 ),
@@ -869,7 +873,7 @@ class _SessionRowState extends State<_SessionRow> {
                   if (widget.pinned)
                     Padding(
                       padding: const EdgeInsets.only(right: 4),
-                      child: Icon(Icons.push_pin, size: 11, color: palette.textMuted),
+                      child: HugeIcon(icon: HugeIcons.strokeRoundedPin, size: 11, color: palette.textMuted),
                     ),
                   if (widget.unread && !widget.active)
                     Padding(
@@ -934,8 +938,8 @@ class _SessionRowState extends State<_SessionRow> {
                         alignment: Alignment.centerRight,
                         child: PopupMenuButton<String>(
                           tooltip: l10n.sessionActions,
-                          icon: Icon(
-                            Icons.more_horiz,
+                          icon: HugeIcon(
+                            icon: HugeIcons.strokeRoundedMoreHorizontal,
                             size: 14,
                             color: palette.textMuted,
                           ),
