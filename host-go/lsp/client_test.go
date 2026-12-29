@@ -299,3 +299,81 @@ func TestSessionRecoversFromCrashAndRejectsOversizedFile(t *testing.T) {
 		t.Fatalf("unexpected recovery result: %s", string(res))
 	}
 }
+
+func TestSessionCancelAndInitDiagnostics(t *testing.T) {
+	if os.Getenv("RUYI_LSP_HANG_HELPER") == "1" {
+		dec := &FrameDecoder{}
+		buf := make([]byte, 8192)
+		for {
+			n, err := os.Stdin.Read(buf)
+			if n > 0 {
+				msgs, _ := dec.Push(buf[:n])
+				for _, raw := range msgs {
+					var req struct {
+						ID     *int   `json:"id"`
+						Method string `json:"method"`
+					}
+					if json.Unmarshal(raw, &req) != nil || req.ID == nil {
+						continue
+					}
+					if req.Method == "initialize" {
+						frame, _ := EncodeFrame(map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{}})
+						_, _ = os.Stdout.Write(frame)
+						continue
+					}
+					if req.Method == "textDocument/hover" {
+						time.Sleep(10 * time.Second)
+					}
+				}
+			}
+			if err != nil {
+				os.Exit(0)
+			}
+		}
+	}
+
+	root := t.TempDir()
+	sample := filepath.Join(root, "a.go")
+	if err := os.WriteFile(sample, []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("RUYI_LSP_HANG_HELPER", "1")
+	mgr := NewManager([]ServerConfig{{
+		Command:    []string{os.Args[0], "-test.run=^TestSessionCancelAndInitDiagnostics$"},
+		Extensions: []string{".go"},
+	}})
+	defer mgr.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := mgr.Query(ctx, []string{root}, QueryParams{Op: "hover", Path: sample}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("cancel took too long: %v", elapsed)
+	}
+
+	// Failing initialize surfaces stderr output.
+	badMgr := NewManager([]ServerConfig{{
+		Command:    []string{"/bin/sh", "-c", "echo boom-lsp-stderr >&2; exit 1"},
+		Extensions: []string{".go"},
+	}})
+	defer badMgr.Close()
+	if _, err := badMgr.Query(context.Background(), []string{root}, QueryParams{Op: "hover", Path: sample}); err == nil || !strings.Contains(err.Error(), "boom-lsp-stderr") {
+		t.Fatalf("expected stderr diagnostic in error, got %v", err)
+	}
+
+	// Expanded language IDs.
+	wantLangs := map[string]string{
+		"a.swift": "swift", "a.kt": "kotlin", "a.java": "java", "a.c": "c",
+		"a.cpp": "cpp", "a.rb": "ruby", "a.sh": "shellscript", "a.json": "json",
+		"a.yaml": "yaml", "a.toml": "toml", "a.sql": "sql", "a.jsx": "javascriptreact",
+	}
+	for file, want := range wantLangs {
+		if got := languageIDFor(file); got != want {
+			t.Fatalf("languageIDFor(%s) = %q, want %q", file, got, want)
+		}
+	}
+}
