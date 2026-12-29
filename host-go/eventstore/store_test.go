@@ -203,3 +203,128 @@ func TestEventStorePersistsSurfaceMetadataAndPromotesControlInput(t *testing.T) 
 		t.Fatalf("expected control input promoted by control/applied, got %+v", promoted)
 	}
 }
+
+func TestEventStoreSnapshotsRevertsJobsBlobRefsAndDelete(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer s.Close()
+
+	if _, err := s.OpenSession("ses_keep", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("OpenSession keep: %v", err)
+	}
+	if _, err := s.Append("ses_keep", []EventInput{{Type: "turn/start", Data: map[string]any{"turn": 1}}}); err != nil {
+		t.Fatalf("Append keep: %v", err)
+	}
+
+	if _, err := s.OpenSession("ses_del", []string{"/tmp"}, "dry-run"); err != nil {
+		t.Fatalf("OpenSession del: %v", err)
+	}
+	if err := s.SetSessionParent("ses_del", "ses_keep"); err != nil {
+		t.Fatalf("SetSessionParent: %v", err)
+	}
+	if err := s.SetSessionParent("ses_missing", "ses_keep"); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("expected ErrSessionNotFound, got %v", err)
+	}
+	if got := s.SessionMode("ses_del"); got != "dry-run" {
+		t.Fatalf("expected dry-run mode, got %q", got)
+	}
+	if got := s.SessionMode("ses_missing"); got != "real" {
+		t.Fatalf("expected default real mode for missing session, got %q", got)
+	}
+	ses, ok, err := s.GetSession("ses_del")
+	if err != nil || !ok || ses.ParentID == nil || *ses.ParentID != "ses_keep" || ses.Mode != "dry-run" {
+		t.Fatalf("GetSession unexpected: ses=%+v ok=%v err=%v", ses, ok, err)
+	}
+	if _, err := s.Append("ses_del", []EventInput{
+		{Type: "user/message", Data: map[string]any{"content": []map[string]any{{"type": "text", "text": "hello world title"}}}},
+	}); err != nil {
+		t.Fatalf("Append del: %v", err)
+	}
+	sessions, err := s.ListSessions(true)
+	if err != nil || len(sessions) != 2 {
+		t.Fatalf("ListSessions failed: len=%d err=%v", len(sessions), err)
+	}
+
+	// Snapshots CRUD
+	snap := SnapshotRecord{SnapshotID: "snp_1", SessionID: "ses_del", Turn: 1, Step: 0, Phase: "pre", RepoOID: "deadbeef"}
+	if err := s.InsertSnapshot(snap); err != nil {
+		t.Fatalf("InsertSnapshot: %v", err)
+	}
+	gotSnap, found, err := s.GetSnapshot("ses_del", "snp_1")
+	if err != nil || !found || gotSnap.RepoOID != "deadbeef" {
+		t.Fatalf("GetSnapshot: %+v found=%v err=%v", gotSnap, found, err)
+	}
+	snaps, err := s.ListSnapshots("ses_del")
+	if err != nil || len(snaps) != 1 {
+		t.Fatalf("ListSnapshots: %+v err=%v", snaps, err)
+	}
+	if err := s.DeleteSnapshot("ses_del", "snp_1"); err != nil {
+		t.Fatalf("DeleteSnapshot: %v", err)
+	}
+	if _, found, _ := s.GetSnapshot("ses_del", "snp_1"); found {
+		t.Fatal("expected deleted snapshot to be absent")
+	}
+
+	// Reverts upsert + list
+	redo := "snp_redo"
+	if err := s.UpsertRevert(RevertRecord{SessionID: "ses_del", TargetSeq: 0, SnapshotID: "snp_1", Status: "staged", RedoSnapshotID: &redo}); err != nil {
+		t.Fatalf("UpsertRevert staged: %v", err)
+	}
+	if err := s.UpsertRevert(RevertRecord{SessionID: "ses_del", TargetSeq: 0, SnapshotID: "snp_1", Status: "committed"}); err != nil {
+		t.Fatalf("UpsertRevert committed: %v", err)
+	}
+	revs, err := s.ListReverts("ses_del")
+	if err != nil || len(revs) != 1 || revs[0].Status != "committed" || revs[0].RedoSnapshotID != nil {
+		t.Fatalf("ListReverts unexpected: %+v err=%v", revs, err)
+	}
+
+	// Jobs CRUD
+	if err := s.InsertJob(JobRecord{JobID: "job_1", SessionID: "ses_del", CallID: "c1", Kind: "shell", PGID: 42, Status: "running", StartedAt: 100}); err != nil {
+		t.Fatalf("InsertJob: %v", err)
+	}
+	code := 0
+	if err := s.FinishJob("ses_del", "job_1", "exited", 200, &code, strings.Repeat("a", 64)); err != nil {
+		t.Fatalf("FinishJob: %v", err)
+	}
+	job, found, err := s.GetJob("ses_del", "job_1")
+	if err != nil || !found || job.Status != "exited" || job.ExitCode == nil || *job.ExitCode != 0 {
+		t.Fatalf("GetJob unexpected: %+v found=%v err=%v", job, found, err)
+	}
+	jobs, err := s.ListJobs("ses_del")
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("ListJobs unexpected: %+v err=%v", jobs, err)
+	}
+	if _, found, _ := s.GetJob("ses_del", "missing"); found {
+		t.Fatal("expected missing job to return false")
+	}
+
+	// Blob refs
+	hash := strings.Repeat("b", 64)
+	if err := s.RecordBlobRef("ses_del", 0, hash, 12, "job-output"); err != nil {
+		t.Fatalf("RecordBlobRef: %v", err)
+	}
+	refs, err := s.ReferencedBlobHashes()
+	if err != nil || !refs[hash] {
+		t.Fatalf("ReferencedBlobHashes unexpected: %+v err=%v", refs, err)
+	}
+
+	// DeleteSession must remove related rows AND restore event_no_delete trigger.
+	if err := s.DeleteSession("ses_missing"); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("expected ErrSessionNotFound on missing delete, got %v", err)
+	}
+	if err := s.DeleteSession("ses_del"); err != nil {
+		t.Fatalf("DeleteSession: %v", err)
+	}
+	if _, found, _ := s.GetSession("ses_del"); found {
+		t.Fatal("deleted session should be absent")
+	}
+	refsAfter, err := s.ReferencedBlobHashes()
+	if err != nil || refsAfter[hash] {
+		t.Fatalf("blob refs for deleted session should be gone: %+v err=%v", refsAfter, err)
+	}
+	if _, err := s.DB().Exec(`DELETE FROM event WHERE session_id = 'ses_keep' AND seq = 0`); err == nil || !strings.Contains(err.Error(), "append-only") {
+		t.Fatalf("expected event_no_delete trigger restored after DeleteSession, got %v", err)
+	}
+}
