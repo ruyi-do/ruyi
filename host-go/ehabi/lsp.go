@@ -26,6 +26,7 @@ func (s *Server) handleLspQuery(ctx context.Context, id, rawParams json.RawMessa
 		Line               int               `json:"line"`
 		Character          int               `json:"character"`
 		IncludeDeclaration bool              `json:"includeDeclaration"`
+		EffectID           string            `json:"effectId"`
 		Token              *capability.Token `json:"token"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.Op == "" || p.Path == "" {
@@ -66,7 +67,9 @@ func (s *Server) handleLspQuery(ctx context.Context, id, rawParams json.RawMessa
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
-	res, qErr := s.lsp.Query(ctx, s.roots, lsp.QueryParams{
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
+	res, qErr := s.lsp.Query(callCtx, s.roots, lsp.QueryParams{
 		Op:                 p.Op,
 		Path:               resolved,
 		Line:               p.Line,
