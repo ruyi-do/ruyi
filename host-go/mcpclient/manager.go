@@ -586,7 +586,11 @@ func DeleteServerAt(path, name string) error {
 	})
 }
 
+var serverDocMu sync.Mutex
+
 func updateServerDoc(path string, fn func(map[string]any)) error {
+	serverDocMu.Lock()
+	defer serverDocMu.Unlock()
 	if path == "" {
 		path = DefaultConfigPath()
 	}
