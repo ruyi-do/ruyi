@@ -24,6 +24,7 @@ import (
 type SnapshotService interface {
 	CreateSnapshot(sessionID, worktree, label string) (string, error)
 	DiffPaths(sessionID, worktree, fromOid, toOid string) ([]string, error)
+	DiffUnified(sessionID, worktree, fromOid, toOid string, maxBytes int) (string, bool, error)
 	RestorePaths(sessionID, worktree, repoOid string, paths []string) ([]string, []string, error)
 }
 
@@ -74,6 +75,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /providers", s.handleProviders)
+	s.mux.HandleFunc("POST /providers/reload", s.handleReloadProviders)
 	s.mux.HandleFunc("GET /models", s.handleModels)
 	s.mux.HandleFunc("GET /blobs", s.handleListBlobs)
 	s.mux.HandleFunc("POST /blobs/gc", s.handleBlobsGC)
@@ -99,6 +101,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/{id}/questions", s.handleListQuestions)
 	s.mux.HandleFunc("POST /sessions/{id}/questions/{questionId}/answer", s.handleAnswerQuestion)
 	s.mux.HandleFunc("GET /sessions/{id}/snapshots", s.handleListSnapshots)
+	s.mux.HandleFunc("GET /sessions/{id}/snapshots/diff", s.handleSnapshotDiff)
 	s.mux.HandleFunc("POST /sessions/{id}/snapshots/gc", s.handleSnapshotsGC)
 	s.mux.HandleFunc("GET /sessions/{id}/reverts", s.handleListReverts)
 	s.mux.HandleFunc("POST /sessions/{id}/revert/stage", s.handleStageRevert)
@@ -193,6 +196,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/health":                              map[string]any{"get": map[string]string{"summary": "Health check"}},
 			"/openapi.json":                        map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
 			"/providers":                           map[string]any{"get": map[string]string{"summary": "List configured providers"}},
+			"/providers/reload":                    map[string]any{"post": map[string]string{"summary": "Reload provider keys from auth.json"}},
 			"/models":                              map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
 			"/blobs":                               map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
 			"/blobs/gc":                            map[string]any{"post": map[string]string{"summary": "Garbage-collect unreferenced blobs"}},
@@ -216,6 +220,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/questions":                      map[string]any{"get": map[string]string{"summary": "List pending questions"}},
 			"/sessions/{id}/questions/{questionId}/answer":  map[string]any{"post": map[string]string{"summary": "Answer a pending question"}},
 			"/sessions/{id}/snapshots":                      map[string]any{"get": map[string]string{"summary": "List session snapshots"}},
+			"/sessions/{id}/snapshots/diff":                 map[string]any{"get": map[string]string{"summary": "Get unified diff between two snapshots"}},
 			"/sessions/{id}/snapshots/gc":                   map[string]any{"post": map[string]string{"summary": "Prune old snapshot records"}},
 			"/sessions/{id}/reverts":                        map[string]any{"get": map[string]string{"summary": "List session revert records"}},
 			"/sessions/{id}/revert/stage":                   map[string]any{"post": map[string]string{"summary": "Stage a snapshot revert"}},
@@ -233,6 +238,15 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleProviders(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
+		"defaultModel": s.providers.DefaultModel(),
+		"providers":    s.providers.ListProviders(),
+	})
+}
+
+func (s *Server) handleReloadProviders(w http.ResponseWriter, _ *http.Request) {
+	s.providers.ReloadAuth()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
 		"defaultModel": s.providers.DefaultModel(),
 		"providers":    s.providers.ListProviders(),
 	})
@@ -992,6 +1006,78 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snaps})
+}
+
+func (s *Server) handleSnapshotDiff(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if s.snapshots == nil {
+		writeError(w, http.StatusConflict, "SNAPSHOTS_UNAVAILABLE", "snapshot service is not configured")
+		return
+	}
+	fromID := strings.TrimSpace(r.URL.Query().Get("from"))
+	toID := strings.TrimSpace(r.URL.Query().Get("to"))
+	if fromID == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_QUERY", "from snapshotId is required")
+		return
+	}
+	fromRec, found, err := s.store.GetSnapshot(ses.SessionID, fromID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "SNAPSHOT_NOT_FOUND", "unknown from snapshot")
+		return
+	}
+	var toRec eventstore.SnapshotRecord
+	if toID != "" {
+		rec, found, err := s.store.GetSnapshot(ses.SessionID, toID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		if !found {
+			writeError(w, http.StatusNotFound, "SNAPSHOT_NOT_FOUND", "unknown to snapshot")
+			return
+		}
+		toRec = rec
+	} else {
+		snaps, err := s.store.ListSnapshots(ses.SessionID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		if len(snaps) == 0 {
+			writeError(w, http.StatusNotFound, "SNAPSHOT_NOT_FOUND", "no snapshots recorded")
+			return
+		}
+		toRec = snaps[len(snaps)-1]
+	}
+	worktree := s.revertWorktree(ses)
+	if worktree == "" {
+		writeError(w, http.StatusConflict, "WORKSPACE_UNAVAILABLE", "session has no workspace root for snapshot diff")
+		return
+	}
+	paths, err := s.snapshots.DiffPaths(ses.SessionID, worktree, fromRec.RepoOID, toRec.RepoOID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "DIFF_FAILED", "diff snapshots: "+err.Error())
+		return
+	}
+	diffText, truncated, err := s.snapshots.DiffUnified(ses.SessionID, worktree, fromRec.RepoOID, toRec.RepoOID, 1<<20)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "DIFF_FAILED", "unified diff: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"fromSnapshotId": fromRec.SnapshotID,
+		"toSnapshotId":   toRec.SnapshotID,
+		"paths":          paths,
+		"diff":           diffText,
+		"truncated":      truncated,
+	})
 }
 
 func (s *Server) handleBlobsGC(w http.ResponseWriter, r *http.Request) {

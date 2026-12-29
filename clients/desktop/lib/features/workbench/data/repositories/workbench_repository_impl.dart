@@ -1,0 +1,339 @@
+import '../../../../core/network/ruyi_api_client_manager.dart';
+import '../../domain/entities/workbench_entities.dart';
+import '../../domain/repositories/workbench_repository.dart';
+import '../models/workbench_dtos.dart';
+
+class WorkbenchRepositoryImpl implements WorkbenchRepository {
+  WorkbenchRepositoryImpl({required this._apiManager});
+
+  final RuyiApiClientManager _apiManager;
+
+  @override
+  Future<({String defaultModel, List<ProviderEntity> providers})> listProviders() async {
+    final data = await _apiManager.requireClient().requestJson('GET', '/providers');
+    final raw = data['providers'] as List<dynamic>? ?? const [];
+    return (
+      defaultModel: (data['defaultModel'] as String?) ?? '',
+      providers: raw
+          .whereType<Map>()
+          .map((e) => WorkbenchDtos.providerFromJson(Map<String, dynamic>.from(e)))
+          .toList(growable: false),
+    );
+  }
+
+  @override
+  Future<({String defaultModel, List<ModelEntity> models})> listModels({String? provider}) async {
+    final q = (provider != null && provider.isNotEmpty)
+        ? '?provider=${Uri.encodeQueryComponent(provider)}'
+        : '';
+    final data = await _apiManager.requireClient().requestJson('GET', '/models$q');
+    final raw = data['models'] as List<dynamic>? ?? const [];
+    return (
+      defaultModel: (data['defaultModel'] as String?) ?? '',
+      models: raw
+          .whereType<Map>()
+          .map((e) => WorkbenchDtos.modelFromJson(Map<String, dynamic>.from(e)))
+          .toList(growable: false),
+    );
+  }
+
+  @override
+  Future<List<SessionEntity>> listSessions() async {
+    final data = await _apiManager.requireClient().requestJson('GET', '/sessions');
+    final raw = data['sessions'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.sessionFromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<({String sessionId, String mode})> createSession({
+    String? sessionId,
+    List<String>? workspaceRoots,
+    String mode = 'real',
+  }) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions',
+      body: <String, dynamic>{
+        if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+        if (workspaceRoots != null && workspaceRoots.isNotEmpty)
+          'workspaceRoots': workspaceRoots,
+        'mode': mode,
+      },
+    );
+    return (
+      sessionId: (data['sessionId'] as String?) ?? '',
+      mode: (data['mode'] as String?) ?? mode,
+    );
+  }
+
+  @override
+  Future<void> resumeSession(String sessionId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/resume',
+    );
+  }
+
+  @override
+  Future<({String childId, int copiedEvents})> forkSession(
+    String sessionId, {
+    int? upToSeq,
+  }) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/fork',
+      body: <String, dynamic>{'upToSeq': ?upToSeq},
+    );
+    return (
+      childId: (data['childId'] as String?) ?? '',
+      copiedEvents: (data['copiedEvents'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  Future<void> interruptSession(String sessionId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/interrupt',
+    );
+  }
+
+  @override
+  Future<void> prompt(
+    String sessionId, {
+    required String text,
+    String delivery = 'steer',
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/prompt',
+      body: <String, dynamic>{'text': text, 'delivery': delivery},
+    );
+  }
+
+  @override
+  Future<void> setMode(
+    String sessionId, {
+    String? preset,
+    String? approval,
+    String? route,
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/mode',
+      body: <String, dynamic>{
+        'preset': ?preset,
+        'approval': ?approval,
+        'route': ?route,
+      },
+    );
+  }
+
+  @override
+  Future<PolicyEntity> getPolicy(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/policy',
+    );
+    return WorkbenchDtos.policyFromJson(data);
+  }
+
+  @override
+  Future<void> removeRule(String sessionId, String ruleId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/rules/${Uri.encodeComponent(ruleId)}/remove',
+    );
+  }
+
+  @override
+  Future<List<ApprovalEntity>> listApprovals(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/approvals',
+    );
+    final raw = data['approvals'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.approvalFromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> respondApproval(
+    String sessionId,
+    String approvalId, {
+    required String decision,
+    RuleEntity? savedRule,
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/approvals/${Uri.encodeComponent(approvalId)}/respond',
+      body: <String, dynamic>{
+        'decision': decision,
+        if (savedRule != null) 'savedRule': WorkbenchDtos.ruleToJson(savedRule),
+      },
+    );
+  }
+
+  @override
+  Future<List<QuestionEntity>> listQuestions(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/questions',
+    );
+    final raw = data['questions'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.questionFromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> answerQuestion(String sessionId, String questionId, Object answer) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/questions/${Uri.encodeComponent(questionId)}/answer',
+      body: <String, dynamic>{'answer': answer},
+    );
+  }
+
+  @override
+  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/snapshots',
+    );
+    final raw = data['snapshots'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.snapshotFromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<SnapshotDiffEntity> getSnapshotDiff(
+    String sessionId, {
+    required String fromSnapshotId,
+    String? toSnapshotId,
+  }) async {
+    final query = Uri(
+      queryParameters: <String, String>{
+        'from': fromSnapshotId,
+        if (toSnapshotId != null && toSnapshotId.isNotEmpty) 'to': toSnapshotId,
+      },
+    ).query;
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/snapshots/diff?$query',
+    );
+    return WorkbenchDtos.snapshotDiffFromJson(data);
+  }
+
+  @override
+  Future<List<RevertEntity>> listReverts(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/reverts',
+    );
+    final raw = data['reverts'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.revertFromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> stageRevert(String sessionId, {int? targetSeq, String? snapshotId}) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/revert/stage',
+      body: <String, dynamic>{
+        'targetSeq': ?targetSeq,
+        if (snapshotId != null && snapshotId.isNotEmpty) 'snapshotId': snapshotId,
+      },
+    );
+  }
+
+  @override
+  Future<void> commitRevert(String sessionId, {int? targetSeq}) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/revert/commit',
+      body: <String, dynamic>{'targetSeq': ?targetSeq},
+    );
+  }
+
+  @override
+  Future<void> cancelRevert(String sessionId, {int? targetSeq}) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/revert/cancel',
+      body: <String, dynamic>{'targetSeq': ?targetSeq},
+    );
+  }
+
+  @override
+  Future<List<JobEntity>> listJobs(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/jobs',
+    );
+    final raw = data['jobs'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.jobFromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<JobOutputEntity> getJobOutput(
+    String sessionId,
+    String jobId, {
+    int offset = 0,
+    int limit = 65536,
+  }) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/jobs/${Uri.encodeComponent(jobId)}/output?offset=$offset&limit=$limit',
+    );
+    return WorkbenchDtos.jobOutputFromJson(data);
+  }
+
+  @override
+  Future<void> sendJobInput(String sessionId, String jobId, String data) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/jobs/${Uri.encodeComponent(jobId)}/input',
+      body: <String, dynamic>{'data': data},
+    );
+  }
+
+  @override
+  Future<void> killJob(String sessionId, String jobId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/jobs/${Uri.encodeComponent(jobId)}/kill',
+    );
+  }
+
+  @override
+  Future<MetricsEntity> getMetrics(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/metrics',
+    );
+    return WorkbenchDtos.metricsFromJson(data);
+  }
+
+  @override
+  Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1}) {
+    return _apiManager
+        .requireClient()
+        .subscribeRaw(sessionId, afterSeq: afterSeq)
+        .map(WorkbenchDtos.eventFromJson);
+  }
+}

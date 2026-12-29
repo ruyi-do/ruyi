@@ -1,0 +1,167 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+class RuyiApiException implements Exception {
+  const RuyiApiException(this.statusCode, this.path, this.body);
+
+  final int statusCode;
+  final String path;
+  final String body;
+
+  @override
+  String toString() => 'RuyiApiException($statusCode, $path): $body';
+}
+
+/// Low-level HTTP + SSE transport client over host-go's 39 routes.
+class RuyiApiClient {
+  RuyiApiClient({
+    required String baseUrl,
+    this.clientToken,
+    HttpClient? httpClient,
+  })  : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
+        _http = httpClient ?? HttpClient();
+
+  final String baseUrl;
+  final String? clientToken;
+  final HttpClient _http;
+  bool _closed = false;
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _http.close(force: true);
+  }
+
+  Future<Map<String, dynamic>> requestJson(
+    String method,
+    String path, {
+    Object? body,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final req = await _http.openUrl(method, uri).timeout(timeout);
+    req.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+    if (clientToken != null && clientToken!.isNotEmpty) {
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
+    }
+    if (body != null) {
+      req.add(utf8.encode(jsonEncode(body)));
+    }
+    final res = await req.close().timeout(timeout);
+    final text = await utf8.decodeStream(res).timeout(timeout);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw RuyiApiException(res.statusCode, path, text);
+    }
+    if (text.trim().isEmpty) return <String, dynamic>{};
+    final decoded = jsonDecode(text);
+    if (decoded is Map<String, dynamic>) return decoded;
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    return <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> health() =>
+      requestJson('GET', '/health', timeout: const Duration(seconds: 3));
+
+  Future<Map<String, dynamic>> reloadProviders() =>
+      requestJson('POST', '/providers/reload');
+
+  /// Opens an SSE subscription starting strictly after [afterSeq].
+  Stream<Map<String, dynamic>> subscribeRaw(
+    String sessionId, {
+    int afterSeq = -1,
+  }) {
+    late StreamController<Map<String, dynamic>> controller;
+    HttpClientRequest? activeReq;
+    StreamSubscription<String>? lineSub;
+    var cancelled = false;
+    var lastSeq = afterSeq;
+
+    Future<void> start() async {
+      try {
+        final uri = Uri.parse(
+          '$baseUrl/sessions/${Uri.encodeComponent(sessionId)}/stream?after=$lastSeq',
+        );
+        final req = await _http.getUrl(uri);
+        activeReq = req;
+        req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
+        if (lastSeq >= 0) {
+          req.headers.set('Last-Event-ID', '$lastSeq');
+        }
+        if (clientToken != null && clientToken!.isNotEmpty) {
+          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
+        }
+        final res = await req.close();
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          final body = await utf8.decodeStream(res);
+          throw RuyiApiException(res.statusCode, uri.path, body);
+        }
+        if (cancelled) return;
+
+        final dataLines = <String>[];
+        void flushFrame() {
+          if (dataLines.isEmpty) return;
+          final payload = dataLines.join('\n');
+          dataLines.clear();
+          if (payload.trim().isEmpty) return;
+          final decoded = jsonDecode(payload);
+          if (decoded is Map) {
+            final map = Map<String, dynamic>.from(decoded);
+            final seq = (map['seq'] as num?)?.toInt() ?? -1;
+            if (seq > lastSeq) {
+              lastSeq = seq;
+              if (!controller.isClosed) {
+                controller.add(map);
+              }
+            }
+          }
+        }
+
+        lineSub = res
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .listen(
+          (line) {
+            if (line.isEmpty) {
+              flushFrame();
+              return;
+            }
+            if (line.startsWith(':')) return;
+            if (line.startsWith('data:')) {
+              var rest = line.substring(5);
+              if (rest.startsWith(' ')) rest = rest.substring(1);
+              dataLines.add(rest);
+            }
+          },
+          onError: (Object err, StackTrace st) {
+            if (!cancelled && !controller.isClosed) {
+              controller.addError(err, st);
+            }
+          },
+          onDone: () {
+            flushFrame();
+            if (!controller.isClosed) {
+              controller.close();
+            }
+          },
+          cancelOnError: true,
+        );
+      } catch (err, st) {
+        if (!cancelled && !controller.isClosed) {
+          controller.addError(err, st);
+          await controller.close();
+        }
+      }
+    }
+
+    controller = StreamController<Map<String, dynamic>>(
+      onListen: start,
+      onCancel: () async {
+        cancelled = true;
+        await lineSub?.cancel();
+        activeReq?.abort();
+      },
+    );
+    return controller.stream;
+  }
+}

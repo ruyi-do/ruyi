@@ -55,4 +55,15 @@ func TestRegistryConfigAndNoSecretLeak(t *testing.T) {
 	if parsed.ProviderID != "openrouter" || parsed.ModelID != "anthropic/claude-sonnet-4" {
 		t.Fatalf("unexpected parsed ref: %+v", parsed)
 	}
+
+	// ReloadAuth should pick up newly written keys from auth.json.
+	if _, _, ok := r.ResolveAuth("zhipu"); ok {
+		t.Fatal("expected zhipu unconfigured before reload")
+	}
+	_ = os.WriteFile(authPath, []byte(`{"moonshot":{"key":"sk-auth-secret"},"zhipu":{"key":"sk-zhipu-reloaded"}}`), 0o600)
+	r.ReloadAuth()
+	key, src, ok := r.ResolveAuth("zhipu")
+	if !ok || src != "auth-file" || key != "sk-zhipu-reloaded" {
+		t.Fatalf("expected zhipu reloaded from auth-file, got ok=%v src=%s key=%q", ok, src, key)
+	}
 }

@@ -1097,3 +1097,87 @@ func TestServerOTELTraceExport(t *testing.T) {
 		t.Fatalf("expected 2 tool calls attributed to step 1, got %q", toolCalls)
 	}
 }
+
+func TestServerSnapshotDiffAndProviderReload(t *testing.T) {
+	dir := t.TempDir()
+	authPath := filepath.Join(dir, "auth.json")
+	_ = os.WriteFile(authPath, []byte(`{}`), 0o600)
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: authPath,
+	})
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	ws := t.TempDir()
+	snaps := snapshot.New(t.TempDir())
+	srv := New(Options{
+		ClientToken:  "tok_diff",
+		Providers:    reg,
+		Store:        store,
+		Snapshots:    snaps,
+		DefaultRoots: []string{ws},
+	})
+
+	// 1. Reload auth.json via POST /providers/reload
+	_ = os.WriteFile(authPath, []byte(`{"deepseek":{"key":"sk-reloaded"}}`), 0o600)
+	req := httptest.NewRequest(http.MethodPost, "/providers/reload", nil)
+	req.Header.Set("Authorization", "Bearer tok_diff")
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /providers/reload failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+	if _, src, ok := reg.ResolveAuth("deepseek"); !ok || src != "auth-file" {
+		t.Fatalf("expected deepseek configured from auth-file after reload, got ok=%v src=%s", ok, src)
+	}
+
+	// 2. Create session + 2 shadow-git snapshots and fetch unified diff
+	createReq := httptest.NewRequest(http.MethodPost, "/sessions", bytes.NewBufferString(`{"sessionId":"ses_diff_http"}`))
+	createReq.Header.Set("Authorization", "Bearer tok_diff")
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, createReq)
+	if w.Code != http.StatusCreated && w.Code != http.StatusOK {
+		t.Fatalf("POST /sessions failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+	_ = os.WriteFile(filepath.Join(ws, "app.txt"), []byte("one\n"), 0o644)
+	oid1, err := snaps.CreateSnapshot("ses_diff_http", ws, "pre")
+	if err != nil {
+		t.Fatalf("snap 1: %v", err)
+	}
+	_ = store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: "snap_1", SessionID: "ses_diff_http", Turn: 1, Step: 1, Phase: "pre", RepoOID: oid1})
+
+	_ = os.WriteFile(filepath.Join(ws, "app.txt"), []byte("one\ntwo\n"), 0o644)
+	oid2, err := snaps.CreateSnapshot("ses_diff_http", ws, "post")
+	if err != nil {
+		t.Fatalf("snap 2: %v", err)
+	}
+	_ = store.InsertSnapshot(eventstore.SnapshotRecord{SnapshotID: "snap_2", SessionID: "ses_diff_http", Turn: 1, Step: 1, Phase: "post", RepoOID: oid2})
+
+	diffReq := httptest.NewRequest(http.MethodGet, "/sessions/ses_diff_http/snapshots/diff?from=snap_1&to=snap_2", nil)
+	diffReq.Header.Set("Authorization", "Bearer tok_diff")
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, diffReq)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /snapshots/diff failed: code=%d body=%s", w.Code, w.Body.String())
+	}
+	var payload struct {
+		FromSnapshotID string   `json:"fromSnapshotId"`
+		ToSnapshotID   string   `json:"toSnapshotId"`
+		Paths          []string `json:"paths"`
+		Diff           string   `json:"diff"`
+		Truncated      bool     `json:"truncated"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode diff response: %v", err)
+	}
+	if payload.FromSnapshotID != "snap_1" || payload.ToSnapshotID != "snap_2" || payload.Truncated {
+		t.Fatalf("unexpected diff metadata: %+v", payload)
+	}
+	if len(payload.Paths) != 1 || payload.Paths[0] != "app.txt" || !strings.Contains(payload.Diff, "+two") {
+		t.Fatalf("unexpected diff body: %+v", payload)
+	}
+}

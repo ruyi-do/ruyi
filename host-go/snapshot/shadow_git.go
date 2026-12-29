@@ -200,6 +200,42 @@ func (s *ShadowGit) DiffPaths(sessionID, worktree, fromOid, toOid string) ([]str
 	return paths, nil
 }
 
+func isValidOid(oid string) bool {
+	if len(oid) < 7 || len(oid) > 64 {
+		return false
+	}
+	for i := 0; i < len(oid); i++ {
+		c := oid[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+// DiffUnified returns a bounded unified diff between two shadow commits.
+func (s *ShadowGit) DiffUnified(sessionID, worktree, fromOid, toOid string, maxBytes int) (string, bool, error) {
+	if !isValidOid(fromOid) || !isValidOid(toOid) {
+		return "", false, fmt.Errorf("invalid snapshot oid")
+	}
+	if maxBytes <= 0 {
+		maxBytes = 1 << 20
+	}
+	realRoot, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return "", false, err
+	}
+	repoDir := s.repoDir(sessionID, realRoot)
+	out, err := s.gitCmd(repoDir, realRoot, []string{"diff", "--no-color", "--no-ext-diff", fromOid, toOid}, nil, false)
+	if err != nil {
+		return "", false, err
+	}
+	if len(out) > maxBytes {
+		return string(out[:maxBytes]), true, nil
+	}
+	return string(out), false, nil
+}
+
 // confinedAncestor verifies the nearest existing ancestor of target resolves inside realRoot.
 func confinedAncestor(realRoot, target string) error {
 	prefix := realRoot + string(filepath.Separator)

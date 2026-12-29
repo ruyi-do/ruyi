@@ -104,6 +104,17 @@ describe('architecture adherence (single host-go runtime)', () => {
         }
       }
     }
+
+    const desktopPubspec = join(ROOT, 'clients', 'desktop', 'pubspec.yaml');
+    if (existsSync(desktopPubspec)) {
+      const yaml = readFileSync(desktopPubspec, 'utf8');
+      for (const forbidden of ['sqflite', 'sqlite3', 'drift', 'isar', 'hive']) {
+        assert.ok(
+          !new RegExp(`^\\s*${forbidden}\\s*:`, 'm').test(yaml),
+          `clients/desktop must remain a stateless view layer without local DB package: ${forbidden}`,
+        );
+      }
+    }
   });
 
   it('A2: enforces host-go layered dependency DAG and zero cycles', () => {

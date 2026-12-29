@@ -1,0 +1,255 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ruyi_desktop/app/di/injection.dart';
+import 'package:ruyi_desktop/core/host/daemon_manager.dart';
+import 'package:ruyi_desktop/core/network/ruyi_api_client.dart';
+import 'package:ruyi_desktop/core/network/ruyi_api_client_manager.dart';
+import 'package:ruyi_desktop/features/auth/data/datasources/auth_local_datasource.dart';
+import 'package:ruyi_desktop/features/auth/domain/repositories/auth_repository.dart';
+import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_cubit.dart';
+import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_state.dart';
+import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
+import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
+import 'package:ruyi_desktop/features/workbench/domain/usecases/event_projector.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
+
+void main() {
+  test('AuthLocalDataSource saves 0600 auth.json and reads string/object formats', () async {
+    final dir = await Directory.systemTemp.createTemp('ruyi_auth_test_');
+    try {
+      final path = '${dir.path}/auth.json';
+      final ds = AuthLocalDataSource(authFilePath: path);
+      await ds.saveEntries({'deepseek': 'sk-ds', 'moonshot': 'sk-ms'});
+
+      final raw = await File(path).readAsString();
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      expect((decoded['deepseek'] as Map)['key'], 'sk-ds');
+
+      final loaded = await ds.loadEntries();
+      expect(loaded, {'deepseek': 'sk-ds', 'moonshot': 'sk-ms'});
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('GetIt + WorkbenchRepositoryImpl consume SSE, snapshot diff, and provider reload', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    server.listen((req) async {
+      if (req.headers.value(HttpHeaders.authorizationHeader) != 'Bearer tok_test') {
+        req.response.statusCode = 401;
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/providers/reload' && req.method == 'POST') {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode({
+          'ok': true,
+          'defaultModel': 'deepseek/deepseek-flash',
+          'providers': [
+            {
+              'id': 'deepseek',
+              'name': 'DeepSeek',
+              'baseUrl': 'https://api.deepseek.com',
+              'configured': true,
+              'authSource': 'auth-file',
+              'authOptional': false,
+              'modelCount': 3,
+            }
+          ],
+        }));
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/sessions/ses_1/snapshots/diff') {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode({
+          'fromSnapshotId': 'snap_1',
+          'toSnapshotId': 'snap_2',
+          'paths': ['lib/main.dart'],
+          'diff': '--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1 +1 @@\n-old\n+new\n',
+          'truncated': false,
+        }));
+        await req.response.close();
+        return;
+      }
+      if (req.uri.path == '/sessions/ses_1/stream') {
+        req.response.headers.set(HttpHeaders.contentTypeHeader, 'text/event-stream');
+        req.response.write('id: 0\nevent: session.event\ndata: {"seq":0,"time":1,"type":"turn/start","data":{"turn":1}}\n\n');
+        req.response.write('id: 1\nevent: session.event\ndata: {"seq":1,"time":2,"type":"user/message","data":{"content":[{"type":"text","text":"hi"}]}}\n\n');
+        await req.response.close();
+        return;
+      }
+      req.response.statusCode = 404;
+      await req.response.close();
+    });
+
+    final dir = await Directory.systemTemp.createTemp('ruyi_di_test_');
+    addTearDown(() => dir.delete(recursive: true));
+
+    await configureDependencies(authFilePath: '${dir.path}/auth.json');
+    addTearDown(sl.reset);
+
+    sl<RuyiApiClientManager>().configure(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      token: 'tok_test',
+    );
+
+    final authRepo = sl<AuthRepository>();
+    await authRepo.saveAndReload({'deepseek': 'sk-test'});
+
+    final wbRepo = sl<WorkbenchRepository>();
+    final diff = await wbRepo.getSnapshotDiff(
+      'ses_1',
+      fromSnapshotId: 'snap_1',
+      toSnapshotId: 'snap_2',
+    );
+    expect(diff.paths, ['lib/main.dart']);
+    expect(diff.diff, contains('+new'));
+
+    final events = await wbRepo.subscribe('ses_1', afterSeq: -1).toList();
+    expect(events.map((e) => e.seq), [0, 1]);
+    expect(events.last.type, 'user/message');
+
+    // Also verify low-level reload directly.
+    final rawClient = RuyiApiClient(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      clientToken: 'tok_test',
+    );
+    addTearDown(rawClient.close);
+    final reloaded = await rawClient.reloadProviders();
+    expect((reloaded['providers'] as List).length, 1);
+  });
+
+  test('EventProjector deterministically projects turn, reasoning, and assistant cards', () {
+    const projector = EventProjector();
+    final out = projector.applyBatch(
+      events: const [
+        EventEntity(seq: 0, time: 10, type: 'turn/start', data: {'turn': 2}),
+        EventEntity(
+          seq: 1,
+          time: 11,
+          type: 'assistant/message',
+          data: {
+            'message': {
+              'content': [
+                {'type': 'reasoning', 'thinking': 'step by step'},
+                {'type': 'text', 'text': 'Done.'},
+              ],
+            },
+          },
+        ),
+      ],
+      lastSeq: -1,
+      turnRunning: false,
+      turn: 0,
+      step: 0,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: '',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+
+    expect(out.turnRunning, true);
+    expect(out.turn, 2);
+    expect(out.newCards.map((c) => c.kind), [
+      TimelineCardKind.system,
+      TimelineCardKind.reasoning,
+      TimelineCardKind.assistant,
+    ]);
+  });
+
+  blocTest<AuthCubit, AuthState>(
+    'AuthCubit loads and saves provider entries cleanly',
+    build: () {
+      final dir = Directory.systemTemp.createTempSync('ruyi_cubit_test_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      return AuthCubit(
+        repository: _FakeAuthRepo(AuthLocalDataSource(authFilePath: '${dir.path}/auth.json')),
+      );
+    },
+    act: (cubit) async {
+      await cubit.saveAndReload({'deepseek': 'sk-123'});
+      await cubit.load();
+    },
+    expect: () => [
+      const AuthState(status: AuthStatus.saving),
+      const AuthState(status: AuthStatus.saved, entries: {'deepseek': 'sk-123'}),
+      const AuthState(status: AuthStatus.loading, entries: {'deepseek': 'sk-123'}),
+      const AuthState(status: AuthStatus.loaded, entries: {'deepseek': 'sk-123'}),
+    ],
+  );
+
+  blocTest<WorkbenchBloc, WorkbenchState>(
+    'WorkbenchBloc toggles inspector and clears error',
+    build: () => WorkbenchBloc(repository: _StubWorkbenchRepo()),
+    act: (bloc) {
+      bloc.add(const WorkbenchInspectorToggled());
+      bloc.add(const WorkbenchStreamErrorOccurred('ses_1', 'network lost'));
+      bloc.add(const WorkbenchErrorCleared());
+    },
+    expect: () => [
+      const WorkbenchState(inspectorOpen: false),
+      const WorkbenchState(inspectorOpen: false, errorMessage: 'SSE stream error: network lost'),
+      const WorkbenchState(inspectorOpen: false, errorMessage: null),
+    ],
+  );
+
+  registerLiveDaemonTest();
+}
+
+class _FakeAuthRepo implements AuthRepository {
+  _FakeAuthRepo(this._ds);
+  final AuthLocalDataSource _ds;
+
+  @override
+  Future<Map<String, String>> loadEntries() => _ds.loadEntries();
+
+  @override
+  Future<void> saveAndReload(Map<String, String> entries) => _ds.saveEntries(entries);
+}
+
+class _StubWorkbenchRepo implements WorkbenchRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void registerLiveDaemonTest() {
+  test('HostDaemonManager supervises real ruyi-host with --watch-parent-stdin when built', () async {
+    final resolved = HostDaemonManager.resolveBinaries();
+    if (resolved.hostBinary == null) return;
+
+    final tmp = await Directory.systemTemp.createTemp('ruyi_live_daemon_');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final daemon = HostDaemonManager();
+    addTearDown(daemon.stop);
+
+    final ep = await daemon.startManaged(
+      workspaceRoot: Directory.current.path,
+      hostBinary: resolved.hostBinary,
+      dbPath: ':memory:',
+      blobRoot: '${tmp.path}/blobs',
+      snapRoot: '${tmp.path}/snaps',
+    );
+    expect(ep.managed, true);
+    expect(ep.baseUrl, startsWith('http://127.0.0.1:'));
+
+    final client = RuyiApiClient(baseUrl: ep.baseUrl, clientToken: ep.token);
+    addTearDown(client.close);
+    final h = await client.health();
+    expect(h['ok'], true);
+    expect(h['service'], 'ruyi-host-go');
+
+    await daemon.stop();
+    expect(daemon.endpoint, isNull);
+  });
+}

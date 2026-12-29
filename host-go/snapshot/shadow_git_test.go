@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -66,4 +67,52 @@ func TestShadowGitCreateRestoreAndSymlinkGuards(t *testing.T) {
 	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "keep" {
 		t.Fatalf("outside file must be untouched, err=%v content=%q", err, string(got))
 	}
+}
+
+func TestShadowGitDiffUnifiedAndValidation(t *testing.T) {
+	ws := t.TempDir()
+	store := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+
+	_ = os.WriteFile(filepath.Join(root, "hello.txt"), []byte("line1\n"), 0o644)
+	sg := New(store)
+	oid1, err := sg.CreateSnapshot("ses_diff", root, "pre")
+	if err != nil {
+		t.Fatalf("CreateSnapshot 1 failed: %v", err)
+	}
+
+	_ = os.WriteFile(filepath.Join(root, "hello.txt"), []byte("line1\nline2\n"), 0o644)
+	oid2, err := sg.CreateSnapshot("ses_diff", root, "post")
+	if err != nil {
+		t.Fatalf("CreateSnapshot 2 failed: %v", err)
+	}
+
+	diffText, truncated, err := sg.DiffUnified("ses_diff", root, oid1, oid2, 65536)
+	if err != nil {
+		t.Fatalf("DiffUnified failed: %v", err)
+	}
+	if truncated {
+		t.Fatal("expected non-truncated diff")
+	}
+	if !containsAll(diffText, "hello.txt", "+line2") {
+		t.Fatalf("unexpected diff output: %q", diffText)
+	}
+
+	_, truncatedSmall, err := sg.DiffUnified("ses_diff", root, oid1, oid2, 16)
+	if err != nil || !truncatedSmall {
+		t.Fatalf("expected truncated=true for maxBytes=16, got truncated=%v err=%v", truncatedSmall, err)
+	}
+
+	if _, _, err := sg.DiffUnified("ses_diff", root, "--help", oid2, 1024); err == nil {
+		t.Fatal("expected invalid oid error")
+	}
+}
+
+func containsAll(haystack string, needles ...string) bool {
+	for _, n := range needles {
+		if !bytes.Contains([]byte(haystack), []byte(n)) {
+			return false
+		}
+	}
+	return true
 }

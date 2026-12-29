@@ -4,6 +4,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,6 +33,7 @@ func main() {
 	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
 	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
 	enablePatch := flag.Bool("enable-patch", false, "Enable fs.patch EHABI tool")
+	watchParentStdin := flag.Bool("watch-parent-stdin", false, "Shut down cleanly when stdin reaches EOF (for desktop sidecar supervision)")
 	flag.Parse()
 
 	bRoot := *blobRoot
@@ -101,6 +104,29 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *watchParentStdin {
+		go func() {
+			buf := make([]byte, 64)
+			for {
+				_, err := os.Stdin.Read(buf)
+				if err != nil {
+					if err != io.EOF {
+						fmt.Fprintf(os.Stderr, "[ruyi-host-go] parent stdin closed: %v\n", err)
+					}
+					stop()
+					return
+				}
+			}
+		}()
+	}
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[ruyi-host-go] failed to listen on %s: %v\n", addr, err)
+		os.Exit(1)
+	}
+	actualAddr := ln.Addr().String()
+
 	go func() {
 		<-ctx.Done()
 		if sessions != nil {
@@ -115,8 +141,8 @@ func main() {
 	if *kernelBin != "" {
 		kernelLabel = *kernelBin
 	}
-	fmt.Printf("[ruyi-host-go] listening at http://%s\n  db:        %s\n  model:     %s\n  blobs:     %s\n  snapshots: %s\n  kernel:    %s\n", addr, dbFile, reg.DefaultModel(), bRoot, sRoot, kernelLabel)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	fmt.Printf("[ruyi-host-go] listening at http://%s\n  db:        %s\n  model:     %s\n  blobs:     %s\n  snapshots: %s\n  kernel:    %s\n", actualAddr, dbFile, reg.DefaultModel(), bRoot, sRoot, kernelLabel)
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "[ruyi-host-go] server error: %v\n", err)
 		os.Exit(1)
 	}

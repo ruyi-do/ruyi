@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 const DefaultModelRef = "deepseek/deepseek-flash"
@@ -169,7 +170,9 @@ func builtinProviders() map[string]ProviderDefinition {
 }
 
 type Registry struct {
+	mu           sync.RWMutex
 	defaultModel string
+	authPath     string
 	providers    map[string]ProviderDefinition
 	authKeys     map[string]string
 	getenv       func(string) string
@@ -209,6 +212,7 @@ func NewRegistry(opts RegistryOptions) *Registry {
 	}
 	r := &Registry{
 		defaultModel: defModel,
+		authPath:     authPath,
 		providers:    builtinProviders(),
 		authKeys:     loadAuthMap(authPath),
 		getenv:       getenv,
@@ -247,6 +251,13 @@ func loadAuthMap(path string) map[string]string {
 	return out
 }
 
+// ReloadAuth refreshes provider keys from the configured auth.json path.
+func (r *Registry) ReloadAuth() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.authKeys = loadAuthMap(r.authPath)
+}
+
 type configFilePayload struct {
 	Model     string                        `json:"model"`
 	Providers map[string]ProviderDefinition `json:"providers"`
@@ -261,6 +272,8 @@ func (r *Registry) ApplyConfigFile(path string) error {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return err
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if strings.TrimSpace(cfg.Model) != "" {
 		r.defaultModel = strings.TrimSpace(cfg.Model)
 	}
@@ -317,15 +330,25 @@ func (r *Registry) ApplyConfigFile(path string) error {
 }
 
 func (r *Registry) DefaultModel() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return r.defaultModel
 }
 
 func (r *Registry) GetProvider(id string) (ProviderDefinition, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	p, ok := r.providers[id]
 	return p, ok
 }
 
 func (r *Registry) ResolveAuth(providerID string) (key, source string, configured bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.resolveAuthLocked(providerID)
+}
+
+func (r *Registry) resolveAuthLocked(providerID string) (key, source string, configured bool) {
 	def, ok := r.providers[providerID]
 	if !ok {
 		return "", "none", false
@@ -350,6 +373,8 @@ func (r *Registry) ResolveAuth(providerID string) (key, source string, configure
 }
 
 func (r *Registry) ResolveHeaders(providerID string) map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	out := map[string]string{}
 	def, ok := r.providers[providerID]
 	if !ok {
@@ -364,6 +389,8 @@ func (r *Registry) ResolveHeaders(providerID string) map[string]string {
 }
 
 func (r *Registry) ListProviders() []ProviderSummary {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	var out []ProviderSummary
 	for _, def := range r.providers {
 		if def.Enabled != nil && !*def.Enabled {
@@ -372,7 +399,7 @@ func (r *Registry) ListProviders() []ProviderSummary {
 		if def.BaseURL == "" {
 			continue
 		}
-		_, src, cfg := r.ResolveAuth(def.ID)
+		_, src, cfg := r.resolveAuthLocked(def.ID)
 		out = append(out, ProviderSummary{
 			ID:             def.ID,
 			Name:           def.Name,
@@ -391,6 +418,8 @@ func (r *Registry) ListProviders() []ProviderSummary {
 }
 
 func (r *Registry) ListModels(providerID string) []ModelSummary {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	var out []ModelSummary
 	for _, def := range r.providers {
 		if def.Enabled != nil && !*def.Enabled {
@@ -402,7 +431,7 @@ func (r *Registry) ListModels(providerID string) []ModelSummary {
 		if providerID != "" && def.ID != providerID {
 			continue
 		}
-		_, _, cfg := r.ResolveAuth(def.ID)
+		_, _, cfg := r.resolveAuthLocked(def.ID)
 		for _, m := range def.Models {
 			out = append(out, ModelSummary{
 				ID:           def.ID + "/" + m.ID,

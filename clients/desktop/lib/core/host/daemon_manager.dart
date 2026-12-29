@@ -1,0 +1,252 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:path/path.dart' as p;
+
+import '../network/ruyi_api_client.dart';
+
+class DaemonEndpoint {
+  const DaemonEndpoint({
+    required this.baseUrl,
+    this.token,
+    required this.managed,
+    this.hostBinary,
+    this.kernelBinary,
+  });
+
+  final String baseUrl;
+  final String? token;
+  final bool managed;
+  final String? hostBinary;
+  final String? kernelBinary;
+}
+
+class ResolvedBinaries {
+  const ResolvedBinaries({this.hostBinary, this.kernelBinary});
+
+  final String? hostBinary;
+  final String? kernelBinary;
+}
+
+/// Manages local ruyi-host + ruyi_kernel lifecycle or attaches to an existing host.
+class HostDaemonManager {
+  HostDaemonManager({this.onLog});
+
+  final void Function(String line)? onLog;
+  Process? _process;
+  DaemonEndpoint? _endpoint;
+  final List<String> _logs = <String>[];
+  static const int _maxLogs = 250;
+
+  DaemonEndpoint? get endpoint => _endpoint;
+  List<String> get logs => List<String>.unmodifiable(_logs);
+
+  void _appendLog(String line) {
+    _logs.add(line);
+    if (_logs.length > _maxLogs) {
+      _logs.removeRange(0, _logs.length - _maxLogs);
+    }
+    onLog?.call(line);
+  }
+
+  static String generateToken() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(24, (_) => rng.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  static bool _isExecutable(String candidate) {
+    if (candidate.isEmpty) return false;
+    final file = File(candidate);
+    if (!file.existsSync()) return false;
+    final mode = file.statSync().mode;
+    return (mode & 0x49) != 0; // any execute bit
+  }
+
+  /// Resolves ruyi-host and ruyi_kernel from env vars, .app Resources, repo .probe-out, or PATH.
+  static ResolvedBinaries resolveBinaries({
+    Map<String, String>? env,
+    String? executablePath,
+    String? workingDirectory,
+  }) {
+    final environment = env ?? Platform.environment;
+    final execDir = p.dirname(executablePath ?? Platform.resolvedExecutable);
+    final cwd = workingDirectory ?? Directory.current.path;
+
+    String? findBin(String envKey, String name) {
+      final explicit = environment[envKey]?.trim();
+      if (explicit != null && _isExecutable(explicit)) return explicit;
+
+      final candidates = <String>[
+        // macOS .app bundle: Contents/MacOS/Ruyi -> Contents/Resources/bin/<name>
+        p.normalize(p.join(execDir, '..', 'Resources', 'bin', name)),
+        p.join(execDir, name),
+      ];
+
+      // Walk up from executable or cwd to locate repo .probe-out/
+      for (final start in <String>[cwd, execDir]) {
+        var dir = Directory(start);
+        for (var i = 0; i < 6; i++) {
+          candidates.add(p.join(dir.path, '.probe-out', name));
+          candidates.add(p.join(dir.path, 'bin', name));
+          final parent = dir.parent;
+          if (parent.path == dir.path) break;
+          dir = parent;
+        }
+      }
+
+      for (final c in candidates) {
+        if (_isExecutable(c)) return c;
+      }
+
+      final pathVar = environment['PATH'] ?? '';
+      for (final dir in pathVar.split(Platform.isWindows ? ';' : ':')) {
+        if (dir.isEmpty) continue;
+        final c = p.join(dir, name);
+        if (_isExecutable(c)) return c;
+      }
+      return null;
+    }
+
+    return ResolvedBinaries(
+      hostBinary: findBin('RUYI_HOST_BIN', 'ruyi-host'),
+      kernelBinary: findBin('RUYI_KERNEL_BIN', 'ruyi_kernel'),
+    );
+  }
+
+  /// Connects to an externally running ruyi-host instance.
+  Future<DaemonEndpoint> attachExternal({
+    required String baseUrl,
+    String? token,
+  }) async {
+    await stop();
+    final normalized = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final client = RuyiApiClient(baseUrl: normalized, clientToken: token);
+    try {
+      await client.health();
+    } finally {
+      client.close();
+    }
+    final ep = DaemonEndpoint(
+      baseUrl: normalized,
+      token: token,
+      managed: false,
+    );
+    _endpoint = ep;
+    _appendLog('[desktop] attached to external host $normalized');
+    return ep;
+  }
+
+  /// Spawns a local ruyi-host supervised via --watch-parent-stdin on an ephemeral loopback port.
+  Future<DaemonEndpoint> startManaged({
+    String? workspaceRoot,
+    String? hostBinary,
+    String? kernelBinary,
+    String? dbPath,
+    String? blobRoot,
+    String? snapRoot,
+  }) async {
+    await stop();
+    final resolved = resolveBinaries();
+    final hostBin = hostBinary ?? resolved.hostBinary;
+    if (hostBin == null || !_isExecutable(hostBin)) {
+      throw StateError(
+        'ruyi-host binary not found. Build it with `cd host-go && CGO_ENABLED=0 go build -o ../.probe-out/ruyi-host ./cmd/ruyi-host` or attach to an external host.',
+      );
+    }
+    final kernelBin = kernelBinary ?? resolved.kernelBinary;
+    final token = generateToken();
+    final args = <String>[
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '0',
+      '--token',
+      token,
+      '--watch-parent-stdin',
+      if (dbPath != null && dbPath.isNotEmpty) ...['--db', dbPath],
+      if (blobRoot != null && blobRoot.isNotEmpty) ...['--blobs', blobRoot],
+      if (snapRoot != null && snapRoot.isNotEmpty) ...['--snapshots', snapRoot],
+      if (workspaceRoot != null && workspaceRoot.isNotEmpty) ...[
+        '--workspace',
+        workspaceRoot,
+      ],
+      if (kernelBin != null && kernelBin.isNotEmpty) ...[
+        '--kernel',
+        kernelBin,
+      ],
+    ];
+
+    _appendLog('[desktop] starting $hostBin ${args.where((a) => a != token).join(' ')}');
+    final proc = await Process.start(hostBin, args);
+    _process = proc;
+
+    final addrCompleter = Completer<String>();
+    final listenPattern = RegExp(r'listening at (http://127\.0\.0\.1:\d+)');
+
+    proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      _appendLog('[host] $line');
+      final m = listenPattern.firstMatch(line);
+      if (m != null && !addrCompleter.isCompleted) {
+        addrCompleter.complete(m.group(1)!);
+      }
+    });
+    proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      _appendLog('[host:err] $line');
+    });
+    unawaited(
+      proc.exitCode.then((code) {
+        _appendLog('[desktop] ruyi-host exited with code $code');
+        if (!addrCompleter.isCompleted) {
+          addrCompleter.completeError(
+            StateError('ruyi-host exited early (code $code). Check logs.'),
+          );
+        }
+        if (identical(_process, proc)) {
+          _process = null;
+        }
+      }),
+    );
+
+    final baseUrl = await addrCompleter.future.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => throw TimeoutException('Timed out waiting for ruyi-host listen banner'),
+    );
+
+    final probe = RuyiApiClient(baseUrl: baseUrl, clientToken: token);
+    try {
+      await probe.health();
+    } finally {
+      probe.close();
+    }
+
+    final ep = DaemonEndpoint(
+      baseUrl: baseUrl,
+      token: token,
+      managed: true,
+      hostBinary: hostBin,
+      kernelBinary: kernelBin,
+    );
+    _endpoint = ep;
+    return ep;
+  }
+
+  Future<void> stop() async {
+    final proc = _process;
+    _process = null;
+    _endpoint = null;
+    if (proc == null) return;
+
+    try {
+      await proc.stdin.close();
+    } catch (_) {}
+    proc.kill(ProcessSignal.sigterm);
+    try {
+      await proc.exitCode.timeout(const Duration(seconds: 3));
+    } on TimeoutException {
+      proc.kill(ProcessSignal.sigkill);
+    }
+  }
+}
