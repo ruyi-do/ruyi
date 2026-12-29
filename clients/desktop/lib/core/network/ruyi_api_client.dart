@@ -117,7 +117,10 @@ class RuyiApiClient {
           final body = await utf8.decodeStream(res).timeout(connectTimeout);
           throw RuyiApiException(res.statusCode, uri.path, body);
         }
-        if (cancelled) return;
+        if (cancelled) {
+          activeReq?.abort();
+          return;
+        }
 
         final dataLines = <String>[];
         var currentEvent = '';
@@ -234,7 +237,10 @@ class RuyiApiClient {
           final body = await utf8.decodeStream(res).timeout(connectTimeout);
           throw RuyiApiException(res.statusCode, uri.path, body);
         }
-        if (cancelled) return;
+        if (cancelled) {
+          activeReq?.abort();
+          return;
+        }
         final dataLines = <String>[];
         var currentEvent = '';
         void flushFrame() {
@@ -310,97 +316,6 @@ class RuyiApiClient {
   /// Opens the lightweight cross-session summary SSE stream.
   Stream<({String event, Map<String, dynamic> data})> subscribeSummariesRaw({
     Duration connectTimeout = const Duration(seconds: 10),
-  }) {
-    late StreamController<({String event, Map<String, dynamic> data})> controller;
-    HttpClientRequest? activeReq;
-    StreamSubscription<String>? lineSub;
-    var cancelled = false;
-
-    Future<void> start() async {
-      try {
-        final uri = Uri.parse('$baseUrl/sessions/summary/stream');
-        final req = await _http.getUrl(uri).timeout(connectTimeout);
-        activeReq = req;
-        req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
-        if (clientToken != null && clientToken!.isNotEmpty) {
-          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
-        }
-        final res = await req.close().timeout(connectTimeout);
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          final body = await utf8.decodeStream(res).timeout(connectTimeout);
-          throw RuyiApiException(res.statusCode, uri.path, body);
-        }
-        if (cancelled) return;
-
-        final dataLines = <String>[];
-        var currentEvent = '';
-        void flushFrame() {
-          final eventName = currentEvent;
-          currentEvent = '';
-          if (dataLines.isEmpty) return;
-          final payload = dataLines.join('\n');
-          dataLines.clear();
-          if (payload.trim().isEmpty) return;
-          try {
-            final decoded = jsonDecode(payload);
-            if (decoded is Map && !controller.isClosed) {
-              controller.add((
-                event: eventName,
-                data: Map<String, dynamic>.from(decoded),
-              ));
-            }
-          } catch (_) {}
-        }
-
-        lineSub = res
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen(
-          (line) {
-            if (line.isEmpty) {
-              flushFrame();
-              return;
-            }
-            if (line.startsWith(':')) return;
-            if (line.startsWith('event:')) {
-              currentEvent = line.substring(6).trim();
-              return;
-            }
-            if (line.startsWith('data:')) {
-              var rest = line.substring(5);
-              if (rest.startsWith(' ')) rest = rest.substring(1);
-              dataLines.add(rest);
-            }
-          },
-          onError: (Object err, StackTrace st) {
-            if (!cancelled && !controller.isClosed) {
-              controller.addError(err, st);
-            }
-          },
-          onDone: () {
-            flushFrame();
-            if (!controller.isClosed) {
-              controller.close();
-            }
-          },
-          cancelOnError: true,
-        );
-      } catch (err, st) {
-        if (!cancelled && !controller.isClosed) {
-          controller.addError(err, st);
-          await controller.close();
-        }
-      }
-    }
-
-    controller = StreamController<({String event, Map<String, dynamic> data})>(
-      onListen: start,
-      onCancel: () async {
-        cancelled = true;
-        await lineSub?.cancel();
-        activeReq?.abort();
-      },
-    );
-    return controller.stream;
-  }
+  }) =>
+      subscribeSse('/sessions/summary/stream', connectTimeout: connectTimeout);
 }
