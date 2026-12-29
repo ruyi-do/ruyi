@@ -23,11 +23,13 @@
 - Model-visible history is rebuilt from the persisted log on every turn (`kernel/projection.blood` + host `log.read`); the host must persist `surfaceOp`/`sourceEventSeqs`; `kind=control` inputs log `control/applied` and are promoted without starting a model turn; `request/header` is inherited within a series and re-logged only on change/compaction/revert.
 - Desktop-only topology: `clients/desktop/` is the sole first-party client; headless automation uses `host-go` HTTP+SSE (`/openapi.json`); removed clients (`clients/tui`, `clients/cli`, `clients/web-ide`) and CLI/npm distribution must not return (guard `A7`). TypeScript/Node/pnpm toolchain is retired (guard A1 + principle guard); `protocol/` is JSON-only.
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
+- `host-go/lsp` is a strict zero-internal-dep leaf package (guard `A2`); keep OS helpers local instead of importing `executil`.
 
 ## Open
 - `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-187]` `host-go/lsp/client.go`, `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` + `TestArchitectureGuards` PASS | round-7
 - `[EV-186]` `host-go/mcpclient/manager_test.go` | `go test -race ./mcpclient && go vet` PASS | round-6
 - `[EV-185]` `host-go/mcpclient/manager.go`, `host-go/mcpclient/manager_test.go` | `go test -race ./mcpclient && go vet` PASS | round-5
 - `[EV-184]` `host-go/mcpclient/client.go`, `host-go/mcpclient/client_test.go` | `go test -race -bench=BenchmarkSSEDataFrames ./mcpclient` (15.4 µs/op, 8 allocs/op) + `go vet` PASS | round-4

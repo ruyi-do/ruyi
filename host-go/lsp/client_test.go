@@ -118,4 +118,100 @@ func TestManagerHelpersAndQuery(t *testing.T) {
 			t.Fatalf("Query(%s) returned empty result: %s", op, string(res))
 		}
 	}
+	mgr.Close()
+}
+
+func TestWarmSessionReusesProcessAndSendsDidChange(t *testing.T) {
+	if os.Getenv("RUYI_LSP_COUNTER_HELPER") == "1" {
+		logFile := os.Getenv("RUYI_LSP_COUNTER_LOG")
+		appendLog := func(s string) {
+			f, err := os.OpenFile(logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+			if err == nil {
+				_, _ = f.WriteString(s + "\n")
+				_ = f.Close()
+			}
+		}
+		dec := &FrameDecoder{}
+		buf := make([]byte, 8192)
+		for {
+			n, err := os.Stdin.Read(buf)
+			if n > 0 {
+				msgs, dErr := dec.Push(buf[:n])
+				if dErr != nil {
+					os.Exit(2)
+				}
+				for _, raw := range msgs {
+					var req struct {
+						ID     *int   `json:"id"`
+						Method string `json:"method"`
+					}
+					if json.Unmarshal(raw, &req) != nil {
+						continue
+					}
+					appendLog(req.Method)
+					if req.Method == "exit" {
+						os.Exit(0)
+					}
+					if req.ID == nil {
+						continue
+					}
+					resp := map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{"ok": true}}
+					if req.Method == "shutdown" {
+						resp["result"] = nil
+					}
+					frame, _ := EncodeFrame(resp)
+					_, _ = os.Stdout.Write(frame)
+				}
+			}
+			if err != nil {
+				os.Exit(0)
+			}
+		}
+	}
+
+	root := t.TempDir()
+	logFile := filepath.Join(root, "methods.log")
+	sample := filepath.Join(root, "main.dart")
+	if err := os.WriteFile(sample, []byte("void main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := languageIDFor(sample); got != "dart" {
+		t.Fatalf("expected dart languageId, got %q", got)
+	}
+
+	t.Setenv("RUYI_LSP_COUNTER_HELPER", "1")
+	t.Setenv("RUYI_LSP_COUNTER_LOG", logFile)
+	mgr := NewManager([]ServerConfig{{
+		Command:    []string{os.Args[0], "-test.run=^TestWarmSessionReusesProcessAndSendsDidChange$"},
+		Extensions: []string{".dart"},
+	}})
+	defer mgr.Close()
+
+	for i := 0; i < 2; i++ {
+		if _, err := mgr.Query(context.Background(), []string{root}, QueryParams{Op: "hover", Path: sample}); err != nil {
+			t.Fatalf("query %d failed: %v", i, err)
+		}
+	}
+	if err := os.WriteFile(sample, []byte("void main() { print(1); }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Query(context.Background(), []string{root}, QueryParams{Op: "hover", Path: sample}); err != nil {
+		t.Fatalf("query after edit failed: %v", err)
+	}
+	mgr.Close()
+
+	raw, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := string(raw)
+	if got := strings.Count(log, "initialize\n"); got != 1 {
+		t.Fatalf("expected single warm initialize, got %d in:\n%s", got, log)
+	}
+	if got := strings.Count(log, "textDocument/didOpen\n"); got != 1 {
+		t.Fatalf("expected single didOpen, got %d in:\n%s", got, log)
+	}
+	if got := strings.Count(log, "textDocument/didChange\n"); got != 1 {
+		t.Fatalf("expected single didChange after edit, got %d in:\n%s", got, log)
+	}
 }
