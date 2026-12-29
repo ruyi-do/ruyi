@@ -178,3 +178,13 @@ func TestRegistryConfigAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("unexpected magpie config auth: ok=%v src=%s key=%q", ok, s, k)
 	}
 }
+
+func TestDiscoverOpenAIModelsRejectsNonHTTPScheme(t *testing.T) {
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{"MAGPIE_BASE_URL": "file:///etc"},
+		AuthFilePath: filepath.Join(t.TempDir(), "auth.json"),
+	})
+	if _, err := r.DiscoverOpenAIModels(context.Background(), "magpie"); err == nil || !strings.Contains(err.Error(), "invalid baseUrl scheme") {
+		t.Fatalf("expected invalid scheme error, got %v", err)
+	}
+}

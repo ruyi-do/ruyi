@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -263,6 +264,16 @@ type openAIModelsResponse struct {
 	} `json:"data"`
 }
 
+var discoveryHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       60 * time.Second,
+		ResponseHeaderTimeout: 2500 * time.Millisecond,
+	},
+}
+
 // DiscoverOpenAIModels fetches GET <baseUrl>/models for the given OpenAI-compatible
 // provider and replaces its dynamically discovered model catalog.
 func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) (int, error) {
@@ -288,6 +299,10 @@ func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) 
 	if baseURL == "" {
 		return 0, fmt.Errorf("provider %s has empty baseUrl", providerID)
 	}
+	parsedURL, err := url.Parse(baseURL)
+	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
+		return 0, fmt.Errorf("provider %s has invalid baseUrl scheme: %s", providerID, baseURL)
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
 
@@ -302,7 +317,7 @@ func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) 
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := discoveryHTTPClient.Do(req)
 	if err != nil {
 		return 0, err
 	}
