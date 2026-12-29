@@ -29,6 +29,7 @@
 _(No open items from prior baseline; active 50-round roadmap in progress: EventStore, ShadowGit, Adapter, Framing, Capability, Workspace, Executil, Jobs, Provider, EHABI, HTTPAPI, Desktop, Kernel, Bench.)_
 
 ## Done
+- `[EV-193]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` PASS | round-13
 - `[EV-192]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` PASS | round-12
 - `[EV-191]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` + `TestArchitectureGuards` PASS | round-11
 - `[EV-190]` `host-go/lsp/framing.go`, `host-go/lsp/framing_test.go` (also closes `EV-146`) | `go test -race -bench=BenchmarkFrameDecoder ./lsp && go vet` PASS | round-10

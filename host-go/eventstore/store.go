@@ -408,11 +408,22 @@ func (s *Store) GetSession(sessionID string) (SessionSummary, bool, error) {
 }
 
 func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
-	q := `SELECT id, format_version, header_json, workspace_roots_json, parent_id, archived_at, created_at, updated_at, title FROM session`
+	q := `SELECT s.id, s.format_version, s.header_json, s.workspace_roots_json, s.parent_id, s.archived_at, s.created_at, s.updated_at, s.title,
+		CASE WHEN s.title = '' THEN (
+			SELECT e.payload_json FROM event e
+			WHERE e.session_id = s.id AND e.type = 'user/message'
+			ORDER BY e.seq ASC LIMIT 1
+		) ELSE '' END,
+		CASE WHEN s.title = '' THEN (
+			SELECT i.content_json FROM input i
+			WHERE i.session_id = s.id AND i.kind = 'prompt'
+			ORDER BY i.admitted_at ASC LIMIT 1
+		) ELSE '' END
+	FROM session s`
 	if !includeArchived {
-		q += ` WHERE archived_at IS NULL`
+		q += ` WHERE s.archived_at IS NULL`
 	}
-	q += ` ORDER BY created_at ASC`
+	q += ` ORDER BY s.created_at ASC`
 	rows, err := s.db.Query(q)
 	if err != nil {
 		return nil, err
@@ -425,10 +436,29 @@ func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
 		var rootsJSON string
 		var parent sql.NullString
 		var archived sql.NullInt64
-		if err := rows.Scan(&item.SessionID, &item.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &item.CreatedAt, &item.UpdatedAt, &item.Title); err != nil {
+		var firstEventPayload, firstInputContent sql.NullString
+		if err := rows.Scan(&item.SessionID, &item.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &item.CreatedAt, &item.UpdatedAt, &item.Title, &firstEventPayload, &firstInputContent); err != nil {
 			return nil, err
 		}
 		item.Mode = parseSessionMode(headerJSON)
+		if item.Title == "" {
+			if firstEventPayload.Valid && firstEventPayload.String != "" {
+				var data struct {
+					Content json.RawMessage `json:"content"`
+				}
+				if json.Unmarshal([]byte(firstEventPayload.String), &data) == nil {
+					item.Title = extractTextFromContent(data.Content)
+				}
+			}
+			if item.Title == "" && firstInputContent.Valid && firstInputContent.String != "" {
+				var data struct {
+					Text string `json:"text"`
+				}
+				if json.Unmarshal([]byte(firstInputContent.String), &data) == nil {
+					item.Title = truncateTitle(data.Text)
+				}
+			}
+		}
 		_ = json.Unmarshal([]byte(rootsJSON), &item.WorkspaceRoots)
 		if parent.Valid {
 			v := parent.String
@@ -440,15 +470,7 @@ func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
 		}
 		out = append(out, item)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for i := range out {
-		if out[i].Title == "" {
-			out[i].Title = s.firstPromptTitle(out[i].SessionID)
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s *Store) SetSessionTitle(sessionID, title string) error {

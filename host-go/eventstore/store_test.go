@@ -388,3 +388,39 @@ func TestEventStoreCorePragmasApplied(t *testing.T) {
 		t.Fatalf("expected cache_size=-16000, got %d err=%v", cacheSize, err)
 	}
 }
+
+func TestListSessionsTitleFallbackPrecedence(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, id := range []string{"s_explicit", "s_event", "s_input"} {
+		if _, err := s.OpenSession(id, []string{"/tmp"}, "real"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetSessionTitle("s_explicit", "Explicit Title"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append("s_explicit", []EventInput{{Type: "user/message", Data: map[string]any{"content": "Ignored"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append("s_event", []EventInput{{Type: "user/message", Data: map[string]any{"content": "Event Title"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AdmitInput("s_input", "queue", "prompt", "k1", map[string]string{"text": "Input Title"}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListSessions(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range list {
+		got[it.SessionID] = it.Title
+	}
+	if got["s_explicit"] != "Explicit Title" || got["s_event"] != "Event Title" || got["s_input"] != "Input Title" {
+		t.Fatalf("unexpected titles: %+v", got)
+	}
+}
