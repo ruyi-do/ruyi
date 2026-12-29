@@ -188,3 +188,21 @@ func TestDiscoverOpenAIModelsRejectsNonHTTPScheme(t *testing.T) {
 		t.Fatalf("expected invalid scheme error, got %v", err)
 	}
 }
+
+func TestResolveEnvPlaceholderFastPathAndMulti(t *testing.T) {
+	lookup := func(k string) string {
+		if k == "A" {
+			return "alpha"
+		}
+		if k == "B" {
+			return "beta"
+		}
+		return ""
+	}
+	if got := ResolveEnvPlaceholder("plain-value", lookup); got != "plain-value" {
+		t.Fatalf("unexpected fast-path result: %q", got)
+	}
+	if got := ResolveEnvPlaceholder("{env:A}-{env:B}-{env:MISSING}", lookup); got != "alpha-beta-" {
+		t.Fatalf("unexpected multi interpolation result: %q", got)
+	}
+}

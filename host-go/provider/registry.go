@@ -89,12 +89,12 @@ type ParsedModelRef struct {
 var envPlaceholderRe = regexp.MustCompile(`\{env:([A-Za-z_][A-Za-z0-9_]*)\}`)
 
 func ResolveEnvPlaceholder(val string, lookup func(string) string) string {
+	if !strings.Contains(val, "{env:") {
+		return val
+	}
 	return envPlaceholderRe.ReplaceAllStringFunc(val, func(match string) string {
-		sub := envPlaceholderRe.FindStringSubmatch(match)
-		if len(sub) < 2 {
-			return ""
-		}
-		return lookup(sub[1])
+		// match always conforms to {env:NAME}.
+		return lookup(match[5 : len(match)-1])
 	})
 }
 
