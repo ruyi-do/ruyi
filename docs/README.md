@@ -29,4 +29,6 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | [ADR 0001](./adr/0001-p0-gate-partial.md) | P0 部分通过时启动 M0 契约 | 已替代（见 ADR 0002） |
 | [ADR 0002](./adr/0002-macos-first-gate.md) | macOS arm64 优先推进与 Linux CI 跟进 | 生效中 |
 | [ADR 0003](./adr/0003-dual-host-and-unified-go-cli.md) | 双宿主过渡、统一 Go CLI/TUI 与自动化架构守护 | 生效中 |
+| [ADR 0004](./adr/0004-flutter-macos-desktop-client.md) | Flutter macOS-First 桌面客户端技术选型与架构约束 | 规划已定案 |
+| [Desktop 端产品路线图](./desktop-roadmap.md) | 同类调研、Flutter macOS 架构、风险矩阵与分阶段交付计划 | 未来方向 |
 | [待办审计（M0–M6）](./audit/remaining-deliverables.md) | 里程碑交付清单与当前状态 | 持续更新 |
