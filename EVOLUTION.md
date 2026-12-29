@@ -29,6 +29,7 @@
 _(No open items from prior baseline; active 50-round roadmap in progress: EventStore, ShadowGit, Adapter, Framing, Capability, Workspace, Executil, Jobs, Provider, EHABI, HTTPAPI, Desktop, Kernel, Bench.)_
 
 ## Done
+- `[EV-204]` `host-go/framing/framing.go`, `host-go/framing/framing_test.go` | `go test -race -bench=BenchmarkNdjsonDecoder ./framing` (256 µs/op, 64 frames) + `go vet` PASS | round-24
 - `[EV-203]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race -bench=BenchmarkStreamSSE ./adapter` (977 µs/op, 64 chunks) + `go vet` PASS | round-23
 - `[EV-202]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-22
 - `[EV-201]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-21

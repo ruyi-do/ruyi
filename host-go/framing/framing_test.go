@@ -60,3 +60,23 @@ func TestNdjsonEncodeLimitFinishAndReclaim(t *testing.T) {
 		t.Fatalf("expected ErrFrameTooLarge on oversized line, got %v", err)
 	}
 }
+
+func BenchmarkNdjsonDecoder(b *testing.B) {
+	frame, err := EncodeFrame(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "log.append", "params": map[string]any{"ok": true}}, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	var batch []byte
+	for i := 0; i < 64; i++ {
+		batch = append(batch, frame...)
+	}
+	dec := NewNdjsonDecoder(0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		msgs, err := dec.Push(batch)
+		if err != nil || len(msgs) != 64 {
+			b.Fatalf("unexpected decode: n=%d err=%v", len(msgs), err)
+		}
+	}
+}

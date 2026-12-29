@@ -42,12 +42,18 @@ func NewNdjsonDecoder(maxBytes int) *NdjsonDecoder {
 }
 
 func (d *NdjsonDecoder) Push(chunk []byte) ([]json.RawMessage, error) {
-	d.buf = append(d.buf, chunk...)
+	var data []byte
+	if len(d.buf) == 0 {
+		data = chunk
+	} else {
+		d.buf = append(d.buf, chunk...)
+		data = d.buf
+	}
 	var out []json.RawMessage
 	for {
-		idx := bytes.IndexByte(d.buf, '\n')
+		idx := bytes.IndexByte(data, '\n')
 		if idx < 0 {
-			if len(d.buf) > d.maxBytes {
+			if len(data) > d.maxBytes {
 				d.buf = nil
 				return out, ErrFrameTooLarge
 			}
@@ -57,24 +63,34 @@ func (d *NdjsonDecoder) Push(chunk []byte) ([]json.RawMessage, error) {
 			d.buf = nil
 			return out, ErrFrameTooLarge
 		}
-		line := bytes.TrimSpace(d.buf[:idx])
-		d.buf = d.buf[idx+1:]
+		line := bytes.TrimSpace(data[:idx])
+		data = data[idx+1:]
 		if len(line) == 0 {
 			continue
 		}
 		if !json.Valid(line) {
+			if len(d.buf) > 0 {
+				d.buf = d.buf[len(d.buf)-len(data):]
+			} else if len(data) > 0 {
+				d.buf = append([]byte(nil), data...)
+			}
 			return out, ErrFrameDecode
 		}
 		cp := make([]byte, len(line))
 		copy(cp, line)
 		out = append(out, json.RawMessage(cp))
 	}
-	if len(d.buf) == 0 {
+	if len(data) == 0 {
 		d.buf = nil
-	} else if cap(d.buf) > 4096 && len(d.buf)*4 < cap(d.buf) {
-		rem := make([]byte, len(d.buf))
-		copy(rem, d.buf)
-		d.buf = rem
+	} else if len(d.buf) == 0 {
+		d.buf = append([]byte(nil), data...)
+	} else {
+		d.buf = data
+		if cap(d.buf) > 4096 && len(d.buf)*4 < cap(d.buf) {
+			rem := make([]byte, len(d.buf))
+			copy(rem, d.buf)
+			d.buf = rem
+		}
 	}
 	return out, nil
 }
