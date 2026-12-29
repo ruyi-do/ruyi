@@ -172,7 +172,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       context: context,
       builder: (_) => BlocProvider<SettingsCubit>.value(
         value: settingsCubit!,
-        child: const SettingsDialog(),
+        child: SettingsDialog(
+          onOpenProviderKeys: _openAuthDialog,
+        ),
       ),
     );
   }
@@ -239,12 +241,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 },
               ),
               PlatformMenuItem(
-                label: l10n.providerKeysMenu,
-                shortcut: const SingleActivator(LogicalKeyboardKey.comma, meta: true),
-                onSelected: _openAuthDialog,
-              ),
-              PlatformMenuItem(
                 label: l10n.preferencesMenu,
+                shortcut: const SingleActivator(LogicalKeyboardKey.comma, meta: true),
                 onSelected: _openSettingsDialog,
               ),
             ],

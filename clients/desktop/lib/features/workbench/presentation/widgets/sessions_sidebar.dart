@@ -515,7 +515,7 @@ class _SessionRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        session.title.isNotEmpty ? session.title : session.sessionId,
+                        session.title.isNotEmpty ? session.title : l10n.newSession,
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
                         style: TextStyle(
@@ -526,43 +526,24 @@ class _SessionRow extends StatelessWidget {
                               : palette.textPrimary,
                         ),
                       ),
-                      if (session.title.isNotEmpty || session.mode != 'real')
+                      if (session.mode != 'real')
                         Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  session.sessionId,
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontFamily: 'Menlo',
-                                    color: palette.textMuted,
-                                  ),
-                                ),
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                            decoration: BoxDecoration(
+                              color: palette.warningBg,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: palette.warningBorder),
+                            ),
+                            child: Text(
+                              session.mode.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w600,
+                                color: palette.warning,
                               ),
-                              if (session.mode != 'real') ...[
-                                const SizedBox(width: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-                                  decoration: BoxDecoration(
-                                    color: palette.warningBg,
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: palette.warningBorder),
-                                  ),
-                                  child: Text(
-                                    session.mode.toUpperCase(),
-                                    style: TextStyle(
-                                      fontSize: 8.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: palette.warning,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                            ),
                           ),
                         ),
                     ],

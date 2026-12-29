@@ -34,14 +34,11 @@ class IconRail extends StatelessWidget {
     final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
-          p.inspectorOpen != n.inspectorOpen ||
-          p.jobs != n.jobs ||
           p.pendingApprovals != n.pendingApprovals ||
           p.pendingQuestions != n.pendingQuestions ||
           p.providers != n.providers ||
           p.activeModel != n.activeModel,
       builder: (context, state) {
-        final runningJobs = state.jobs.where((j) => j.status == 'running').length;
         final pendingCount = state.pendingApprovals.length + state.pendingQuestions.length;
         final activeProvider = state.activeModel.contains('/')
             ? state.activeModel.split('/').first
@@ -84,32 +81,6 @@ class IconRail extends StatelessWidget {
                 active: sidebarOpen,
                 onTap: onToggleSidebar,
               ),
-              _RailButton(
-                tooltip: l10n.overviewAndEnv,
-                icon: Icons.space_dashboard_outlined,
-                active: state.inspectorOpen && inspectorTab == 0,
-                onTap: () => onSelectInspectorTab(0),
-              ),
-              _RailButton(
-                tooltip: l10n.diffAndSnapshots,
-                icon: Icons.difference_outlined,
-                active: state.inspectorOpen && inspectorTab == 1,
-                onTap: () => onSelectInspectorTab(1),
-              ),
-              _RailButton(
-                tooltip: l10n.backgroundJobs,
-                icon: Icons.terminal_outlined,
-                active: state.inspectorOpen && inspectorTab == 2,
-                badgeCount: runningJobs,
-                badgeColor: palette.accent,
-                onTap: () => onSelectInspectorTab(2),
-              ),
-              _RailButton(
-                tooltip: l10n.policyAndRules,
-                icon: Icons.verified_user_outlined,
-                active: state.inspectorOpen && inspectorTab == 3,
-                onTap: () => onSelectInspectorTab(3),
-              ),
               const Spacer(),
               if (pendingCount > 0)
                 Padding(
@@ -137,23 +108,14 @@ class IconRail extends StatelessWidget {
                     ),
                   ),
                 ),
-              _RailButton(
-                tooltip: l10n.providerApiKeys,
-                icon: Icons.key_outlined,
-                showDot: hasUnconfiguredProvider,
-                dotColor: palette.warning,
-                onTap: onOpenAuth,
-              ),
-              _RailButton(
-                tooltip: l10n.hostConnection,
-                icon: Icons.dns_outlined,
-                onTap: onOpenHost,
-              ),
               if (onOpenSettings != null)
                 _SettingsRailButton(
                   tooltip: l10n.settingsTitle,
                   onTap: onOpenSettings!,
-                  dotColor: palette.accent,
+                  dotColor: hasUnconfiguredProvider
+                      ? palette.warning
+                      : palette.accent,
+                  showWarningDot: hasUnconfiguredProvider,
                 ),
               const SizedBox(height: 10),
             ],
@@ -169,11 +131,13 @@ class _SettingsRailButton extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     required this.dotColor,
+    this.showWarningDot = false,
   });
 
   final String tooltip;
   final VoidCallback onTap;
   final Color dotColor;
+  final bool showWarningDot;
 
   @override
   Widget build(BuildContext context) {
@@ -189,6 +153,8 @@ class _SettingsRailButton extends StatelessWidget {
       return _RailButton(
         tooltip: tooltip,
         icon: Icons.tune_outlined,
+        showDot: showWarningDot,
+        dotColor: dotColor,
         onTap: onTap,
       );
     }
@@ -199,7 +165,7 @@ class _SettingsRailButton extends StatelessWidget {
         return _RailButton(
           tooltip: tooltip,
           icon: Icons.tune_outlined,
-          showDot: state.hasUpdate,
+          showDot: showWarningDot || state.hasUpdate,
           dotColor: dotColor,
           onTap: onTap,
         );
@@ -214,8 +180,6 @@ class _RailButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.active = false,
-    this.badgeCount = 0,
-    this.badgeColor = RuyiColors.accent,
     this.showDot = false,
     this.dotColor = RuyiColors.warning,
   });
@@ -224,8 +188,6 @@ class _RailButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool active;
-  final int badgeCount;
-  final Color badgeColor;
   final bool showDot;
   final Color dotColor;
 
@@ -258,27 +220,7 @@ class _RailButton extends StatelessWidget {
                   color: active ? palette.textPrimary : palette.textSecondary,
                 ),
               ),
-              if (badgeCount > 0)
-                Positioned(
-                  right: -2,
-                  top: -2,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: badgeColor,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '$badgeCount',
-                      style: const TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                )
-              else if (showDot)
+              if (showDot)
                 Positioned(
                   right: 3,
                   top: 3,

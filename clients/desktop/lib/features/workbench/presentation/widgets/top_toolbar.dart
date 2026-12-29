@@ -289,11 +289,6 @@ class TopToolbar extends StatelessWidget {
                     },
                   ),
                   const SizedBox(width: 6),
-                  _HeaderIconBtn(
-                    tooltip: l10n.providerApiKeys,
-                    icon: Icons.key_outlined,
-                    onPressed: onOpenAuth,
-                  ),
                   BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
                     selector: (s) => s.inspectorOpen,
                     builder: (context, open) {
