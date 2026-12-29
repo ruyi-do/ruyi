@@ -77,8 +77,10 @@ class DiffFileSection extends Equatable {
 class UnifiedDiffParser {
   const UnifiedDiffParser();
 
+  static final RegExp _diffGitHeaderRe = RegExp(r'^diff --git a/(.+?) b/(.+)$');
+
   List<DiffLine> parse(String rawDiff) {
-    if (rawDiff.trim().isEmpty) return const [];
+    if (rawDiff.isEmpty || rawDiff.trim().isEmpty) return const [];
     final lines = rawDiff.split('\n');
     final out = <DiffLine>[];
     var inHunk = false;
@@ -128,12 +130,13 @@ class UnifiedDiffParser {
     for (final line in all) {
       if (line.kind == DiffLineKind.fileHeader && line.text.startsWith('diff --git ')) {
         flush();
-        final match = RegExp(r'^diff --git a/(.+?) b/(.+)$').firstMatch(line.text);
+        final match = _diffGitHeaderRe.firstMatch(line.text);
         currentPath = match?.group(2) ?? line.text;
       } else if (line.kind == DiffLineKind.fileHeader &&
           line.text.startsWith('+++ ') &&
           currentPath.isEmpty) {
-        currentPath = line.text.substring(4).replaceFirst(RegExp(r'^b/'), '');
+        final rawPath = line.text.substring(4);
+        currentPath = rawPath.startsWith('b/') ? rawPath.substring(2) : rawPath;
       }
       currentLines.add(line);
     }
