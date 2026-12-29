@@ -5,9 +5,12 @@ import '../core/theme/ruyi_theme.dart';
 import '../features/host_connection/presentation/bloc/host_bloc.dart';
 import '../features/host_connection/presentation/bloc/host_event.dart';
 import '../features/host_connection/presentation/bloc/host_state.dart';
+import '../features/settings/presentation/cubit/settings_cubit.dart';
+import '../features/settings/presentation/cubit/settings_state.dart';
 import '../features/workbench/presentation/bloc/workbench_bloc.dart';
 import '../features/workbench/presentation/bloc/workbench_event.dart';
 import '../features/workbench/presentation/pages/workbench_page.dart';
+import '../l10n/app_localizations.dart';
 import 'di/injection.dart';
 
 class RuyiDesktopApp extends StatelessWidget {
@@ -19,6 +22,9 @@ class RuyiDesktopApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
+        BlocProvider<SettingsCubit>.value(
+          value: sl<SettingsCubit>(),
+        ),
         BlocProvider<HostBloc>(
           create: (_) {
             final bloc = sl<HostBloc>();
@@ -39,16 +45,27 @@ class RuyiDesktopApp extends StatelessWidget {
           final wb = context.read<WorkbenchBloc>();
           if (state.isConnected) {
             wb.add(const WorkbenchHostConnected());
-          } else if (state.status == HostConnectionStatus.disconnected ||
-              state.status == HostConnectionStatus.failure) {
+          } else {
             wb.add(const WorkbenchHostDisconnected());
           }
         },
-        child: MaterialApp(
-          title: 'ruyi',
-          debugShowCheckedModeBanner: false,
-          theme: buildRuyiLightTheme(),
-          home: const WorkbenchPage(),
+        child: BlocBuilder<SettingsCubit, SettingsState>(
+          builder: (context, settings) {
+            return MaterialApp(
+              title: 'ruyi',
+              debugShowCheckedModeBanner: false,
+              theme: buildRuyiLightTheme(),
+              darkTheme: buildRuyiDarkTheme(),
+              themeMode: settings.themeMode,
+              locale: settings.locale,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const WorkbenchPage(),
+            );
+          },
         ),
       ),
     );

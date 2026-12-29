@@ -38,10 +38,14 @@ class HostDaemonManager {
   Process? _process;
   DaemonEndpoint? _endpoint;
   final List<String> _logs = <String>[];
+  final StreamController<int> _exitController = StreamController<int>.broadcast();
   static const int _maxLogs = 250;
 
   DaemonEndpoint? get endpoint => _endpoint;
   List<String> get logs => List<String>.unmodifiable(_logs);
+
+  /// Fires with the process exit code when a managed ruyi-host exits unexpectedly.
+  Stream<int> get unexpectedExits => _exitController.stream;
 
   void _appendLog(String line) {
     _logs.add(line);
@@ -225,6 +229,10 @@ class HostDaemonManager {
         }
         if (identical(_process, proc)) {
           _process = null;
+          _endpoint = null;
+          if (!_exitController.isClosed) {
+            _exitController.add(code);
+          }
         }
       }),
     );

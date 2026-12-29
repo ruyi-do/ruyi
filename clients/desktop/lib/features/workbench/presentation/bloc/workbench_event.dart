@@ -75,6 +75,10 @@ final class WorkbenchInterruptRequested extends WorkbenchEvent {
   const WorkbenchInterruptRequested();
 }
 
+final class WorkbenchCompactRequested extends WorkbenchEvent {
+  const WorkbenchCompactRequested();
+}
+
 final class WorkbenchResumeRequested extends WorkbenchEvent {
   const WorkbenchResumeRequested();
 }
@@ -215,13 +219,15 @@ final class WorkbenchExportSessionRequested extends WorkbenchEvent {
   const WorkbenchExportSessionRequested({
     required this.sessionId,
     required this.outputPath,
+    this.format = 'jsonl',
   });
 
   final String sessionId;
   final String outputPath;
+  final String format;
 
   @override
-  List<Object?> get props => [sessionId, outputPath];
+  List<Object?> get props => [sessionId, outputPath, format];
 }
 
 final class WorkbenchInspectorToggled extends WorkbenchEvent {
@@ -233,12 +239,28 @@ final class WorkbenchErrorCleared extends WorkbenchEvent {
 }
 
 final class WorkbenchEventsReceived extends WorkbenchEvent {
-  const WorkbenchEventsReceived(this.events);
+  const WorkbenchEventsReceived(this.sessionId, this.events);
 
+  final String sessionId;
   final List<EventEntity> events;
 
   @override
-  List<Object?> get props => [events];
+  List<Object?> get props => [sessionId, events];
+}
+
+final class WorkbenchStreamDeltasReceived extends WorkbenchEvent {
+  const WorkbenchStreamDeltasReceived({
+    required this.sessionId,
+    this.textDelta = '',
+    this.reasoningDelta = '',
+  });
+
+  final String sessionId;
+  final String textDelta;
+  final String reasoningDelta;
+
+  @override
+  List<Object?> get props => [sessionId, textDelta, reasoningDelta];
 }
 
 final class WorkbenchStreamErrorOccurred extends WorkbenchEvent {

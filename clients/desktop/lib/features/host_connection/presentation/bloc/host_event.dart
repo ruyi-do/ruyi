@@ -38,3 +38,16 @@ final class HostWorkspacePicked extends HostEvent {
 final class HostStopRequested extends HostEvent {
   const HostStopRequested();
 }
+
+final class HostProcessExited extends HostEvent {
+  const HostProcessExited(this.exitCode);
+
+  final int exitCode;
+
+  @override
+  List<Object?> get props => [exitCode];
+}
+
+final class HostErrorCleared extends HostEvent {
+  const HostErrorCleared();
+}

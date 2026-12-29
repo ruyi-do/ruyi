@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ruyi_desktop/app/app.dart';
 import 'package:ruyi_desktop/app/di/injection.dart';
+import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_bloc.dart';
+import 'package:ruyi_desktop/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
@@ -11,12 +15,21 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_even
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 
 void main() {
+  late Directory tmpDir;
+
   setUp(() async {
-    await configureDependencies();
+    tmpDir = await Directory.systemTemp.createTemp('ruyi_widget_test_');
+    await configureDependencies(
+      authFilePath: '${tmpDir.path}/auth.json',
+      settingsFilePath: '${tmpDir.path}/desktop_settings.json',
+    );
   });
 
   tearDown(() async {
     await sl.reset();
+    if (tmpDir.existsSync()) {
+      await tmpDir.delete(recursive: true);
+    }
   });
 
   testWidgets('RuyiDesktopApp renders Clean Architecture workbench with Bloc and GetIt',
@@ -68,7 +81,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    wbBloc.add(const WorkbenchEventsReceived([
+    wbBloc.add(const WorkbenchEventsReceived('ses_demo', [
       EventEntity(
         seq: 0,
         time: 1,
@@ -126,6 +139,27 @@ void main() {
     await tester.pump();
     expect(find.text('-oldLine'), findsOneWidget);
     expect(find.text('+newLine'), findsOneWidget);
+
+    // Markdown headings, bullets, inline formatting, and live streaming card.
+    wbBloc.add(const WorkbenchEventsReceived('ses_demo', [
+      EventEntity(seq: 1, time: 2, type: 'turn/start', data: {'turn': 1}),
+    ]));
+    wbBloc.add(const WorkbenchStreamDeltasReceived(
+      sessionId: 'ses_demo',
+      reasoningDelta: 'streaming thought',
+      textDelta: '### Plan\n- step **one** with `code`',
+    ));
+    await tester.pump();
+    expect(find.text('Thinking…'), findsOneWidget);
+    expect(find.text('streaming thought'), findsOneWidget);
+    expect(find.text('Plan'), findsOneWidget);
+
+    // Durable assistant/message clears live streaming buffer.
+    wbBloc.add(const WorkbenchEventsReceived('ses_demo', [
+      EventEntity(seq: 2, time: 3, type: 'turn/end', data: {'turn': 1, 'reason': 'stop'}),
+    ]));
+    await tester.pump();
+    expect(find.text('Thinking…'), findsNothing);
 
     // Toggle sidebar via top header button hides and restores 'Workspaces'.
     expect(find.text('Workspaces'), findsOneWidget);
@@ -197,7 +231,7 @@ void main() {
     await tester.pump();
 
     // Also verify zero overflow while a turn is actively running (Stop + Send buttons).
-    wbBloc.add(const WorkbenchEventsReceived([
+    wbBloc.add(const WorkbenchEventsReceived('ses_demo', [
       EventEntity(seq: 0, time: 1, type: 'turn/start', data: {'turn': 1}),
     ]));
     await tester.pump(const Duration(milliseconds: 50));
@@ -209,6 +243,7 @@ void main() {
     expect(find.text('8 turns 184 steps · 207 tok/s'), findsOneWidget);
     expect(find.text('48.2M tok · Cache 99%'), findsOneWidget);
     expect(find.text('39%'), findsOneWidget);
+    expect(find.text('DRY-RUN'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -216,6 +251,54 @@ void main() {
       await wbBloc.close();
       await hostBloc.close();
     });
+  });
+
+  testWidgets(
+      'RuyiDesktopApp switches theme to Dark and language to Simplified Chinese via SettingsDialog',
+      (tester) async {
+    tester.view.physicalSize = const Size(980, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const RuyiDesktopApp(autoConnect: false));
+    await tester.pumpAndSettle();
+
+    // Opens Settings dialog from IconRail.
+    await tester.tap(find.byTooltip('Appearance & Language'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Theme'), findsOneWidget);
+    expect(find.text('Language'), findsOneWidget);
+
+    // Switch theme to Dark and verify dark RuyiPalette is active.
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+
+    final settingsCubit = sl<SettingsCubit>();
+    expect(settingsCubit.state.themeMode, ThemeMode.dark);
+    final pageCtx = tester.element(find.byType(WorkbenchPage));
+    expect(pageCtx.palette.bgCanvas, RuyiPalette.dark.bgCanvas);
+
+    // Switch language to Simplified Chinese and verify dialog + workbench localize cleanly.
+    await tester.tap(find.text('简体中文'));
+    await tester.pumpAndSettle();
+
+    expect(settingsCubit.state.localeCode, 'zh');
+    expect(find.text('主题外观'), findsOneWidget);
+    expect(find.text('界面语言'), findsOneWidget);
+    expect(find.text('完成'), findsOneWidget);
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择或创建会话以开始'), findsOneWidget);
+    expect(find.text('工作区'), findsOneWidget);
+    expect(find.text('创建会话'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 }
 
@@ -263,6 +346,8 @@ class _TestRepo implements WorkbenchRepository {
           workspaceRoots: ['/tmp/ws'],
           createdAt: 1,
           updatedAt: 1,
+          mode: 'dry-run',
+          title: 'Refactor auth flow',
         ),
       ];
 

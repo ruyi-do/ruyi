@@ -31,19 +31,20 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
 
   Future<void> _confirmDelete(BuildContext context, String sessionId) async {
     final wbBloc = context.read<WorkbenchBloc>();
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Session?'),
-        content: Text('Delete $sessionId and its SQLite event log permanently?'),
+        title: Text(l10n.deleteSessionTitle),
+        content: Text(l10n.deleteSessionBody(sessionId)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
+            child: Text(l10n.deleteAction),
           ),
         ],
       ),
@@ -55,6 +56,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (pState, nState) =>
           pState.connected != nState.connected ||
@@ -70,6 +73,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           if (query.isEmpty) return true;
           final ws = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : '';
           return s.sessionId.toLowerCase().contains(query) ||
+              s.title.toLowerCase().contains(query) ||
               ws.toLowerCase().contains(query);
         }).toList(growable: false);
 
@@ -86,10 +90,10 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
         return SizedBox(
           width: 240,
           child: Material(
-            color: RuyiColors.bgSidebar,
+            color: palette.bgSidebar,
             child: Container(
-              decoration: const BoxDecoration(
-                border: Border(right: BorderSide(color: RuyiColors.borderHairline)),
+              decoration: BoxDecoration(
+                border: Border(right: BorderSide(color: palette.borderHairline)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,17 +104,18 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                       children: [
                         _SidebarActionRow(
                           icon: Icons.add,
-                          label: 'New Session',
+                          label: l10n.newSession,
                           enabled: state.connected,
                           onTap: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
                               ),
                           trailing: PopupMenuButton<String>(
-                            tooltip: 'Session mode',
-                            icon: const Icon(
+                            enabled: state.connected,
+                            tooltip: l10n.newSession,
+                            icon: Icon(
                               Icons.more_horiz,
                               size: 15,
-                              color: RuyiColors.textSecondary,
+                              color: state.connected ? palette.textSecondary : palette.textMuted,
                             ),
                             padding: EdgeInsets.zero,
                             onSelected: (mode) => context.read<WorkbenchBloc>().add(
@@ -119,15 +124,15 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                     mode: mode,
                                   ),
                                 ),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'real', child: Text('New Real Session')),
-                              PopupMenuItem(value: 'dry-run', child: Text('New Dry-Run Session')),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(value: 'real', child: Text(l10n.newRealSession)),
+                              PopupMenuItem(value: 'dry-run', child: Text(l10n.newDryRunSession)),
                             ],
                           ),
                         ),
                         _SidebarActionRow(
                           icon: Icons.create_new_folder_outlined,
-                          label: 'Open Workspace…',
+                          label: l10n.openWorkspace,
                           onTap: () async {
                             final picked = await MacosBridge.pickDirectory(
                               initialPath: workspaceRoot,
@@ -139,7 +144,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         ),
                         _SidebarActionRow(
                           icon: Icons.search,
-                          label: _searching ? 'Hide Search' : 'Search',
+                          label: _searching ? l10n.hideSearch : l10n.search,
                           onTap: () => setState(() {
                             _searching = !_searching;
                             if (!_searching) {
@@ -158,9 +163,9 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         controller: _searchCtrl,
                         autofocus: true,
                         onChanged: (v) => setState(() => _query = v),
-                        style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
+                        style: TextStyle(fontSize: 12, color: palette.textPrimary),
                         decoration: InputDecoration(
-                          hintText: 'Filter sessions…',
+                          hintText: l10n.filterSessionsHint,
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -182,12 +187,12 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                     padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
                     child: Row(
                       children: [
-                        const Text(
-                          'Workspaces',
+                        Text(
+                          l10n.workspaces,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: RuyiColors.textMuted,
+                            color: palette.textMuted,
                           ),
                         ),
                         const Spacer(),
@@ -200,17 +205,17 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: state.showArchived
-                                  ? RuyiColors.bgSubtle
+                                  ? palette.bgSubtle
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              state.showArchived ? 'Archived: On' : 'Archived',
+                              state.showArchived ? l10n.archivedOn : l10n.archived,
                               style: TextStyle(
                                 fontSize: 10,
                                 color: state.showArchived
-                                    ? RuyiColors.textPrimary
-                                    : RuyiColors.textMuted,
+                                    ? palette.textPrimary
+                                    : palette.textMuted,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -269,7 +274,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               onPressed: () => context
                                   .read<WorkbenchBloc>()
                                   .add(const WorkbenchResumeRequested()),
-                              child: const Text('Resume', style: TextStyle(fontSize: 12)),
+                              child: Text(l10n.resume, style: const TextStyle(fontSize: 12)),
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -278,7 +283,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               onPressed: () => context
                                   .read<WorkbenchBloc>()
                                   .add(const WorkbenchForkRequested()),
-                              child: const Text('Fork', style: TextStyle(fontSize: 12)),
+                              child: Text(l10n.fork, style: const TextStyle(fontSize: 12)),
                             ),
                           ),
                         ],
@@ -312,6 +317,7 @@ class _SidebarActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return InkWell(
       onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(8),
@@ -322,7 +328,7 @@ class _SidebarActionRow extends StatelessWidget {
             Icon(
               icon,
               size: 16,
-              color: enabled ? RuyiColors.textPrimary : RuyiColors.textMuted,
+              color: enabled ? palette.textPrimary : palette.textMuted,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -332,7 +338,7 @@ class _SidebarActionRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: enabled ? RuyiColors.textPrimary : RuyiColors.textMuted,
+                  color: enabled ? palette.textPrimary : palette.textMuted,
                 ),
               ),
             ),
@@ -371,6 +377,8 @@ class _WorkspaceGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     final folderName = p.basename(workspacePath).isEmpty
         ? workspacePath
         : p.basename(workspacePath);
@@ -386,20 +394,20 @@ class _WorkspaceGroup extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.folder_outlined,
                     size: 14,
-                    color: RuyiColors.textSecondary,
+                    color: palette.textSecondary,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       folderName,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: RuyiColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                     ),
                   ),
@@ -407,12 +415,12 @@ class _WorkspaceGroup extends StatelessWidget {
                     InkWell(
                       onTap: onCreateInWorkspace,
                       borderRadius: BorderRadius.circular(4),
-                      child: const Padding(
-                        padding: EdgeInsets.all(2),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
                         child: Icon(
                           Icons.add,
                           size: 14,
-                          color: RuyiColors.textMuted,
+                          color: palette.textMuted,
                         ),
                       ),
                     ),
@@ -421,11 +429,11 @@ class _WorkspaceGroup extends StatelessWidget {
             ),
           ),
           if (sessions.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(left: 24, top: 2, bottom: 4),
+            Padding(
+              padding: const EdgeInsets.only(left: 24, top: 2, bottom: 4),
               child: Text(
-                'No sessions yet',
-                style: TextStyle(fontSize: 11, color: RuyiColors.textMuted),
+                l10n.noSessionsYet,
+                style: TextStyle(fontSize: 11, color: palette.textMuted),
               ),
             )
           else
@@ -468,16 +476,18 @@ class _SessionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     final isArchived = session.archivedAt != null;
     return Padding(
       padding: const EdgeInsets.only(left: 8, bottom: 2),
       child: Material(
-        color: active ? RuyiColors.bgSubtle : Colors.transparent,
+        color: active ? palette.bgSubtle : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(8),
-          hoverColor: RuyiColors.bgHover,
+          hoverColor: palette.bgHover,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
@@ -492,33 +502,78 @@ class _SessionRow extends StatelessWidget {
                     ),
                   )
                 else if (isArchived)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
                     child: Icon(
                       Icons.archive_outlined,
                       size: 13,
-                      color: RuyiColors.textMuted,
+                      color: palette.textMuted,
                     ),
                   ),
                 Expanded(
-                  child: Text(
-                    session.sessionId,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                      color: isArchived
-                          ? RuyiColors.textMuted
-                          : RuyiColors.textPrimary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        session.title.isNotEmpty ? session.title : session.sessionId,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                          color: isArchived
+                              ? palette.textMuted
+                              : palette.textPrimary,
+                        ),
+                      ),
+                      if (session.title.isNotEmpty || session.mode != 'real')
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  session.sessionId,
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontFamily: 'Menlo',
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                              if (session.mode != 'real') ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                                  decoration: BoxDecoration(
+                                    color: palette.warningBg,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: palette.warningBorder),
+                                  ),
+                                  child: Text(
+                                    session.mode.toUpperCase(),
+                                    style: TextStyle(
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.warning,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: 'More',
-                  icon: const Icon(
+                  tooltip: l10n.sessionActions,
+                  icon: Icon(
                     Icons.more_horiz,
                     size: 14,
-                    color: RuyiColors.textMuted,
+                    color: palette.textMuted,
                   ),
                   iconSize: 14,
                   padding: EdgeInsets.zero,
@@ -536,10 +591,10 @@ class _SessionRow extends StatelessWidget {
                   itemBuilder: (_) => [
                     PopupMenuItem(
                       value: 'archive',
-                      child: Text(isArchived ? 'Unarchive' : 'Archive'),
+                      child: Text(isArchived ? l10n.unarchive : l10n.archive),
                     ),
-                    const PopupMenuItem(value: 'export', child: Text('Export JSONL…')),
-                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    PopupMenuItem(value: 'export', child: Text(l10n.exportJsonl)),
+                    PopupMenuItem(value: 'delete', child: Text(l10n.deleteAction)),
                   ],
                 ),
               ],

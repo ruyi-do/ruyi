@@ -13,7 +13,7 @@ class MainFlutterWindow: NSWindow {
     self.titleVisibility = .hidden
     self.titlebarAppearsTransparent = true
     self.styleMask.insert(.fullSizeContentView)
-    self.backgroundColor = NSColor(calibratedRed: 0.965, green: 0.969, blue: 0.976, alpha: 1.0)
+    self.backgroundColor = NSColor.windowBackgroundColor
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
@@ -24,6 +24,24 @@ class MainFlutterWindow: NSWindow {
 
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
+      case "setAppearance":
+        let args = call.arguments as? [String: Any]
+        let mode = args?["mode"] as? String ?? "system"
+        DispatchQueue.main.async {
+          switch mode {
+          case "light":
+            NSApp.appearance = NSAppearance(named: .aqua)
+            self?.backgroundColor = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+          case "dark":
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            self?.backgroundColor = NSColor(calibratedRed: 0.078, green: 0.086, blue: 0.098, alpha: 1.0)
+          default:
+            NSApp.appearance = nil
+            self?.backgroundColor = NSColor.windowBackgroundColor
+          }
+          result(true)
+        }
+
       case "pickDirectory":
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -82,8 +100,10 @@ class MainFlutterWindow: NSWindow {
       case "setDockBadge":
         let args = call.arguments as? [String: Any]
         let label = args?["label"] as? String
-        NSApplication.shared.dockTile.badgeLabel = (label?.isEmpty == false) ? label : nil
-        result(true)
+        DispatchQueue.main.async {
+          NSApplication.shared.dockTile.badgeLabel = (label?.isEmpty == false) ? label : nil
+          result(true)
+        }
 
       case "postNotification":
         guard let args = call.arguments as? [String: Any],

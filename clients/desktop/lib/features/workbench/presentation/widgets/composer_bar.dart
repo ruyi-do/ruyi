@@ -38,6 +38,8 @@ class ComposerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (pState, nState) =>
           pState.connected != nState.connected ||
@@ -83,7 +85,7 @@ class ComposerBar extends StatelessWidget {
         final cacheHitPct = ((metrics?.cacheHitRate ?? 0.0) * 100).round();
 
         return Container(
-          color: RuyiColors.bgCanvas,
+          color: palette.bgCanvas,
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
           child: Center(
             child: ConstrainedBox(
@@ -93,9 +95,9 @@ class ComposerBar extends StatelessWidget {
                 children: [
                   Container(
                     decoration: BoxDecoration(
-                      color: RuyiColors.bgCanvas,
+                      color: palette.bgCanvas,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: RuyiColors.borderStrong),
+                      border: Border.all(color: palette.borderStrong),
                       boxShadow: const [
                         BoxShadow(
                           color: Color(0x0A000000),
@@ -118,16 +120,16 @@ class ComposerBar extends StatelessWidget {
                               controller: promptController,
                               minLines: 2,
                               maxLines: 6,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13.5,
                                 height: 1.45,
-                                color: RuyiColors.textPrimary,
+                                color: palette.textPrimary,
                               ),
-                              decoration: const InputDecoration(
-                                hintText: 'Ask ruyi… (⌘Enter to send)',
+                              decoration: InputDecoration(
+                                hintText: l10n.composerHint,
                                 hintStyle: TextStyle(
                                   fontSize: 13.5,
-                                  color: RuyiColors.textMuted,
+                                  color: palette.textMuted,
                                 ),
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
@@ -157,7 +159,7 @@ class ComposerBar extends StatelessWidget {
                                       runSpacing: 4,
                                       children: [
                                         PopupMenuButton<String>(
-                                          tooltip: 'Quick actions',
+                                          tooltip: l10n.quickActions,
                                           enabled: state.connected,
                                           padding: EdgeInsets.zero,
                                           style: IconButton.styleFrom(
@@ -165,10 +167,10 @@ class ComposerBar extends StatelessWidget {
                                             minimumSize: const Size(28, 28),
                                             padding: EdgeInsets.zero,
                                           ),
-                                          icon: const Icon(
+                                          icon: Icon(
                                             Icons.add_circle_outline,
                                             size: 18,
-                                            color: RuyiColors.textSecondary,
+                                            color: palette.textSecondary,
                                           ),
                                           constraints: const BoxConstraints(
                                             minWidth: 28,
@@ -196,25 +198,25 @@ class ComposerBar extends StatelessWidget {
                                               );
                                             }
                                           },
-                                          itemBuilder: (_) => const [
+                                          itemBuilder: (_) => [
                                             PopupMenuItem(
                                               value: 'real',
-                                              child: Text('New Real Session'),
+                                              child: Text(l10n.newRealSession),
                                             ),
                                             PopupMenuItem(
                                               value: 'dry-run',
-                                              child: Text('New Dry-Run Session'),
+                                              child: Text(l10n.newDryRunSession),
                                             ),
-                                            PopupMenuDivider(),
+                                            const PopupMenuDivider(),
                                             PopupMenuItem(
                                               value: 'open_ws',
-                                              child: Text('Open Workspace…'),
+                                              child: Text(l10n.openWorkspace),
                                             ),
                                           ],
                                         ),
                                         const SizedBox(width: 4),
                                         PopupMenuButton<String>(
-                                          tooltip: 'Preset & Approval Policy',
+                                          tooltip: l10n.presetAndPolicy,
                                           enabled: state.activeSessionId != null,
                                           onSelected: (val) {
                                             final wb = context.read<WorkbenchBloc>();
@@ -265,33 +267,33 @@ class ComposerBar extends StatelessWidget {
                                               vertical: 4,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: RuyiColors.bgSidebar,
+                                              color: palette.bgSidebar,
                                               borderRadius: BorderRadius.circular(8),
                                               border: Border.all(
-                                                color: RuyiColors.borderHairline,
+                                                color: palette.borderHairline,
                                               ),
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                const Icon(
+                                                Icon(
                                                   Icons.shield_outlined,
                                                   size: 13,
-                                                  color: RuyiColors.textSecondary,
+                                                  color: palette.textSecondary,
                                                 ),
                                                 const SizedBox(width: 4),
                                                 Text(
                                                   '${state.preset} · ${state.approvalPolicy}',
-                                                  style: const TextStyle(
+                                                  style: TextStyle(
                                                     fontSize: 11.5,
-                                                    color: RuyiColors.textSecondary,
+                                                    color: palette.textSecondary,
                                                     fontWeight: FontWeight.w500,
                                                   ),
                                                 ),
-                                                const Icon(
+                                                Icon(
                                                   Icons.keyboard_arrow_down,
                                                   size: 14,
-                                                  color: RuyiColors.textMuted,
+                                                  color: palette.textMuted,
                                                 ),
                                               ],
                                             ),
@@ -299,7 +301,7 @@ class ComposerBar extends StatelessWidget {
                                         ),
                                         const SizedBox(width: 6),
                                         PopupMenuButton<String>(
-                                          tooltip: 'Prompt delivery',
+                                          tooltip: l10n.promptDelivery,
                                           onSelected: onDeliveryChanged,
                                           itemBuilder: (_) => [
                                             PopupMenuItem(
@@ -325,15 +327,15 @@ class ComposerBar extends StatelessWidget {
                                               children: [
                                                 Text(
                                                   delivery,
-                                                  style: const TextStyle(
+                                                  style: TextStyle(
                                                     fontSize: 11.5,
-                                                    color: RuyiColors.textSecondary,
+                                                    color: palette.textSecondary,
                                                   ),
                                                 ),
-                                                const Icon(
+                                                Icon(
                                                   Icons.keyboard_arrow_down,
                                                   size: 14,
-                                                  color: RuyiColors.textMuted,
+                                                  color: palette.textMuted,
                                                 ),
                                               ],
                                             ),
@@ -345,7 +347,7 @@ class ComposerBar extends StatelessWidget {
                                       ConstrainedBox(
                                         constraints: const BoxConstraints(maxWidth: 220),
                                         child: PopupMenuButton<String>(
-                                          tooltip: 'Select model',
+                                          tooltip: l10n.selectModel,
                                           onSelected: (val) => context
                                               .read<WorkbenchBloc>()
                                               .add(WorkbenchModelChanged(val)),
@@ -379,18 +381,18 @@ class ComposerBar extends StatelessWidget {
                                                         : state.models.first.id,
                                                     overflow: TextOverflow.ellipsis,
                                                     maxLines: 1,
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontSize: 11.5,
-                                                      color: RuyiColors.textSecondary,
+                                                      color: palette.textSecondary,
                                                       fontWeight: FontWeight.w500,
                                                     ),
                                                   ),
                                                 ),
                                                 const SizedBox(width: 2),
-                                                const Icon(
+                                                Icon(
                                                   Icons.keyboard_arrow_down,
                                                   size: 14,
-                                                  color: RuyiColors.textMuted,
+                                                  color: palette.textMuted,
                                                 ),
                                               ],
                                             ),
@@ -406,9 +408,9 @@ class ComposerBar extends StatelessWidget {
                                             state.activeModel,
                                             overflow: TextOverflow.ellipsis,
                                             maxLines: 1,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11.5,
-                                              color: RuyiColors.textMuted,
+                                              color: palette.textMuted,
                                             ),
                                           ),
                                         ),
@@ -419,7 +421,7 @@ class ComposerBar extends StatelessWidget {
                               const SizedBox(width: 6),
                               if (state.turnRunning) ...[
                                 Tooltip(
-                                  message: 'Stop turn',
+                                  message: l10n.stopTurn,
                                   child: InkWell(
                                     onTap: () => context
                                         .read<WorkbenchBloc>()
@@ -429,7 +431,7 @@ class ComposerBar extends StatelessWidget {
                                       width: 30,
                                       height: 30,
                                       decoration: BoxDecoration(
-                                        color: RuyiColors.error,
+                                        color: palette.error,
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: const Icon(
@@ -443,7 +445,7 @@ class ComposerBar extends StatelessWidget {
                                 const SizedBox(width: 6),
                               ],
                               Tooltip(
-                                message: 'Send (⌘Enter)',
+                                message: l10n.sendShortcut,
                                 child: InkWell(
                                   onTap: state.activeSessionId == null ? null : onSubmit,
                                   borderRadius: BorderRadius.circular(8),
@@ -452,15 +454,15 @@ class ComposerBar extends StatelessWidget {
                                     height: 30,
                                     decoration: BoxDecoration(
                                       color: state.activeSessionId == null
-                                          ? RuyiColors.bgSubtle
-                                          : RuyiColors.accent,
+                                          ? palette.bgSubtle
+                                          : palette.accent,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Icon(
                                       Icons.arrow_upward_rounded,
                                       size: 17,
                                       color: state.activeSessionId == null
-                                          ? RuyiColors.textMuted
+                                          ? palette.textMuted
                                           : Colors.white,
                                     ),
                                   ),
@@ -490,16 +492,18 @@ class ComposerBar extends StatelessWidget {
                                     ? Icons.cloud_outlined
                                     : Icons.computer_outlined,
                                 size: 12,
-                                color: RuyiColors.textMuted,
+                                color: palette.textMuted,
                               ),
                               const SizedBox(width: 4),
                               Text(
                                 hostState.isConnected
-                                    ? (hostState.endpoint?.managed == false ? 'Remote' : 'Local')
-                                    : 'Offline',
-                                style: const TextStyle(
+                                    ? (hostState.endpoint?.managed == false
+                                        ? l10n.remoteLabel
+                                        : l10n.localLabel)
+                                    : l10n.offlineLabel,
+                                style: TextStyle(
                                   fontSize: 11,
-                                  color: RuyiColors.textSecondary,
+                                  color: palette.textSecondary,
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -518,10 +522,10 @@ class ComposerBar extends StatelessWidget {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(
+                                      Icon(
                                         Icons.folder_outlined,
                                         size: 12,
-                                        color: RuyiColors.textMuted,
+                                        color: palette.textMuted,
                                       ),
                                       const SizedBox(width: 4),
                                       Flexible(
@@ -529,9 +533,9 @@ class ComposerBar extends StatelessWidget {
                                           wsName,
                                           overflow: TextOverflow.ellipsis,
                                           maxLines: 1,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 11,
-                                            color: RuyiColors.textSecondary,
+                                            color: palette.textSecondary,
                                           ),
                                         ),
                                       ),
@@ -553,20 +557,20 @@ class ComposerBar extends StatelessWidget {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       Icons.speed_outlined,
                                       size: 12.5,
-                                      color: RuyiColors.textMuted,
+                                      color: palette.textMuted,
                                     ),
                                     const SizedBox(width: 4),
                                     Flexible(
                                       child: Text(
-                                        '$turnsCount ${turnsCount == 1 ? 'turn' : 'turns'} $stepsCount ${stepsCount == 1 ? 'step' : 'steps'} · $tpsText',
+                                        l10n.turnsAndStepsTps(turnsCount, stepsCount, tpsText),
                                         overflow: TextOverflow.ellipsis,
                                         maxLines: 1,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
-                                          color: RuyiColors.textSecondary,
+                                          color: palette.textSecondary,
                                         ),
                                       ),
                                     ),
@@ -575,20 +579,20 @@ class ComposerBar extends StatelessWidget {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       Icons.storage_outlined,
                                       size: 12.5,
-                                      color: RuyiColors.textMuted,
+                                      color: palette.textMuted,
                                     ),
                                     const SizedBox(width: 4),
                                     Flexible(
                                       child: Text(
-                                        '$totalTokensText · Cache $cacheHitPct%',
+                                        l10n.tokensAndCache(totalTokensText, cacheHitPct),
                                         overflow: TextOverflow.ellipsis,
                                         maxLines: 1,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
-                                          color: RuyiColors.textSecondary,
+                                          color: palette.textSecondary,
                                         ),
                                       ),
                                     ),
@@ -603,20 +607,20 @@ class ComposerBar extends StatelessWidget {
                                       child: CircularProgressIndicator(
                                         value: usageRatio,
                                         strokeWidth: 2,
-                                        backgroundColor: RuyiColors.bgSubtle,
+                                        backgroundColor: palette.bgSubtle,
                                         valueColor: AlwaysStoppedAnimation<Color>(
                                           usageRatio > 0.75
-                                              ? RuyiColors.warning
-                                              : RuyiColors.textSecondary,
+                                              ? palette.warning
+                                              : palette.textSecondary,
                                         ),
                                       ),
                                     ),
                                     const SizedBox(width: 5),
                                     Text(
                                       '$usagePct%',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
-                                        color: RuyiColors.textSecondary,
+                                        color: palette.textSecondary,
                                         fontFamily: 'Menlo',
                                       ),
                                     ),

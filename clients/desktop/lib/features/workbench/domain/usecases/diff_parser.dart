@@ -81,14 +81,22 @@ class UnifiedDiffParser {
     if (rawDiff.trim().isEmpty) return const [];
     final lines = rawDiff.split('\n');
     final out = <DiffLine>[];
-    for (final line in lines) {
-      if (line.startsWith('diff --git ') ||
-          line.startsWith('index ') ||
-          line.startsWith('--- ') ||
-          line.startsWith('+++ ')) {
+    var inHunk = false;
+    for (final rawLine in lines) {
+      final line = rawLine.endsWith('\r')
+          ? rawLine.substring(0, rawLine.length - 1)
+          : rawLine;
+      if (line.startsWith('diff --git ')) {
+        inHunk = false;
         out.add(DiffLine(kind: DiffLineKind.fileHeader, text: line));
       } else if (line.startsWith('@@')) {
+        inHunk = true;
         out.add(DiffLine(kind: DiffLineKind.hunk, text: line));
+      } else if (!inHunk &&
+          (line.startsWith('index ') ||
+              line.startsWith('--- ') ||
+              line.startsWith('+++ '))) {
+        out.add(DiffLine(kind: DiffLineKind.fileHeader, text: line));
       } else if (line.startsWith('+')) {
         out.add(DiffLine(kind: DiffLineKind.added, text: line));
       } else if (line.startsWith('-')) {

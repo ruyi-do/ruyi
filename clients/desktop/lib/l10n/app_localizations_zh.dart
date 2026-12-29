@@ -1,0 +1,469 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Chinese (`zh`).
+class AppLocalizationsZh extends AppLocalizations {
+  AppLocalizationsZh([String locale = 'zh']) : super(locale);
+
+  @override
+  String get appTitle => 'ruyi';
+
+  @override
+  String get menuFile => '文件';
+
+  @override
+  String get menuSession => '会话';
+
+  @override
+  String get newSession => '新建会话';
+
+  @override
+  String get newRealSession => '新建真实会话';
+
+  @override
+  String get newDryRunSession => '新建演练会话 (Dry-Run)';
+
+  @override
+  String get openWorkspace => '打开工作区…';
+
+  @override
+  String get providerKeysMenu => '模型密钥…';
+
+  @override
+  String get preferencesMenu => '外观与语言…';
+
+  @override
+  String get commandPaletteMenu => '命令面板…';
+
+  @override
+  String get compactContext => '压缩上下文';
+
+  @override
+  String get interruptTurn => '中断当前轮次';
+
+  @override
+  String get toggleSidebar => '切换侧边栏';
+
+  @override
+  String get toggleInspector => '切换右侧面板';
+
+  @override
+  String get hideSidebar => '隐藏侧边栏';
+
+  @override
+  String get showSidebar => '显示侧边栏';
+
+  @override
+  String get previousSession => '上一个会话';
+
+  @override
+  String get nextSession => '下一个会话';
+
+  @override
+  String get sessionActions => '会话操作';
+
+  @override
+  String get resume => '恢复内核';
+
+  @override
+  String get fork => '分叉';
+
+  @override
+  String get forkSession => '分叉会话';
+
+  @override
+  String get archive => '归档';
+
+  @override
+  String get unarchive => '取消归档';
+
+  @override
+  String get exportJsonl => '导出 JSONL…';
+
+  @override
+  String get exportOtlp => '导出 OTLP 链路…';
+
+  @override
+  String get revealInFinder => '在访达中显示';
+
+  @override
+  String get deleteAction => '删除';
+
+  @override
+  String get cancel => '取消';
+
+  @override
+  String get saveAndReload => '保存并重载';
+
+  @override
+  String get saving => '保存中…';
+
+  @override
+  String get startingHost => '启动中…';
+
+  @override
+  String get disconnected => '未连接';
+
+  @override
+  String get localLabel => '本地';
+
+  @override
+  String get remoteLabel => '远程';
+
+  @override
+  String get offlineLabel => '离线';
+
+  @override
+  String get providerApiKeys => '模型 API 密钥';
+
+  @override
+  String get hostConnection => '宿主连接';
+
+  @override
+  String missingAuthBanner(String providerName) {
+    return '尚未配置 $providerName 的 API 密钥，请在 auth.json 中配置后再运行真实对话。';
+  }
+
+  @override
+  String get configureKey => '配置密钥';
+
+  @override
+  String get search => '搜索';
+
+  @override
+  String get hideSearch => '收起搜索';
+
+  @override
+  String get filterSessionsHint => '筛选会话…';
+
+  @override
+  String get workspaces => '工作区';
+
+  @override
+  String get archived => '已归档';
+
+  @override
+  String get archivedOn => '已归档：显示';
+
+  @override
+  String get noSessionsYet => '暂无会话';
+
+  @override
+  String get deleteSessionTitle => '删除会话？';
+
+  @override
+  String deleteSessionBody(String sessionId) {
+    return '确定永久删除 $sessionId 及其 SQLite 事件日志吗？';
+  }
+
+  @override
+  String get sessionsAndWorkspaces => '会话与工作区';
+
+  @override
+  String get overviewAndEnv => '概览与环境';
+
+  @override
+  String get diffAndSnapshots => '变更与快照';
+
+  @override
+  String get backgroundJobs => '后台任务';
+
+  @override
+  String get policyAndRules => '策略与规则';
+
+  @override
+  String pendingInteractionsTooltip(int count) {
+    return '$count 项待处理审批或提问';
+  }
+
+  @override
+  String get selectOrCreateSession => '选择或创建会话以开始';
+
+  @override
+  String get createSession => '创建会话';
+
+  @override
+  String filesChangedCount(int count) {
+    return '$count 个文件变更';
+  }
+
+  @override
+  String get jumpToLatest => '跳至最新';
+
+  @override
+  String get copy => '复制';
+
+  @override
+  String get thinking => '思考中…';
+
+  @override
+  String approvalRequired(String toolName, String action) {
+    return '需要审批 · $toolName ($action)';
+  }
+
+  @override
+  String saveRuleLabel(String action, String resource) {
+    return '保存规则：$action $resource';
+  }
+
+  @override
+  String get allowOnce => '允许一次';
+
+  @override
+  String get allowAlways => '始终允许';
+
+  @override
+  String get reject => '拒绝';
+
+  @override
+  String get customAnswerHint => '输入自定义回答…';
+
+  @override
+  String get submit => '提交';
+
+  @override
+  String get composerHint => '向 ruyi 提问…（⌘Enter 发送）';
+
+  @override
+  String get quickActions => '快捷操作';
+
+  @override
+  String get presetAndPolicy => '模式与审批策略';
+
+  @override
+  String get promptDelivery => '消息投递方式';
+
+  @override
+  String get selectModel => '选择模型';
+
+  @override
+  String get stopTurn => '停止轮次';
+
+  @override
+  String get sendShortcut => '发送 (⌘Enter)';
+
+  @override
+  String turnsAndStepsTps(int turns, int steps, String tps) {
+    return '$turns 轮 $steps 步 · $tps';
+  }
+
+  @override
+  String tokensAndCache(String totalTokens, int cachePct) {
+    return '$totalTokens · 缓存命中 $cachePct%';
+  }
+
+  @override
+  String get overviewTab => '概览';
+
+  @override
+  String get diffTab => 'Diff';
+
+  @override
+  String get jobsTab => '任务';
+
+  @override
+  String get policyTab => '策略';
+
+  @override
+  String get noActiveSession => '暂无活动会话';
+
+  @override
+  String runningTurn(int turn) {
+    return '运行中 · 第 $turn 轮';
+  }
+
+  @override
+  String turnAndStep(int turn, int step) {
+    return '第 $turn 轮 · 第 $step 步';
+  }
+
+  @override
+  String get createOrSelectHint => '请在左侧选择或创建会话以开始。';
+
+  @override
+  String get readyForInstruction => '已就绪，请输入下一步指令。';
+
+  @override
+  String get metricTurns => '轮次';
+
+  @override
+  String get metricTools => '工具';
+
+  @override
+  String get metricCache => '缓存';
+
+  @override
+  String get metricCost => '费用';
+
+  @override
+  String get environmentSection => '运行环境';
+
+  @override
+  String snapshotsCount(int count) {
+    return '$count 个快照';
+  }
+
+  @override
+  String get viewAll => '查看全部';
+
+  @override
+  String get noBackgroundJobs => '暂无后台任务';
+
+  @override
+  String get artifactsAndChanges => '产物与变更';
+
+  @override
+  String get openDiff => '打开 Diff';
+
+  @override
+  String get noFileDiffsYet => '暂未加载文件变更';
+
+  @override
+  String snapshotsRecordedHint(int count) {
+    return '已记录 $count 个快照，可切换至 Diff 面板查看';
+  }
+
+  @override
+  String get hostLogs => '宿主日志';
+
+  @override
+  String get stageUndo => '暂存撤销';
+
+  @override
+  String get commitRevert => '确认回滚';
+
+  @override
+  String get redoCancel => '重做 (取消撤销)';
+
+  @override
+  String get snapshotsSection => '快照列表';
+
+  @override
+  String get noSnapshotsRecorded => '暂无快照记录';
+
+  @override
+  String get unifiedMode => '统一';
+
+  @override
+  String get splitMode => '分栏';
+
+  @override
+  String allFilesCount(int count) {
+    return '全部 ($count)';
+  }
+
+  @override
+  String get noFileDifferences => '（无文件差异）';
+
+  @override
+  String get outputAction => '输出';
+
+  @override
+  String get killAction => '终止';
+
+  @override
+  String get emptyOutput => '（暂无输出）';
+
+  @override
+  String get refreshOutput => '刷新输出';
+
+  @override
+  String get sendStdinHint => '向任务发送标准输入…';
+
+  @override
+  String get sendAction => '发送';
+
+  @override
+  String get approvalPolicySection => '审批策略';
+
+  @override
+  String get savedRulesSection => '已保存规则';
+
+  @override
+  String get noSavedRules => '暂无保存规则';
+
+  @override
+  String get removeRule => '移除规则';
+
+  @override
+  String get connectHostTitle => '连接宿主';
+
+  @override
+  String get hostUrlLabel => '宿主地址';
+
+  @override
+  String get bearerTokenLabel => 'Bearer 令牌（可选）';
+
+  @override
+  String get useManagedHost => '使用托管宿主';
+
+  @override
+  String get attachAction => '连接';
+
+  @override
+  String get providerKeysTitle => '模型密钥 (auth.json)';
+
+  @override
+  String get hideKey => '隐藏密钥';
+
+  @override
+  String get showKey => '显示密钥';
+
+  @override
+  String get keyConfiguredEnv => '已通过环境变量配置（可选覆盖）';
+
+  @override
+  String get keyOptionalLocal => '本地模型无需密钥';
+
+  @override
+  String get keyLeaveBlank => '留空以移除或使用环境变量';
+
+  @override
+  String get commandPaletteHint => '输入命令或搜索会话…';
+
+  @override
+  String get openOverviewCmd => '打开概览面板';
+
+  @override
+  String get openDiffCmd => '打开变更与快照';
+
+  @override
+  String get openJobsCmd => '打开后台任务';
+
+  @override
+  String get openPolicyCmd => '打开策略与规则';
+
+  @override
+  String get settingsTitle => '外观与语言';
+
+  @override
+  String get themeSection => '主题外观';
+
+  @override
+  String get themeSystem => '跟随系统';
+
+  @override
+  String get themeLight => '浅色';
+
+  @override
+  String get themeDark => '深色';
+
+  @override
+  String get languageSection => '界面语言';
+
+  @override
+  String get languageSystem => '跟随系统';
+
+  @override
+  String get languageEnglish => 'English';
+
+  @override
+  String get languageChinese => '简体中文';
+
+  @override
+  String get done => '完成';
+}

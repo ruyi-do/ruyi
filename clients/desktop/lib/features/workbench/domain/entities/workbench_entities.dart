@@ -54,6 +54,8 @@ class SessionEntity extends Equatable {
     required this.workspaceRoots,
     required this.createdAt,
     required this.updatedAt,
+    this.mode = 'real',
+    this.title = '',
     this.parentId,
     this.archivedAt,
   });
@@ -62,11 +64,22 @@ class SessionEntity extends Equatable {
   final List<String> workspaceRoots;
   final int createdAt;
   final int updatedAt;
+  final String mode;
+  final String title;
   final String? parentId;
   final int? archivedAt;
 
   @override
-  List<Object?> get props => [sessionId, workspaceRoots, createdAt, updatedAt, parentId, archivedAt];
+  List<Object?> get props => [
+        sessionId,
+        workspaceRoots,
+        createdAt,
+        updatedAt,
+        mode,
+        title,
+        parentId,
+        archivedAt,
+      ];
 }
 
 class EventEntity extends Equatable {

@@ -1,0 +1,256 @@
+{
+  "@@locale": "en",
+  "appTitle": "ruyi",
+  "menuFile": "File",
+  "menuSession": "Session",
+  "newSession": "New Session",
+  "newRealSession": "New Real Session",
+  "newDryRunSession": "New Dry-Run Session",
+  "openWorkspace": "Open Workspace…",
+  "providerKeysMenu": "Provider Keys…",
+  "preferencesMenu": "Appearance & Language…",
+  "commandPaletteMenu": "Command Palette…",
+  "compactContext": "Compact Context",
+  "interruptTurn": "Interrupt Turn",
+  "toggleSidebar": "Toggle Sidebar",
+  "toggleInspector": "Toggle Inspector",
+  "hideSidebar": "Hide Sidebar",
+  "showSidebar": "Show Sidebar",
+  "previousSession": "Previous Session",
+  "nextSession": "Next Session",
+  "sessionActions": "Session actions",
+  "resume": "Resume",
+  "fork": "Fork",
+  "forkSession": "Fork Session",
+  "archive": "Archive",
+  "unarchive": "Unarchive",
+  "exportJsonl": "Export JSONL…",
+  "exportOtlp": "Export OTLP Traces…",
+  "revealInFinder": "Reveal in Finder",
+  "deleteAction": "Delete",
+  "cancel": "Cancel",
+  "saveAndReload": "Save & Reload",
+  "saving": "Saving…",
+  "startingHost": "Starting…",
+  "disconnected": "Disconnected",
+  "localLabel": "Local",
+  "remoteLabel": "Remote",
+  "offlineLabel": "Offline",
+  "providerApiKeys": "Provider API Keys",
+  "hostConnection": "Host Connection",
+  "missingAuthBanner": "No API key configured for {providerName}. Configure your key in auth.json to run real turns.",
+  "@missingAuthBanner": {
+    "placeholders": {
+      "providerName": {
+        "type": "String"
+      }
+    }
+  },
+  "configureKey": "Configure Key",
+  "search": "Search",
+  "hideSearch": "Hide Search",
+  "filterSessionsHint": "Filter sessions…",
+  "workspaces": "Workspaces",
+  "archived": "Archived",
+  "archivedOn": "Archived: On",
+  "noSessionsYet": "No sessions yet",
+  "deleteSessionTitle": "Delete Session?",
+  "deleteSessionBody": "Delete {sessionId} and its SQLite event log permanently?",
+  "@deleteSessionBody": {
+    "placeholders": {
+      "sessionId": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionsAndWorkspaces": "Sessions & Workspaces",
+  "overviewAndEnv": "Overview & Environment",
+  "diffAndSnapshots": "Diff & Snapshots",
+  "backgroundJobs": "Background Jobs",
+  "policyAndRules": "Policy & Rules",
+  "pendingInteractionsTooltip": "{count} pending approval/question",
+  "@pendingInteractionsTooltip": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectOrCreateSession": "Select or create a session to begin",
+  "createSession": "Create Session",
+  "filesChangedCount": "{count, plural, =1{1 file changed} other{{count} files changed}}",
+  "@filesChangedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "jumpToLatest": "Jump to latest",
+  "copy": "Copy",
+  "thinking": "Thinking…",
+  "approvalRequired": "Approval required · {toolName} ({action})",
+  "@approvalRequired": {
+    "placeholders": {
+      "toolName": {
+        "type": "String"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "saveRuleLabel": "Save rule: {action} {resource}",
+  "@saveRuleLabel": {
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "resource": {
+        "type": "String"
+      }
+    }
+  },
+  "allowOnce": "Allow Once",
+  "allowAlways": "Allow Always",
+  "reject": "Reject",
+  "customAnswerHint": "Custom answer…",
+  "submit": "Submit",
+  "composerHint": "Ask ruyi… (⌘Enter to send)",
+  "quickActions": "Quick actions",
+  "presetAndPolicy": "Preset & Approval Policy",
+  "promptDelivery": "Prompt delivery",
+  "selectModel": "Select model",
+  "stopTurn": "Stop turn",
+  "sendShortcut": "Send (⌘Enter)",
+  "turnsAndStepsTps": "{turns} {turns, plural, =1{turn} other{turns}} {steps} {steps, plural, =1{step} other{steps}} · {tps}",
+  "@turnsAndStepsTps": {
+    "placeholders": {
+      "turns": {
+        "type": "int"
+      },
+      "steps": {
+        "type": "int"
+      },
+      "tps": {
+        "type": "String"
+      }
+    }
+  },
+  "tokensAndCache": "{totalTokens} · Cache {cachePct}%",
+  "@tokensAndCache": {
+    "placeholders": {
+      "totalTokens": {
+        "type": "String"
+      },
+      "cachePct": {
+        "type": "int"
+      }
+    }
+  },
+  "overviewTab": "Overview",
+  "diffTab": "Diff",
+  "jobsTab": "Jobs",
+  "policyTab": "Policy",
+  "noActiveSession": "No Active Session",
+  "runningTurn": "Running · Turn {turn}",
+  "@runningTurn": {
+    "placeholders": {
+      "turn": {
+        "type": "int"
+      }
+    }
+  },
+  "turnAndStep": "Turn {turn} · Step {step}",
+  "@turnAndStep": {
+    "placeholders": {
+      "turn": {
+        "type": "int"
+      },
+      "step": {
+        "type": "int"
+      }
+    }
+  },
+  "createOrSelectHint": "Create or select a session from the sidebar to start.",
+  "readyForInstruction": "Ready for your next instruction.",
+  "metricTurns": "Turns",
+  "metricTools": "Tools",
+  "metricCache": "Cache",
+  "metricCost": "Cost",
+  "environmentSection": "Environment",
+  "snapshotsCount": "{count} snapshots",
+  "@snapshotsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewAll": "View all",
+  "noBackgroundJobs": "No background jobs",
+  "artifactsAndChanges": "Artifacts & Changes",
+  "openDiff": "Open Diff",
+  "noFileDiffsYet": "No file diffs loaded yet",
+  "snapshotsRecordedHint": "{count} snapshot(s) recorded — open Diff tab to inspect",
+  "@snapshotsRecordedHint": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hostLogs": "Host Logs",
+  "stageUndo": "Stage Undo",
+  "commitRevert": "Commit Revert",
+  "redoCancel": "Redo (Cancel)",
+  "snapshotsSection": "Snapshots",
+  "noSnapshotsRecorded": "No snapshots recorded",
+  "unifiedMode": "Unified",
+  "splitMode": "Split",
+  "allFilesCount": "All ({count})",
+  "@allFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noFileDifferences": "(no file differences)",
+  "outputAction": "Output",
+  "killAction": "Kill",
+  "emptyOutput": "(empty output)",
+  "refreshOutput": "Refresh output",
+  "sendStdinHint": "Send stdin to job…",
+  "sendAction": "Send",
+  "approvalPolicySection": "Approval Policy",
+  "savedRulesSection": "Saved Rules",
+  "noSavedRules": "No saved rules",
+  "removeRule": "Remove rule",
+  "connectHostTitle": "Connect Host",
+  "hostUrlLabel": "Host URL",
+  "bearerTokenLabel": "Bearer Token (optional)",
+  "useManagedHost": "Use Managed Host",
+  "attachAction": "Attach",
+  "providerKeysTitle": "Provider Keys (auth.json)",
+  "hideKey": "Hide key",
+  "showKey": "Show key",
+  "keyConfiguredEnv": "Configured via environment variable (optional override)",
+  "keyOptionalLocal": "Optional for local provider",
+  "keyLeaveBlank": "Leave blank to remove or use env var",
+  "commandPaletteHint": "Type a command or session…",
+  "openOverviewCmd": "Open Overview Inspector",
+  "openDiffCmd": "Open Diff & Snapshots",
+  "openJobsCmd": "Open Background Jobs",
+  "openPolicyCmd": "Open Policy & Rules",
+  "settingsTitle": "Appearance & Language",
+  "themeSection": "Theme",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "languageSection": "Language",
+  "languageSystem": "System Default",
+  "languageEnglish": "English",
+  "languageChinese": "简体中文",
+  "done": "Done"
+}

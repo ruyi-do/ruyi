@@ -41,7 +41,9 @@ class RuyiApiClient {
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     final req = await _http.openUrl(method, uri).timeout(timeout);
-    req.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+    if (body != null) {
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+    }
     if (clientToken != null && clientToken!.isNotEmpty) {
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
     }
@@ -88,6 +90,7 @@ class RuyiApiClient {
   Stream<Map<String, dynamic>> subscribeRaw(
     String sessionId, {
     int afterSeq = -1,
+    Duration connectTimeout = const Duration(seconds: 10),
   }) {
     late StreamController<Map<String, dynamic>> controller;
     HttpClientRequest? activeReq;
@@ -100,7 +103,7 @@ class RuyiApiClient {
         final uri = Uri.parse(
           '$baseUrl/sessions/${Uri.encodeComponent(sessionId)}/stream?after=$lastSeq',
         );
-        final req = await _http.getUrl(uri);
+        final req = await _http.getUrl(uri).timeout(connectTimeout);
         activeReq = req;
         req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
         if (lastSeq >= 0) {
@@ -109,22 +112,42 @@ class RuyiApiClient {
         if (clientToken != null && clientToken!.isNotEmpty) {
           req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
         }
-        final res = await req.close();
+        final res = await req.close().timeout(connectTimeout);
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          final body = await utf8.decodeStream(res);
+          final body = await utf8.decodeStream(res).timeout(connectTimeout);
           throw RuyiApiException(res.statusCode, uri.path, body);
         }
         if (cancelled) return;
 
         final dataLines = <String>[];
+        var currentEvent = '';
         void flushFrame() {
+          final eventName = currentEvent;
+          currentEvent = '';
           if (dataLines.isEmpty) return;
           final payload = dataLines.join('\n');
           dataLines.clear();
           if (payload.trim().isEmpty) return;
-          final decoded = jsonDecode(payload);
+          final dynamic decoded;
+          try {
+            decoded = jsonDecode(payload);
+          } catch (_) {
+            // Skip malformed frames rather than killing the live SSE stream.
+            return;
+          }
           if (decoded is Map) {
             final map = Map<String, dynamic>.from(decoded);
+            if (eventName == 'stream.delta') {
+              if (!controller.isClosed) {
+                controller.add(<String, dynamic>{
+                  'seq': -1,
+                  'time': 0,
+                  'type': 'stream.delta',
+                  'data': map,
+                });
+              }
+              return;
+            }
             final seq = (map['seq'] as num?)?.toInt() ?? -1;
             if (seq > lastSeq) {
               lastSeq = seq;
@@ -145,6 +168,10 @@ class RuyiApiClient {
               return;
             }
             if (line.startsWith(':')) return;
+            if (line.startsWith('event:')) {
+              currentEvent = line.substring(6).trim();
+              return;
+            }
             if (line.startsWith('data:')) {
               var rest = line.substring(5);
               if (rest.startsWith(' ')) rest = rest.substring(1);

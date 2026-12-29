@@ -9,6 +9,8 @@ import '../../features/auth/presentation/cubit/auth_cubit.dart';
 import '../../features/host_connection/data/repositories/host_repository_impl.dart';
 import '../../features/host_connection/domain/repositories/host_repository.dart';
 import '../../features/host_connection/presentation/bloc/host_bloc.dart';
+import '../../features/settings/data/datasources/settings_local_datasource.dart';
+import '../../features/settings/presentation/cubit/settings_cubit.dart';
 import '../../features/workbench/data/repositories/workbench_repository_impl.dart';
 import '../../features/workbench/domain/repositories/workbench_repository.dart';
 import '../../features/workbench/domain/usecases/event_projector.dart';
@@ -18,6 +20,7 @@ final GetIt sl = GetIt.instance;
 
 Future<void> configureDependencies({
   String? authFilePath,
+  String? settingsFilePath,
   String? initialWorkspaceRoot,
 }) async {
   await sl.reset();
@@ -27,6 +30,9 @@ Future<void> configureDependencies({
   sl.registerLazySingleton<HostDaemonManager>(HostDaemonManager.new);
   sl.registerLazySingleton<AuthLocalDataSource>(
     () => AuthLocalDataSource(authFilePath: authFilePath),
+  );
+  sl.registerLazySingleton<SettingsLocalDataSource>(
+    () => SettingsLocalDataSource(settingsFilePath: settingsFilePath),
   );
 
   // Repositories
@@ -65,4 +71,9 @@ Future<void> configureDependencies({
       projector: sl<EventProjector>(),
     ),
   );
+  final settingsCubit = SettingsCubit(
+    localDataSource: sl<SettingsLocalDataSource>(),
+  );
+  await settingsCubit.load();
+  sl.registerSingleton<SettingsCubit>(settingsCubit);
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/theme/ruyi_theme.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
 import '../cubit/auth_cubit.dart';
 import '../cubit/auth_state.dart';
@@ -21,11 +22,14 @@ class ProviderAuthDialog extends StatefulWidget {
 
 class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
   final Map<String, TextEditingController> _controllers = {};
+  final Set<String> _revealed = <String>{};
   bool _initialized = false;
+  bool _loadedCleanly = false;
 
-  void _syncControllers(Map<String, String> entries) {
+  void _syncControllers(Map<String, String> entries, {required bool loadedCleanly}) {
     if (_initialized) return;
     _initialized = true;
+    _loadedCleanly = loadedCleanly;
     final ids = <String>{
       ...(widget.providers.isEmpty
           ? const ['deepseek', 'openai', 'openrouter']
@@ -38,18 +42,25 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
     }
   }
 
-  String _hintFor(String id) {
+  ProviderEntity? _providerFor(String id) {
     for (final p in widget.providers) {
-      if (p.id == id) {
-        if (p.configured && p.authSource == 'env') {
-          return 'Configured via environment variable (optional override)';
-        }
-        if (p.authOptional) {
-          return 'Optional for local provider';
-        }
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  String _hintFor(String id) {
+    final l10n = context.l10n;
+    final p = _providerFor(id);
+    if (p != null) {
+      if (p.configured && p.authSource == 'env') {
+        return l10n.keyConfiguredEnv;
+      }
+      if (p.authOptional) {
+        return l10n.keyOptionalLocal;
       }
     }
-    return 'Leave blank to remove or use env var';
+    return l10n.keyLeaveBlank;
   }
 
   @override
@@ -62,6 +73,8 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocConsumer<AuthCubit, AuthState>(
       listener: (context, state) {
         if (state.status == AuthStatus.saved) {
@@ -70,13 +83,13 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
         }
       },
       builder: (context, state) {
-        if (state.status == AuthStatus.loaded ||
-            state.status == AuthStatus.saved ||
-            state.status == AuthStatus.failure) {
-          _syncControllers(state.entries);
+        if (state.status == AuthStatus.loaded || state.status == AuthStatus.saved) {
+          _syncControllers(state.entries, loadedCleanly: true);
+        } else if (state.status == AuthStatus.failure) {
+          _syncControllers(state.entries, loadedCleanly: false);
         }
         return AlertDialog(
-          title: const Text('Provider Keys (auth.json)'),
+          title: Text(l10n.providerKeysTitle),
           content: SizedBox(
             width: 460,
             child: !_initialized
@@ -93,7 +106,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                             padding: const EdgeInsets.only(bottom: 10),
                             child: Text(
                               state.errorMessage!,
-                              style: const TextStyle(color: Color(0xFFF06767), fontSize: 12),
+                              style: TextStyle(color: palette.error, fontSize: 12),
                             ),
                           ),
                         for (final entry in _controllers.entries)
@@ -101,12 +114,52 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                             padding: const EdgeInsets.only(bottom: 10),
                             child: TextField(
                               controller: entry.value,
-                              obscureText: true,
+                              obscureText: !_revealed.contains(entry.key),
                               decoration: InputDecoration(
-                                labelText: entry.key,
+                                labelText: _providerFor(entry.key)?.configured == true
+                                    ? '${entry.key} (${_providerFor(entry.key)!.authSource})'
+                                    : entry.key,
                                 hintText: _hintFor(entry.key),
                                 border: const OutlineInputBorder(),
                                 isDense: true,
+                                suffixIcon: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_providerFor(entry.key)?.configured == true)
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 2),
+                                        child: Icon(
+                                          Icons.check_circle,
+                                          size: 16,
+                                          color: palette.success,
+                                        ),
+                                      ),
+                                    if (entry.value.text.isNotEmpty)
+                                      IconButton(
+                                        tooltip: l10n.cancel,
+                                        icon: const Icon(Icons.clear, size: 15),
+                                        onPressed: () => setState(() => entry.value.clear()),
+                                      ),
+                                    IconButton(
+                                      tooltip: _revealed.contains(entry.key)
+                                          ? l10n.hideKey
+                                          : l10n.showKey,
+                                      icon: Icon(
+                                        _revealed.contains(entry.key)
+                                            ? Icons.visibility_off_outlined
+                                            : Icons.visibility_outlined,
+                                        size: 16,
+                                      ),
+                                      onPressed: () => setState(() {
+                                        if (_revealed.contains(entry.key)) {
+                                          _revealed.remove(entry.key);
+                                        } else {
+                                          _revealed.add(entry.key);
+                                        }
+                                      }),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -117,10 +170,10 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
+              child: Text(l10n.cancel),
             ),
             FilledButton(
-              onPressed: state.status == AuthStatus.saving || !_initialized
+              onPressed: state.status == AuthStatus.saving || !_initialized || !_loadedCleanly
                   ? null
                   : () {
                       final next = <String, String>{};
@@ -130,7 +183,9 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                       }
                       context.read<AuthCubit>().saveAndReload(next);
                     },
-              child: Text(state.status == AuthStatus.saving ? 'Saving…' : 'Save & Reload'),
+              child: Text(
+                state.status == AuthStatus.saving ? l10n.saving : l10n.saveAndReload,
+              ),
             ),
           ],
         );

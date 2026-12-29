@@ -10,6 +10,8 @@ import '../../../auth/presentation/widgets/provider_auth_dialog.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/widgets/connect_host_dialog.dart';
+import '../../../settings/presentation/cubit/settings_cubit.dart';
+import '../../../settings/presentation/widgets/settings_dialog.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -94,17 +96,81 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   void _submitPrompt() {
     final text = _promptCtrl.text.trim();
     if (text.isEmpty) return;
+    final wb = context.read<WorkbenchBloc>();
+    final ws = context.read<HostBloc>().state.workspaceRoot;
+    if (text == '/new') {
+      if (!wb.state.connected) return;
+      _promptCtrl.clear();
+      wb.add(WorkbenchCreateSessionRequested(workspaceRoot: ws));
+      return;
+    }
+    if (text == '/dry-run') {
+      if (!wb.state.connected) return;
+      _promptCtrl.clear();
+      wb.add(WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'dry-run'));
+      return;
+    }
+    if (wb.state.activeSessionId == null || !wb.state.connected) {
+      return;
+    }
     _promptCtrl.clear();
-    context.read<WorkbenchBloc>().add(
-          WorkbenchPromptSubmitted(text: text, delivery: _delivery),
-        );
+    switch (text) {
+      case '/compact':
+        wb.add(const WorkbenchCompactRequested());
+        return;
+      case '/plan':
+        wb.add(const WorkbenchPresetChanged('plan'));
+        return;
+      case '/build':
+        wb.add(const WorkbenchPresetChanged('build'));
+        return;
+    }
+    wb.add(
+      WorkbenchPromptSubmitted(text: text, delivery: _delivery),
+    );
     if (_timelineScroll.hasClients) {
       _timelineScroll.animateTo(
-        _timelineScroll.position.maxScrollExtent + 120,
+        _timelineScroll.position.maxScrollExtent,
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
       );
     }
+  }
+
+  Future<void> _openCommandPalette() async {
+    final wbBloc = context.read<WorkbenchBloc>();
+    final hostBloc = context.read<HostBloc>();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CommandPaletteDialog(
+        wbBloc: wbBloc,
+        hostBloc: hostBloc,
+        onToggleSidebar: () => setState(() => _sidebarOpen = !_sidebarOpen),
+        onOpenInspectorTab: _openInspectorTab,
+        onOpenAuth: _openAuthDialog,
+        onOpenHost: _openHostDialog,
+        onOpenSettings: _openSettingsDialog,
+      ),
+    );
+  }
+
+  Future<void> _openSettingsDialog() async {
+    SettingsCubit? settingsCubit;
+    try {
+      settingsCubit = context.read<SettingsCubit>();
+    } on Object {
+      if (sl.isRegistered<SettingsCubit>()) {
+        settingsCubit = sl<SettingsCubit>();
+      }
+    }
+    if (settingsCubit == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => BlocProvider<SettingsCubit>.value(
+        value: settingsCubit!,
+        child: const SettingsDialog(),
+      ),
+    );
   }
 
   Future<void> _openAuthDialog() async {
@@ -138,6 +204,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final wbBloc = context.read<WorkbenchBloc>();
     final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
     final activeSessionId = context.select((WorkbenchBloc b) => b.state.activeSessionId);
+    final palette = context.palette;
+    final l10n = context.l10n;
 
     return BlocListener<WorkbenchBloc, WorkbenchState>(
       listenWhen: (p, n) => p.activeSessionId != n.activeSessionId,
@@ -145,17 +213,17 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       child: PlatformMenuBar(
         menus: [
           PlatformMenu(
-            label: 'File',
+            label: l10n.menuFile,
             menus: [
               PlatformMenuItem(
-                label: 'New Session',
+                label: l10n.newSession,
                 shortcut: const SingleActivator(LogicalKeyboardKey.keyN, meta: true),
                 onSelected: () => wbBloc.add(
                   WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
                 ),
               ),
               PlatformMenuItem(
-                label: 'Open Workspace…',
+                label: l10n.openWorkspace,
                 shortcut: const SingleActivator(LogicalKeyboardKey.keyO, meta: true),
                 onSelected: () async {
                   final picked = await MacosBridge.pickDirectory(
@@ -167,29 +235,44 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 },
               ),
               PlatformMenuItem(
-                label: 'Provider Keys…',
+                label: l10n.providerKeysMenu,
                 shortcut: const SingleActivator(LogicalKeyboardKey.comma, meta: true),
                 onSelected: _openAuthDialog,
+              ),
+              PlatformMenuItem(
+                label: l10n.preferencesMenu,
+                onSelected: _openSettingsDialog,
               ),
             ],
           ),
           PlatformMenu(
-            label: 'Session',
+            label: l10n.menuSession,
             menus: [
               PlatformMenuItem(
-                label: 'Interrupt Turn',
+                label: l10n.commandPaletteMenu,
+                shortcut: const SingleActivator(LogicalKeyboardKey.keyK, meta: true),
+                onSelected: _openCommandPalette,
+              ),
+              PlatformMenuItem(
+                label: l10n.compactContext,
+                onSelected: activeSessionId == null
+                    ? null
+                    : () => wbBloc.add(const WorkbenchCompactRequested()),
+              ),
+              PlatformMenuItem(
+                label: l10n.interruptTurn,
                 shortcut: const SingleActivator(LogicalKeyboardKey.period, meta: true),
                 onSelected: activeSessionId == null
                     ? null
                     : () => wbBloc.add(const WorkbenchInterruptRequested()),
               ),
               PlatformMenuItem(
-                label: 'Toggle Sidebar',
+                label: l10n.toggleSidebar,
                 shortcut: const SingleActivator(LogicalKeyboardKey.backslash, meta: true),
                 onSelected: () => setState(() => _sidebarOpen = !_sidebarOpen),
               ),
               PlatformMenuItem(
-                label: 'Toggle Inspector',
+                label: l10n.toggleInspector,
                 shortcut: const SingleActivator(
                   LogicalKeyboardKey.keyI,
                   meta: true,
@@ -201,7 +284,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
           ),
         ],
         child: Scaffold(
-          backgroundColor: RuyiColors.bgCanvas,
+          backgroundColor: palette.bgCanvas,
           body: Column(
             children: [
               TopToolbar(
@@ -226,6 +309,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                       onSelectInspectorTab: _openInspectorTab,
                       onOpenAuth: _openAuthDialog,
                       onOpenHost: _openHostDialog,
+                      onOpenSettings: _openSettingsDialog,
                     ),
                     if (_sidebarOpen) const SessionsSidebar(),
                     Expanded(
@@ -275,6 +359,8 @@ class _MissingAuthBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
           p.connected != n.connected ||
@@ -293,24 +379,24 @@ class _MissingAuthBanner extends StatelessWidget {
         }
         return Container(
           width: double.infinity,
-          decoration: const BoxDecoration(
-            color: RuyiColors.warningBg,
-            border: Border(bottom: BorderSide(color: RuyiColors.warningBorder)),
+          decoration: BoxDecoration(
+            color: palette.warningBg,
+            border: Border(bottom: BorderSide(color: palette.warningBorder)),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           child: Row(
             children: [
-              const Icon(Icons.key_off_outlined, size: 16, color: RuyiColors.warning),
+              Icon(Icons.key_off_outlined, size: 16, color: palette.warning),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'No API key configured for ${match.first.name}. Configure your key in auth.json to run real turns.',
-                  style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
+                  l10n.missingAuthBanner(match.first.name),
+                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
                 ),
               ),
               TextButton(
                 onPressed: onConfigure,
-                child: const Text('Configure Key'),
+                child: Text(l10n.configureKey),
               ),
             ],
           ),
@@ -325,33 +411,227 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final hostError = context.select((HostBloc b) => b.state.errorMessage);
     final wbError = context.select((WorkbenchBloc b) => b.state.errorMessage);
     final message = wbError ?? hostError;
     if (message == null) return const SizedBox.shrink();
     return Container(
       width: double.infinity,
-      decoration: const BoxDecoration(
-        color: RuyiColors.errorBg,
-        border: Border(bottom: BorderSide(color: RuyiColors.errorBorder)),
+      decoration: BoxDecoration(
+        color: palette.errorBg,
+        border: Border(bottom: BorderSide(color: palette.errorBorder)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: 16, color: RuyiColors.error),
+          Icon(Icons.error_outline, size: 16, color: palette.error),
           const SizedBox(width: 8),
           Expanded(
             child: SelectableText(
               message,
-              style: const TextStyle(fontSize: 12, color: RuyiColors.error),
+              style: TextStyle(fontSize: 12, color: palette.error),
             ),
           ),
-          if (wbError != null)
-            IconButton(
-              icon: const Icon(Icons.close, size: 14, color: RuyiColors.error),
-              onPressed: () => context.read<WorkbenchBloc>().add(const WorkbenchErrorCleared()),
-            ),
+          IconButton(
+            icon: Icon(Icons.close, size: 14, color: palette.error),
+            onPressed: () {
+              if (wbError != null) {
+                context.read<WorkbenchBloc>().add(const WorkbenchErrorCleared());
+              } else {
+                context.read<HostBloc>().add(const HostErrorCleared());
+              }
+            },
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _CommandPaletteDialog extends StatefulWidget {
+  const _CommandPaletteDialog({
+    required this.wbBloc,
+    required this.hostBloc,
+    required this.onToggleSidebar,
+    required this.onOpenInspectorTab,
+    required this.onOpenAuth,
+    required this.onOpenHost,
+    required this.onOpenSettings,
+  });
+
+  final WorkbenchBloc wbBloc;
+  final HostBloc hostBloc;
+  final VoidCallback onToggleSidebar;
+  final ValueChanged<int> onOpenInspectorTab;
+  final VoidCallback onOpenAuth;
+  final VoidCallback onOpenHost;
+  final VoidCallback onOpenSettings;
+
+  @override
+  State<_CommandPaletteDialog> createState() => _CommandPaletteDialogState();
+}
+
+class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final wbState = widget.wbBloc.state;
+    final ws = widget.hostBloc.state.workspaceRoot;
+    final items = <({String label, String hint, IconData icon, VoidCallback run})>[
+      (
+        label: l10n.newRealSession,
+        hint: '⌘N',
+        icon: Icons.add,
+        run: () => widget.wbBloc.add(WorkbenchCreateSessionRequested(workspaceRoot: ws)),
+      ),
+      (
+        label: l10n.newDryRunSession,
+        hint: '/dry-run',
+        icon: Icons.science_outlined,
+        run: () => widget.wbBloc.add(
+          WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'dry-run'),
+        ),
+      ),
+      if (wbState.activeSessionId != null)
+        (
+          label: l10n.compactContext,
+          hint: '/compact',
+          icon: Icons.compress_outlined,
+          run: () => widget.wbBloc.add(const WorkbenchCompactRequested()),
+        ),
+      (
+        label: l10n.openOverviewCmd,
+        hint: '1',
+        icon: Icons.space_dashboard_outlined,
+        run: () => widget.onOpenInspectorTab(0),
+      ),
+      (
+        label: l10n.openDiffCmd,
+        hint: '2',
+        icon: Icons.difference_outlined,
+        run: () => widget.onOpenInspectorTab(1),
+      ),
+      (
+        label: l10n.openJobsCmd,
+        hint: '3',
+        icon: Icons.terminal_outlined,
+        run: () => widget.onOpenInspectorTab(2),
+      ),
+      (
+        label: l10n.openPolicyCmd,
+        hint: '4',
+        icon: Icons.verified_user_outlined,
+        run: () => widget.onOpenInspectorTab(3),
+      ),
+      (
+        label: l10n.toggleSidebar,
+        hint: '⌘\\',
+        icon: Icons.view_sidebar_outlined,
+        run: widget.onToggleSidebar,
+      ),
+      (
+        label: l10n.providerKeysMenu,
+        hint: '⌘,',
+        icon: Icons.key_outlined,
+        run: widget.onOpenAuth,
+      ),
+      (
+        label: l10n.preferencesMenu,
+        hint: l10n.themeSection,
+        icon: Icons.tune_outlined,
+        run: widget.onOpenSettings,
+      ),
+      (
+        label: l10n.hostConnection,
+        hint: '${l10n.localLabel} / ${l10n.remoteLabel}',
+        icon: Icons.dns_outlined,
+        run: widget.onOpenHost,
+      ),
+      for (final s in wbState.sessions)
+        (
+          label: s.title.isNotEmpty ? s.title : s.sessionId,
+          hint: s.sessionId,
+          icon: Icons.chat_bubble_outline,
+          run: () => widget.wbBloc.add(WorkbenchSelectSessionRequested(s.sessionId)),
+        ),
+    ];
+
+    final q = _query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? items
+        : items
+            .where((it) =>
+                it.label.toLowerCase().contains(q) || it.hint.toLowerCase().contains(q))
+            .toList(growable: false);
+
+    return Dialog(
+      child: SizedBox(
+        width: 520,
+        height: 400,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: TextField(
+                controller: _ctrl,
+                autofocus: true,
+                onChanged: (v) => setState(() => _query = v),
+                onSubmitted: (_) {
+                  if (filtered.isNotEmpty) {
+                    Navigator.of(context).pop();
+                    filtered.first.run();
+                  }
+                },
+                decoration: InputDecoration(
+                  hintText: l10n.commandPaletteHint,
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  isDense: true,
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                itemCount: filtered.length,
+                itemBuilder: (context, index) {
+                  final item = filtered[index];
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(item.icon, size: 16, color: palette.textSecondary),
+                    title: Text(
+                      item.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: palette.textPrimary),
+                    ),
+                    trailing: Text(
+                      item.hint,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'Menlo',
+                        color: palette.textMuted,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      item.run();
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

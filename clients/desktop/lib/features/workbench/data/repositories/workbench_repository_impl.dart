@@ -121,6 +121,15 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Future<void> compactSession(String sessionId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/control',
+      body: const <String, dynamic>{'control': 'compact'},
+    );
+  }
+
+  @override
   Future<void> prompt(
     String sessionId, {
     required String text,
@@ -248,6 +257,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     final data = await _apiManager.requireClient().requestJson(
       'GET',
       '/sessions/${Uri.encodeComponent(sessionId)}/snapshots/diff?$query',
+      timeout: const Duration(seconds: 60),
     );
     return WorkbenchDtos.snapshotDiffFromJson(data);
   }
@@ -267,6 +277,9 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
 
   @override
   Future<void> stageRevert(String sessionId, {int? targetSeq, String? snapshotId}) async {
+    if (targetSeq == null && (snapshotId == null || snapshotId.isEmpty)) {
+      throw ArgumentError('stageRevert requires either targetSeq or snapshotId');
+    }
     await _apiManager.requireClient().requestJson(
       'POST',
       '/sessions/${Uri.encodeComponent(sessionId)}/revert/stage',
@@ -274,6 +287,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
         'targetSeq': ?targetSeq,
         if (snapshotId != null && snapshotId.isNotEmpty) 'snapshotId': snapshotId,
       },
+      timeout: const Duration(seconds: 60),
     );
   }
 
@@ -340,10 +354,10 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
-  Future<String> exportSessionJsonl(String sessionId) {
+  Future<String> exportSessionJsonl(String sessionId, {String format = 'jsonl'}) {
     return _apiManager.requireClient().requestText(
       'GET',
-      '/sessions/${Uri.encodeComponent(sessionId)}/export?format=jsonl',
+      '/sessions/${Uri.encodeComponent(sessionId)}/export?format=${Uri.encodeQueryComponent(format)}',
     );
   }
 

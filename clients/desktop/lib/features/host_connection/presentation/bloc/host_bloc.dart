@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,6 +16,11 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     on<HostAttachExternalRequested>(_onAttachExternal);
     on<HostWorkspacePicked>(_onWorkspacePicked);
     on<HostStopRequested>(_onStopRequested);
+    on<HostProcessExited>(_onProcessExited);
+    on<HostErrorCleared>(_onErrorCleared);
+    _exitSub = _repository.unexpectedExits.listen((code) {
+      if (!isClosed) add(HostProcessExited(code));
+    });
   }
 
   static String _defaultWorkspaceRoot() {
@@ -26,25 +32,31 @@ class HostBloc extends Bloc<HostEvent, HostState> {
   }
 
   final HostRepository _repository;
+  StreamSubscription<int>? _exitSub;
+  int _generation = 0;
 
   Future<void> _onStartManaged(
     HostStartManagedRequested event,
     Emitter<HostState> emit,
   ) async {
+    final gen = ++_generation;
     final root = event.workspaceRoot ?? state.workspaceRoot;
     emit(state.copyWith(
       status: HostConnectionStatus.connecting,
       workspaceRoot: root,
+      clearEndpoint: true,
       clearError: true,
     ));
     try {
       final ep = await _repository.startManaged(workspaceRoot: root);
+      if (gen != _generation) return;
       emit(state.copyWith(
         status: HostConnectionStatus.connected,
         endpoint: ep,
         logs: _repository.logs,
       ));
     } catch (e) {
+      if (gen != _generation) return;
       emit(state.copyWith(
         status: HostConnectionStatus.failure,
         clearEndpoint: true,
@@ -58,8 +70,10 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     HostAttachExternalRequested event,
     Emitter<HostState> emit,
   ) async {
+    final gen = ++_generation;
     emit(state.copyWith(
       status: HostConnectionStatus.connecting,
+      clearEndpoint: true,
       clearError: true,
     ));
     try {
@@ -67,12 +81,14 @@ class HostBloc extends Bloc<HostEvent, HostState> {
         baseUrl: event.baseUrl,
         token: event.token,
       );
+      if (gen != _generation) return;
       emit(state.copyWith(
         status: HostConnectionStatus.connected,
         endpoint: ep,
         logs: _repository.logs,
       ));
     } catch (e) {
+      if (gen != _generation) return;
       emit(state.copyWith(
         status: HostConnectionStatus.failure,
         clearEndpoint: true,
@@ -86,14 +102,20 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     HostWorkspacePicked event,
     Emitter<HostState> emit,
   ) {
-    if (event.workspaceRoot.isEmpty) return;
-    emit(state.copyWith(workspaceRoot: event.workspaceRoot));
+    final next = event.workspaceRoot.trim();
+    if (next.isEmpty) return;
+    final changed = next != state.workspaceRoot;
+    emit(state.copyWith(workspaceRoot: next));
+    if (changed && state.isConnected && (state.endpoint?.managed ?? false)) {
+      add(HostStartManagedRequested(workspaceRoot: next));
+    }
   }
 
   Future<void> _onStopRequested(
     HostStopRequested event,
     Emitter<HostState> emit,
   ) async {
+    ++_generation;
     await _repository.stop();
     emit(state.copyWith(
       status: HostConnectionStatus.disconnected,
@@ -102,8 +124,31 @@ class HostBloc extends Bloc<HostEvent, HostState> {
     ));
   }
 
+  void _onProcessExited(
+    HostProcessExited event,
+    Emitter<HostState> emit,
+  ) {
+    if (!state.isConnected) return;
+    ++_generation;
+    emit(state.copyWith(
+      status: HostConnectionStatus.failure,
+      clearEndpoint: true,
+      logs: _repository.logs,
+      errorMessage: 'ruyi-host exited unexpectedly (code ${event.exitCode}).',
+    ));
+  }
+
+  void _onErrorCleared(
+    HostErrorCleared event,
+    Emitter<HostState> emit,
+  ) {
+    emit(state.copyWith(clearError: true));
+  }
+
   @override
   Future<void> close() async {
+    ++_generation;
+    await _exitSub?.cancel();
     await _repository.stop();
     return super.close();
   }

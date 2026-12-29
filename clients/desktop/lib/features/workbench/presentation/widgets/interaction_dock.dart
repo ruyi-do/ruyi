@@ -12,6 +12,8 @@ class InteractionDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
           p.pendingApprovals != n.pendingApprovals ||
@@ -21,20 +23,22 @@ class InteractionDock extends StatelessWidget {
           return const SizedBox.shrink();
         }
         return Container(
-          color: RuyiColors.bgCanvas,
+          color: palette.bgCanvas,
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 820),
               child: Container(
                 width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 280),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: RuyiColors.warningBg,
+                  color: palette.warningBg,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: RuyiColors.warningBorder),
+                  border: Border.all(color: palette.warningBorder),
                 ),
-                child: Column(
+                child: SingleChildScrollView(
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (final a in state.pendingApprovals)
@@ -44,28 +48,31 @@ class InteractionDock extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Approval required · ${a.toolName} (${a.action})',
-                              style: const TextStyle(
+                              l10n.approvalRequired(a.toolName, a.action),
+                              style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
-                                color: RuyiColors.warning,
+                                color: palette.warning,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               a.resource,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontFamily: 'Menlo',
-                                color: RuyiColors.textPrimary,
+                                color: palette.textPrimary,
                               ),
                             ),
                             if (a.suggestedRule != null)
                               Text(
-                                'Save rule: ${a.suggestedRule!.action} ${a.suggestedRule!.resource}',
-                                style: const TextStyle(
+                                l10n.saveRuleLabel(
+                                  a.suggestedRule!.action,
+                                  a.suggestedRule!.resource,
+                                ),
+                                style: TextStyle(
                                   fontSize: 11,
-                                  color: RuyiColors.textSecondary,
+                                  color: palette.textSecondary,
                                 ),
                               ),
                             const SizedBox(height: 8),
@@ -80,7 +87,7 @@ class InteractionDock extends StatelessWidget {
                                           decision: 'allow',
                                         ),
                                       ),
-                                  child: const Text('Allow Once'),
+                                  child: Text(l10n.allowOnce),
                                 ),
                                 if (a.suggestedRule != null)
                                   OutlinedButton(
@@ -91,7 +98,7 @@ class InteractionDock extends StatelessWidget {
                                             saveRule: true,
                                           ),
                                         ),
-                                    child: const Text('Allow Always'),
+                                    child: Text(l10n.allowAlways),
                                   ),
                                 TextButton(
                                   onPressed: () => context.read<WorkbenchBloc>().add(
@@ -100,7 +107,7 @@ class InteractionDock extends StatelessWidget {
                                           decision: 'deny',
                                         ),
                                       ),
-                                  child: const Text('Reject'),
+                                  child: Text(l10n.reject),
                                 ),
                               ],
                             ),
@@ -110,6 +117,7 @@ class InteractionDock extends StatelessWidget {
                     for (final q in state.pendingQuestions)
                       _QuestionPromptRow(key: ValueKey(q.questionId), question: q),
                   ],
+                ),
                 ),
               ),
             ),
@@ -140,15 +148,17 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     final q = widget.question;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           q.prompt,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w600,
-            color: RuyiColors.textPrimary,
+            color: palette.textPrimary,
           ),
         ),
         const SizedBox(height: 6),
@@ -173,8 +183,8 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
             Expanded(
               child: TextField(
                 controller: _ansCtrl,
-                decoration: const InputDecoration(
-                  hintText: 'Custom answer…',
+                decoration: InputDecoration(
+                  hintText: l10n.customAnswerHint,
                   isDense: true,
                 ),
               ),
@@ -192,7 +202,7 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
                       );
                 }
               },
-              child: const Text('Submit'),
+              child: Text(l10n.submit),
             ),
           ],
         ),

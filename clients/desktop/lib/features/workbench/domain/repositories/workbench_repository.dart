@@ -14,6 +14,7 @@ abstract interface class WorkbenchRepository {
   Future<void> archiveSession(String sessionId, {bool archived = true});
   Future<void> deleteSession(String sessionId);
   Future<void> interruptSession(String sessionId);
+  Future<void> compactSession(String sessionId);
   Future<void> prompt(String sessionId, {required String text, String delivery = 'steer'});
   Future<void> setMode(String sessionId, {String? preset, String? approval, String? route});
   Future<PolicyEntity> getPolicy(String sessionId);
@@ -41,7 +42,7 @@ abstract interface class WorkbenchRepository {
   Future<JobOutputEntity> getJobOutput(String sessionId, String jobId, {int offset = 0, int limit = 65536});
   Future<void> sendJobInput(String sessionId, String jobId, String data);
   Future<void> killJob(String sessionId, String jobId);
-  Future<String> exportSessionJsonl(String sessionId);
+  Future<String> exportSessionJsonl(String sessionId, {String format = 'jsonl'});
   Future<MetricsEntity> getMetrics(String sessionId);
   Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1});
 }

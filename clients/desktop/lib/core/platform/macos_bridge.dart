@@ -57,6 +57,19 @@ class MacosBridge {
     }
   }
 
+  static Future<void> setAppearance(String mode) async {
+    try {
+      await _channel.invokeMethod<bool>(
+        'setAppearance',
+        <String, dynamic>{'mode': mode},
+      );
+    } on MissingPluginException {
+      // Ignore in headless tests.
+    } on FlutterError {
+      // Ignore when ServicesBinding is not initialized.
+    }
+  }
+
   static Future<void> postNotification({
     required String title,
     required String body,

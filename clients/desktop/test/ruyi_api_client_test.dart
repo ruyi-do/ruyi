@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ruyi_desktop/app/di/injection.dart';
 import 'package:ruyi_desktop/core/host/daemon_manager.dart';
 import 'package:ruyi_desktop/core/network/ruyi_api_client.dart';
@@ -11,6 +12,8 @@ import 'package:ruyi_desktop/features/auth/data/datasources/auth_local_datasourc
 import 'package:ruyi_desktop/features/auth/domain/repositories/auth_repository.dart';
 import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_cubit.dart';
 import 'package:ruyi_desktop/features/auth/presentation/cubit/auth_state.dart';
+import 'package:ruyi_desktop/features/settings/data/datasources/settings_local_datasource.dart';
+import 'package:ruyi_desktop/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:ruyi_desktop/features/workbench/data/models/workbench_dtos.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
@@ -21,6 +24,51 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_even
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
 
 void main() {
+  test('SettingsLocalDataSource + SettingsCubit persist themeMode and localeCode', () async {
+    final dir = await Directory.systemTemp.createTemp('ruyi_settings_test_');
+    try {
+      final path = '${dir.path}/desktop_settings.json';
+      final ds = SettingsLocalDataSource(settingsFilePath: path);
+      final cubit = SettingsCubit(localDataSource: ds);
+      await cubit.load();
+      expect(cubit.state.themeMode, ThemeMode.system);
+      expect(cubit.state.localeCode, isNull);
+
+      await cubit.setThemeMode(ThemeMode.dark);
+      await cubit.setLocaleCode('zh');
+      expect(cubit.state.themeMode, ThemeMode.dark);
+      expect(cubit.state.locale, const Locale('zh'));
+
+      // Reload into a fresh cubit instance from disk.
+      final reloaded = SettingsCubit(localDataSource: SettingsLocalDataSource(settingsFilePath: path));
+      await reloaded.load();
+      expect(reloaded.state.themeMode, ThemeMode.dark);
+      expect(reloaded.state.localeCode, 'zh');
+
+      // Reset locale back to system default (null) and verify persisted null.
+      await reloaded.setLocaleCode(null);
+      final reloadedAgain =
+          SettingsCubit(localDataSource: SettingsLocalDataSource(settingsFilePath: path));
+      await reloadedAgain.load();
+      expect(reloadedAgain.state.themeMode, ThemeMode.dark);
+      expect(reloadedAgain.state.localeCode, isNull);
+
+      // Corrupt JSON falls back safely to defaults.
+      await File(path).writeAsString('{broken-json');
+      final fallback = SettingsCubit(localDataSource: SettingsLocalDataSource(settingsFilePath: path));
+      await fallback.load();
+      expect(fallback.state.themeMode, ThemeMode.system);
+      expect(fallback.state.localeCode, isNull);
+
+      await cubit.close();
+      await reloaded.close();
+      await reloadedAgain.close();
+      await fallback.close();
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
+
   test('AuthLocalDataSource saves 0600 auth.json and reads string/object formats', () async {
     final dir = await Directory.systemTemp.createTemp('ruyi_auth_test_');
     try {
@@ -83,6 +131,8 @@ void main() {
       }
       if (req.uri.path == '/sessions/ses_1/stream') {
         req.response.headers.set(HttpHeaders.contentTypeHeader, 'text/event-stream');
+        req.response.write('event: stream.delta\ndata: {"type":"reasoning-delta","text":"think "}\n\n');
+        req.response.write('event: stream.delta\ndata: {"type":"text-delta","text":"hel"}\n\n');
         req.response.write('id: 0\nevent: session.event\ndata: {"seq":0,"time":1,"type":"turn/start","data":{"turn":1}}\n\n');
         req.response.write('id: 1\nevent: session.event\ndata: {"seq":1,"time":2,"type":"user/message","data":{"content":[{"type":"text","text":"hi"}]}}\n\n');
         await req.response.close();
@@ -146,7 +196,8 @@ void main() {
     expect(exported, contains('turn/start'));
 
     final events = await wbRepo.subscribe('ses_1', afterSeq: -1).toList();
-    expect(events.map((e) => e.seq), [0, 1]);
+    expect(events.where((e) => e.type == 'stream.delta').length, 2);
+    expect(events.where((e) => e.seq >= 0).map((e) => e.seq), [0, 1]);
     expect(events.last.type, 'user/message');
 
     // Also verify low-level reload directly.
@@ -223,17 +274,72 @@ void main() {
   blocTest<WorkbenchBloc, WorkbenchState>(
     'WorkbenchBloc toggles inspector and clears error',
     build: () => WorkbenchBloc(repository: _StubWorkbenchRepo()),
+    seed: () => const WorkbenchState(connected: true, activeSessionId: 'ses_1'),
     act: (bloc) {
       bloc.add(const WorkbenchInspectorToggled());
       bloc.add(const WorkbenchStreamErrorOccurred('ses_1', 'network lost'));
       bloc.add(const WorkbenchErrorCleared());
     },
     expect: () => [
-      const WorkbenchState(inspectorOpen: false),
-      const WorkbenchState(inspectorOpen: false, errorMessage: 'SSE stream error: network lost'),
-      const WorkbenchState(inspectorOpen: false, errorMessage: null),
+      const WorkbenchState(connected: true, activeSessionId: 'ses_1', inspectorOpen: false),
+      const WorkbenchState(
+        connected: true,
+        activeSessionId: 'ses_1',
+        inspectorOpen: false,
+        errorMessage: 'SSE stream error: network lost',
+      ),
+      const WorkbenchState(
+        connected: true,
+        activeSessionId: 'ses_1',
+        inspectorOpen: false,
+        errorMessage: null,
+      ),
     ],
   );
+
+  blocTest<WorkbenchBloc, WorkbenchState>(
+    'WorkbenchBloc ignores stale events and deltas from inactive session',
+    build: () => WorkbenchBloc(repository: _StubWorkbenchRepo()),
+    seed: () => const WorkbenchState(connected: true, activeSessionId: 'ses_b'),
+    act: (bloc) {
+      bloc.add(const WorkbenchStreamDeltasReceived(sessionId: 'ses_a', textDelta: 'stale'));
+      bloc.add(const WorkbenchEventsReceived('ses_a', [
+        EventEntity(seq: 1, time: 1, type: 'turn/start', data: {'turn': 1}),
+      ]));
+      bloc.add(const WorkbenchStreamErrorOccurred('ses_a', 'stale error'));
+    },
+    expect: () => const <WorkbenchState>[],
+  );
+
+  test('UnifiedDiffParser classifies -- and ++ content lines inside hunks', () {
+    const parser = UnifiedDiffParser();
+    final lines = parser.parse(
+      'diff --git a/a.sql b/a.sql\n--- a/a.sql\n+++ b/a.sql\n@@ -1,1 +1,1 @@\n--- old comment\n+++ new marker',
+    );
+    expect(lines[4].kind, DiffLineKind.removed);
+    expect(lines[5].kind, DiffLineKind.added);
+  });
+
+  test('WorkbenchDtos.metricsFromJson preserves explicit zero contextTokens', () {
+    final metrics = WorkbenchDtos.metricsFromJson({
+      'tokens': {'input': 500, 'output': 100, 'context': 0},
+    });
+    expect(metrics.inputTokens, 500);
+    expect(metrics.contextTokens, 0);
+  });
+
+  test('WorkbenchDtos.questionFromJson keeps all nested questions in prompt', () {
+    final q = WorkbenchDtos.questionFromJson({
+      'questionId': 'q_1',
+      'questions': [
+        {'header': 'Scope', 'question': 'Which module?', 'options': ['A', 'B']},
+        {'header': 'Mode', 'question': 'Apply directly?'},
+      ],
+    });
+    expect(q.prompt, contains('1. Scope: Which module?'));
+    expect(q.prompt, contains('2. Mode: Apply directly?'));
+    expect(q.options, ['A', 'B']);
+  });
 
   test('UnifiedDiffParser groups sections and builds side-by-side split rows', () {
     const parser = UnifiedDiffParser();

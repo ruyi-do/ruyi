@@ -14,6 +14,7 @@ class IconRail extends StatelessWidget {
     required this.onSelectInspectorTab,
     required this.onOpenAuth,
     required this.onOpenHost,
+    this.onOpenSettings,
   });
 
   final bool sidebarOpen;
@@ -22,9 +23,12 @@ class IconRail extends StatelessWidget {
   final ValueChanged<int> onSelectInspectorTab;
   final VoidCallback onOpenAuth;
   final VoidCallback onOpenHost;
+  final VoidCallback? onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
           p.inspectorOpen != n.inspectorOpen ||
@@ -44,61 +48,61 @@ class IconRail extends StatelessWidget {
 
         return Container(
           width: 48,
-          decoration: const BoxDecoration(
-            color: RuyiColors.bgRail,
-            border: Border(right: BorderSide(color: RuyiColors.borderHairline)),
+          decoration: BoxDecoration(
+            color: palette.bgRail,
+            border: Border(right: BorderSide(color: palette.borderHairline)),
           ),
           child: Column(
             children: [
               const SizedBox(height: 10),
               Tooltip(
-                message: 'ruyi',
+                message: l10n.appTitle,
                 child: Container(
                   width: 30,
                   height: 30,
                   decoration: BoxDecoration(
-                    color: RuyiColors.accentSoft,
+                    color: palette.accentSoft,
                     borderRadius: BorderRadius.circular(15),
-                    border: Border.all(color: RuyiColors.accent.withValues(alpha: 0.25)),
+                    border: Border.all(color: palette.accent.withValues(alpha: 0.25)),
                   ),
-                  child: const Center(
+                  child: Center(
                     child: Icon(
                       Icons.auto_awesome,
                       size: 16,
-                      color: RuyiColors.accent,
+                      color: palette.accent,
                     ),
                   ),
                 ),
               ),
               const SizedBox(height: 14),
               _RailButton(
-                tooltip: 'Sessions & Workspaces',
+                tooltip: l10n.sessionsAndWorkspaces,
                 icon: Icons.chat_bubble_outline,
                 active: sidebarOpen,
                 onTap: onToggleSidebar,
               ),
               _RailButton(
-                tooltip: 'Overview & Environment',
+                tooltip: l10n.overviewAndEnv,
                 icon: Icons.space_dashboard_outlined,
                 active: state.inspectorOpen && inspectorTab == 0,
                 onTap: () => onSelectInspectorTab(0),
               ),
               _RailButton(
-                tooltip: 'Diff & Snapshots',
+                tooltip: l10n.diffAndSnapshots,
                 icon: Icons.difference_outlined,
                 active: state.inspectorOpen && inspectorTab == 1,
                 onTap: () => onSelectInspectorTab(1),
               ),
               _RailButton(
-                tooltip: 'Background Jobs',
+                tooltip: l10n.backgroundJobs,
                 icon: Icons.terminal_outlined,
                 active: state.inspectorOpen && inspectorTab == 2,
                 badgeCount: runningJobs,
-                badgeColor: RuyiColors.accent,
+                badgeColor: palette.accent,
                 onTap: () => onSelectInspectorTab(2),
               ),
               _RailButton(
-                tooltip: 'Policy & Rules',
+                tooltip: l10n.policyAndRules,
                 icon: Icons.verified_user_outlined,
                 active: state.inspectorOpen && inspectorTab == 3,
                 onTap: () => onSelectInspectorTab(3),
@@ -108,22 +112,22 @@ class IconRail extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
                   child: Tooltip(
-                    message: '$pendingCount pending approval/question',
+                    message: l10n.pendingInteractionsTooltip(pendingCount),
                     child: Container(
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: RuyiColors.warningBg,
+                        color: palette.warningBg,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: RuyiColors.warningBorder),
+                        border: Border.all(color: palette.warningBorder),
                       ),
                       child: Center(
                         child: Text(
                           '$pendingCount',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: RuyiColors.warning,
+                            color: palette.warning,
                           ),
                         ),
                       ),
@@ -131,17 +135,23 @@ class IconRail extends StatelessWidget {
                   ),
                 ),
               _RailButton(
-                tooltip: 'Provider API Keys',
+                tooltip: l10n.providerApiKeys,
                 icon: Icons.key_outlined,
                 showDot: hasUnconfiguredProvider,
-                dotColor: RuyiColors.warning,
+                dotColor: palette.warning,
                 onTap: onOpenAuth,
               ),
               _RailButton(
-                tooltip: 'Host Connection',
+                tooltip: l10n.hostConnection,
                 icon: Icons.dns_outlined,
                 onTap: onOpenHost,
               ),
+              if (onOpenSettings != null)
+                _RailButton(
+                  tooltip: l10n.settingsTitle,
+                  icon: Icons.tune_outlined,
+                  onTap: onOpenSettings!,
+                ),
               const SizedBox(height: 10),
             ],
           ),
@@ -174,6 +184,7 @@ class _RailButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Tooltip(
@@ -188,16 +199,16 @@ class _RailButton extends StatelessWidget {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: active ? RuyiColors.bgCanvas : Colors.transparent,
+                  color: active ? palette.bgCanvas : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                   border: active
-                      ? Border.all(color: RuyiColors.borderHairline)
+                      ? Border.all(color: palette.borderHairline)
                       : null,
                 ),
                 child: Icon(
                   icon,
                   size: 18,
-                  color: active ? RuyiColors.textPrimary : RuyiColors.textSecondary,
+                  color: active ? palette.textPrimary : palette.textSecondary,
                 ),
               ),
               if (badgeCount > 0)

@@ -101,24 +101,41 @@ class EventProjector {
           refreshAux = true;
           final msgObj = data['message'];
           if (msgObj is Map) {
-            final reasoning = _extractTypedBlocks(msgObj['content'], 'reasoning', 'thinking');
-            if (reasoning.isNotEmpty) {
-              cards.add(TimelineCard(
-                seq: ev.seq,
-                kind: TimelineCardKind.reasoning,
-                title: 'reasoning',
-                body: reasoning,
-              ));
-            }
-            final text = _extractTypedBlocks(msgObj['content'], 'text', 'text');
-            if (text.isNotEmpty) {
+            final content = msgObj['content'];
+            if (content is String && content.isNotEmpty) {
               cards.add(TimelineCard(
                 seq: ev.seq,
                 kind: TimelineCardKind.assistant,
                 title: 'assistant',
-                body: text,
+                body: content,
               ));
+            } else {
+              final reasoning = _extractTypedBlocks(content, 'reasoning', 'thinking');
+              if (reasoning.isNotEmpty) {
+                cards.add(TimelineCard(
+                  seq: ev.seq,
+                  kind: TimelineCardKind.reasoning,
+                  title: 'reasoning',
+                  body: reasoning,
+                ));
+              }
+              final text = _extractTypedBlocks(content, 'text', 'text');
+              if (text.isNotEmpty) {
+                cards.add(TimelineCard(
+                  seq: ev.seq,
+                  kind: TimelineCardKind.assistant,
+                  title: 'assistant',
+                  body: text,
+                ));
+              }
             }
+          } else if (data['content'] is String && (data['content'] as String).isNotEmpty) {
+            cards.add(TimelineCard(
+              seq: ev.seq,
+              kind: TimelineCardKind.assistant,
+              title: 'assistant',
+              body: data['content'] as String,
+            ));
           }
         case 'assistant/attempt':
           cards.add(TimelineCard(
@@ -149,11 +166,15 @@ class EventProjector {
                 : const JsonEncoder.withIndent('  ').convert(data),
           ));
         case 'policy/set':
+          refreshAux = true;
           final key = data['key'] as String?;
           final val = data['value'] as String?;
           if (key == 'preset' && val != null && val.isNotEmpty) nextPreset = val;
           if (key == 'approval' && val != null && val.isNotEmpty) nextApproval = val;
           if (key == 'route' && val != null && val.isNotEmpty) nextModel = val;
+        case 'permission/rule-added':
+        case 'permission/rule-removed':
+          refreshAux = true;
         case 'compaction/applied':
         case 'compaction/summary':
           final strategy = (data['strategy'] as String?) ?? '';

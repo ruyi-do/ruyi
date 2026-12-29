@@ -22,13 +22,15 @@ class InspectorPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return SizedBox(
       width: 330,
       child: Material(
-        color: RuyiColors.bgSidebar,
+        color: palette.bgSidebar,
         child: Container(
-          decoration: const BoxDecoration(
-            border: Border(left: BorderSide(color: RuyiColors.borderHairline)),
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: palette.borderHairline)),
           ),
           child: Column(
             children: [
@@ -37,28 +39,28 @@ class InspectorPane extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
-                    color: RuyiColors.bgSubtle,
+                    color: palette.bgSubtle,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
                     children: [
                       _TabChip(
-                        label: 'Overview',
+                        label: l10n.overviewTab,
                         selected: selectedTab == 0,
                         onTap: () => onSelectTab(0),
                       ),
                       _TabChip(
-                        label: 'Diff',
+                        label: l10n.diffTab,
                         selected: selectedTab == 1,
                         onTap: () => onSelectTab(1),
                       ),
                       _TabChip(
-                        label: 'Jobs',
+                        label: l10n.jobsTab,
                         selected: selectedTab == 2,
                         onTap: () => onSelectTab(2),
                       ),
                       _TabChip(
-                        label: 'Policy',
+                        label: l10n.policyTab,
                         selected: selectedTab == 3,
                         onTap: () => onSelectTab(3),
                       ),
@@ -96,6 +98,7 @@ class _TabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Expanded(
       child: InkWell(
         onTap: onTap,
@@ -103,7 +106,7 @@ class _TabChip extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 5),
           decoration: BoxDecoration(
-            color: selected ? RuyiColors.bgCanvas : Colors.transparent,
+            color: selected ? palette.bgCanvas : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
             boxShadow: selected
                 ? const [
@@ -118,10 +121,12 @@ class _TabChip extends StatelessWidget {
           child: Text(
             label,
             textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? RuyiColors.textPrimary : RuyiColors.textSecondary,
+              color: selected ? palette.textPrimary : palette.textSecondary,
             ),
           ),
         ),
@@ -138,6 +143,8 @@ class _OverviewInspector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     final hostState = context.watch<HostBloc>().state;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       builder: (context, state) {
@@ -167,31 +174,31 @@ class _OverviewInspector extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: RuyiColors.bgCanvas,
+                color: palette.bgCanvas,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: RuyiColors.borderHairline),
+                border: Border.all(color: palette.borderHairline),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.auto_awesome,
                         size: 14,
-                        color: RuyiColors.accent,
+                        color: palette.accent,
                       ),
                       const SizedBox(width: 6),
                       Text(
                         state.activeSessionId == null
-                            ? 'No Active Session'
+                            ? l10n.noActiveSession
                             : state.turnRunning
-                                ? 'Running · Turn ${state.turn}'
-                                : 'Turn ${state.turn} · Step ${state.step}',
-                        style: const TextStyle(
+                                ? l10n.runningTurn(state.turn)
+                                : l10n.turnAndStep(state.turn, state.step),
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: RuyiColors.textPrimary,
+                          color: palette.textPrimary,
                         ),
                       ),
                     ],
@@ -200,14 +207,14 @@ class _OverviewInspector extends StatelessWidget {
                   Text(
                     latestAssistant ??
                         (state.activeSessionId == null
-                            ? 'Create or select a session from the sidebar to start.'
-                            : 'Ready for your next instruction.'),
+                            ? l10n.createOrSelectHint
+                            : l10n.readyForInstruction),
                     maxLines: 5,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       height: 1.45,
-                      color: RuyiColors.textSecondary,
+                      color: palette.textSecondary,
                     ),
                   ),
                   if (metrics != null) ...[
@@ -217,14 +224,14 @@ class _OverviewInspector extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _MiniMetric(label: 'Turns', value: '${metrics.turns}'),
-                        _MiniMetric(label: 'Tools', value: '${metrics.toolResults}'),
+                        _MiniMetric(label: l10n.metricTurns, value: '${metrics.turns}'),
+                        _MiniMetric(label: l10n.metricTools, value: '${metrics.toolResults}'),
                         _MiniMetric(
-                          label: 'Cache',
+                          label: l10n.metricCache,
                           value: '${(metrics.cacheHitRate * 100).toStringAsFixed(0)}%',
                         ),
                         _MiniMetric(
-                          label: 'Cost',
+                          label: l10n.metricCost,
                           value: '\$${metrics.totalCostUsd.toStringAsFixed(3)}',
                         ),
                       ],
@@ -234,14 +241,14 @@ class _OverviewInspector extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const _SectionHeader(title: 'Environment'),
+            _SectionHeader(title: l10n.environmentSection),
             const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: RuyiColors.bgCanvas,
+                color: palette.bgCanvas,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: RuyiColors.borderHairline),
+                border: Border.all(color: palette.borderHairline),
               ),
               child: Column(
                 children: [
@@ -249,7 +256,7 @@ class _OverviewInspector extends StatelessWidget {
                     icon: Icons.difference_outlined,
                     label: diff != null
                         ? '+$totalAdded  -$totalRemoved (${diff.paths.length} files)'
-                        : '${state.snapshots.length} snapshots',
+                        : l10n.snapshotsCount(state.snapshots.length),
                     trailing: TextButton(
                       onPressed: () => onSelectTab(1),
                       style: TextButton.styleFrom(
@@ -257,15 +264,15 @@ class _OverviewInspector extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text('Diff', style: TextStyle(fontSize: 11)),
+                      child: Text(l10n.diffTab, style: const TextStyle(fontSize: 11)),
                     ),
                   ),
                   const SizedBox(height: 6),
                   _EnvRow(
                     icon: Icons.computer_outlined,
                     label: hostState.endpoint == null
-                        ? 'Disconnected'
-                        : '${hostState.endpoint!.managed ? "Local" : "Remote"} · ${hostState.endpoint!.baseUrl.replaceFirst("http://", "")}',
+                        ? l10n.disconnected
+                        : '${hostState.endpoint!.managed ? l10n.localLabel : l10n.remoteLabel} · ${hostState.endpoint!.baseUrl.replaceFirst("http://", "")}',
                   ),
                   const SizedBox(height: 6),
                   _EnvRow(
@@ -273,10 +280,10 @@ class _OverviewInspector extends StatelessWidget {
                     label: wsName,
                     trailing: InkWell(
                       onTap: () => MacosBridge.revealInFinder(hostState.workspaceRoot),
-                      child: const Icon(
+                      child: Icon(
                         Icons.open_in_new,
                         size: 13,
-                        color: RuyiColors.textMuted,
+                        color: palette.textMuted,
                       ),
                     ),
                   ),
@@ -291,7 +298,7 @@ class _OverviewInspector extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text('Policy', style: TextStyle(fontSize: 11)),
+                      child: Text(l10n.policyTab, style: const TextStyle(fontSize: 11)),
                     ),
                   ),
                 ],
@@ -299,22 +306,22 @@ class _OverviewInspector extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             _SectionHeader(
-              title: 'Background Jobs',
-              actionLabel: state.jobs.isEmpty ? null : 'View all',
+              title: l10n.backgroundJobs,
+              actionLabel: state.jobs.isEmpty ? null : l10n.viewAll,
               onAction: state.jobs.isEmpty ? null : () => onSelectTab(2),
             ),
             const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: RuyiColors.bgCanvas,
+                color: palette.bgCanvas,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: RuyiColors.borderHairline),
+                border: Border.all(color: palette.borderHairline),
               ),
               child: state.jobs.isEmpty
-                  ? const Text(
-                      'No background jobs',
-                      style: TextStyle(fontSize: 12, color: RuyiColors.textMuted),
+                  ? Text(
+                      l10n.noBackgroundJobs,
+                      style: TextStyle(fontSize: 12, color: palette.textMuted),
                     )
                   : Column(
                       children: [
@@ -335,10 +342,10 @@ class _OverviewInspector extends StatelessWidget {
                                     height: 7,
                                     decoration: BoxDecoration(
                                       color: job.status == 'running'
-                                          ? RuyiColors.warning
+                                          ? palette.warning
                                           : job.status == 'exited'
-                                              ? RuyiColors.success
-                                              : RuyiColors.textMuted,
+                                              ? palette.success
+                                              : palette.textMuted,
                                       shape: BoxShape.circle,
                                     ),
                                   ),
@@ -347,18 +354,18 @@ class _OverviewInspector extends StatelessWidget {
                                     child: Text(
                                       job.command,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         fontFamily: 'Menlo',
-                                        color: RuyiColors.textPrimary,
+                                        color: palette.textPrimary,
                                       ),
                                     ),
                                   ),
                                   Text(
                                     job.status,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: RuyiColors.textMuted,
+                                      color: palette.textMuted,
                                     ),
                                   ),
                                 ],
@@ -370,24 +377,24 @@ class _OverviewInspector extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             _SectionHeader(
-              title: 'Artifacts & Changes',
-              actionLabel: diff != null ? 'Open Diff' : null,
+              title: l10n.artifactsAndChanges,
+              actionLabel: diff != null ? l10n.openDiff : null,
               onAction: diff != null ? () => onSelectTab(1) : null,
             ),
             const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: RuyiColors.bgCanvas,
+                color: palette.bgCanvas,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: RuyiColors.borderHairline),
+                border: Border.all(color: palette.borderHairline),
               ),
               child: diff == null || diff.paths.isEmpty
                   ? Text(
                       state.snapshots.isEmpty
-                          ? 'No file diffs loaded yet'
-                          : '${state.snapshots.length} snapshot(s) recorded — open Diff tab to inspect',
-                      style: const TextStyle(fontSize: 12, color: RuyiColors.textMuted),
+                          ? l10n.noFileDiffsYet
+                          : l10n.snapshotsRecordedHint(state.snapshots.length),
+                      style: TextStyle(fontSize: 12, color: palette.textMuted),
                     )
                   : Column(
                       children: [
@@ -398,20 +405,20 @@ class _OverviewInspector extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(vertical: 3),
                               child: Row(
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.description_outlined,
                                     size: 13,
-                                    color: RuyiColors.blue,
+                                    color: palette.blue,
                                   ),
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
                                       filePath,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         fontFamily: 'Menlo',
-                                        color: RuyiColors.textPrimary,
+                                        color: palette.textPrimary,
                                       ),
                                     ),
                                   ),
@@ -424,21 +431,21 @@ class _OverviewInspector extends StatelessWidget {
             ),
             if (hostState.logs.isNotEmpty) ...[
               const SizedBox(height: 16),
-              const _SectionHeader(title: 'Host Logs'),
+              _SectionHeader(title: l10n.hostLogs),
               const SizedBox(height: 6),
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: RuyiColors.bgCanvas,
-                  border: Border.all(color: RuyiColors.borderHairline),
+                  color: palette.bgCanvas,
+                  border: Border.all(color: palette.borderHairline),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: SelectableText(
                   hostState.logs.reversed.take(12).toList().reversed.join('\n'),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
                     fontFamily: 'Menlo',
-                    color: RuyiColors.textSecondary,
+                    color: palette.textSecondary,
                   ),
                 ),
               ),
@@ -463,14 +470,15 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Row(
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
-            color: RuyiColors.textSecondary,
+            color: palette.textSecondary,
           ),
         ),
         const Spacer(),
@@ -479,9 +487,9 @@ class _SectionHeader extends StatelessWidget {
             onTap: onAction,
             child: Text(
               actionLabel!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
-                color: RuyiColors.blue,
+                color: palette.blue,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -499,20 +507,21 @@ class _MiniMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 10, color: RuyiColors.textMuted),
+          style: TextStyle(fontSize: 10, color: palette.textMuted),
         ),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
             fontFamily: 'Menlo',
-            color: RuyiColors.textPrimary,
+            color: palette.textPrimary,
           ),
         ),
       ],
@@ -533,17 +542,18 @@ class _EnvRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Row(
       children: [
-        Icon(icon, size: 14, color: RuyiColors.textMuted),
+        Icon(icon, size: 14, color: palette.textMuted),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             label,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
-              color: RuyiColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
         ),
@@ -567,6 +577,8 @@ class _DiffInspectorState extends State<_DiffInspector> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (pState, nState) =>
           pState.stagedRevertSeq != nState.stagedRevertSeq ||
@@ -601,20 +613,20 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 targetSeq: state.lastPreSnapSeq,
                               ),
                             ),
-                        child: const Text('Stage Undo'),
+                        child: Text(l10n.stageUndo),
                       ),
                     if (state.stagedRevertSeq != null) ...[
                       FilledButton(
                         onPressed: () => context
                             .read<WorkbenchBloc>()
                             .add(const WorkbenchCommitRevertRequested()),
-                        child: const Text('Commit Revert'),
+                        child: Text(l10n.commitRevert),
                       ),
                       OutlinedButton(
                         onPressed: () => context
                             .read<WorkbenchBloc>()
                             .add(const WorkbenchCancelRevertRequested()),
-                        child: const Text('Redo (Cancel)'),
+                        child: Text(l10n.redoCancel),
                       ),
                     ],
                   ],
@@ -626,19 +638,19 @@ class _DiffInspectorState extends State<_DiffInspector> {
               child: ListView(
                 padding: const EdgeInsets.all(10),
                 children: [
-                  const Text(
-                    'Snapshots',
+                  Text(
+                    l10n.snapshotsSection,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: RuyiColors.textPrimary,
+                      color: palette.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 6),
                   if (state.snapshots.isEmpty)
-                    const Text(
-                      'No snapshots recorded',
-                      style: TextStyle(fontSize: 12, color: RuyiColors.textMuted),
+                    Text(
+                      l10n.noSnapshotsRecorded,
+                      style: TextStyle(fontSize: 12, color: palette.textMuted),
                     ),
                   for (final snap in state.snapshots.reversed.take(12))
                     ListTile(
@@ -647,17 +659,17 @@ class _DiffInspectorState extends State<_DiffInspector> {
                       contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                       title: Text(
                         't${snap.turn} · s${snap.step} (${snap.phase})',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: RuyiColors.textPrimary,
+                          color: palette.textPrimary,
                         ),
                       ),
                       subtitle: Text(
                         snap.snapshotId,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontFamily: 'Menlo',
-                          color: RuyiColors.textSecondary,
+                          color: palette.textSecondary,
                         ),
                       ),
                       trailing: TextButton(
@@ -666,7 +678,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 fromSnapshotId: snap.snapshotId,
                               ),
                             ),
-                        child: const Text('Diff', style: TextStyle(fontSize: 11)),
+                        child: Text(l10n.diffTab, style: const TextStyle(fontSize: 11)),
                       ),
                     ),
                   if (diff != null) ...[
@@ -677,21 +689,21 @@ class _DiffInspectorState extends State<_DiffInspector> {
                           child: Text(
                             'Diff ${diff.fromSnapshotId} -> ${diff.toSnapshotId}',
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: RuyiColors.textSecondary,
+                              color: palette.textSecondary,
                             ),
                           ),
                         ),
                         SegmentedButton<bool>(
-                          segments: const [
+                          segments: [
                             ButtonSegment(
                               value: false,
-                              label: Text('Unified', style: TextStyle(fontSize: 10)),
+                              label: Text(l10n.unifiedMode, style: const TextStyle(fontSize: 10)),
                             ),
                             ButtonSegment(
                               value: true,
-                              label: Text('Split', style: TextStyle(fontSize: 10)),
+                              label: Text(l10n.splitMode, style: const TextStyle(fontSize: 10)),
                             ),
                           ],
                           selected: <bool>{_splitMode},
@@ -709,7 +721,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         children: [
                           ChoiceChip(
                             label: Text(
-                              'All (${sections.length})',
+                              l10n.allFilesCount(sections.length),
                               style: const TextStyle(fontSize: 10),
                             ),
                             selected: _selectedFile == null,
@@ -731,9 +743,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     ],
                     const SizedBox(height: 8),
                     if (visibleSections.isEmpty)
-                      const Text(
-                        '(no file differences)',
-                        style: TextStyle(fontSize: 11, color: RuyiColors.textMuted),
+                      Text(
+                        l10n.noFileDifferences,
+                        style: TextStyle(fontSize: 11, color: palette.textMuted),
                       )
                     else
                       SelectionArea(
@@ -745,8 +757,8 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 margin: const EdgeInsets.only(bottom: 8),
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: RuyiColors.bgCanvas,
-                                  border: Border.all(color: RuyiColors.borderHairline),
+                                  color: palette.bgCanvas,
+                                  border: Border.all(color: palette.borderHairline),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: _splitMode
@@ -779,6 +791,7 @@ class _SplitDiffView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final rows = section.toSplitRows();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,11 +800,11 @@ class _SplitDiffView extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 4),
           child: Text(
             section.path,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontFamily: 'Menlo',
               fontWeight: FontWeight.w600,
-              color: RuyiColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
         ),
@@ -827,24 +840,29 @@ class _DiffLineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final (bg, fg) = switch (line.kind) {
-      DiffLineKind.added => (RuyiColors.bgDiffAdded, RuyiColors.diffAddedText),
-      DiffLineKind.removed => (RuyiColors.bgDiffRemoved, RuyiColors.diffRemovedText),
-      DiffLineKind.hunk => (RuyiColors.bgDiffHunk, RuyiColors.diffHunkText),
-      DiffLineKind.fileHeader => (Colors.transparent, RuyiColors.textPrimary),
-      DiffLineKind.context => (Colors.transparent, RuyiColors.textSecondary),
+      DiffLineKind.added => (palette.bgDiffAdded, palette.diffAddedText),
+      DiffLineKind.removed => (palette.bgDiffRemoved, palette.diffRemovedText),
+      DiffLineKind.hunk => (palette.bgDiffHunk, palette.diffHunkText),
+      DiffLineKind.fileHeader => (Colors.transparent, palette.textPrimary),
+      DiffLineKind.context => (Colors.transparent, palette.textSecondary),
     };
     return Container(
       width: double.infinity,
       color: bg,
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      child: Text(
-        line.text,
-        style: TextStyle(
-          fontSize: 11,
-          fontFamily: 'Menlo',
-          color: fg,
-          fontWeight: line.kind == DiffLineKind.fileHeader ? FontWeight.w600 : FontWeight.normal,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Text(
+          line.text,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: 11,
+            fontFamily: 'Menlo',
+            color: fg,
+            fontWeight: line.kind == DiffLineKind.fileHeader ? FontWeight.w600 : FontWeight.normal,
+          ),
         ),
       ),
     );
@@ -878,6 +896,8 @@ class _JobsInspectorState extends State<_JobsInspector> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (pState, nState) =>
           pState.jobs != nState.jobs ||
@@ -892,19 +912,22 @@ class _JobsInspectorState extends State<_JobsInspector> {
                 padding: const EdgeInsets.all(10),
                 children: [
                   if (state.jobs.isEmpty)
-                    const Text(
-                      'No background jobs',
-                      style: TextStyle(fontSize: 12, color: RuyiColors.textMuted),
+                    Text(
+                      l10n.noBackgroundJobs,
+                      style: TextStyle(fontSize: 12, color: palette.textMuted),
                     ),
                   for (final job in state.jobs)
                     ListTile(
                       key: ValueKey(job.jobId),
                       dense: true,
+                      onTap: () => context
+                          .read<WorkbenchBloc>()
+                          .add(WorkbenchJobOutputRequested(job.jobId)),
                       selected: job.jobId == activeId,
-                      selectedTileColor: RuyiColors.bgSubtle,
+                      selectedTileColor: palette.bgSubtle,
                       title: Text(
                         '${job.jobId} · ${job.status}',
-                        style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
+                        style: TextStyle(fontSize: 12, color: palette.textPrimary),
                       ),
                       subtitle: Text(
                         job.command,
@@ -918,14 +941,14 @@ class _JobsInspectorState extends State<_JobsInspector> {
                             onPressed: () => context
                                 .read<WorkbenchBloc>()
                                 .add(WorkbenchJobOutputRequested(job.jobId)),
-                            child: const Text('Output'),
+                            child: Text(l10n.outputAction),
                           ),
                           if (job.status == 'running')
                             TextButton(
                               onPressed: () => context
                                   .read<WorkbenchBloc>()
                                   .add(WorkbenchJobKilled(job.jobId)),
-                              child: const Text('Kill'),
+                              child: Text(l10n.killAction),
                             ),
                         ],
                       ),
@@ -935,16 +958,16 @@ class _JobsInspectorState extends State<_JobsInspector> {
                     Row(
                       children: [
                         Text(
-                          'Output (${activeId ?? ''})',
-                          style: const TextStyle(
+                          '${l10n.outputAction} (${activeId ?? ''})',
+                          style: TextStyle(
                             fontSize: 11,
-                            color: RuyiColors.textSecondary,
+                            color: palette.textSecondary,
                           ),
                         ),
                         const Spacer(),
                         if (activeId != null)
                           IconButton(
-                            tooltip: 'Refresh output',
+                            tooltip: l10n.refreshOutput,
                             icon: const Icon(Icons.refresh, size: 15),
                             onPressed: () => context
                                 .read<WorkbenchBloc>()
@@ -953,20 +976,27 @@ class _JobsInspectorState extends State<_JobsInspector> {
                       ],
                     ),
                     Container(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      width: double.infinity,
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: RuyiColors.bgCanvas,
-                        border: Border.all(color: RuyiColors.borderHairline),
+                        color: palette.bgCanvas,
+                        border: Border.all(color: palette.borderHairline),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: SelectableText(
-                        state.activeJobOutput!.content.isEmpty
-                            ? '(empty output)'
-                            : state.activeJobOutput!.content,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'Menlo',
-                          color: RuyiColors.textPrimary,
+                      child: SingleChildScrollView(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SelectableText(
+                            state.activeJobOutput!.content.isEmpty
+                                ? l10n.emptyOutput
+                                : state.activeJobOutput!.content,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'Menlo',
+                              color: palette.textPrimary,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -984,8 +1014,8 @@ class _JobsInspectorState extends State<_JobsInspector> {
                       child: TextField(
                         controller: _stdinCtrl,
                         onSubmitted: (_) => _sendStdin(activeId),
-                        decoration: const InputDecoration(
-                          hintText: 'Send stdin to job…',
+                        decoration: InputDecoration(
+                          hintText: l10n.sendStdinHint,
                           isDense: true,
                         ),
                       ),
@@ -993,7 +1023,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                     const SizedBox(width: 6),
                     FilledButton(
                       onPressed: () => _sendStdin(activeId),
-                      child: const Text('Send'),
+                      child: Text(l10n.sendAction),
                     ),
                   ],
                 ),
@@ -1011,6 +1041,8 @@ class _PolicyInspector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (pState, nState) =>
           pState.activeSessionId != nState.activeSessionId ||
@@ -1019,28 +1051,38 @@ class _PolicyInspector extends StatelessWidget {
           pState.savedRules != nState.savedRules,
       builder: (context, state) {
         if (state.activeSessionId == null) {
-          return const Center(
-            child: Text('No active session', style: TextStyle(color: RuyiColors.textMuted)),
+          return Center(
+            child: Text(l10n.noActiveSession, style: TextStyle(color: palette.textMuted)),
           );
         }
         return ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            const Text(
-              'Approval Policy',
+            Text(
+              l10n.approvalPolicySection,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: RuyiColors.textPrimary,
+                color: palette.textPrimary,
               ),
             ),
             const SizedBox(height: 6),
             SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'ask', label: Text('ask')),
-                ButtonSegment(value: 'never', label: Text('never')),
+              segments: [
+                const ButtonSegment(value: 'ask', label: Text('ask')),
+                const ButtonSegment(value: 'never', label: Text('never')),
+                if (state.approvalPolicy != 'ask' &&
+                    state.approvalPolicy != 'never' &&
+                    state.approvalPolicy.isNotEmpty)
+                  ButtonSegment(
+                    value: state.approvalPolicy,
+                    label: Text(state.approvalPolicy),
+                  ),
               ],
-              selected: <String>{state.approvalPolicy},
+              selected: state.approvalPolicy.isEmpty
+                  ? const <String>{}
+                  : <String>{state.approvalPolicy},
+              emptySelectionAllowed: true,
               onSelectionChanged: (sel) {
                 if (sel.isNotEmpty) {
                   context
@@ -1052,26 +1094,26 @@ class _PolicyInspector extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               'Digest: ${state.policyDigest.isEmpty ? "-" : state.policyDigest}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10.5,
                 fontFamily: 'Menlo',
-                color: RuyiColors.textSecondary,
+                color: palette.textSecondary,
               ),
             ),
             const Divider(),
-            const Text(
-              'Saved Rules',
+            Text(
+              l10n.savedRulesSection,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: RuyiColors.textPrimary,
+                color: palette.textPrimary,
               ),
             ),
             const SizedBox(height: 6),
             if (state.savedRules.isEmpty)
-              const Text(
-                'No saved rules',
-                style: TextStyle(color: RuyiColors.textMuted, fontSize: 12),
+              Text(
+                l10n.noSavedRules,
+                style: TextStyle(color: palette.textMuted, fontSize: 12),
               ),
             for (final rule in state.savedRules)
               ListTile(
@@ -1079,20 +1121,20 @@ class _PolicyInspector extends StatelessWidget {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                 title: Text(
                   rule.action,
-                  style: const TextStyle(fontSize: 12, color: RuyiColors.textPrimary),
+                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
                 ),
                 subtitle: Text(
                   rule.resource,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontFamily: 'Menlo',
-                    color: RuyiColors.textSecondary,
+                    color: palette.textSecondary,
                   ),
                 ),
                 trailing: rule.ruleId == null
                     ? null
                     : IconButton(
-                        tooltip: 'Remove rule',
+                        tooltip: l10n.removeRule,
                         icon: const Icon(Icons.delete_outline, size: 16),
                         onPressed: () => context
                             .read<WorkbenchBloc>()

@@ -21,23 +21,21 @@ class AuthLocalDataSource {
   Future<Map<String, String>> loadEntries() async {
     final file = File(authFilePath);
     if (!file.existsSync()) return <String, String>{};
-    try {
-      final raw = jsonDecode(await file.readAsString());
-      if (raw is! Map) return <String, String>{};
-      final out = <String, String>{};
-      raw.forEach((key, value) {
-        final k = key.toString();
-        if (value is String && value.trim().isNotEmpty) {
-          out[k] = value.trim();
-        } else if (value is Map && value['key'] is String) {
-          final v = (value['key'] as String).trim();
-          if (v.isNotEmpty) out[k] = v;
-        }
-      });
-      return out;
-    } catch (_) {
-      return <String, String>{};
+    final raw = jsonDecode(await file.readAsString());
+    if (raw is! Map) {
+      throw FormatException('auth.json at $authFilePath must be a JSON object');
     }
+    final out = <String, String>{};
+    raw.forEach((key, value) {
+      final k = key.toString();
+      if (value is String && value.trim().isNotEmpty) {
+        out[k] = value.trim();
+      } else if (value is Map && value['key'] is String) {
+        final v = (value['key'] as String).trim();
+        if (v.isNotEmpty) out[k] = v;
+      }
+    });
+    return out;
   }
 
   Future<void> saveEntries(Map<String, String> entries) async {

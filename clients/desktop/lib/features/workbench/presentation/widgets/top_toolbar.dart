@@ -35,11 +35,13 @@ class TopToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
     return Container(
       height: 44,
-      decoration: const BoxDecoration(
-        color: RuyiColors.bgCanvas,
-        border: Border(bottom: BorderSide(color: RuyiColors.borderHairline)),
+      decoration: BoxDecoration(
+        color: palette.bgCanvas,
+        border: Border(bottom: BorderSide(color: palette.borderHairline)),
       ),
       child: Row(
         children: [
@@ -48,26 +50,26 @@ class TopToolbar extends StatelessWidget {
             height: double.infinity,
             padding: const EdgeInsets.only(left: 74, right: 8),
             decoration: BoxDecoration(
-              color: sidebarOpen ? RuyiColors.bgSidebar : RuyiColors.bgRail,
-              border: const Border(
-                right: BorderSide(color: RuyiColors.borderHairline),
+              color: sidebarOpen ? palette.bgSidebar : palette.bgRail,
+              border: Border(
+                right: BorderSide(color: palette.borderHairline),
               ),
             ),
             child: Row(
               children: [
                 _HeaderIconBtn(
-                  tooltip: sidebarOpen ? 'Hide Sidebar' : 'Show Sidebar',
+                  tooltip: sidebarOpen ? l10n.hideSidebar : l10n.showSidebar,
                   icon: Icons.view_sidebar_outlined,
                   onPressed: onToggleSidebar,
                 ),
                 const Spacer(),
                 _HeaderIconBtn(
-                  tooltip: 'Previous Session',
+                  tooltip: l10n.previousSession,
                   icon: Icons.arrow_back,
                   onPressed: canGoBack ? onGoBack : null,
                 ),
                 _HeaderIconBtn(
-                  tooltip: 'Next Session',
+                  tooltip: l10n.nextSession,
                   icon: Icons.arrow_forward,
                   onPressed: canGoForward ? onGoForward : null,
                 ),
@@ -109,25 +111,46 @@ class TopToolbar extends StatelessWidget {
 
                         return Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.folder_outlined,
                               size: 15,
-                              color: RuyiColors.textSecondary,
+                              color: palette.textSecondary,
                             ),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
                                 activeSession == null
-                                    ? 'ruyi'
-                                    : '$wsName · ${activeSession.sessionId}',
+                                    ? l10n.appTitle
+                                    : activeSession.title.isNotEmpty
+                                        ? '$wsName · ${activeSession.title}'
+                                        : '$wsName · ${activeSession.sessionId}',
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
-                                  color: RuyiColors.textPrimary,
+                                  color: palette.textPrimary,
                                 ),
                               ),
                             ),
+                            if (activeSession != null && activeSession.mode != 'real') ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: palette.warningBg,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: palette.warningBorder),
+                                ),
+                                child: Text(
+                                  activeSession.mode.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.warning,
+                                  ),
+                                ),
+                              ),
+                            ],
                             if (wbState.turnRunning) ...[
                               const SizedBox(width: 8),
                               const SizedBox(
@@ -138,11 +161,11 @@ class TopToolbar extends StatelessWidget {
                             ],
                             if (activeSession != null)
                               PopupMenuButton<String>(
-                                tooltip: 'Session actions',
-                                icon: const Icon(
+                                tooltip: l10n.sessionActions,
+                                icon: Icon(
                                   Icons.more_horiz,
                                   size: 17,
-                                  color: RuyiColors.textSecondary,
+                                  color: palette.textSecondary,
                                 ),
                                 padding: EdgeInsets.zero,
                                 onSelected: (act) async {
@@ -150,6 +173,8 @@ class TopToolbar extends StatelessWidget {
                                   switch (act) {
                                     case 'resume':
                                       wb.add(const WorkbenchResumeRequested());
+                                    case 'compact':
+                                      wb.add(const WorkbenchCompactRequested());
                                     case 'fork':
                                       wb.add(const WorkbenchForkRequested());
                                     case 'archive':
@@ -173,17 +198,36 @@ class TopToolbar extends StatelessWidget {
                                           ),
                                         );
                                       }
+                                    case 'export_otel':
+                                      final outPath = await MacosBridge.saveFile(
+                                        suggestedName: '${activeSession!.sessionId}.otlp.json',
+                                      );
+                                      if (outPath != null && outPath.isNotEmpty) {
+                                        wb.add(
+                                          WorkbenchExportSessionRequested(
+                                            sessionId: activeSession!.sessionId,
+                                            outputPath: outPath,
+                                            format: 'otel',
+                                          ),
+                                        );
+                                      }
                                   }
                                 },
                                 itemBuilder: (_) => [
-                                  const PopupMenuItem(value: 'resume', child: Text('Resume')),
-                                  const PopupMenuItem(value: 'fork', child: Text('Fork Session')),
+                                  PopupMenuItem(value: 'resume', child: Text(l10n.resume)),
+                                  PopupMenuItem(value: 'compact', child: Text(l10n.compactContext)),
+                                  PopupMenuItem(value: 'fork', child: Text(l10n.forkSession)),
                                   PopupMenuItem(
                                     value: 'archive',
-                                    child: Text(isArchived ? 'Unarchive' : 'Archive'),
+                                    child: Text(isArchived ? l10n.unarchive : l10n.archive),
                                   ),
-                                  const PopupMenuItem(value: 'export', child: Text('Export JSONL…')),
-                                  const PopupMenuItem(value: 'reveal', child: Text('Reveal in Finder')),
+                                  const PopupMenuDivider(),
+                                  PopupMenuItem(value: 'export', child: Text(l10n.exportJsonl)),
+                                  PopupMenuItem(
+                                    value: 'export_otel',
+                                    child: Text(l10n.exportOtlp),
+                                  ),
+                                  PopupMenuItem(value: 'reveal', child: Text(l10n.revealInFinder)),
                                 ],
                               ),
                           ],
@@ -195,18 +239,18 @@ class TopToolbar extends StatelessWidget {
                     builder: (context, hostState) {
                       final ep = hostState.endpoint;
                       final statusColor = hostState.isConnected
-                          ? RuyiColors.success
+                          ? palette.success
                           : hostState.isConnecting
-                              ? RuyiColors.warning
-                              : RuyiColors.error;
+                              ? palette.warning
+                              : palette.error;
                       return InkWell(
                         onTap: onOpenHost,
                         borderRadius: BorderRadius.circular(6),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: RuyiColors.bgSidebar,
-                            border: Border.all(color: RuyiColors.borderHairline),
+                            color: palette.bgSidebar,
+                            border: Border.all(color: palette.borderHairline),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Row(
@@ -221,16 +265,21 @@ class TopToolbar extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                hostState.isConnecting
-                                    ? 'Starting…'
-                                    : ep == null
-                                        ? 'Disconnected'
-                                        : '${ep.managed ? "Local" : "Remote"} · ${ep.baseUrl.replaceFirst("http://", "")}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: RuyiColors.textSecondary,
-                                  fontWeight: FontWeight.w500,
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 190),
+                                child: Text(
+                                  hostState.isConnecting
+                                      ? l10n.startingHost
+                                      : ep == null
+                                          ? l10n.disconnected
+                                          : '${ep.managed ? l10n.localLabel : l10n.remoteLabel} · ${ep.baseUrl.replaceFirst(RegExp(r'^https?://'), '')}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: palette.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],
@@ -241,7 +290,7 @@ class TopToolbar extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   _HeaderIconBtn(
-                    tooltip: 'Provider API Keys',
+                    tooltip: l10n.providerApiKeys,
                     icon: Icons.key_outlined,
                     onPressed: onOpenAuth,
                   ),
@@ -249,7 +298,7 @@ class TopToolbar extends StatelessWidget {
                     selector: (s) => s.inspectorOpen,
                     builder: (context, open) {
                       return _HeaderIconBtn(
-                        tooltip: 'Toggle Inspector',
+                        tooltip: l10n.toggleInspector,
                         icon: open ? Icons.view_sidebar : Icons.view_sidebar_outlined,
                         active: open,
                         onPressed: () => context
@@ -283,6 +332,7 @@ class _HeaderIconBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Tooltip(
       message: tooltip,
       child: InkWell(
@@ -292,17 +342,17 @@ class _HeaderIconBtn extends StatelessWidget {
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: active ? RuyiColors.bgSubtle : Colors.transparent,
+            color: active ? palette.bgSubtle : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
           ),
           child: Icon(
             icon,
             size: 16,
             color: onPressed == null
-                ? RuyiColors.textMuted
+                ? palette.textMuted
                 : active
-                    ? RuyiColors.textPrimary
-                    : RuyiColors.textSecondary,
+                    ? palette.textPrimary
+                    : palette.textSecondary,
           ),
         ),
       ),

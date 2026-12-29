@@ -32,6 +32,9 @@ class HostRepositoryImpl implements HostRepository {
   List<String> get logs => _daemon.logs;
 
   @override
+  Stream<int> get unexpectedExits => _daemon.unexpectedExits;
+
+  @override
   Future<HostEndpointEntity> startManaged({String? workspaceRoot}) async {
     final ep = await _daemon.startManaged(workspaceRoot: workspaceRoot);
     _apiManager.configure(baseUrl: ep.baseUrl, token: ep.token);

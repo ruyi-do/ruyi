@@ -35,6 +35,8 @@ class WorkbenchState extends Equatable {
     this.activeJobId,
     this.activeJobOutput,
     this.metrics,
+    this.streamingText = '',
+    this.streamingReasoning = '',
   });
 
   final bool connected;
@@ -71,6 +73,8 @@ class WorkbenchState extends Equatable {
   final String? activeJobId;
   final JobOutputEntity? activeJobOutput;
   final MetricsEntity? metrics;
+  final String streamingText;
+  final String streamingReasoning;
 
   WorkbenchState copyWith({
     bool? connected,
@@ -113,6 +117,9 @@ class WorkbenchState extends Equatable {
     bool clearActiveJobOutput = false,
     MetricsEntity? metrics,
     bool clearMetrics = false,
+    String? streamingText,
+    String? streamingReasoning,
+    bool clearStreaming = false,
   }) {
     return WorkbenchState(
       connected: connected ?? this.connected,
@@ -146,6 +153,9 @@ class WorkbenchState extends Equatable {
       activeJobId: clearActiveJobId ? null : (activeJobId ?? this.activeJobId),
       activeJobOutput: clearActiveJobOutput ? null : (activeJobOutput ?? this.activeJobOutput),
       metrics: clearMetrics ? null : (metrics ?? this.metrics),
+      streamingText: clearStreaming ? '' : (streamingText ?? this.streamingText),
+      streamingReasoning:
+          clearStreaming ? '' : (streamingReasoning ?? this.streamingReasoning),
     );
   }
 
@@ -182,5 +192,7 @@ class WorkbenchState extends Equatable {
         activeJobId,
         activeJobOutput,
         metrics,
+        streamingText,
+        streamingReasoning,
       ];
 }

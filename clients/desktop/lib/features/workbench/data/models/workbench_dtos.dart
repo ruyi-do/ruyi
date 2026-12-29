@@ -33,6 +33,8 @@ class WorkbenchDtos {
       workspaceRoots: rootsRaw.map((e) => e.toString()).toList(growable: false),
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+      mode: (json['mode'] as String?) ?? 'real',
+      title: (json['title'] as String?) ?? '',
       parentId: json['parentId'] as String?,
       archivedAt: (json['archivedAt'] as num?)?.toInt(),
     );
@@ -85,8 +87,24 @@ class WorkbenchDtos {
   static QuestionEntity questionFromJson(Map<String, dynamic> json) {
     Map<String, dynamic> firstQuestion = json;
     final nested = json['questions'];
+    final extraPrompts = <String>[];
     if (nested is List && nested.isNotEmpty && nested.first is Map) {
       firstQuestion = Map<String, dynamic>.from(nested.first as Map);
+      if (nested.length > 1) {
+        for (var i = 1; i < nested.length; i++) {
+          final item = nested[i];
+          if (item is Map) {
+            final h = (item['header'] as String?)?.trim() ?? '';
+            final b = (item['prompt'] as String?)?.trim() ??
+                (item['question'] as String?)?.trim() ??
+                '';
+            final line = h.isNotEmpty && b.isNotEmpty
+                ? '$h: $b'
+                : (b.isNotEmpty ? b : h);
+            if (line.isNotEmpty) extraPrompts.add('${i + 1}. $line');
+          }
+        }
+      }
     }
 
     final header = (firstQuestion['header'] as String?)?.trim() ?? '';
@@ -95,9 +113,15 @@ class WorkbenchDtos {
         (json['prompt'] as String?) ??
         (json['question'] as String?) ??
         '';
-    final prompt = header.isNotEmpty && body.isNotEmpty
+    final primary = header.isNotEmpty && body.isNotEmpty
         ? '$header: $body'
         : (body.isNotEmpty ? body : header);
+    final prompt = extraPrompts.isEmpty
+        ? primary
+        : [
+            if (primary.isNotEmpty) '1. $primary',
+            ...extraPrompts,
+          ].join('\n');
 
     final rawOpts = (firstQuestion['options'] as List<dynamic>?) ??
         (json['options'] as List<dynamic>?) ??
@@ -219,7 +243,7 @@ class WorkbenchDtos {
         0;
     final contextTokens = (tokens['context'] as num?)?.toInt() ??
         (json['contextTokens'] as num?)?.toInt() ??
-        inputTokens;
+        0;
     final llmDurationMs = (throughput['llmDurationMs'] as num?)?.toInt() ??
         (json['llmDurationMs'] as num?)?.toInt() ??
         0;
