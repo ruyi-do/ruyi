@@ -261,3 +261,13 @@ func TestNormalizeMessagesTranslatesRuyiBlocksForOpenAIWire(t *testing.T) {
 		t.Fatalf("expected 2 multimodal parts, got %#v", body.Messages[5].Content)
 	}
 }
+
+func TestDefaultHTTPClientIsPooled(t *testing.T) {
+	tr, ok := defaultHTTPClient.Transport.(*http.Transport)
+	if !ok || tr == nil {
+		t.Fatalf("expected *http.Transport on defaultHTTPClient")
+	}
+	if tr.MaxIdleConnsPerHost < 16 || tr.ResponseHeaderTimeout <= 0 || !tr.ForceAttemptHTTP2 {
+		t.Fatalf("unexpected transport tuning: %+v", tr)
+	}
+}

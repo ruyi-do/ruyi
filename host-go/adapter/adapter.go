@@ -9,9 +9,22 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"ruyi.local/host/provider"
 )
+
+var defaultHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+		ForceAttemptHTTP2:     true,
+	},
+}
 
 type Message struct {
 	Role             string     `json:"role"`
@@ -281,7 +294,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 
 	hc := c.HTTPClient
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = defaultHTTPClient
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
