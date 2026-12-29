@@ -22,7 +22,7 @@ import (
 
 const (
 	ProtocolVersion      = "1"
-	HostVersion          = "0.4.0"
+	HostVersion          = "0.4.1"
 	DefaultContextWindow = 128000
 )
 
