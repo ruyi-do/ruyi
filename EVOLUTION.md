@@ -29,6 +29,7 @@
 _(No open items from prior baseline; active 50-round roadmap in progress: EventStore, ShadowGit, Adapter, Framing, Capability, Workspace, Executil, Jobs, Provider, EHABI, HTTPAPI, Desktop, Kernel, Bench.)_
 
 ## Done
+- `[EV-205]` `host-go/capability/capability.go`, `host-go/capability/capability_test.go` | mid-point full check (`tests/go`, all 16 `host-go` pkgs `-race` + `go vet`) PASS | round-25
 - `[EV-204]` `host-go/framing/framing.go`, `host-go/framing/framing_test.go` | `go test -race -bench=BenchmarkNdjsonDecoder ./framing` (256 µs/op, 64 frames) + `go vet` PASS | round-24
 - `[EV-203]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race -bench=BenchmarkStreamSSE ./adapter` (977 µs/op, 64 chunks) + `go vet` PASS | round-23
 - `[EV-202]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-22
@@ -38,32 +39,7 @@ _(No open items from prior baseline; active 50-round roadmap in progress: EventS
 - `[EV-198]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-18
 - `[EV-197]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race -bench=BenchmarkShadowGitRestore40Files ./snapshot` (37.4 ms/40 files, 2 subprocesses) + `go vet` PASS | round-17
 - `[EV-196]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-16
-- `[EV-195]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race -bench=BenchmarkEventStoreAppend ./eventstore && go vet` PASS | round-15
-- `[EV-194]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` PASS | round-14
-- `[EV-193]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` PASS | round-13
-- `[EV-192]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` PASS | round-12
-- `[EV-191]` `host-go/eventstore/store.go`, `host-go/eventstore/store_test.go` | `go test -race ./eventstore && go vet` + `TestArchitectureGuards` PASS | round-11
-- `[EV-190]` `host-go/lsp/framing.go`, `host-go/lsp/framing_test.go` (also closes `EV-146`) | `go test -race -bench=BenchmarkFrameDecoder ./lsp && go vet` PASS | round-10
-- `[EV-189]` `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` PASS | round-9
-- `[EV-188]` `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` PASS | round-8
-- `[EV-187]` `host-go/lsp/client.go`, `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` + `TestArchitectureGuards` PASS | round-7
-- `[EV-186]` `host-go/mcpclient/manager_test.go` | `go test -race ./mcpclient && go vet` PASS | round-6
-- `[EV-185]` `host-go/mcpclient/manager.go`, `host-go/mcpclient/manager_test.go` | `go test -race ./mcpclient && go vet` PASS | round-5
-- `[EV-184]` `host-go/mcpclient/client.go`, `host-go/mcpclient/client_test.go` | `go test -race -bench=BenchmarkSSEDataFrames ./mcpclient` (15.4 µs/op, 8 allocs/op) + `go vet` PASS | round-4
-- `[EV-183]` `host-go/mcpclient/client.go`, `host-go/mcpclient/client_test.go` | `go test -race ./mcpclient && go vet` PASS | round-3
-- `[EV-182]` `host-go/mcpclient/client.go`, `host-go/mcpclient/client_test.go` | `go test -race ./mcpclient && go vet` + `TestArchitectureGuards` PASS | round-2
-- `[EV-181]` `host-go/mcpclient/client.go`, `host-go/mcpclient/client_test.go` | `go test -race ./mcpclient && go vet` PASS | round-1 (50-round run)
-- `[EV-180]` `EVOLUTION.md` | full stack check (`tests/go`, `host-go -race` + `go vet`, Blood 41/41, Flutter analyze + 30/30) PASS | round-40
-- `[EV-179]` `README.md`, `README.zh-CN.md`, `host-go/README.md`, `tests/README.md` | `tests/go` PASS | round-39
-- `[EV-178]` `host-go/httpapi/server_routes_test.go` | `go test -race -cover ./httpapi` + `go vet` PASS | round-38
-- `[EV-177]` `host-go/httpapi/server_routes_test.go` | `go test -race -cover ./httpapi` + `go vet` PASS | round-37
-- `[EV-176]` `host-go/ehabi/recovery_test.go` | `go test -race ./ehabi -run TestReconcileEffectMatrix` + `go vet` PASS | round-36
-- `[EV-175]` `host-go/ehabi/job_hooks_test.go` | `go test -race ./ehabi -run TestAttachJobHooksPersistsLifecycleAndBlobs` + `go vet` PASS | round-35
-- `[EV-174]` `host-go/ehabi/server_cancel_test.go` | `go test -race ./ehabi -run TestServerAndSessionManagerCancelAndStreams` + `go vet` PASS | round-34
-- `[EV-173]` `host-go/ehabi/modes_test.go` | `go test -race ./ehabi -run TestModesWildcardSimulationAndFixtureStore` + `go vet` PASS | round-33
-- `[EV-172]` `host-go/ehabi/brokers_test.go` | `go test -race ./ehabi -run 'TestIsWithinRoot|TestValidateSavedRuleMatrix'` + `go vet` PASS | round-32
-- `[EV-171]` `README.md`, `README.zh-CN.md` | `tests/go` PASS | round-31
-- _(Historical archive: earlier `EV-000`–`EV-170` rounds completed, incl. rounds 1–30 of this session; see `git log` for full commit trail.)_
+- _(Historical archive: earlier `EV-000`–`EV-195` rounds completed, incl. rounds 1–15 of this 50-round run; see `git log` for full commit trail.)_
 
 ## Blocked & Proposals
 - `RFC-101`: Full Web-IDE browser E2E automation harness (Web-IDE client retired per ADR 0005; out of scope).

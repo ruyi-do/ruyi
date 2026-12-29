@@ -83,6 +83,9 @@ func (v *Verifier) VerifyAndConsume(exp Expectation, tok *Token) error {
 	if tok.CapID == "" || tok.SessionID == "" || tok.EffectKind == "" || tok.Preset == "" || tok.PolicyDigest == "" {
 		return &CheckError{Code: ErrUnknown, Message: "malformed capability token: missing required string field"}
 	}
+	if len(tok.Ops) == 0 || len(tok.Resources) == 0 {
+		return &CheckError{Code: ErrUnknown, Message: "malformed capability token: ops and resources must be non-empty"}
+	}
 	if tok.Turn < 1 || tok.Step < 1 {
 		return &CheckError{Code: ErrUnknown, Message: "malformed capability token: turn and step must be >= 1"}
 	}

@@ -2,6 +2,8 @@ package capability
 
 import (
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -112,6 +114,8 @@ func TestVerifierRejectsMalformedAndMismatchedTokens(t *testing.T) {
 	}{
 		{"nil token", func() *Token { return nil }, ErrDenied},
 		{"missing capId", func() *Token { t := validToken(now); t.CapID = ""; return t }, ErrUnknown},
+		{"empty ops", func() *Token { t := validToken(now); t.Ops = nil; return t }, ErrUnknown},
+		{"empty resources", func() *Token { t := validToken(now); t.Resources = nil; return t }, ErrUnknown},
 		{"turn zero", func() *Token { t := validToken(now); t.Turn = 0; return t }, ErrUnknown},
 		{"step zero", func() *Token { t := validToken(now); t.Step = 0; return t }, ErrUnknown},
 		{"expires before issued", func() *Token { t := validToken(now); t.ExpiresAt = t.IssuedAt; return t }, ErrUnknown},
@@ -131,5 +135,47 @@ func TestVerifierRejectsMalformedAndMismatchedTokens(t *testing.T) {
 				t.Fatalf("expected %s, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestVerifierSingleUseUnderConcurrency(t *testing.T) {
+	now := int64(1_700_000_000_000)
+	v := NewVerifier()
+	v.Now = func() int64 { return now }
+	exp := Expectation{
+		SessionID:    "ses_1",
+		EffectKind:   "FsWrite",
+		Op:           "write",
+		Resource:     "/ws/a.txt",
+		Write:        true,
+		PolicyDigest: "dig_1",
+	}
+	tok := validToken(now)
+	const workers = 32
+	var winners, replayed atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			err := v.VerifyAndConsume(exp, tok)
+			if err == nil {
+				winners.Add(1)
+				return
+			}
+			var ce *CheckError
+			if errors.As(err, &ce) && ce.Code == ErrReplayed {
+				replayed.Add(1)
+			} else {
+				t.Errorf("unexpected error: %v", err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if winners.Load() != 1 || replayed.Load() != workers-1 {
+		t.Fatalf("expected exactly 1 winner and %d replays, got winners=%d replayed=%d", workers-1, winners.Load(), replayed.Load())
 	}
 }
