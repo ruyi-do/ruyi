@@ -26,6 +26,10 @@
       "params": { "sessionId": "SessionId", "events": "EventInput[]" },
       "result": { "seqs": "number[]" }
     },
+    "log.read": {
+      "params": { "sessionId": "SessionId?", "afterSeq": "number?" },
+      "result": { "events": "SessionEvent[]" }
+    },
     "inbox.claim": {
       "params": { "sessionId": "SessionId", "boundary": "step|idle", "waitMs": "number?" },
       "result": { "input": "InputRecord|null", "eventSeq": "number?" }

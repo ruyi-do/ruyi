@@ -311,12 +311,20 @@ fn ev_user_message_input(prompt: str, input_id: str, delivery: str, admitted_seq
     "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"${source_esc}\",\"inputId\":\"${id_esc}\"},\"inputId\":\"${id_esc}\",\"delivery\":\"${delivery}\"},\"surfaceOp\":\"append\",\"sourceEventSeqs\":[${admitted_seq}]}"
 }
 
-fn ev_request_header(header_json: str) -> str {
-    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"initial\",\"startsSeries\":true}}"
+fn default_system_history_json() -> str {
+    "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
 }
 
-fn ev_request_header_series(header_json: str) -> str {
-    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"series\",\"startsSeries\":true}}"
+fn ev_system_message() -> str {
+    "{\"type\":\"system/message\",\"data\":{\"message\":${default_system_history_json()},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"}"
+}
+
+fn ev_control_applied(input_id: str, control: str, outcome: str) -> str {
+    "{\"type\":\"control/applied\",\"data\":{\"inputId\":\"${json_escape(input_id)}\",\"control\":\"${json_escape(control)}\",\"outcome\":\"${json_escape(outcome)}\"}}"
+}
+
+fn ev_request_header_with_reason(header_json: str, reason: str) -> str {
+    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"reason\":\"${json_escape(reason)}\",\"startsSeries\":true}}"
 }
 
 fn ev_request_dispatch(turn: u64, step: u64, header_seq: u64, request_hash: str, series_id: str) -> str {
@@ -508,17 +516,60 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
 
     // T3: Claim -> Assemble: promote the claimed input (or CLI prompt) and open step 1.
     let r2 = advance(r1.state, Signal.PromotePrompt { steer_batch: false, compact_control: false })?
+
+    // Rebuild model-visible history from the persisted event log (§2.2): the log is the
+    // single source of truth across turns and process restarts.
+    let read_id = next_id
+    next_id = next_id + 1
+    let prior_events = log_read(read_id, mut pending)?
+    let projection = project_log(prior_events)
+    let prior_header_count = projection.header_count
+    let prior_last_header_json = projection.last_header_json.clone()
+    let prior_last_header_seq = projection.last_header_seq
+    let prior_last_series_id = projection.last_series_id.clone()
+    let prior_last_dispatch_seq = projection.last_dispatch_seq
+    let prior_last_revert_seq = projection.last_revert_seq
+    let prior_last_replace_seq = projection.last_replace_seq
+
+    let has_system = false
+    for node in projection.nodes {
+        if node.kind == "system" {
+            has_system = true
+        }
+    }
+    if !has_system {
+        if projection.nodes.len() == 0 {
+            let sys_seq = log_one(ev_system_message(), next_id, mut pending)?
+            next_id = next_id + 1
+            projection.nodes.push(ModelNode { seq: sys_seq, kind: "system".clone(), json: default_system_history_json() })
+        } else {
+            let old_nodes = projection.nodes
+            let rebuilt = Vec.new<ModelNode>()
+            rebuilt.push(ModelNode { seq: 0, kind: "system".clone(), json: default_system_history_json() })
+            for node in move old_nodes {
+                rebuilt.push(node)
+            }
+            projection.nodes = rebuilt
+        }
+    }
+
     let user_message_seq: u64 = 0
-    match input_id {
+    let user_source_json: str = ""
+    match input_id.clone() {
         .Some(id) => {
             let seq = admitted_seq ?? 0
-            user_message_seq = log_one(ev_user_message_input(prompt, id, delivery, seq, source_kind), next_id, mut pending)?
+            user_message_seq = log_one(ev_user_message_input(prompt, id.clone(), delivery, seq, source_kind), next_id, mut pending)?
+            let id_esc = json_escape(id)
+            let source_esc = json_escape(source_kind)
+            user_source_json = "{\"inputId\":\"${id_esc}\",\"kind\":\"${source_esc}\"}"
         }
         .None => {
             user_message_seq = log_one(ev_user_message(prompt), next_id, mut pending)?
+            user_source_json = "{\"kind\":\"user\"}"
         }
     }
     next_id = next_id + 1;
+    let user_history_json = "{\"id\":\"msg_user_${user_message_seq}\",\"role\":\"user\",\"content\":[{\"text\":\"${prompt_esc}\",\"type\":\"text\"}],\"source\":${user_source_json}}"
     let _ = log_ok(ev_step_start(turn, r2.state.step), next_id, mut pending)?;
     next_id = next_id + 1;
 
@@ -529,21 +580,38 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
     let mcp_suffix_json = mcp_tools_suffix_json(mcp_tools)
     let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}${lsp_tool_json}${mcp_suffix_json}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"1-verified\"}"
-    let user_msg_json = "{\"id\":\"msg_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${prompt_esc}\"}],\"source\":{\"kind\":\"user\"}}"
-    let system_msg_json = "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
+    let header_canon = canonical_json_text(header_json) ?? ""
+    let series_broken = prior_last_revert_seq > prior_last_dispatch_seq || prior_last_replace_seq > prior_last_dispatch_seq
+    let reuse_prior = prior_header_count > 0 && header_canon == prior_last_header_json && !series_broken
+    let header_reason = if prior_header_count == 0 {
+        "initial".clone()
+    } else if series_broken {
+        "series".clone()
+    } else {
+        "change".clone()
+    }
     let entry_jsons = Vec.new<str>()
     let entry_seqs = Vec.new<u64>()
     let entry_kinds = Vec.new<str>()
-    entry_jsons.push(system_msg_json.clone())
-    entry_seqs.push(0)
-    entry_kinds.push("system".clone())
-    entry_jsons.push(user_msg_json.clone())
+    for node in move projection.nodes {
+        entry_jsons.push(node.json)
+        entry_seqs.push(node.seq)
+        entry_kinds.push(node.kind)
+    }
+    entry_jsons.push(user_history_json.clone())
     entry_seqs.push(user_message_seq)
     entry_kinds.push("user".clone())
     let history_json = join_history(entry_jsons.view_of())
-    let header_seq: u64 = 0
-    let header_logged = false
-    let series_num: u64 = 1
+    let header_seq: u64 = prior_last_header_seq
+    let header_logged = reuse_prior
+    let series_num: u64 = prior_header_count + 1
+    let series_id: str = if reuse_prior && prior_last_series_id.len() > 0 {
+        prior_last_series_id.clone()
+    } else if prior_header_count > 0 {
+        "s${prior_header_count}"
+    } else {
+        "s1"
+    }
     let force_new_series = false
     let last_call_sig = ""
     let consecutive_same_calls: u64 = 0
@@ -627,7 +695,6 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                 state = compact_done.state
                 header_logged = false
                 force_new_series = true
-                series_num = series_num + 1
             }
             if no_progress_trips(no_progress_steps) {
                 let _ = log_ok(ev_loop_tripped("no_progress", "no workspace/test progress for 6 consecutive steps", "L2"), next_id, mut pending)?
@@ -666,12 +733,11 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                 state = think.state
             }
             if !header_logged {
-                if force_new_series {
-                    header_seq = log_one(ev_request_header_series(header_json), next_id, mut pending)?
-                    force_new_series = false
-                } else {
-                    header_seq = log_one(ev_request_header(header_json), next_id, mut pending)?
-                }
+                let reason = if force_new_series { "series".clone() } else { header_reason.clone() }
+                header_seq = log_one(ev_request_header_with_reason(header_json, reason), next_id, mut pending)?
+                series_id = "s${series_num}"
+                series_num = series_num + 1
+                force_new_series = false
                 next_id = next_id + 1
                 header_logged = true
             }
@@ -687,7 +753,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
             let request_source = "{\"header\":${header_json},\"messages\":[${history_json}],\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\"}"
             let request_canonical = canonical_json_text(request_source)?
             let request_hash = sha256_hex_text(request_canonical)
-            let _ = log_ok(ev_request_dispatch(turn, cur_step, header_seq, request_hash, "s${series_num}"), next_id, mut pending)?
+            let _ = log_ok(ev_request_dispatch(turn, cur_step, header_seq, request_hash, series_id.clone()), next_id, mut pending)?
             next_id = next_id + 1
 
         eff_counter = eff_counter + 1
@@ -726,7 +792,6 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                     state = repaired.state
                     header_logged = false
                     force_new_series = true
-                    series_num = series_num + 1
                 } else {
                     let retried = advance(recover.state, Signal.RecoverRetry)?
                     state = retried.state
@@ -1622,6 +1687,67 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
     .Some(())
 }
 
+fn apply_control(session_id: str, control: str, input_id: str, mut pending: std.bytes.Bytes, mut next_id: u64) -> Option<()> needs { std.sys.Stdio } {
+    let outcome = "acknowledged".clone()
+    if control == "compact" {
+        let read_id = next_id
+        next_id = next_id + 1
+        let events = log_read(read_id, mut pending)?
+        let projection = project_log(events)
+        let nodes = projection.nodes
+        let count = nodes.len()
+        let start_idx: i64 = -1
+        let end_idx: i64 = -1
+        let index: u64 = 0
+        for node in nodes {
+            if index >= 1 && (node.kind == "assistant" || node.kind == "tool") {
+                if start_idx < 0 {
+                    start_idx = index.to_i64()
+                }
+                end_idx = index.to_i64()
+            }
+            index = index + 1
+        }
+        if start_idx >= 0 && end_idx >= start_idx {
+            let start_u = start_idx.to_u64()
+            let end_u = end_idx.to_u64()
+            let texts = Vec.new<str>()
+            let seqs = Vec.new<u64>()
+            let walk: u64 = 0
+            for node in nodes {
+                if walk >= start_u && walk <= end_u {
+                    texts.push(node.json.clone())
+                    seqs.push(node.seq)
+                }
+                walk = walk + 1
+            }
+            if texts.len() > 0 {
+                let first_seq = seqs.get(0) ?? 0
+                let last_seq = seqs.get(seqs.len() - 1) ?? first_seq
+                let texts_json = entry_texts_json(texts.view_of(), 0, texts.len() - 1)
+                let seqs_json = entry_seqs_json(seqs.view_of(), 0, seqs.len() - 1)
+                let compact_id = next_id
+                next_id = next_id + 1
+                let compact_result = compact_summarize(texts_json, compact_id, mut pending)
+                let summary = match compact_result {
+                    .Some(result) => result.summary.clone()
+                    .None => "mechanical summary: ${count} events compacted"
+                }
+                let strategy = match compact_result {
+                    .Some(result) => result.strategy.clone()
+                    .None => "mechanical".clone()
+                }
+                let _ = log_one(ev_compaction_summary(summary, seqs_json.clone(), seqs_json, strategy, first_seq, last_seq), next_id, mut pending)?
+                next_id = next_id + 1
+                outcome = "compacted".clone()
+            }
+        }
+    }
+    let _ = log_ok(ev_control_applied(input_id, control, outcome), next_id, mut pending)?
+    next_id = next_id + 1
+    .Some(())
+}
+
 fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { std.sys.Stdio } {
     let pending = std.bytes.Bytes.new()
     let init = initialize_handshake(session_id, mut pending)?
@@ -1656,49 +1782,59 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let policy_digest = init.result.policyDigest.clone()
     let next_id: u64 = 2
     let eff_counter: u64 = 0
-    let turn: u64 = 0
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
     let patch_enabled = init.result.patchEnabled ?? false
     let lsp_enabled = init.result.lspEnabled ?? false
     let mcp_tools = mcp_tools_from(init.result.mcpTools)
+    let start_read_id = next_id
+    next_id = next_id + 1
+    let turn: u64 = match log_read(start_read_id, mut pending) {
+        .Some(events) => project_log(events).max_turn
+        .None => 0
+    }
     let running = true
     while running {
         let claim = inbox_claim("idle", 5000, next_id, mut pending)?
         next_id = next_id + 1
         match claim.input {
             .Some(input) => {
-                turn = turn + 1
-                // Safe step boundary: refresh folded policy + saved rules before the turn.
-                let policy_id = next_id
-                next_id = next_id + 1
-                let policy = policy_get(policy_id, mut pending)?
-                policy_preset = policy.preset ?? policy_preset
-                policy_digest = policy.policyDigest.clone()
-                saved_rules = local_rules_from(policy.savedRules)
-                route_model_esc = match policy.route {
-                    .Some(r) => json_escape(r)
-                    .None => route_model_esc.clone()
-                }
-                let mcp_id = next_id
-                next_id = next_id + 1
-                match mcp_list(mcp_id, mut pending) {
-                    .Some(list) => { mcp_tools = list }
-                    .None => {}
-                }
-                let source_kind = match input.sourceKind {
-                    .Some(kind) => {
-                        if kind == "job-notice" {
-                            "job-notice".clone()
-                        } else if kind == "recovery-notice" || kind == "policy-notice" {
-                            "policy-notice".clone()
-                        } else {
-                            input.delivery.clone()
-                        }
+                if input.kind == "control" {
+                    let control = input.control.clone() ?? ""
+                    let _ = apply_control(session_id, control, input.inputId.clone(), mut pending, mut next_id)?
+                } else {
+                    turn = turn + 1
+                    // Safe step boundary: refresh folded policy + saved rules before the turn.
+                    let policy_id = next_id
+                    next_id = next_id + 1
+                    let policy = policy_get(policy_id, mut pending)?
+                    policy_preset = policy.preset ?? policy_preset
+                    policy_digest = policy.policyDigest.clone()
+                    saved_rules = local_rules_from(policy.savedRules)
+                    route_model_esc = match policy.route {
+                        .Some(r) => json_escape(r)
+                        .None => route_model_esc.clone()
                     }
-                    .None => input.delivery.clone()
+                    let mcp_id = next_id
+                    next_id = next_id + 1
+                    match mcp_list(mcp_id, mut pending) {
+                        .Some(list) => { mcp_tools = list }
+                        .None => {}
+                    }
+                    let source_kind = match input.sourceKind {
+                        .Some(kind) => {
+                            if kind == "job-notice" {
+                                "job-notice".clone()
+                            } else if kind == "recovery-notice" || kind == "policy-notice" {
+                                "policy-notice".clone()
+                            } else {
+                                input.delivery.clone()
+                            }
+                        }
+                        .None => input.delivery.clone()
+                    }
+                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, mcp_tools, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
                 }
-                let _ = run_turn(session_id, model_esc, route_model_esc.clone(), workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, mcp_tools, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
             }
             .None => {}
         }

@@ -1,6 +1,7 @@
 package eventstore
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -157,5 +158,48 @@ func TestAppendUserMessagePromotesInboxInput(t *testing.T) {
 	promoted, _ := s.ListInputs("ses_promote", "promoted")
 	if len(promoted) != 1 || promoted[0].InputID != in.InputID || promoted[0].PromotedSeq == nil || *promoted[0].PromotedSeq != evs[0].Seq {
 		t.Fatalf("expected promoted input with promotedSeq=%d, got %+v", evs[0].Seq, promoted)
+	}
+}
+
+func TestEventStorePersistsSurfaceMetadataAndPromotesControlInput(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("ses_meta", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	in, _, err := s.AdmitInput("ses_meta", "queue", "control", "", map[string]string{"control": "compact"})
+	if err != nil {
+		t.Fatalf("AdmitInput control: %v", err)
+	}
+	if _, err := s.Append("ses_meta", []EventInput{
+		{Type: "system/message", Data: map[string]any{"message": map[string]any{"id": "msg_sys"}}, SurfaceOp: json.RawMessage(`"append"`)},
+		{Type: "control/applied", Data: map[string]any{"inputId": in.InputID, "control": "compact", "outcome": "compacted"}},
+		{Type: "user/message", Data: map[string]any{"content": []any{}, "source": map[string]string{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`), SourceEventSeqs: json.RawMessage(`[0]`)},
+	}); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	evs, err := s.ReadAfter("ses_meta", -1)
+	if err != nil || len(evs) != 4 {
+		t.Fatalf("ReadAfter: evs=%+v err=%v", evs, err)
+	}
+	byType := map[string]Event{}
+	for _, ev := range evs {
+		byType[ev.Type] = ev
+	}
+	if string(byType["system/message"].SurfaceOp) != `"append"` {
+		t.Fatalf("expected surfaceOp persisted, got %q", string(byType["system/message"].SurfaceOp))
+	}
+	if len(byType["system/message"].SourceEventSeqs) != 0 {
+		t.Fatalf("expected no sourceEventSeqs on first event, got %q", string(byType["system/message"].SourceEventSeqs))
+	}
+	if string(byType["user/message"].SourceEventSeqs) != `[0]` {
+		t.Fatalf("expected sourceEventSeqs persisted, got %q", string(byType["user/message"].SourceEventSeqs))
+	}
+	promoted, _ := s.ListInputs("ses_meta", "promoted")
+	if len(promoted) != 1 || promoted[0].InputID != in.InputID {
+		t.Fatalf("expected control input promoted by control/applied, got %+v", promoted)
 	}
 }

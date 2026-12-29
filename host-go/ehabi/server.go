@@ -240,6 +240,8 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 	switch req.Method {
 	case "log.append":
 		resp = s.handleLogAppend(req.ID, req.Params, sid)
+	case "log.read":
+		resp = s.handleLogRead(req.ID, req.Params, sid)
 	case "clock.now":
 		resp = okResp(req.ID, map[string]any{"nowMs": time.Now().UnixMilli()})
 	case "policy.get":
@@ -361,9 +363,12 @@ func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string
 	var p struct {
 		SessionID string `json:"sessionId"`
 		Events    []struct {
-			Type string          `json:"type"`
-			Data json.RawMessage `json:"data"`
-			Time int64           `json:"time"`
+			Type            string          `json:"type"`
+			Data            json.RawMessage `json:"data"`
+			Time            int64           `json:"time"`
+			Ignorable       bool            `json:"ignorable"`
+			SurfaceOp       json.RawMessage `json:"surfaceOp"`
+			SourceEventSeqs json.RawMessage `json:"sourceEventSeqs"`
 		} `json:"events"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || len(p.Events) == 0 {
@@ -383,7 +388,14 @@ func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string
 				return errResp(id, -32602, "log.append event data must be a JSON object", map[string]string{"code": "INVALID_EVENT"})
 			}
 		}
-		inputs = append(inputs, eventstore.EventInput{Type: ev.Type, Data: data, Time: ev.Time})
+		inputs = append(inputs, eventstore.EventInput{
+			Type:            ev.Type,
+			Data:            data,
+			Time:            ev.Time,
+			Ignorable:       ev.Ignorable,
+			SurfaceOp:       ev.SurfaceOp,
+			SourceEventSeqs: ev.SourceEventSeqs,
+		})
 	}
 	appended, err := s.store.Append(sessionID, inputs)
 	if err != nil {
@@ -397,6 +409,29 @@ func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string
 		seqs[i] = ev.Seq
 	}
 	return okResp(id, map[string]any{"seqs": seqs})
+}
+
+func (s *Server) handleLogRead(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	if s.store == nil {
+		return errResp(id, -32603, "event store unavailable", map[string]string{"code": "EVENT_STORE_UNAVAILABLE"})
+	}
+	var p struct {
+		AfterSeq *int `json:"afterSeq"`
+	}
+	if len(rawParams) > 0 && string(rawParams) != "null" {
+		if err := json.Unmarshal(rawParams, &p); err != nil {
+			return errResp(id, -32602, "invalid log.read params", nil)
+		}
+	}
+	after := -1
+	if p.AfterSeq != nil {
+		after = *p.AfterSeq
+	}
+	events, err := s.store.ReadAfter(sessionID, after)
+	if err != nil {
+		return errResp(id, -32603, err.Error(), nil)
+	}
+	return okResp(id, map[string]any{"events": events})
 }
 
 func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
@@ -439,6 +474,9 @@ func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMes
 				"kind":        item.Kind,
 				"text":        text,
 				"admittedSeq": item.AdmittedSeq,
+			}
+			if control, ok := content["control"].(string); ok && control != "" {
+				inMap["control"] = control
 			}
 			if len(item.Source) > 0 {
 				var src map[string]any

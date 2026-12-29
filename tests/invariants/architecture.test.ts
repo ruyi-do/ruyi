@@ -177,7 +177,7 @@ describe('architecture adherence (single host-go runtime)', () => {
     const missingInGo = [...bloodMethods].filter((m) => !goMethods.has(m)).sort();
     assert.deepEqual(missingInGo, [], `Blood methods missing from host-go: ${missingInGo.join(', ')}`);
     assert.ok(goMethods.has('$/cancelRequest'), 'host-go must handle $/cancelRequest');
-    assert.equal(goMethods.size, 20, `expected 20 EHABI methods in host-go, got ${goMethods.size}`);
+    assert.equal(goMethods.size, 21, `expected 21 EHABI methods in host-go, got ${goMethods.size}`);
   });
 
   it('A4: enforces SQLite schema tables and append-only triggers in host-go', () => {

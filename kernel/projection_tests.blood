@@ -99,3 +99,60 @@ test "requestHash matches shared golden vectors" {
         }
     }
 }
+
+@derive(std.Json)
+struct LogEventsFixture {
+    events: Vec<LogEventJson>
+}
+
+fn decode_log_events(raw: str) -> Option<Vec<LogEventJson>> {
+    try {
+        .Some(std.json.decode_bytes<LogEventsFixture>(std.bytes.of_str(raw))?.events)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+test "project_log rebuilds multi-turn surface history and header metadata" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"seq\":1,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}]},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn one\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"request/header\",\"data\":{\"header\":{\"config\":{\"model\":\"m\"},\"tools\":[],\"adapterVersion\":\"a\",\"projectionVersion\":\"0\"},\"reason\":\"initial\",\"startsSeries\":true}},{\"seq\":4,\"type\":\"request/dispatch\",\"data\":{\"turn\":1,\"step\":1,\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":3,\"requestHash\":\"h\"}},{\"seq\":5,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]},\"stream\":[]},\"surfaceOp\":\"append\"},{\"seq\":6,\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}},{\"seq\":7,\"type\":\"turn/start\",\"data\":{\"turn\":2}},{\"seq\":8,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn two\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}]}"
+    let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
+    assert events.len() == 9
+    let projected = project_log(events)
+    assert projected.nodes.len() == 4
+    assert (projected.nodes.get(0) ?? ModelNode { seq: 99, kind: "", json: "" }).kind == "system"
+    assert (projected.nodes.get(1) ?? ModelNode { seq: 99, kind: "", json: "" }).kind == "user"
+    assert (projected.nodes.get(2) ?? ModelNode { seq: 99, kind: "", json: "" }).kind == "assistant"
+    assert (projected.nodes.get(3) ?? ModelNode { seq: 99, kind: "", json: "" }).kind == "user"
+    assert (projected.nodes.get(0) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 1
+    assert (projected.nodes.get(3) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 8
+    assert projected.header_count == 1
+    assert projected.last_header_seq == 3
+    assert projected.last_series_id == "s1"
+    assert projected.max_turn == 2
+}
+
+test "project_log applies surface replace and keeps source ordering" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"sys\"}]}},\"surfaceOp\":\"append\"},{\"seq\":1,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u1\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"a1\"}]}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"tool/result\",\"data\":{\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"c1\",\"content\":[{\"type\":\"text\",\"text\":\"r1\"}]}},\"surfaceOp\":\"append\"},{\"seq\":4,\"type\":\"compaction/summary\",\"data\":{\"summary\":\"compacted\",\"replacedSeqs\":[2,3],\"sourceEventSeqs\":[2,3],\"strategy\":\"mechanical\"},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":2,\"endSeq\":3},\"sourceEventSeqs\":[2,3]},{\"seq\":5,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u2\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}]}"
+    let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
+    assert events.len() == 6
+    let projected = project_log(events)
+    assert projected.nodes.len() == 4
+    assert (projected.nodes.get(0) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 0
+    assert (projected.nodes.get(1) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 1
+    assert (projected.nodes.get(2) ?? ModelNode { seq: 99, kind: "", json: "" }).kind == "summary"
+    assert (projected.nodes.get(2) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 4
+    assert (projected.nodes.get(3) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 5
+}
+
+test "project_log hides surface events inside committed revert ranges" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"sys\"}]}},\"surfaceOp\":\"append\"},{\"seq\":1,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u1\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"a1\"}]}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"revert/staged\",\"data\":{\"targetSeq\":1,\"snapshotId\":\"s1\"}},{\"seq\":4,\"type\":\"revert/committed\",\"data\":{\"targetSeq\":1,\"snapshotId\":\"s1\"}},{\"seq\":5,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"after\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":6,\"type\":\"turn/start\",\"data\":{\"turn\":3}}]}"
+    let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
+    assert events.len() == 7
+    let projected = project_log(events)
+    assert projected.nodes.len() == 3
+    assert (projected.nodes.get(0) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 0
+    assert (projected.nodes.get(1) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 1
+    assert (projected.nodes.get(2) ?? ModelNode { seq: 99, kind: "", json: "" }).seq == 5
+    assert projected.last_revert_seq == 4
+    assert projected.max_turn == 3
+}

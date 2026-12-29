@@ -185,7 +185,20 @@ pub struct ClaimedInputJson {
     pub kind: str
     pub sourceKind: Option<str>
     pub text: str
+    pub control: Option<str>
     pub admittedSeq: Option<u64>
+}
+
+@derive(std.Json)
+struct LogReadResult {
+    events: Vec<LogEventJson>
+}
+
+@derive(std.Json)
+struct LogReadResponse {
+    jsonrpc: str
+    id: u64
+    result: LogReadResult
 }
 
 @derive(std.Json)
@@ -440,6 +453,16 @@ pub fn log_events(events_json: str, id: u64, mut pending: std.bytes.Bytes) -> Op
         .None
     } else {
         .Some(response.result.seqs)
+    }
+}
+
+pub fn log_read(id: u64, mut pending: std.bytes.Bytes) -> Option<Vec<LogEventJson>> needs { std.sys.Stdio } {
+    let line = rpc_request("log.read", "{}", id, mut pending)?
+    let response: LogReadResponse = decode_line<LogReadResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result.events)
     }
 }
 

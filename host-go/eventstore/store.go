@@ -136,16 +136,22 @@ type SessionSummary struct {
 }
 
 type Event struct {
-	Seq  int             `json:"seq"`
-	Time int64           `json:"time"`
-	Type string          `json:"type"`
-	Data json.RawMessage `json:"data"`
+	Seq             int             `json:"seq"`
+	Time            int64           `json:"time"`
+	Type            string          `json:"type"`
+	Data            json.RawMessage `json:"data"`
+	Ignorable       bool            `json:"ignorable,omitempty"`
+	SurfaceOp       json.RawMessage `json:"surfaceOp,omitempty"`
+	SourceEventSeqs json.RawMessage `json:"sourceEventSeqs,omitempty"`
 }
 
 type EventInput struct {
-	Type string `json:"type"`
-	Data any    `json:"data"`
-	Time int64  `json:"time,omitempty"`
+	Type            string          `json:"type"`
+	Data            any             `json:"data"`
+	Time            int64           `json:"time,omitempty"`
+	Ignorable       bool            `json:"ignorable,omitempty"`
+	SurfaceOp       json.RawMessage `json:"surfaceOp,omitempty"`
+	SourceEventSeqs json.RawMessage `json:"sourceEventSeqs,omitempty"`
 }
 
 type InputRecord struct {
@@ -447,13 +453,15 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 		if len(dataBytes) == 0 || string(dataBytes) == "null" {
 			dataBytes = []byte("{}")
 		}
+		surfaceOp := compactRawJSON(in.SurfaceOp)
+		sourceSeqs := compactRawJSON(in.SourceEventSeqs)
 		if _, err := tx.Exec(
-			`INSERT INTO event (session_id, seq, type, time, payload_json) VALUES (?, ?, ?, ?, ?)`,
-			sessionID, nextSeq, in.Type, ts, string(dataBytes),
+			`INSERT INTO event (session_id, seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			sessionID, nextSeq, in.Type, ts, string(dataBytes), boolToInt(in.Ignorable), nullableJSON(surfaceOp), nullableJSON(sourceSeqs),
 		); err != nil {
 			return nil, err
 		}
-		if in.Type == "user/message" {
+		if in.Type == "user/message" || in.Type == "control/applied" {
 			var meta struct {
 				InputID string `json:"inputId"`
 			}
@@ -467,10 +475,13 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 			}
 		}
 		appended = append(appended, Event{
-			Seq:  nextSeq,
-			Time: ts,
-			Type: in.Type,
-			Data: json.RawMessage(dataBytes),
+			Seq:             nextSeq,
+			Time:            ts,
+			Type:            in.Type,
+			Data:            json.RawMessage(dataBytes),
+			Ignorable:       in.Ignorable,
+			SurfaceOp:       surfaceOp,
+			SourceEventSeqs: sourceSeqs,
 		})
 		nextSeq++
 	}
@@ -488,7 +499,7 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 
 func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
 	rows, err := s.db.Query(
-		`SELECT seq, time, type, payload_json FROM event WHERE session_id = ? AND seq > ? ORDER BY seq ASC`,
+		`SELECT seq, time, type, payload_json, ignorable, surface_op_json, source_event_seqs_json FROM event WHERE session_id = ? AND seq > ? ORDER BY seq ASC`,
 		sessionID, afterSeq,
 	)
 	if err != nil {
@@ -499,13 +510,44 @@ func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
 	for rows.Next() {
 		var ev Event
 		var payload string
-		if err := rows.Scan(&ev.Seq, &ev.Time, &ev.Type, &payload); err != nil {
+		var surfaceOp, sourceSeqs sql.NullString
+		var ignorable int
+		if err := rows.Scan(&ev.Seq, &ev.Time, &ev.Type, &payload, &ignorable, &surfaceOp, &sourceSeqs); err != nil {
 			return nil, err
 		}
 		ev.Data = json.RawMessage(payload)
+		ev.Ignorable = ignorable != 0
+		if surfaceOp.Valid && surfaceOp.String != "" {
+			ev.SurfaceOp = json.RawMessage(surfaceOp.String)
+		}
+		if sourceSeqs.Valid && sourceSeqs.String != "" {
+			ev.SourceEventSeqs = json.RawMessage(sourceSeqs.String)
+		}
 		out = append(out, ev)
 	}
 	return out, rows.Err()
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func compactRawJSON(raw json.RawMessage) json.RawMessage {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	return json.RawMessage(trimmed)
+}
+
+func nullableJSON(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	return string(raw)
 }
 
 func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, content any) (InputRecord, bool, error) {

@@ -69,6 +69,7 @@ export interface EventPayloadMap {
     content: JsonValue;
   };
   'input/cancelled': { inputId: InputId; reason: string };
+  'control/applied': { inputId: InputId; control: string; outcome: string };
   'user/message': {
     content: ContentBlock[];
     source: MessageSource;
@@ -189,6 +190,7 @@ export const EVENT_TYPES = [
   'step/end',
   'input/admitted',
   'input/cancelled',
+  'control/applied',
   'user/message',
   'system/message',
   'assistant/message',

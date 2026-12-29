@@ -66,3 +66,312 @@ pub fn fold_surface(ops: Vec<SurfaceOp>) -> Vec<u64> fails { FoldError } {
 pub fn request_hash_hex(value: std.json.Value) -> Option<str> {
     canonical_digest_hex(value)
 }
+
+// ---- Log-derived model history projection (§2.2) ----
+// Events come from the host `log.read` service; the kernel folds surface events
+// (append / replace), hides reverted conversation ranges, and renders model IR.
+
+@derive(std.Json)
+pub struct LogEventJson {
+    pub seq: u64
+    pub type: str
+    pub data: std.json.Value
+    pub surfaceOp: Option<std.json.Value>
+    pub sourceEventSeqs: Option<Vec<u64>>
+}
+
+pub struct ModelNode {
+    pub seq: u64
+    pub kind: str
+    pub json: str
+}
+
+pub struct LogProjection {
+    pub nodes: Vec<ModelNode>
+    pub header_count: u64
+    pub last_header_seq: u64
+    pub last_header_json: str
+    pub last_series_id: str
+    pub last_dispatch_seq: u64
+    pub last_revert_seq: u64
+    pub last_replace_seq: u64
+    pub max_turn: u64
+}
+
+struct RenderedSurface {
+    kind: str,
+    json: str,
+}
+
+struct HiddenRange {
+    target_seq: u64,
+    committed_seq: u64,
+}
+
+fn json_field(value: std.json.Value, key: str) -> Option<std.json.Value> {
+    match value {
+        std.json.Value.Object { keys, values } => {
+            let i: u64 = 0
+            while i < keys.len() {
+                let k = keys[i].clone()
+                if k == key {
+                    return .Some(values[i].clone())
+                }
+                i = i + 1
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+fn json_field_str(value: std.json.Value, key: str) -> Option<str> {
+    match json_field(value, key) {
+        .Some(field) => match field {
+            std.json.Value.Str { value } => .Some(value)
+            _ => .None
+        }
+        .None => .None
+    }
+}
+
+fn parse_u64_text(text: str) -> Option<u64> {
+    try {
+        .Some(std.num.parse_u64(text)?)
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+fn json_field_u64(value: std.json.Value, key: str) -> Option<u64> {
+    match json_field(value, key) {
+        .Some(field) => match field {
+            std.json.Value.Number { value } => parse_u64_text(value.text.clone())
+            _ => .None
+        }
+        .None => .None
+    }
+}
+
+fn surface_op_from(raw: Option<std.json.Value>) -> SurfaceOp {
+    match raw {
+        .Some(value) => match value {
+            std.json.Value.Str { value } => {
+                if value == "append" {
+                    SurfaceOp.Append
+                } else {
+                    SurfaceOp.Append
+                }
+            }
+            std.json.Value.Object { .. } => {
+                let op_name = json_field_str(value.clone(), "op") ?? ""
+                if op_name == "replace" {
+                    let start_seq = json_field_u64(value.clone(), "startSeq") ?? 0
+                    let end_seq = json_field_u64(value, "endSeq") ?? 0
+                    SurfaceOp.Replace { start_seq: start_seq, end_seq: end_seq }
+                } else {
+                    SurfaceOp.Append
+                }
+            }
+            _ => SurfaceOp.Append,
+        }
+        .None => SurfaceOp.Append,
+    }
+}
+
+fn is_surface_event(event_type: str) -> bool {
+    event_type == "system/message"
+        || event_type == "user/message"
+        || event_type == "assistant/message"
+        || event_type == "tool/result"
+        || event_type == "compaction/summary"
+}
+
+fn render_surface(event_type: str, data: std.json.Value, seq: u64) -> Option<RenderedSurface> {
+    if event_type == "system/message" {
+        let message = json_field(data, "message")?
+        let json = canonical_json_bytes(message)?
+        .Some(RenderedSurface { kind: "system".clone(), json: json })
+    } else if event_type == "user/message" {
+        let content = json_field(data.clone(), "content")?
+        let source = json_field(data, "source")?
+        let content_json = canonical_json_bytes(content)?
+        let source_json = canonical_json_bytes(source)?
+        let json = "{\"id\":\"msg_user_${seq}\",\"role\":\"user\",\"content\":${content_json},\"source\":${source_json}}"
+        .Some(RenderedSurface { kind: "user".clone(), json: json })
+    } else if event_type == "assistant/message" {
+        let message = json_field(data, "message")?
+        let json = canonical_json_bytes(message)?
+        .Some(RenderedSurface { kind: "assistant".clone(), json: json })
+    } else if event_type == "tool/result" {
+        let message = json_field(data, "message")?
+        let json = canonical_json_bytes(message)?
+        .Some(RenderedSurface { kind: "tool".clone(), json: json })
+    } else if event_type == "compaction/summary" {
+        let summary = json_field_str(data, "summary") ?? ""
+        let summary_esc = json_escape(summary)
+        let json = "{\"id\":\"msg_summary_${seq}\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
+        .Some(RenderedSurface { kind: "summary".clone(), json: json })
+    } else {
+        .None
+    }
+}
+
+fn is_hidden_in_ranges(seq: u64, ranges: [HiddenRange]) -> bool {
+    for range in ranges {
+        if seq > range.target_seq && seq < range.committed_seq {
+            return true
+        }
+    }
+    false
+}
+
+/// Fold the persisted event log into the ordered model-visible surface and
+/// collect request-series / recovery metadata used by runtime.blood.
+pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
+    let ranges = Vec.new<HiddenRange>()
+    let header_count: u64 = 0
+    let last_header_seq: u64 = 0
+    let last_header_json: str = ""
+    let last_series_id: str = ""
+    let last_dispatch_seq: u64 = 0
+    let last_revert_seq: u64 = 0
+    let last_replace_seq: u64 = 0
+    let max_turn: u64 = 0
+
+    // Pass 1: metadata + committed revert ranges (ranges may hide earlier events,
+    // so they must be known before the surface fold runs).
+    for ev in events {
+        let event_type = ev.type.clone()
+        if event_type == "revert/committed" {
+            let target_seq = json_field_u64(ev.data.clone(), "targetSeq") ?? 0
+            ranges.push(HiddenRange { target_seq: target_seq, committed_seq: ev.seq })
+            if ev.seq > last_revert_seq {
+                last_revert_seq = ev.seq
+            }
+        } else if event_type == "request/header" {
+            header_count = header_count + 1
+            last_header_seq = ev.seq
+            last_header_json = match json_field(ev.data.clone(), "header") {
+                .Some(header) => canonical_json_bytes(header) ?? ""
+                .None => "".clone()
+            }
+        } else if event_type == "request/dispatch" {
+            last_dispatch_seq = ev.seq
+            last_series_id = json_field_str(ev.data.clone(), "seriesId") ?? ""
+        } else if event_type == "compaction/summary" {
+            if ev.seq > last_replace_seq {
+                last_replace_seq = ev.seq
+            }
+        } else if event_type == "turn/start" {
+            let turn_no = json_field_u64(ev.data.clone(), "turn") ?? 0
+            if turn_no > max_turn {
+                max_turn = turn_no
+            }
+        }
+    }
+
+    let seqs = Vec.new<u64>()
+    let kinds = Vec.new<str>()
+    let jsons = Vec.new<str>()
+
+    // Pass 2: fold visible surface events in log order.
+    for ev in events {
+        let event_type = ev.type.clone()
+        if !is_surface_event(event_type.clone()) {
+            continue
+        }
+        if is_hidden_in_ranges(ev.seq, ranges.view_of()) {
+            continue
+        }
+        let rendered = match render_surface(event_type.clone(), ev.data.clone(), ev.seq) {
+            .Some(value) => value
+            .None => continue
+        }
+        let op = surface_op_from(ev.surfaceOp.clone())
+        if op is .Replace { start_seq, end_seq } {
+            let start_idx: Option<u64> = .None
+            let end_idx: Option<u64> = .None
+            let i: u64 = 0
+            while i < seqs.len() {
+                let node_seq = seqs.get(i) ?? 0
+                if node_seq == start_seq {
+                    start_idx = .Some(i)
+                }
+                if node_seq == end_seq {
+                    end_idx = .Some(i)
+                }
+                i = i + 1
+            }
+            match (start_idx, end_idx) {
+                (.Some(s), .Some(e)) if s <= e => {
+                    let next_seqs = Vec.new<u64>()
+                    let next_kinds = Vec.new<str>()
+                    let next_jsons = Vec.new<str>()
+                    let j: u64 = 0
+                    while j < s {
+                        next_seqs.push(seqs.get(j) ?? 0)
+                        next_kinds.push((kinds.get(j) ?? "").clone())
+                        next_jsons.push((jsons.get(j) ?? "").clone())
+                        j = j + 1
+                    }
+                    next_seqs.push(ev.seq)
+                    next_kinds.push(rendered.kind.clone())
+                    next_jsons.push(rendered.json.clone())
+                    let k = e + 1
+                    while k < seqs.len() {
+                        next_seqs.push(seqs.get(k) ?? 0)
+                        next_kinds.push((kinds.get(k) ?? "").clone())
+                        next_jsons.push((jsons.get(k) ?? "").clone())
+                        k = k + 1
+                    }
+                    seqs.clear()
+                    kinds.clear()
+                    jsons.clear()
+                    for item in move next_seqs {
+                        seqs.push(item)
+                    }
+                    for item in move next_kinds {
+                        kinds.push(item)
+                    }
+                    for item in move next_jsons {
+                        jsons.push(item)
+                    }
+                }
+                _ => {
+                    seqs.push(ev.seq)
+                    kinds.push(rendered.kind.clone())
+                    jsons.push(rendered.json.clone())
+                }
+            }
+        } else {
+            seqs.push(ev.seq)
+            kinds.push(rendered.kind.clone())
+            jsons.push(rendered.json.clone())
+        }
+    }
+
+    let nodes = Vec.new<ModelNode>()
+    let n: u64 = 0
+    while n < seqs.len() {
+        nodes.push(ModelNode {
+            seq: seqs.get(n) ?? 0,
+            kind: (kinds.get(n) ?? "").clone(),
+            json: (jsons.get(n) ?? "").clone(),
+        })
+        n = n + 1
+    }
+
+    LogProjection {
+        nodes: nodes,
+        header_count: header_count,
+        last_header_seq: last_header_seq,
+        last_header_json: last_header_json,
+        last_series_id: last_series_id,
+        last_dispatch_seq: last_dispatch_seq,
+        last_revert_seq: last_revert_seq,
+        last_replace_seq: last_replace_seq,
+        max_turn: max_turn,
+    }
+}
