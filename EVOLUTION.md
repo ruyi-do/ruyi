@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing; `host-go` 14 pkgs / 95 `Test*` funcs (`-race` + `go vet`) passing; Blood 41/41 passing; Flutter desktop `flutter analyze` clean + 30/30 tests passing.
+- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 16/16 pkgs (`-race` + `go vet`) passing; Blood 44/44 passing; Flutter desktop `flutter analyze` clean + 78/78 tests passing.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -30,6 +30,7 @@
 - `[EV-215b]` `[L2]` `host-go/cmd/ruyi-host/main.go` (protected at cold start) | Call `if lspMgr != nil { defer lspMgr.Close() }` on graceful host shutdown | Warm LSP child processes exit cleanly on SIGTERM | 中
 
 ## Done
+- `[EV-230]` `EVOLUTION.md` | full-stack final gate (`ruyi-goals` 9/9, `host-go` 16/16 `-race` + `go vet`, Blood 44/44, Flutter analyze + 78/78, `ruyi-eval` 24/24) PASS | round-50
 - `[EV-229]` `docs/gates/perf.md` | `tests/go` PASS | round-49
 - `[EV-228]` `scripts/bench-perf.sh` | Go-native microbenchmark suite (`mcpclient`, `lsp`, `eventstore`, `snapshot`, `adapter`, `framing`, `workspace`) PASS | round-48
 - `[EV-227]` `kernel/compaction.blood`, `kernel/compaction_tests.blood` | `blood check . && blood test .` (44/44) PASS | round-47
@@ -39,32 +40,7 @@
 - `[EV-223]` `clients/desktop/lib/features/workbench/domain/usecases/event_projector.dart` | `flutter analyze` clean + `workbench_wave1_test` 13/13 PASS | round-43
 - `[EV-222]` `clients/desktop/lib/features/workbench/domain/usecases/diff_parser.dart` | `flutter analyze` clean + `workbench_wave1_test` 13/13 PASS | round-42
 - `[EV-221]` `clients/desktop/lib/core/utils/ansi_parser.dart` | `flutter analyze` clean + 78/78 tests PASS | round-41
-- `[EV-220]` `host-go/httpapi/workspace.go` | `go test -race ./httpapi && go vet` PASS | round-40
-- `[EV-219]` `host-go/httpapi/summary.go` | `go test -race ./httpapi && go vet` PASS | round-39
-- `[EV-218]` `host-go/httpapi/job_stream.go` | `go test -race ./httpapi && go vet` PASS | round-38
-- `[EV-217]` `host-go/httpapi/providers_probe.go` | `go test -race ./httpapi && go vet` PASS | round-37
-- `[EV-216]` `host-go/httpapi/otel.go` | `go test -race ./httpapi && go vet` PASS | round-36
-- `[EV-215]` `host-go/lsp/client.go`, `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` PASS | round-35
-- `[EV-214]` `host-go/ehabi/patch.go`, `host-go/ehabi/patch_test.go` | `go test -race -run TestHandleFsPatch ./ehabi && go vet` PASS | round-34
-- `[EV-213]` `host-go/ehabi/compact.go`, `host-go/ehabi/compact_test.go` | `go test -race -run 'TestBuildMechanicalSummary|TestTruncateRunes' ./ehabi && go vet` PASS | round-33
-- `[EV-212]` `host-go/provider/registry.go`, `host-go/provider/registry_test.go` | `go test -race ./provider && go vet` PASS | round-32
-- `[EV-211]` `host-go/provider/registry.go`, `host-go/provider/registry_test.go` | `go test -race ./provider && go vet` PASS | round-31
-- `[EV-210]` `host-go/jobs/jobs_test.go` | `go test -race ./jobs && go vet` PASS | round-30
-- `[EV-209]` `host-go/jobs/jobs.go` | `go test -race ./jobs && go vet` PASS | round-29
-- `[EV-208]` `host-go/executil/exec.go`, `host-go/executil/exec_test.go` | `go test -race ./executil && go vet` PASS | round-28
-- `[EV-207]` `host-go/workspace/workspace.go`, `host-go/workspace/workspace_test.go` | `go test -race ./workspace && go vet` PASS | round-27
-- `[EV-206]` `host-go/workspace/workspace.go`, `host-go/workspace/workspace_test.go` | `go test -race -bench=BenchmarkResolvePath ./workspace` (44.4 µs/op) + `go vet` PASS | round-26
-- `[EV-205]` `host-go/capability/capability.go`, `host-go/capability/capability_test.go` | mid-point full check (`tests/go`, all 16 `host-go` pkgs `-race` + `go vet`) PASS | round-25
-- `[EV-204]` `host-go/framing/framing.go`, `host-go/framing/framing_test.go` | `go test -race -bench=BenchmarkNdjsonDecoder ./framing` (256 µs/op, 64 frames) + `go vet` PASS | round-24
-- `[EV-203]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race -bench=BenchmarkStreamSSE ./adapter` (977 µs/op, 64 chunks) + `go vet` PASS | round-23
-- `[EV-202]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-22
-- `[EV-201]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-21
-- `[EV-200]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-20
-- `[EV-199]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-19
-- `[EV-198]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-18
-- `[EV-197]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race -bench=BenchmarkShadowGitRestore40Files ./snapshot` (37.4 ms/40 files, 2 subprocesses) + `go vet` PASS | round-17
-- `[EV-196]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-16
-- _(Historical archive: earlier `EV-000`–`EV-195` rounds completed, incl. rounds 1–15 of this 50-round run; see `git log` for full commit trail.)_
+- _(Historical archive: earlier `EV-000`–`EV-220` rounds completed, incl. rounds 1–40 of this 50-round run; see `git log` for full commit trail.)_
 
 ## Blocked & Proposals
 - `RFC-101`: Full Web-IDE browser E2E automation harness (Web-IDE client retired per ADR 0005; out of scope).
