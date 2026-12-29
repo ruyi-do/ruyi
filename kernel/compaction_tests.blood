@@ -11,6 +11,9 @@ test "estimate_tokens and compaction threshold match token-meter.ts" {
     assert default_compaction_threshold_pct() == 75
     assert compaction_threshold_tokens(128000, 75) == 96000
     assert compaction_threshold_tokens(1, 75) == 1
+    assert compaction_threshold_tokens(1000, 0) == 10
+    assert compaction_threshold_tokens(1000, 150) == 1000
+    assert compaction_threshold_tokens(250, 75) == 187
 
     assert !should_compact(95999, 128000, 75)
     assert should_compact(96000, 128000, 75)
