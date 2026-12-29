@@ -4,10 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
 	"ruyi.local/host/adapter"
 	"ruyi.local/host/provider"
 )
+
+func truncateRunes(s string, maxRunes int) string {
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:maxRunes]) + "..."
+}
 
 func buildMechanicalSummary(texts []string) string {
 	var b strings.Builder
@@ -17,9 +26,7 @@ func buildMechanicalSummary(texts []string) string {
 		if line == "" {
 			continue
 		}
-		if len(line) > 300 {
-			line = line[:300] + "..."
-		}
+		line = truncateRunes(line, 300)
 		b.WriteString("- ")
 		b.WriteString(strings.ReplaceAll(line, "\n", " "))
 		b.WriteByte('\n')
