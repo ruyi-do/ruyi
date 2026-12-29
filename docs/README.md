@@ -4,8 +4,12 @@
 
 ```text
 docs/
-├── index.html / .nojekyll / assets/   # GitHub Pages 在线使用指南（根层不可移动）
-├── user-guide.md                      # 中文用户指南（Markdown）
+├── index.html / .nojekyll / assets/   # GitHub Pages 零 Node 静态文档入口（根层不可移动）
+├── AGENTS.md                          # 文档分层规范与写作约束
+├── llms.txt                           # 面向 LLM 与检索工具的精简文档索引
+├── privacy.zh.md                      # 隐私与数据流说明
+├── user/                              # 分模块用户文档（guide / features / providers / settings）
+├── user-guide.md                      # 汇总版中文用户指南（Markdown）
 ├── desktop-roadmap.md                 # Desktop 端产品与技术路线图
 ├── governance/                        # 目标度量、设计原则、实证调研
 ├── adr/                               # 架构决策记录（ADR 0001–0007）

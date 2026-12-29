@@ -28,7 +28,7 @@ flutter run -d macos
 
 ```sh
 # 在仓库根目录执行：产出内嵌 ruyi-host 与 ruyi_kernel 的 Ruyi.app + DMG
-bash scripts/package-macos-desktop.sh 0.3.0
+bash scripts/package-macos-desktop.sh 0.5.1
 ```
 
-更多说明见 [Desktop 路线图](../../docs/desktop-roadmap.md)、[ADR 0004](../../docs/adr/0004-flutter-macos-desktop-client.md)、[ADR 0005](../../docs/adr/0005-desktop-only-client-consolidation.md) 与 [中文使用指南](../../docs/user-guide.md)。
+更多说明见 [Desktop 路线图](../../docs/desktop-roadmap.md)、[ADR 0004](../../docs/adr/0004-flutter-macos-desktop-client.md)、[ADR 0005](../../docs/adr/0005-desktop-only-client-consolidation.md) 与 [用户文档中心](../../docs/user/index.zh.md)。

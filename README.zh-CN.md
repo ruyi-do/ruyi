@@ -17,9 +17,10 @@
 
 ## 文档
 
-- **在线使用指南（中文，GitHub Pages）**：<https://ruyi-do.github.io/ruyi/> — 源文件 [`docs/index.html`](./docs/index.html)（从 `main /docs` 启用 Pages 后生效）。
-- **中文 Markdown 使用指南**：[`docs/user-guide.md`](./docs/user-guide.md) — 桌面端安装、模型认证、工作台流程、权限与沙箱、回滚、后台任务与排障。
-- **桌面路线图与 ADR**：[`docs/desktop-roadmap.md`](./docs/desktop-roadmap.md) · [`docs/adr/0004-flutter-macos-desktop-client.md`](./docs/adr/0004-flutter-macos-desktop-client.md) · [`docs/adr/0005-desktop-only-client-consolidation.md`](./docs/adr/0005-desktop-only-client-consolidation.md)
+- **在线文档中心（中文，GitHub Pages，零 Node）**：<https://ruyi-do.github.io/ruyi/> — 源文件 [`docs/index.html`](./docs/index.html)（从 `main /docs` 启用 Pages 后生效），直读 `docs/user/` Markdown。
+- **用户指南（分模块）**：[`docs/user/index.zh.md`](./docs/user/index.zh.md)（含[安装](./docs/user/guide/installation.zh.md)、[快速开始](./docs/user/guide/quick-start.zh.md)、[排障](./docs/user/guide/troubleshooting.zh.md)、[功能](./docs/user/features/workspace-sessions.zh.md)、[模型与认证](./docs/user/providers/index.zh.md)、[设置与运维](./docs/user/settings/index.zh.md)）· [汇总版 `docs/user-guide.md`](./docs/user-guide.md)
+- **隐私、安全与贡献**：[`docs/privacy.zh.md`](./docs/privacy.zh.md) · [`SECURITY.md`](./SECURITY.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md) · [`docs/llms.txt`](./docs/llms.txt)
+- **桌面路线图与 ADR**：[`docs/desktop-roadmap.md`](./docs/desktop-roadmap.md) · [`docs/adr/0004-flutter-macos-desktop-client.md`](./docs/adr/0004-flutter-macos-desktop-client.md) · [`docs/adr/0005-desktop-only-client-consolidation.md`](./docs/adr/0005-desktop-only-client-consolidation.md) · [`docs/adr/0006-retire-typescript-contract-layer.md`](./docs/adr/0006-retire-typescript-contract-layer.md)
 
 ### 快速开始
 
@@ -33,10 +34,10 @@ flutter pub get
 flutter run -d macos
 
 # 构建内嵌 ruyi-host 与 ruyi_kernel 的 Ruyi.app + DMG
-bash scripts/package-macos-desktop.sh 0.3.0
+bash scripts/package-macos-desktop.sh 0.5.1
 ```
 
-桌面端是唯一官方客户端：在 Provider Keys 对话框配置模型 Key（保存到 `~/.local/share/ruyi/auth.json`，权限 `0600`），选择工作区并创建会话即可。若需连接手动启动的宿主，在桌面端附着 `http://127.0.0.1:8787`（或自行启动 `ruyi-host` 时传入 `--host` / `--port`）。
+桌面端是唯一官方客户端：在 Provider Keys 对话框配置模型 Key（保存到 `~/.ruyi/auth.json`，权限 `0600`），选择工作区并创建会话即可。若需连接手动启动的宿主，在桌面端附着 `http://127.0.0.1:8787`（或自行启动 `ruyi-host` 时传入 `--host` / `--port`）。
 
 ---
 
