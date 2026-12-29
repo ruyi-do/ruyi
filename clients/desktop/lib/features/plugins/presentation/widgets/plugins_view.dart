@@ -639,13 +639,15 @@ class _PluginsViewState extends State<PluginsView> {
                   padding: const EdgeInsets.fromLTRB(12, 14, 16, 10),
                   child: Row(
                     children: [
-                      if (widget.onClose != null)
+                      if (widget.onClose != null) ...[
                         IconButton(
                           tooltip: tr(context, en: 'Back to workbench', zh: '返回工作台'),
                           icon: const Icon(Icons.arrow_back, size: 16),
                           visualDensity: VisualDensity.compact,
                           onPressed: widget.onClose,
                         ),
+                        const SizedBox(width: 4),
+                      ],
                       Text(
                         l10n.pluginsTitle,
                     style: TextStyle(
@@ -745,41 +747,44 @@ class _PluginsViewState extends State<PluginsView> {
                       ),
                       const SizedBox(width: 18),
                       Expanded(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 340),
-                          child: SizedBox(
-                            height: 32,
-                            child: TextField(
-                              controller: _searchCtrl,
-                              onChanged: (v) => setState(() => _query = v),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: palette.textPrimary,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: l10n.searchPluginsHint,
-                                isDense: true,
-                                prefixIcon: const Icon(Icons.search, size: 15),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 7,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 340),
+                            child: SizedBox(
+                              height: 32,
+                              child: TextField(
+                                controller: _searchCtrl,
+                                onChanged: (v) => setState(() => _query = v),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: palette.textPrimary,
                                 ),
-                                suffixIcon: _query.isNotEmpty
-                                    ? IconButton(
-                                        padding: EdgeInsets.zero,
-                                        icon: const Icon(Icons.close, size: 13),
-                                        onPressed: () {
-                                          _searchCtrl.clear();
-                                          setState(() => _query = '');
-                                        },
-                                      )
-                                    : null,
+                                decoration: InputDecoration(
+                                  hintText: l10n.searchPluginsHint,
+                                  isDense: true,
+                                  prefixIcon: const Icon(Icons.search, size: 15),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 7,
+                                  ),
+                                  suffixIcon: _query.isNotEmpty
+                                      ? IconButton(
+                                          padding: EdgeInsets.zero,
+                                          icon: const Icon(Icons.close, size: 13),
+                                          onPressed: () {
+                                            _searchCtrl.clear();
+                                            setState(() => _query = '');
+                                          },
+                                        )
+                                      : null,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 12),
                       IconButton(
                         tooltip: _active == _PluginsSection.mcp
                             ? tr(context, en: 'Reload MCP runtime', zh: '重载 MCP 运行时')
@@ -941,12 +946,27 @@ class _PluginsViewState extends State<PluginsView> {
           flex: 3,
           child: _selectedSkill == null
               ? Center(
-                  child: Text(
-                    skills.first.name,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: palette.textMuted,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_fix_high_outlined,
+                        size: 32,
+                        color: palette.textMuted.withValues(alpha: 0.7),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        tr(
+                          context,
+                          en: 'Select a skill to inspect its instructions',
+                          zh: '选择左侧技能以查看详情',
+                        ),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : Column(
@@ -1141,14 +1161,18 @@ class _PluginsViewState extends State<PluginsView> {
                                   children: [
                                     Row(
                                       children: [
-                                        Text(
-                                          s.name,
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: s.enabled
-                                                ? palette.textPrimary
-                                                : palette.textMuted,
+                                        Flexible(
+                                          child: Text(
+                                            s.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: s.enabled
+                                                  ? palette.textPrimary
+                                                  : palette.textMuted,
+                                            ),
                                           ),
                                         ),
                                         const SizedBox(width: 8),
@@ -1387,6 +1411,7 @@ class _PluginNavItem extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10.5,
                   fontFamily: 'Menlo',
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: palette.textMuted,
                 ),
               ),

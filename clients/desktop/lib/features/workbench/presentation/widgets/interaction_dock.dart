@@ -30,7 +30,9 @@ class InteractionDock extends StatelessWidget {
         return Container(
           color: palette.bgCanvas,
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-          child: Center(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: 1,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 820),
               child: Container(

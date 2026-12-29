@@ -827,19 +827,21 @@ class _SegmentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? palette.bgCanvas : Colors.transparent,
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(6),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
-        child: Container(
+        child: AnimatedContainer(
+          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+          curve: RuyiMotion.curve,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: selected
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: palette.borderHairline),
-                )
-              : null,
+          decoration: BoxDecoration(
+            color: selected ? palette.bgCanvas : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+            border: selected ? Border.all(color: palette.borderHairline) : null,
+            boxShadow: selected ? context.tokens.elevationLow : null,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1167,10 +1169,14 @@ class _UpdatesPane extends StatelessWidget {
                         ],
                       ),
                     ] else if (state.status == UpdateStatus.downloading) ...[
-                      LinearProgressIndicator(
-                        value: state.downloadProgress > 0
-                            ? state.downloadProgress
-                            : null,
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          minHeight: 5,
+                          value: state.downloadProgress > 0
+                              ? state.downloadProgress
+                              : null,
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -1181,7 +1187,10 @@ class _UpdatesPane extends StatelessWidget {
                         ),
                       ),
                     ] else if (state.status == UpdateStatus.verifying) ...[
-                      const LinearProgressIndicator(),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: const LinearProgressIndicator(minHeight: 5),
+                      ),
                       const SizedBox(height: 6),
                       Text(
                         l10n.verifyingUpdate,

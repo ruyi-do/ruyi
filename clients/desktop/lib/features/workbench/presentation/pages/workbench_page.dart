@@ -824,10 +824,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                           ),
                                         ),
                                         if (hasPending)
-                                          const Flexible(
-                                            fit: FlexFit.loose,
-                                            child: InteractionDock(),
-                                          ),
+                                          const InteractionDock(),
                                         _MissingAuthBanner(onConfigure: _openAuthDialog),
                                         ComposerBar(
                                           promptController: _promptCtrl,
@@ -1023,6 +1020,10 @@ class _ErrorBanner extends StatelessWidget {
               child: Text(context.l10n.retry),
             ),
           IconButton(
+            tooltip: context.l10n.close,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            padding: EdgeInsets.zero,
             icon: Icon(Icons.close, size: 14, color: palette.error),
             onPressed: () {
               if (wbError != null) {

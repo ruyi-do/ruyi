@@ -1706,11 +1706,14 @@ class _SplitDiffView extends StatelessWidget {
       }
     }
     flushPending();
-    return SizedBox(
-      width: 560,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: rows,
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SizedBox(
+        width: 560,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        ),
       ),
     );
   }
@@ -1752,30 +1755,32 @@ class _DiffLineRow extends StatelessWidget {
         children: [
           if (showNumbers) ...[
             SizedBox(
-              width: 22,
+              width: 30,
               child: Text(
                 oldNo?.toString() ?? '',
                 textAlign: TextAlign.right,
                 style: TextStyle(
-                  fontSize: 9.5,
+                  fontSize: 10,
                   fontFamily: 'Menlo',
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: palette.textMuted,
                 ),
               ),
             ),
             SizedBox(
-              width: 22,
+              width: 30,
               child: Text(
                 newNo?.toString() ?? '',
                 textAlign: TextAlign.right,
                 style: TextStyle(
-                  fontSize: 9.5,
+                  fontSize: 10,
                   fontFamily: 'Menlo',
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: palette.textMuted,
                 ),
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
           ],
           Expanded(
             child: SingleChildScrollView(
@@ -1912,6 +1917,9 @@ class _JobsInspectorState extends State<_JobsInspector> {
                           ),
                           if (job.status == 'running')
                             TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: palette.error,
+                              ),
                               onPressed: () => context
                                   .read<WorkbenchBloc>()
                                   .add(WorkbenchJobKilled(job.jobId)),
@@ -2121,6 +2129,7 @@ class _PolicyInspector extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             SegmentedButton<String>(
+              showSelectedIcon: false,
               segments: [
                 ButtonSegment(value: 'ask', label: Text(l10n.policyAsk)),
                 ButtonSegment(value: 'never', label: Text(l10n.policyNever)),
@@ -2145,14 +2154,46 @@ class _PolicyInspector extends StatelessWidget {
               },
             ),
             const SizedBox(height: 10),
-            Text(
-              l10n.policyDigestLabel(
-                state.policyDigest.isEmpty ? '-' : state.policyDigest,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: palette.bgCanvas,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: palette.borderHairline),
               ),
-              style: TextStyle(
-                fontSize: 10.5,
-                fontFamily: 'Menlo',
-                color: palette.textSecondary,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.policyDigestLabel(
+                        state.policyDigest.isEmpty ? '-' : state.policyDigest,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontFamily: 'Menlo',
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (state.policyDigest.isNotEmpty)
+                    IconButton(
+                      tooltip: l10n.copy,
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.copy, size: 13, color: palette.textMuted),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: state.policyDigest));
+                        RuyiToast.show(
+                          context,
+                          l10n.copied,
+                          kind: RuyiToastKind.success,
+                        );
+                      },
+                    ),
+                ],
               ),
             ),
             const Divider(),

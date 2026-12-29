@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
 import '../bloc/host_bloc.dart';
 import '../bloc/host_event.dart';
 
@@ -40,7 +41,11 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
         (uri.scheme == 'http' || uri.scheme == 'https') &&
         uri.host.isNotEmpty;
     if (!valid) {
-      setState(() => _urlError = 'Enter a valid http:// or https:// URL');
+      setState(() => _urlError = tr(
+            context,
+            en: 'Enter a valid http:// or https:// URL',
+            zh: '请输入有效的 http:// 或 https:// 地址',
+          ));
       return;
     }
     final tok = _tokCtrl.text.trim();
@@ -75,7 +80,6 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
               decoration: InputDecoration(
                 labelText: l10n.hostUrlLabel,
                 errorText: _urlError,
-                border: const OutlineInputBorder(),
                 isDense: true,
               ),
             ),
@@ -86,9 +90,11 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 labelText: l10n.bearerTokenLabel,
-                border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: IconButton(
+                  tooltip: _obscureToken
+                      ? tr(context, en: 'Show token', zh: '显示令牌')
+                      : tr(context, en: 'Hide token', zh: '隐藏令牌'),
                   icon: Icon(
                     _obscureToken ? Icons.visibility_outlined : Icons.visibility_off_outlined,
                     size: 16,
@@ -101,16 +107,17 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-        ),
-        TextButton(
+        OutlinedButton(
           onPressed: () {
             Navigator.of(context).pop();
             hostBloc.add(const HostStartManagedRequested());
           },
           child: Text(l10n.useManagedHost),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
         ),
         FilledButton(
           onPressed: _submit,

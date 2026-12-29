@@ -146,6 +146,11 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
       backgroundColor: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.borderHairline),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 760,
         height: 560,
@@ -159,14 +164,17 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   Icon(Icons.description_outlined, size: 16, color: palette.accent),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      widget.relativePath.isEmpty ? widget.fullPath : widget.relativePath,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontFamily: 'Menlo',
-                        fontWeight: FontWeight.w600,
-                        color: palette.textPrimary,
+                    child: Tooltip(
+                      message: widget.fullPath,
+                      child: Text(
+                        widget.relativePath.isEmpty ? widget.fullPath : widget.relativePath,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontFamily: 'Menlo',
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
                       ),
                     ),
                   ),
@@ -272,6 +280,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                       child: SingleChildScrollView(
                                         scrollDirection: Axis.horizontal,
                                         child: DataTable(
+                                          headingRowColor: WidgetStatePropertyAll(palette.bgSidebar),
                                           dataRowMinHeight: 26,
                                           dataRowMaxHeight: 32,
                                           headingRowHeight: 30,

@@ -227,6 +227,7 @@ class MermaidPreview extends StatelessWidget {
             color: palette.accentSoft,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: palette.accent.withValues(alpha: 0.45)),
+            boxShadow: context.tokens.elevationLow,
           ),
           child: Text(
             node.label,
@@ -264,7 +265,7 @@ class MermaidPreview extends StatelessWidget {
               if (labels.isNotEmpty)
                 Text(
                   labels,
-                  style: TextStyle(fontSize: 9.5, color: palette.textMuted),
+                  style: TextStyle(fontSize: 10.5, color: palette.textMuted),
                 ),
             ],
           ));
@@ -299,7 +300,7 @@ class MermaidPreview extends StatelessWidget {
               if (labels.isNotEmpty)
                 Text(
                   labels,
-                  style: TextStyle(fontSize: 9.5, color: palette.textMuted),
+                  style: TextStyle(fontSize: 10.5, color: palette.textMuted),
                 ),
             ],
           ));
@@ -337,12 +338,20 @@ class MermaidPreview extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              Text(
-                graph.direction,
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontFamily: 'Menlo',
-                  color: palette.textMuted,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: palette.bgCanvas,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: palette.borderHairline),
+                ),
+                child: Text(
+                  graph.direction,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'Menlo',
+                    color: palette.textSecondary,
+                  ),
                 ),
               ),
             ],

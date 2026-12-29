@@ -35,18 +35,23 @@ class TimelinePane extends StatefulWidget {
 
 class _TimelinePaneState extends State<TimelinePane> {
   static const _diffParser = UnifiedDiffParser();
+  final ScrollController _streamScrollController = ScrollController();
   bool _pinnedToBottom = true;
+  bool _streamPinnedToBottom = true;
   int _lastCardCount = 0;
 
   @override
   void initState() {
     super.initState();
     widget.scrollController.addListener(_onScroll);
+    _streamScrollController.addListener(_onStreamScroll);
   }
 
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
+    _streamScrollController.removeListener(_onStreamScroll);
+    _streamScrollController.dispose();
     super.dispose();
   }
 
@@ -57,6 +62,18 @@ class _TimelinePaneState extends State<TimelinePane> {
     if (nearBottom != _pinnedToBottom) {
       setState(() => _pinnedToBottom = nearBottom);
     }
+  }
+
+  void _onStreamScroll() {
+    if (!_streamScrollController.hasClients) return;
+    final pos = _streamScrollController.position;
+    _streamPinnedToBottom = (pos.maxScrollExtent - pos.pixels) <= 40;
+  }
+
+  void _scrollStreamToBottom() {
+    if (!_streamScrollController.hasClients) return;
+    final pos = _streamScrollController.position;
+    pos.jumpTo(pos.maxScrollExtent);
   }
 
   void _scrollToBottom({bool animate = true}) {
@@ -85,12 +102,19 @@ class _TimelinePaneState extends State<TimelinePane> {
       listener: (context, state) {
         final cardsChanged = state.cards.length != _lastCardCount;
         _lastCardCount = state.cards.length;
-        if (_pinnedToBottom &&
-            (state.visibleCards.isNotEmpty ||
-                state.streamingText.isNotEmpty ||
-                state.streamingReasoning.isNotEmpty)) {
+        final hasStreaming =
+            state.streamingText.isNotEmpty || state.streamingReasoning.isNotEmpty;
+        if (!hasStreaming) {
+          _streamPinnedToBottom = true;
+        }
+        if (_pinnedToBottom && (state.visibleCards.isNotEmpty || hasStreaming)) {
           WidgetsBinding.instance.addPostFrameCallback(
             (_) => _scrollToBottom(animate: cardsChanged),
+          );
+        }
+        if (hasStreaming && _streamPinnedToBottom) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _scrollStreamToBottom(),
           );
         }
       },
@@ -341,10 +365,15 @@ class _TimelinePaneState extends State<TimelinePane> {
                               child: SizedBox(
                                 width: double.infinity,
                                 child: SelectionArea(
-                                  child: SingleChildScrollView(
-                                    child: _StreamingCard(
-                                      reasoning: state.streamingReasoning,
-                                      text: state.streamingText,
+                                  child: Scrollbar(
+                                    controller: _streamScrollController,
+                                    thumbVisibility: true,
+                                    child: SingleChildScrollView(
+                                      controller: _streamScrollController,
+                                      child: _StreamingCard(
+                                        reasoning: state.streamingReasoning,
+                                        text: state.streamingText,
+                                      ),
                                     ),
                                   ),
                                 ),

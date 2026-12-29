@@ -201,8 +201,8 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
             side: BorderSide(color: palette.borderHairline),
           ),
           clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: 600,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -554,6 +554,7 @@ class _ProviderCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 10.5,
                               fontFamily: 'Menlo',
+                              fontFeatures: const [FontFeature.tabularFigures()],
                               color: palette.textSecondary,
                             ),
                           ),
@@ -620,14 +621,6 @@ class _ProviderCard extends StatelessWidget {
               hintText: keyHint,
               filled: true,
               fillColor: palette.bgCanvas,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: palette.borderHairline),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: palette.borderHairline),
-              ),
               isDense: true,
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
