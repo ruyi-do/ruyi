@@ -57,6 +57,11 @@ class AnsiParser {
     97: Color(0xFFFFFFFF),
   };
 
+  static const List<int> _baseCodes = <int>[
+    30, 31, 32, 33, 34, 35, 36, 37,
+    90, 91, 92, 93, 94, 95, 96, 97,
+  ];
+
   /// Converts SGR sequences into [TextSpan]s.
   ///
   /// Background brightness resolution priority: [darkBackground] > [palette] >
@@ -70,6 +75,9 @@ class AnsiParser {
     RuyiPalette? palette,
     bool? darkBackground,
   }) {
+    if (!input.contains('\x1B') && !input.contains('\x9B')) {
+      return TextSpan(text: input, style: baseStyle);
+    }
     final isDark = darkBackground ??
         (palette != null
             ? palette.bgCanvas.computeLuminance() < 0.3
@@ -143,8 +151,8 @@ class AnsiParser {
     if (children.isEmpty) {
       return TextSpan(text: '', style: baseStyle);
     }
-    if (children.length == 1 && (children.first.text ?? '').isNotEmpty) {
-      return TextSpan(style: baseStyle, children: children);
+    if (children.length == 1) {
+      return children.first;
     }
     return TextSpan(style: baseStyle, children: children);
   }
@@ -230,7 +238,7 @@ class _AnsiState {
     if (rawParams.isEmpty) return const _AnsiState();
     final parts = rawParams.split(';');
     var s = this;
-    final base = <int>[30, 31, 32, 33, 34, 35, 36, 37, 90, 91, 92, 93, 94, 95, 96, 97];
+    const base = AnsiParser._baseCodes;
 
     for (var i = 0; i < parts.length; i++) {
       final code = int.tryParse(parts[i]) ?? 0;
