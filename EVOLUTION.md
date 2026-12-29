@@ -2,8 +2,8 @@
 
 ## Baseline
 - Tech stack: Go 1.26 `host-go/` (sole host, 14 pkgs, pure-Go SQLite `modernc.org/sqlite`, host-owned policy revision), Blood 0.0.25 `kernel/` (41 tests), Flutter 3.50 / Dart 3.14 `clients/desktop/` (sole first-party client), Go `tests/go` contract/guard/eval/goals/probe tools, language-neutral `protocol/*.json`; retired `host/`, non-desktop clients (`clients/tui`, `clients/cli`, `clients/web-ide`), TypeScript/Node/pnpm toolchain and cross-language canonical JSON contract must stay absent.
-- Protected uncommitted files at cold start: none (the earlier guide CSS/JS/HTML work is committed; do not revert unrelated desktop-track changes).
-- Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood`; desktop checks use Flutter `~/fvm/default/bin/flutter` (3.50.3). No Node/pnpm required.
+- Protected uncommitted files at cold start (DO NOT touch/stage/revert): `docs/audit/remaining-deliverables.md`, `docs/governance/project-goals.md`, `host-go/blob/blob.go`, `host-go/cmd/ruyi-host/main.go`, `host-go/ehabi/{recovery,server,sessions,tools,spill,spill_test}.go`, `host-go/extensions/`, `host-go/httpapi/{server.go,server_routes_test.go,extensions.go}`, `kernel/{antiloop,antiloop_tests,effects,effects_tests,ehabi,runtime}.blood`.
+- Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood` (0.0.26); desktop checks use Flutter `~/fvm/default/bin/flutter` (3.50.3). No Node/pnpm required.
 - Check chain (fast -> slow):
   1. `cd tests/go && go test -count=1 ./...` (contract/invariant/architecture/principle)
   2. targeted `cd host-go && go test ./<pkg>` or `cd clients/desktop && flutter analyze && flutter test`
@@ -28,6 +28,7 @@
 - `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-181]` `host-go/mcpclient/client.go`, `host-go/mcpclient/client_test.go` | `go test -race ./mcpclient && go vet` PASS | round-1 (50-round run)
 - `[EV-180]` `EVOLUTION.md` | full stack check (`tests/go`, `host-go -race` + `go vet`, Blood 41/41, Flutter analyze + 30/30) PASS | round-40
 - `[EV-179]` `README.md`, `README.zh-CN.md`, `host-go/README.md`, `tests/README.md` | `tests/go` PASS | round-39
 - `[EV-178]` `host-go/httpapi/server_routes_test.go` | `go test -race -cover ./httpapi` + `go vet` PASS | round-38

@@ -17,7 +17,12 @@ import (
 	"time"
 )
 
-const mcpProtocolVersion = "2024-11-05"
+const (
+	mcpProtocolVersion = "2024-11-05"
+	maxFrameBytes      = 16 * 1024 * 1024
+)
+
+var errFrameTooLarge = errors.New("MCP frame exceeds 16 MiB limit")
 
 type rpcError struct {
 	Code    int             `json:"code"`
@@ -136,15 +141,55 @@ func mergeEnv(base []string, overrides map[string]string) []string {
 	return out
 }
 
+func readBoundedLine(reader *bufio.Reader, maxBytes int) ([]byte, error) {
+	var line []byte
+	for {
+		frag, err := reader.ReadSlice('\n')
+		if len(line)+len(frag) > maxBytes {
+			// Discard the remainder of the oversized line if not yet terminated.
+			if errors.Is(err, bufio.ErrBufferFull) {
+				for errors.Is(err, bufio.ErrBufferFull) {
+					_, err = reader.ReadSlice('\n')
+				}
+			}
+			return nil, errFrameTooLarge
+		}
+		line = append(line, frag...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
+	}
+}
+
+func (t *stdioTransport) failAllPending(err error) {
+	t.mu.Lock()
+	pending := t.pending
+	t.pending = make(map[int64]chan rpcEnvelope)
+	t.mu.Unlock()
+	if err == nil {
+		return
+	}
+	msg := err.Error()
+	for _, ch := range pending {
+		ch <- rpcEnvelope{Error: &rpcError{Code: -32603, Message: msg}}
+	}
+}
+
 func (t *stdioTransport) readLoop(stdout io.Reader) {
+	var exitErr error
 	defer func() {
 		_ = t.stdin.Close()
 		_ = t.cmd.Wait()
+		t.failAllPending(exitErr)
 		close(t.done)
 	}()
 	reader := bufio.NewReaderSize(stdout, 64*1024)
 	for {
-		line, err := reader.ReadBytes('\n')
+		line, err := readBoundedLine(reader, maxFrameBytes)
+		if errors.Is(err, errFrameTooLarge) {
+			exitErr = err
+			return
+		}
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
 			var env rpcEnvelope
