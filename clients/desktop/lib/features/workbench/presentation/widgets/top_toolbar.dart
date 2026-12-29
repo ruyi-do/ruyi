@@ -123,19 +123,51 @@ class TopToolbar extends StatelessWidget {
                             ),
                             const SizedBox(width: 6),
                             Flexible(
-                              child: Text(
-                                activeSession == null
-                                    ? (wsName.isNotEmpty ? wsName : l10n.appTitle)
-                                    : activeSession.title.isNotEmpty
-                                        ? '$wsName · ${activeSession.title}'
-                                        : '$wsName · ${activeSession.sessionId}',
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.textPrimary,
-                                ),
-                              ),
+                              child: activeSession == null
+                                  ? Text(
+                                      wsName.isNotEmpty ? wsName : l10n.appTitle,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        letterSpacing: -0.1,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textPrimary,
+                                      ),
+                                    )
+                                  : Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: wsName,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w500,
+                                              color: palette.textSecondary,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: '  /  ',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w400,
+                                              color: palette.borderStrong,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: activeSession.title.isNotEmpty
+                                                ? activeSession.title
+                                                : activeSession.sessionId,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              letterSpacing: -0.1,
+                                              fontWeight: FontWeight.w600,
+                                              color: palette.textPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                             ),
                             if (wbState.gitStatus != null &&
                                 wbState.gitStatus!.isRepo &&
@@ -336,13 +368,14 @@ class TopToolbar extends StatelessWidget {
                               : palette.error;
                       return InkWell(
                         onTap: onOpenHost,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(999),
+                        hoverColor: palette.bgHover,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                           decoration: BoxDecoration(
                             color: palette.bgSidebar,
                             border: Border.all(color: palette.borderHairline),
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -353,6 +386,12 @@ class TopToolbar extends StatelessWidget {
                                 decoration: BoxDecoration(
                                   color: statusColor,
                                   shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: statusColor.withValues(alpha: 0.35),
+                                      blurRadius: 4,
+                                    ),
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -421,24 +460,30 @@ class _HeaderIconBtn extends StatelessWidget {
     final palette = context.palette;
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: active ? palette.bgSubtle : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Icon(
-            icon,
-            size: 16,
-            color: onPressed == null
-                ? palette.textMuted
-                : active
-                    ? palette.textPrimary
-                    : palette.textSecondary,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(6),
+          hoverColor: palette.bgHover,
+          child: AnimatedContainer(
+            duration: RuyiMotion.effective(context, RuyiMotion.instant),
+            curve: RuyiMotion.curve,
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: active ? palette.bgSubtle : Colors.transparent,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Icon(
+              icon,
+              size: 16,
+              color: onPressed == null
+                  ? palette.textMuted.withValues(alpha: 0.5)
+                  : active
+                      ? palette.textPrimary
+                      : palette.textSecondary,
+            ),
           ),
         ),
       ),

@@ -109,14 +109,14 @@ class TurnTrustBar extends StatelessWidget {
     final summary = _summaryText(context, s);
 
     return Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 8),
+      padding: const EdgeInsets.only(top: 4, bottom: 10),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: palette.bgSidebar,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: palette.borderHairline),
+          color: palette.bgSidebar.withValues(alpha: 0.72),
+          borderRadius: RuyiRadius.radiusMd,
+          border: Border.all(color: palette.borderHairline.withValues(alpha: 0.85)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -127,12 +127,20 @@ class TurnTrustBar extends StatelessWidget {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
-                    tr(context, en: 'Turn ${s.turnIndex}', zh: '第 ${s.turnIndex} 轮'),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textSecondary,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: palette.bgCanvas,
+                      borderRadius: RuyiRadius.radiusXs,
+                      border: Border.all(color: palette.borderHairline),
+                    ),
+                    child: Text(
+                      tr(context, en: 'Turn ${s.turnIndex}', zh: '第 ${s.turnIndex} 轮'),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textSecondary,
+                      ),
                     ),
                   ),
                   ...chips,

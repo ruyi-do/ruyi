@@ -291,7 +291,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         Text(
                           l10n.workspaces,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 10.5,
+                            letterSpacing: 0.4,
                             fontWeight: FontWeight.w600,
                             color: palette.textMuted,
                           ),
@@ -714,20 +715,55 @@ class _SessionRowState extends State<_SessionRow> {
     final relTime = _formatRelativeTime(context, session.updatedAt);
 
     return Padding(
-      padding: const EdgeInsets.only(left: 12, bottom: 2),
+      padding: const EdgeInsets.only(left: 10, bottom: 2),
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
-          color: widget.active ? palette.bgSubtle : Colors.transparent,
+          color: widget.active
+              ? palette.bgCanvas
+              : (_hovered ? palette.bgHover.withValues(alpha: 0.65) : Colors.transparent),
           borderRadius: BorderRadius.circular(8),
           child: InkWell(
             onTap: widget.onTap,
             borderRadius: BorderRadius.circular(8),
-            hoverColor: palette.bgHover,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
+            hoverColor: Colors.transparent,
+            child: AnimatedContainer(
+              duration: RuyiMotion.effective(context, RuyiMotion.instant),
+              curve: RuyiMotion.curve,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: widget.active
+                    ? Border.all(color: palette.borderHairline)
+                    : null,
+                boxShadow: widget.active ? context.tokens.elevationLow : null,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    if (widget.active)
+                      Positioned(
+                        left: 0,
+                        top: 7,
+                        bottom: 7,
+                        child: Container(
+                          width: 2.5,
+                          decoration: BoxDecoration(
+                            color: palette.accent,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        widget.active ? 10 : 8,
+                        6,
+                        8,
+                        6,
+                      ),
+                      child: Row(
                 children: [
                   if (widget.running)
                     const Padding(
@@ -913,6 +949,10 @@ class _SessionRowState extends State<_SessionRow> {
                       ),
                     ),
                 ],
+              ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -66,15 +66,27 @@ class _ComposerBarState extends State<ComposerBar> {
   int _restoredNonce = 0;
   bool _requestedSkills = false;
 
+  bool _hasFocus = false;
+
+  void _onFocusChanged() {
+    final focused = _focusNode.hasFocus;
+    if (focused != _hasFocus && mounted) {
+      setState(() => _hasFocus = focused);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _ctrl.addListener(_onTextChanged);
+    _focusNode.addListener(_onFocusChanged);
+    _hasFocus = _focusNode.hasFocus;
   }
 
   @override
   void dispose() {
     _ctrl.removeListener(_onTextChanged);
+    _focusNode.removeListener(_onFocusChanged);
     _fileSearchTimer?.cancel();
     _internalFocus.dispose();
     super.dispose();
@@ -540,18 +552,28 @@ class _ComposerBarState extends State<ComposerBar> {
                       onHover: (i) => setState(() => _suggestionIndex = i),
                       onTap: (i) => _applyFileSuggestion(_fileSuggestions[i]),
                     ),
-                  Container(
+                  AnimatedContainer(
+                    duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                    curve: RuyiMotion.curve,
                     decoration: BoxDecoration(
-                      color: palette.bgSidebar,
+                      color: palette.bgCanvas,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: palette.borderStrong),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x14000000),
-                          blurRadius: 16,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
+                      border: Border.all(
+                        color: _hasFocus
+                            ? palette.accent.withValues(alpha: 0.6)
+                            : palette.borderStrong,
+                        width: _hasFocus ? 1.2 : 1.0,
+                      ),
+                      boxShadow: _hasFocus
+                          ? [
+                              ...context.tokens.elevationMid,
+                              BoxShadow(
+                                color: palette.accent.withValues(alpha: 0.10),
+                                blurRadius: 10,
+                                spreadRadius: 1,
+                              ),
+                            ]
+                          : context.tokens.elevationLow,
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -756,7 +778,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             decoration: BoxDecoration(
                                               color: palette.bgSidebar,
-                                              borderRadius: BorderRadius.circular(8),
+                                              borderRadius: RuyiRadius.radiusSm,
                                               border: Border.all(
                                                 color: palette.borderHairline,
                                               ),
@@ -818,7 +840,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             decoration: BoxDecoration(
                                               color: palette.bgSidebar,
-                                              borderRadius: BorderRadius.circular(8),
+                                              borderRadius: RuyiRadius.radiusSm,
                                               border: Border.all(
                                                 color: palette.borderHairline,
                                               ),
@@ -951,12 +973,15 @@ class _ComposerBarState extends State<ComposerBar> {
                                 child: InkWell(
                                   onTap: canSend ? _submitWithAttachments : null,
                                   borderRadius: BorderRadius.circular(8),
-                                  child: Container(
+                                  child: AnimatedContainer(
+                                    duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                                    curve: RuyiMotion.curve,
                                     width: 30,
                                     height: 30,
                                     decoration: BoxDecoration(
                                       color: canSend ? palette.accent : palette.bgSubtle,
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(9),
+                                      boxShadow: canSend ? context.tokens.elevationLow : null,
                                     ),
                                     child: Icon(
                                       Icons.arrow_upward_rounded,
@@ -1186,13 +1211,7 @@ class _SuggestionPanel extends StatelessWidget {
         color: palette.bgCanvas,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: palette.borderHairline),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
+        boxShadow: context.tokens.elevationMid,
       ),
       clipBehavior: Clip.antiAlias,
       child: loading && items.isEmpty
@@ -1353,13 +1372,7 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                       color: palette.bgCanvas,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: palette.borderHairline),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x1A000000),
-                          blurRadius: 18,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
+                      boxShadow: context.tokens.elevationHigh,
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: SingleChildScrollView(

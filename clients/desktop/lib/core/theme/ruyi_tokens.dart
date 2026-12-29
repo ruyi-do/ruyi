@@ -25,6 +25,7 @@ class RuyiTextStyles {
   static TextStyle get display => const TextStyle(
         fontSize: 20,
         height: 28 / 20,
+        letterSpacing: -0.35,
         fontWeight: FontWeight.w600,
         color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
@@ -33,6 +34,7 @@ class RuyiTextStyles {
   static TextStyle get title => const TextStyle(
         fontSize: 14,
         height: 20 / 14,
+        letterSpacing: -0.1,
         fontWeight: FontWeight.w600,
         color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
@@ -41,6 +43,7 @@ class RuyiTextStyles {
   static TextStyle get section => const TextStyle(
         fontSize: 16,
         height: 24 / 16,
+        letterSpacing: -0.2,
         fontWeight: FontWeight.w600,
         color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
@@ -185,21 +188,21 @@ class RuyiTokens extends ThemeExtension<RuyiTokens> {
       overlayColor: overlayColor,
       elevationLow: <BoxShadow>[
         BoxShadow(
-          color: overlayColor.withValues(alpha: 0.06),
-          blurRadius: 6,
-          offset: const Offset(0, 2),
+          color: overlayColor.withValues(alpha: 0.05),
+          blurRadius: 4,
+          offset: const Offset(0, 1),
         ),
       ],
       elevationMid: <BoxShadow>[
         BoxShadow(
-          color: overlayColor.withValues(alpha: 0.10),
-          blurRadius: 16,
+          color: overlayColor.withValues(alpha: 0.08),
+          blurRadius: 14,
           offset: const Offset(0, 4),
         ),
       ],
       elevationHigh: <BoxShadow>[
         BoxShadow(
-          color: overlayColor.withValues(alpha: 0.16),
+          color: overlayColor.withValues(alpha: 0.14),
           blurRadius: 28,
           offset: const Offset(0, 10),
         ),

@@ -114,20 +114,14 @@ class _TabChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
-        child: Container(
+        child: AnimatedContainer(
+          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+          curve: RuyiMotion.curve,
           padding: const EdgeInsets.symmetric(vertical: 5),
           decoration: BoxDecoration(
             color: selected ? palette.bgCanvas : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
-            boxShadow: selected
-                ? const [
-                    BoxShadow(
-                      color: Color(0x0D000000),
-                      blurRadius: 2,
-                      offset: Offset(0, 1),
-                    ),
-                  ]
-                : null,
+            boxShadow: selected ? context.tokens.elevationLow : null,
           ),
           child: Text(
             label,
@@ -669,9 +663,10 @@ class _SectionHeader extends StatelessWidget {
             title,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 10.5,
+              letterSpacing: 0.35,
               fontWeight: FontWeight.w600,
-              color: palette.textSecondary,
+              color: palette.textMuted,
             ),
           ),
         ),

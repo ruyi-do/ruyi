@@ -39,8 +39,9 @@ class InteractionDock extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: palette.warningBg,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: RuyiRadius.radiusLg,
                   border: Border.all(color: palette.warningBorder),
+                  boxShadow: context.tokens.elevationMid,
                 ),
                 child: SingleChildScrollView(
                   child: Column(
@@ -69,15 +70,29 @@ class InteractionDock extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                tr(
-                                  context,
-                                  en: '⌘⏎ allow · ⌘⌫ deny',
-                                  zh: '⌘⏎ 允许 · ⌘⌫ 拒绝',
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
                                 ),
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  color: palette.textMuted,
+                                decoration: BoxDecoration(
+                                  color: palette.bgCanvas.withValues(alpha: 0.75),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(
+                                    color: palette.warningBorder.withValues(alpha: 0.55),
+                                  ),
+                                ),
+                                child: Text(
+                                  tr(
+                                    context,
+                                    en: '⌘⏎ allow · ⌘⌫ deny',
+                                    zh: '⌘⏎ 允许 · ⌘⌫ 拒绝',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontFamily: 'Menlo',
+                                    color: palette.textSecondary,
+                                  ),
                                 ),
                               ),
                             ],

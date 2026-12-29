@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -124,29 +126,37 @@ class _TimelinePaneState extends State<TimelinePane> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 48,
-                        height: 48,
+                        width: 56,
+                        height: 56,
                         decoration: BoxDecoration(
-                          color: palette.accentSoft,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: palette.accent.withValues(alpha: 0.25),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              palette.accentSoft,
+                              Color.lerp(palette.accentSoft, palette.accent, 0.16)!,
+                            ],
                           ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: palette.accent.withValues(alpha: 0.22),
+                          ),
+                          boxShadow: context.tokens.elevationMid,
                         ),
                         child: Icon(
                           Icons.auto_awesome,
                           color: palette.accent,
-                          size: 24,
+                          size: 26,
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 20),
                       Text(
                         l10n.selectOrCreateSession,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 20,
+                          fontSize: 21,
                           fontWeight: FontWeight.w600,
-                          letterSpacing: -0.3,
+                          letterSpacing: -0.4,
                           color: palette.textPrimary,
                         ),
                       ),
@@ -355,13 +365,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                         color: palette.bgCanvas,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: palette.borderHairline),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x12000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 3),
-                          ),
-                        ],
+                        boxShadow: context.tokens.elevationMid,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -506,10 +510,18 @@ class _CardItemState extends State<_CardItem> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                   decoration: BoxDecoration(
                     color: palette.bgUserBubble,
-                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: palette.borderHairline.withValues(alpha: 0.8),
+                    ),
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(14),
+                      topRight: Radius.circular(14),
+                      bottomLeft: Radius.circular(14),
+                      bottomRight: Radius.circular(4),
+                    ),
                   ),
                   child: _FormattedBody(
                     body: card.body,
@@ -1206,12 +1218,12 @@ class _StreamingCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Icon(
-                        Icons.psychology_outlined,
-                        size: 13,
-                        color: palette.textSecondary,
+                      const SizedBox(
+                        width: 11,
+                        height: 11,
+                        child: CircularProgressIndicator(strokeWidth: 1.7),
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 7),
                       Text(
                         l10n.thinking,
                         style: TextStyle(
@@ -1266,14 +1278,16 @@ class _FormattedBody extends StatelessWidget {
               decoration: BoxDecoration(
                 color: palette.bgCode,
                 border: Border.all(color: palette.borderHairline),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
+                      color: palette.bgSubtle.withValues(alpha: 0.55),
                       border: Border(
                         bottom: BorderSide(color: palette.borderHairline),
                       ),
@@ -1284,25 +1298,13 @@ class _FormattedBody extends StatelessWidget {
                           seg.lang.isEmpty ? 'code' : seg.lang,
                           style: TextStyle(
                             fontSize: 11,
+                            fontWeight: FontWeight.w500,
                             fontFamily: 'Menlo',
                             color: palette.textSecondary,
                           ),
                         ),
                         const Spacer(),
-                        InkWell(
-                          onTap: () => Clipboard.setData(ClipboardData(text: seg.text)),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                            child: Text(
-                              l10n.copy,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: palette.blue,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
+                        _CopyCodeButton(text: seg.text, label: l10n.copy),
                       ],
                     ),
                   ),
@@ -1841,6 +1843,72 @@ class _MiniAction extends StatelessWidget {
 }
 
 
+class _CopyCodeButton extends StatefulWidget {
+  const _CopyCodeButton({required this.text, required this.label});
+
+  final String text;
+  final String label;
+
+  @override
+  State<_CopyCodeButton> createState() => _CopyCodeButtonState();
+}
+
+class _CopyCodeButtonState extends State<_CopyCodeButton> {
+  bool _copied = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _copy() {
+    Clipboard.setData(ClipboardData(text: widget.text));
+    setState(() => _copied = true);
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(5),
+      child: InkWell(
+        onTap: _copy,
+        borderRadius: BorderRadius.circular(5),
+        hoverColor: palette.bgHover,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _copied ? Icons.check_rounded : Icons.copy_rounded,
+                size: 12,
+                color: _copied ? palette.success : palette.textSecondary,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                _copied ? tr(context, en: 'Copied', zh: '已复制') : widget.label,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: _copied ? palette.success : palette.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _OnboardHint extends StatelessWidget {
   const _OnboardHint({required this.keys, required this.label});
 
@@ -1854,22 +1922,30 @@ class _OnboardHint extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: palette.bgSubtle,
-            borderRadius: BorderRadius.circular(4),
+            color: palette.bgSidebar,
+            borderRadius: BorderRadius.circular(5),
             border: Border.all(color: palette.borderHairline),
+            boxShadow: [
+              BoxShadow(
+                color: palette.borderStrong.withValues(alpha: 0.75),
+                offset: const Offset(0, 1.5),
+                blurRadius: 0,
+              ),
+            ],
           ),
           child: Text(
             keys,
             style: TextStyle(
               fontSize: 10.5,
+              fontWeight: FontWeight.w500,
               fontFamily: 'Menlo',
               color: palette.textSecondary,
             ),
           ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 5),
         Text(
           label,
           style: TextStyle(fontSize: 11, color: palette.textMuted),

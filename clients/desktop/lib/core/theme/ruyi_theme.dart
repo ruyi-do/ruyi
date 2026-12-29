@@ -9,13 +9,13 @@ export 'ruyi_tokens.dart';
 class RuyiColors {
   const RuyiColors._();
 
-  static const Color bgCanvas = Color(0xFFFCFCFD);
-  static const Color bgSidebar = Color(0xFFF6F7F9);
-  static const Color bgRail = Color(0xFFF2F3F6);
-  static const Color bgSubtle = Color(0xFFECEEF2);
-  static const Color bgHover = Color(0xFFE7E9EE);
-  static const Color bgUserBubble = Color(0xFFE8EAEE);
-  static const Color bgCode = Color(0xFFF7F8FA);
+  static const Color bgCanvas = Color(0xFFFFFFFF);
+  static const Color bgSidebar = Color(0xFFF5F6F8);
+  static const Color bgRail = Color(0xFFF0F1F4);
+  static const Color bgSubtle = Color(0xFFEBEDF1);
+  static const Color bgHover = Color(0xFFE4E7EC);
+  static const Color bgUserBubble = Color(0xFFF0F2F5);
+  static const Color bgCode = Color(0xFFF6F7F9);
   static const Color bgDiffAdded = Color(0xFFE6F6EC);
   static const Color bgDiffRemoved = Color(0xFFFDECEC);
   static const Color bgDiffHunk = Color(0xFFEBF3FE);
@@ -478,7 +478,7 @@ ThemeData _buildTheme(
     textPrimary: palette.textPrimary,
     textSecondary: palette.textSecondary,
     textMuted: palette.textMuted,
-    overlayColor: const Color(0xFF000000),
+    overlayColor: isDark ? const Color(0xFF000000) : const Color(0xFF0F172A),
     reduceMotion: reduceMotion,
   );
 
