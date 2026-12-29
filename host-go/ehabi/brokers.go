@@ -524,7 +524,17 @@ func (s *Server) handleSnapshotCreate(id, rawParams json.RawMessage, sessionID s
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "SNAPSHOT_FAILED", "message": err.Error()}})
 	}
 	snapshotID := randomBrokerID("snap")
-	_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+	if err := s.store.InsertSnapshot(eventstore.SnapshotRecord{
+		SnapshotID: snapshotID,
+		SessionID:  sessionID,
+		Turn:       p.Turn,
+		Step:       p.Step,
+		Phase:      p.Phase,
+		RepoOID:    repoOid,
+	}); err != nil {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "SNAPSHOT_FAILED", "message": err.Error()}})
+	}
+	if _, err := s.store.Append(sessionID, []eventstore.EventInput{
 		{
 			Type: "snapshot/created",
 			Data: map[string]any{
@@ -535,15 +545,8 @@ func (s *Server) handleSnapshotCreate(id, rawParams json.RawMessage, sessionID s
 				"repoOid":    repoOid,
 			},
 		},
-	})
-	if err := s.store.InsertSnapshot(eventstore.SnapshotRecord{
-		SnapshotID: snapshotID,
-		SessionID:  sessionID,
-		Turn:       p.Turn,
-		Step:       p.Step,
-		Phase:      p.Phase,
-		RepoOID:    repoOid,
 	}); err != nil {
+		_ = s.store.DeleteSnapshot(sessionID, snapshotID)
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "SNAPSHOT_FAILED", "message": err.Error()}})
 	}
 	return okResp(id, map[string]any{
