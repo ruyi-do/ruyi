@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -27,6 +28,7 @@ type ShadowGit struct {
 	RootDir      string
 	MaxFileBytes int64
 	GitBinary    string
+	initCache    sync.Map
 }
 
 func New(rootDir string) *ShadowGit {
@@ -38,15 +40,38 @@ func New(rootDir string) *ShadowGit {
 }
 
 func safeRelPath(raw string) (string, bool) {
-	if raw == "" || strings.ContainsRune(raw, 0) || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, `\`) {
+	if raw == "" || strings.ContainsRune(raw, 0) || raw[0] == '/' || raw[0] == '\\' {
 		return "", false
+	}
+	// Fast path: clean forward-slash relative path without backslashes, double slashes, or dot-dot.
+	needsNorm := false
+	segStart := 0
+	for i := 0; i <= len(raw); i++ {
+		if i < len(raw) && raw[i] == '\\' {
+			needsNorm = true
+			break
+		}
+		if i == len(raw) || raw[i] == '/' {
+			seg := raw[segStart:i]
+			if seg == "" || seg == ".." || strings.EqualFold(seg, ".git") {
+				if seg == ".." || strings.EqualFold(seg, ".git") {
+					return "", false
+				}
+				needsNorm = true
+				break
+			}
+			segStart = i + 1
+		}
+	}
+	if !needsNorm {
+		return raw, true
 	}
 	parts := strings.FieldsFunc(raw, func(r rune) bool { return r == '/' || r == '\\' })
 	if len(parts) == 0 {
 		return "", false
 	}
 	for _, p := range parts {
-		if p == ".." || p == "" || p == ".git" {
+		if p == ".." || p == "" || strings.EqualFold(p, ".git") {
 			return "", false
 		}
 	}
@@ -98,13 +123,16 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 		return "", err
 	}
 	repoDir := s.repoDir(sessionID, realRoot)
-	if _, err := os.Stat(filepath.Join(repoDir, "HEAD")); os.IsNotExist(err) {
-		if err := os.MkdirAll(repoDir, 0o700); err != nil {
-			return "", err
+	if _, ok := s.initCache.Load(repoDir); !ok {
+		if _, err := os.Stat(filepath.Join(repoDir, "HEAD")); os.IsNotExist(err) {
+			if err := os.MkdirAll(repoDir, 0o700); err != nil {
+				return "", err
+			}
+			if _, err := s.gitCmd(repoDir, realRoot, []string{"init", "--bare", repoDir}, nil, false); err != nil {
+				return "", err
+			}
 		}
-		if _, err := s.gitCmd(repoDir, realRoot, []string{"init", "--bare", repoDir}, nil, false); err != nil {
-			return "", err
-		}
+		s.initCache.Store(repoDir, struct{}{})
 	}
 	indexFile := filepath.Join(repoDir, "index")
 	_, idxErr := os.Stat(indexFile)

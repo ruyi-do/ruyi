@@ -202,6 +202,26 @@ func TestShadowGitBatchedRestoreManyFiles(t *testing.T) {
 	}
 }
 
+func TestSafeRelPathCaseInsensitiveGitAndFastPath(t *testing.T) {
+	denied := []string{"", "/etc/passwd", `\win`, "../a", "a/../b", ".git/config", "sub/.GIT/HEAD", "a/.Git/hooks", "a\x00b"}
+	for _, raw := range denied {
+		if got, ok := safeRelPath(raw); ok {
+			t.Fatalf("expected safeRelPath(%q) denied, got %q", raw, got)
+		}
+	}
+	allowed := map[string]string{
+		"a/b/c.go":  "a/b/c.go",
+		`a\b\c.go`:  "a/b/c.go",
+		"a//b/c.go": "a/b/c.go",
+	}
+	for raw, want := range allowed {
+		got, ok := safeRelPath(raw)
+		if !ok || got != want {
+			t.Fatalf("safeRelPath(%q) = (%q, %v), want (%q, true)", raw, got, ok, want)
+		}
+	}
+}
+
 func BenchmarkShadowGitRestore40Files(b *testing.B) {
 	ws := b.TempDir()
 	store := b.TempDir()
