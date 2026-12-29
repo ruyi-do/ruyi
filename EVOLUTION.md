@@ -1,16 +1,16 @@
 # EVOLUTION.md
 
 ## Baseline
-- Tech stack: Go 1.24 `clients/tui/` (unified CLI+TUI), Go 1.26 `host-go/` (sole host, pure-Go SQLite `modernc.org/sqlite`), Blood 0.0.25 `kernel/`, TypeScript/Node 24 `protocol/` + `clients/web-ide/`, static guide `docs/`; retired TS `host/` must stay absent.
+- Tech stack: Go 1.26 `host-go/` (sole host, pure-Go SQLite `modernc.org/sqlite`), Blood 0.0.25 `kernel/`, TypeScript/Node 24 `protocol/` contracts, Flutter 3.50 / Dart 3.14 `clients/desktop/` (sole first-party client), static guide `docs/`; retired `host/` and non-desktop clients (`clients/tui`, `clients/cli`, `clients/web-ide`) must stay absent.
 - Protected uncommitted files at cold start: none (the earlier guide CSS/JS/HTML work is committed; do not revert unrelated desktop-track changes).
 - Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood`, pnpm 12.16.1 / Node 26.
 - Check chain (fast -> slow):
   1. `pnpm typecheck`
-  2. targeted `cd host-go && go test ./<pkg>` or `cd clients/tui && go test ./...`
+  2. targeted `cd host-go && go test ./<pkg>` or `cd clients/desktop && flutter analyze && flutter test`
   3. `pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`
-  4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/tui && go test ./... && go vet ./...`
+  4. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   5. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood pnpm kernel:test`
-- Health: 0 typecheck errors; 21 protocol + 2 web-ide + 14 invariants/architecture + 74 host-go (`-race`, 14 pkgs) + 18 TUI + 43 Blood tests passing; `go vet` clean.
+- Health: 0 typecheck errors; 21 protocol + 15 invariants/architecture + 74 host-go (`-race`, 14 pkgs) + 43 Blood tests passing; `go vet` clean; desktop Flutter checks run on macOS CI.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -21,11 +21,13 @@
 - Background jobs: 4/session hard cap, 16 MiB retained output cap, block-free stdin writes, kill escalation TERM->KILL, and lifecycle events must survive host restart reconciliation.
 - `policyDigest` must match protocol RFC 8785 canonical JSON (alphabetical keys, no HTML escaping); policy fold parity with `protocol/src/policy.ts`.
 - Model-visible history is rebuilt from the persisted log on every turn (`kernel/projection.blood` + host `log.read`); the host must persist `surfaceOp`/`sourceEventSeqs`; `kind=control` inputs log `control/applied` and are promoted without starting a model turn; `request/header` is inherited within a series and re-logged only on change/compaction/revert.
+- Desktop-only topology: `clients/desktop/` is the sole first-party client; headless automation uses `host-go` HTTP+SSE (`/openapi.json`); removed clients (`clients/tui`, `clients/cli`, `clients/web-ide`) and CLI/npm distribution must not return (guard `A7`).
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
 
 ## Done
+- `[EV-138]` desktop-only consolidation | removed `clients/tui`, `clients/cli`, `clients/web-ide`, `scripts/package-release.sh`; desktop release/CI/docs/guards updated; 21 protocol + 15 invariants/architecture + host-go 74 + Blood 43 PASS | ADR 0005
 - `[EV-137]` `host-go/{eventstore/store.go,ehabi/server.go}`, `kernel/{projection,ehabi,runtime}.blood`, `protocol/{events.ts,methods.json}` | multi-turn log projection + `log.read` + control handling + header series reuse; host-go 74 + Blood 43 + invariants 14 PASS | d0e5171 / 856c447
 - `[EV-136]` `clients/web-ide/index.html` | headless browser contract test PASS (stage snapshotId / commit / cancel) | round-5-of-5
 - `[EV-135]` `host-go/ehabi/{recovery.go,phase1_test.go}` | ehabi race tests PASS | round-4-of-5
@@ -49,3 +51,4 @@
 - `RFC-102`: 100k-file shadow-git snapshot perf benchmark (§7.2 remaining).
 - Known gap: §5.3 parallel tool-call batching remains sequential in `kernel/runtime.blood` (I9 safety holds; read-only concurrency and conflict-graph scheduling not implemented).
 - Known gap: MCP concrete transports, subagents/skills/attachments, and declarative extension registry are still `[~]` in `docs/audit/remaining-deliverables.md`.
+- Optional follow-up: migrate `protocol/` contracts to Dart and `tests/invariants` + `scripts/run-eval.mjs` to Go; not required by ADR 0005.

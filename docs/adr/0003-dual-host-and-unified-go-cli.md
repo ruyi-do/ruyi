@@ -1,6 +1,6 @@
 # ADR 0003: Single Go Host (`host-go/`), Unified Go CLI/TUI, and Architecture Guards
 
-- **Status:** Accepted (Retirement Complete)
+- **Status:** Superseded in part by ADR 0005 (client unification; Go host remains)
 - **Date:** 2026-12-28
 
 ## Context

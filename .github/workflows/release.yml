@@ -1,4 +1,4 @@
-name: Release Packaging
+name: Desktop Release (macOS)
 
 on:
   push:
@@ -7,42 +7,21 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version override (e.g. 0.1.0)'
+        description: 'Release version override (e.g. 0.3.0)'
         required: false
         type: string
-      publish_npm:
-        description: 'Also publish package to npm via the npmkey environment'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  package:
-    name: Package (${{ matrix.label }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: darwin-arm64
-            os: ubuntu-24.04
-            goos: darwin
-            goarch: arm64
-          - label: linux-x86_64
-            os: ubuntu-24.04
-            goos: linux
-            goarch: amd64
-          - label: linux-arm64
-            os: ubuntu-24.04-arm
-            goos: linux
-            goarch: arm64
+  package-macos:
+    name: Package Ruyi Desktop (macos-arm64)
+    if: github.repository == 'ruyi-do/ruyi'
+    runs-on: macos-15
+    timeout-minutes: 40
     env:
-      TARGET_GOOS: ${{ matrix.goos }}
-      TARGET_GOARCH: ${{ matrix.goarch }}
+      BLOOD_BIN: ${{ vars.BLOOD_BIN || 'blood' }}
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
     steps:
       - name: Checkout repository
@@ -55,125 +34,61 @@ jobs:
         with:
           node-version: 24
 
-      - name: Setup Go
+      - name: Setup Go 1.26
         uses: actions/setup-go@v7
         with:
           go-version: '1.26'
-          cache-dependency-path: |
-            clients/tui/go.mod
-            host-go/go.mod
+          cache-dependency-path: host-go/go.mod
 
-      - name: Build release archive and checksum
-        run: bash scripts/package-release.sh "$RELEASE_VERSION"
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
 
-      - name: Upload release bundle artifact
+      - name: Install Blood v0.0.25 if missing
+        run: |
+          if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
+            bash scripts/install-blood.sh
+          fi
+
+      - name: Build Blood kernel
+        run: |
+          mkdir -p .probe-out
+          (cd kernel && "$BLOOD_BIN" check . && "$BLOOD_BIN" build . -o ../.probe-out/ruyi_kernel)
+
+      - name: Build and package Ruyi.app + DMG
+        run: bash scripts/package-macos-desktop.sh "$RELEASE_VERSION"
+
+      - name: Upload desktop release bundle
         uses: actions/upload-artifact@v7
         with:
-          name: ruyi-bundle-${{ matrix.label }}
-          path: .dist/*
-          include-hidden-files: true
+          name: ruyi-desktop-darwin-arm64
+          path: |
+            .dist/*.dmg
+            .dist/*.sha256
           retention-days: 30
 
   publish:
     name: Publish GitHub Release
-    needs: package
+    needs: package-macos
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
-      - name: Download all release bundles
+      - name: Download desktop bundle
         uses: actions/download-artifact@v8
         with:
-          path: .dist-all
+          path: .dist
           merge-multiple: true
-
-      - name: Generate combined SHA256SUMS
-        run: |
-          if [ ! -d .dist-all ]; then
-            echo "::error::.dist-all missing after download-artifact"
-            exit 1
-          fi
-          cd .dist-all
-          rm -f SHA256SUMS
-          sha256sum *.tar.gz > SHA256SUMS
-          cat SHA256SUMS
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" .dist-all/*.tar.gz .dist-all/SHA256SUMS \
+          gh release create "$TAG" .dist/*.dmg .dist/*.sha256 \
             -R "${{ github.repository }}" \
             --generate-notes \
             --title "ruyi $TAG"
-
-  publish-npm:
-    name: Publish to npm
-    needs: package
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_npm)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: npmkey
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          registry-url: 'https://registry.npmjs.org'
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Typecheck and build
-        run: pnpm typecheck && pnpm build
-
-      - name: Validate release version
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
-          VERSION_INPUT: ${{ inputs.version }}
-        run: |
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          if [ "$IS_TAG" = "true" ]; then
-            TAG_VERSION="${REF_NAME#v}"
-            if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
-              echo "::error::Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)"
-              exit 1
-            fi
-          elif [ -n "$VERSION_INPUT" ]; then
-            TARGET_VERSION="${VERSION_INPUT#v}"
-            if [ "$PKG_VERSION" != "$TARGET_VERSION" ]; then
-              npm version --no-git-tag-version "$TARGET_VERSION"
-            fi
-          fi
-
-      - name: Publish package to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "::error::NPM_TOKEN is not set in the npmkey environment (or repository secrets)"
-            exit 1
-          fi
-          PKG_NAME="$(node -p "require('./package.json').name")"
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
-            echo "::notice::${PKG_NAME}@${PKG_VERSION} is already published on npm; skipping publish."
-            exit 0
-          fi
-          npm publish --access public --provenance

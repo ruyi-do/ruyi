@@ -4,39 +4,39 @@
 
 <p align="right"><strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a></p>
 
-A **DeepSeek-native, effect-driven** coding agent runtime. All session facts live in an **append-only SQLite event log**; a deterministic kernel emits effect intents over the EHABI protocol, and a single production Go host (`host-go/`) handles controlled execution, permission arbitration, snapshot revert, crash recovery, and OS sandboxing.
+A **DeepSeek-native, effect-driven** coding agent runtime with a native **Flutter macOS desktop workbench** as its sole first-party client. All session facts live in an **append-only SQLite event log**; a deterministic kernel emits effect intents over the EHABI protocol, and a single production Go host (`host-go/`) handles controlled execution, permission arbitration, snapshot revert, crash recovery, and OS sandboxing. `clients/desktop/` is a stateless HTTP + SSE workbench that manages the host/kernel lifecycle and renders sessions, approvals, diffs, reverts, jobs, and metrics.
 
-- **Kernel (Blood `0.0.25`)**: deterministic `AgentLoop`, policy engine, context compaction, anti-loop guards, and log-derived state projection (4,496 LOC).
-- **Host (Go `1.26`, `host-go/` — sole host)**: **21/21 EHABI v1** methods, **39 HTTP routes**, pure-Go SQLite `EventStore`, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (8,894 LOC, 74 `-race` test functions).
-- **Clients (Go `1.24` `clients/tui/` & TS `clients/web-ide/`)**: unified single-binary CLI + TUI (`ruyi` / `ruyi-tui`, 2,601 LOC), thin npm launcher `@ruyido/ruyi`, and pure HTTP + SSE Web/IDE clients.
+- **Kernel (Blood `0.0.25`)**: deterministic `AgentLoop`, policy engine, context compaction, anti-loop guards, and log-derived state projection (4,496 LOC, 43 tests).
+- **Host (Go `1.26`, `host-go/` — sole host)**: **21/21 EHABI v1** (incl. `log.read`), **39 HTTP routes**, pure-Go SQLite `EventStore` with persisted `surfaceOp` metadata, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (8,894 LOC, 74 `-race` test functions).
+- **Desktop client (Flutter `3.50` / Dart `3.14`, `clients/desktop/`)**: macOS-first native workbench (Feature Clean Architecture + `flutter_bloc` + `get_it`) with no local session database; manages or attaches to `ruyi-host`, lets users pick workspaces, runs sessions, approves permissions, reviews Shadow-Git diffs/undo/redo, watches PTY jobs, and edits provider credentials.
+- **Shared contracts (`protocol/`)**: TypeScript RFC 8785 canonical JSON, event catalog, EHABI method schemas, permission/effect/requestHash golden vectors, and cross-language parity tests (1,146 LOC, 21 tests).
 
-> The legacy TypeScript reference host `host/` was archived to Git tag `archive/ts-host` and removed from `main` (see [ADR 0003](./docs/adr/0003-dual-host-and-unified-go-cli.md)).
+> Legacy non-desktop clients (`clients/tui/`, `clients/cli/` npm launcher, `clients/web-ide/`) and CLI tarball/npm publishing are retired; see [ADR 0005](./docs/adr/0005-desktop-only-client-consolidation.md). Headless automation uses the host HTTP + SSE API (`GET /openapi.json`).
 
 ---
 
 ## Documentation
 
 - **Online user guide (Chinese, GitHub Pages)**: <https://ruyi-do.github.io/ruyi/> — source at [`docs/index.html`](./docs/index.html) (live once Pages is enabled from `main /docs`).
-- **Chinese user guide (Markdown)**: [`docs/user-guide.md`](./docs/user-guide.md) — installation, provider auth, running `ruyi-host`, CLI/TUI, permissions, sandboxing, revert, and troubleshooting.
-- **中文说明 / Chinese README**: [`README.zh-CN.md`](./README.zh-CN.md)
+- **Chinese user guide (Markdown)**: [`docs/user-guide.md`](./docs/user-guide.md) — desktop installation, provider auth, workbench workflow, permissions, sandboxing, revert, jobs, and troubleshooting.
+- **Desktop roadmap & ADR**: [`docs/desktop-roadmap.md`](./docs/desktop-roadmap.md) · [`docs/adr/0004-flutter-macos-desktop-client.md`](./docs/adr/0004-flutter-macos-desktop-client.md) · [`docs/adr/0005-desktop-only-client-consolidation.md`](./docs/adr/0005-desktop-only-client-consolidation.md)
 
-### Quick user workflow
+### Quick start
 
-> Note: the Go `ruyi` binary has **no `serve` subcommand** — start the daemon with `ruyi-host`. `ruyi-host` listens on **8788** by default while clients default to **8787**, so pass `--port 8787` explicitly or set `RUYI_HOST_URL` on clients.
+Prerequisites: macOS 15+ arm64, Go `1.26`, Flutter `3.50.3` (Dart `3.14`), Blood `0.0.25` (optional for packaging if `.probe-out/ruyi_kernel` already exists).
 
 ```sh
-# 1. Store provider credentials (saved to ~/.local/share/ruyi/auth.json, mode 0600)
-ruyi auth login deepseek
+# Run the desktop app in development (resolves ruyi-host / ruyi_kernel from
+# RUYI_HOST_BIN / RUYI_KERNEL_BIN, .probe-out/, PATH, or an attached external host)
+cd clients/desktop
+flutter pub get
+flutter run -d macos
 
-# 2. Terminal A: start the Go host (--kernel points to a built Blood ruyi_kernel binary)
-ruyi-host --port 8787 --workspace "$PWD" --kernel /path/to/ruyi_kernel
-
-# 3. Terminal B: connect, run a headless task, or launch the TUI
-export RUYI_HOST_URL=http://127.0.0.1:8787
-ruyi health
-ruyi run "Read the README and summarize the repository layout" --permission-mode plan
-ruyi
+# Build a signed Ruyi.app + DMG with embedded ruyi-host and ruyi_kernel
+bash scripts/package-macos-desktop.sh 0.3.0
 ```
+
+The desktop app appears as the sole client: configure provider keys in the Provider Keys dialog (stored at `~/.local/share/ruyi/auth.json`, mode `0600`), pick a workspace, and start a session. For a manually started host, attach from the desktop to `http://127.0.0.1:8787` (or pass `--host` / `--port` when launching `ruyi-host` yourself).
 
 ---
 
@@ -46,12 +46,10 @@ ruyi
 | :--- | :--- | :--- | ---: | :--- |
 | **Deterministic kernel** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 LOC | `pnpm kernel:test` (43 tests) |
 | **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 8,894 LOC / 14 pkgs | `go test -race ./...` (74 tests, zero-TS E2E) |
+| **Desktop workbench (sole client)** | [`clients/desktop/`](./clients/desktop) | Flutter `3.50` / Dart `3.14` | `lib/` + `macos/` | `flutter analyze && flutter test` |
 | **Shared contracts** | [`protocol/`](./protocol) | TypeScript (zero runtime deps) | 1,146 LOC | RFC 8785 golden vectors · `pnpm test` (21 tests) |
-| **Unified CLI + TUI** | [`clients/tui/`](./clients/tui) | Go `1.24` (`CGO_ENABLED=0`, stdlib only) | 2,601 LOC | `go test ./...` (18 tests) |
-| **npm thin launcher** | [`clients/cli/`](./clients/cli) | Node.js `24+` (~65-line shell) | ~65 LOC | Spawns native Go `ruyi` binary |
-| **Web / IDE client** | [`clients/web-ide/`](./clients/web-ide) | TypeScript / HTML | 575 LOC | Pure HTTP + SSE client |
-| **Architecture guards & invariants** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants` (7) + `architecture` (7, bans `host/` resurrection) |
-| **CI / lean release tarballs** | [`.github/workflows/`](./.github/workflows) | GitHub Actions (Node 24) | — | `darwin-arm64` / `linux-amd64` / `linux-arm64` |
+| **Architecture guards & invariants** | [`tests/invariants/`](./tests/invariants) | Node.js `node:test` + Go | — | `invariants` (7) + `architecture` (8, retired client dirs stay absent) |
+| **CI / macOS release** | [`.github/workflows/`](./.github/workflows) | GitHub Actions | — | Linux merge gate + macOS native/desktop DMG |
 
 ---
 
@@ -59,32 +57,25 @@ ruyi
 
 ```mermaid
 flowchart TB
-    subgraph L1["L1 · Access & Interaction (Stateless Clients)"]
-        direction LR
-        C1["ruyi / ruyi-tui\nGo 1.24 stdlib · MVU"]
-        C2["@ruyido/ruyi\n~65 LOC Node launcher"]
-        C3["Web / IDE\nTS · HTML (HTTP+SSE)"]
+    subgraph L1["L1 · Access & Interaction (Stateless Client)"]
+        D1["clients/desktop/\nFlutter macOS workbench\nFeature Clean Architecture · flutter_bloc · get_it"]
     end
 
     subgraph L2["L2 · Transport & Contracts (Protocols & Golden Vectors)"]
-        direction LR
         P1["Host HTTP + SSE API\n39 Routes · Bearer · Origin Guard"]
         P2["protocol/\nRFC 8785 Canonical JSON · Vectors"]
-        P3["EHABI v1 (21/21 Methods)\nJSON-RPC 2.0 NDJSON over stdio"]
+        P3["EHABI v1 (21/21)\nJSON-RPC 2.0 NDJSON over stdio"]
     end
 
     subgraph L3["L3 · Sole Execution Host (Single Go Host)"]
-        direction LR
         H1["host-go / ruyi-host\nGo 1.26 · CGO_ENABLED=0\n21/21 EHABI · DryRun/Replay · Recovery"]
     end
 
     subgraph L4["L4 · Deterministic Kernel"]
-        direction LR
-        K1["ruyi_kernel (Blood 0.0.25)\nAgentLoop T1-T21 · Policy Fold\nAnti-Loop · Compaction · Recovery"]
+        K1["ruyi_kernel (Blood 0.0.25)\nAgentLoop T1-T21 · Policy Fold\nAnti-Loop · Compaction · Log Projection"]
     end
 
     subgraph L5["L5 · Infrastructure & Isolation"]
-        direction LR
         I1[("SQLite Append-Only\n8 tables / 2 triggers")]
         I2[("SHA-256 BlobStore\nRefcount + GC")]
         I3["Shadow-Git\nSnapshot + Revert + GC"]
@@ -94,15 +85,12 @@ flowchart TB
     end
 
     subgraph L6["L6 · Quality Gates & Delivery"]
-        direction LR
-        G1["architecture.test.ts\nDAG · 21/21 EHABI · no host/"]
-        G2["Zero-TS E2E & Eval\nBlood serve + 24 Eval Tasks"]
-        G3["Lean Release Tarball\nruyi · ruyi-tui · ruyi-host · ruyi_kernel"]
+        G1["architecture.test.ts\nDAG · 21/21 EHABI · no host/ · A7 retired clients"]
+        G2["Zero-TS E2E & Eval\nBlood serve + 24 local oracles"]
+        G3["macOS Desktop DMG\nRuyi.app + ruyi-host + ruyi_kernel"]
     end
 
-    C2 -. "exec" .-> C1
-    C1 --> P1
-    C3 --> P1
+    D1 --> P1
     P1 --> H1
     P2 -. "Golden Digest / Schema" .-> H1
     P2 -. "Canonical Parity" .-> K1
@@ -116,6 +104,7 @@ flowchart TB
     H1 --> I6
     L6 -. "CI Gate" .-> L3
     L6 -. "CI Gate" .-> L4
+    L6 -. "CI Gate" .-> D1
 ```
 
 ---
@@ -125,7 +114,8 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as Client (TUI / CLI / Web)
+    actor User as User (Desktop / HTTP API)
+    participant Desktop as clients/desktop (Flutter)
     participant HTTP as host-go HTTP + SSE (39 Routes)
     participant DB as SQLite EventStore (8 tables / 2 triggers)
     participant EHABI as host-go/ehabi (21/21)
@@ -133,17 +123,18 @@ sequenceDiagram
     participant LLM as LLM Provider (SSE)
     participant Tool as Sandbox / Shadow-Git / LSP / MCP
 
-    User->>HTTP: POST /sessions/{id}/prompt
+    Desktop->>HTTP: POST /sessions/{id}/prompt (Bearer)
     HTTP->>DB: Atomic append of input/admitted (idempotent)
-    HTTP-->>User: 202 Accepted + SSE stream
+    HTTP-->>Desktop: 202 Accepted + SSE stream
 
     opt Session recovery (initialize / POST /resume)
         EHABI->>DB: RecoverSession (verify FsWrite hashes / close interrupted turns / zero replay)
     end
 
+    Kernel->>EHABI: log.read (rebuild model history from log)
     Kernel->>EHABI: inbox.claim (long-poll, with sourceKind)
     EHABI->>DB: Read pending inputs
-    EHABI-->>Kernel: ClaimedInput
+    EHABI-->>Kernel: ClaimedInput (or control input)
 
     Kernel->>EHABI: llm.call (tools + messages + optional token)
     EHABI->>LLM: POST /chat/completions (stream)
@@ -172,7 +163,7 @@ sequenceDiagram
     Kernel->>EHABI: log.append (turn/end)
     EHABI->>DB: Append events (guarded by BEFORE UPDATE/DELETE triggers)
     DB-->>HTTP: OnEvent callback
-    HTTP-->>User: SSE session.event
+    HTTP-->>Desktop: SSE session.event
 ```
 
 ---
@@ -203,7 +194,7 @@ flowchart LR
     EHABI --> JOBS
     EHABI --> LSP["lsp"]
     EHABI --> PROV
-    EHABI --> SNAP
+    EHABI --> SNAP["snapshot"]
     EHABI --> WS["workspace"]
 
     ADAPTER --> PROV
@@ -234,27 +225,29 @@ go test -race -count=1 ./...
 go vet ./...
 CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host
 
-# 2. Build & test the unified Go CLI + TUI
-cd ../clients/tui
-go test ./... && go vet ./...
-CGO_ENABLED=0 go build -trimpath -o ../../.probe-out/ruyi .
-
-# 3. Contracts, invariants, architecture guards & 24 eval tasks
-cd ../..
+# 2. Contracts, invariants, architecture guards & 24 eval oracles
+cd ..
 pnpm install
 pnpm typecheck && pnpm build && pnpm test
 node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
 pnpm eval
 
-# 4. Blood kernel & Go host end-to-end integration (produces .probe-out/ruyi_kernel)
+# 3. Blood kernel & Go host end-to-end integration (produces .probe-out/ruyi_kernel)
 bash scripts/install-blood.sh
 export PATH="$HOME/.blood/bin:$PATH"
 pnpm kernel:test
 pnpm kernel:integration
 pnpm kernel:build
 
-# 5. Build lean release tarballs (bin/ruyi, bin/ruyi-tui, bin/ruyi-host, plus bin/ruyi_kernel if built)
-bash scripts/package-release.sh
+# 4. Flutter desktop workbench (macOS)
+cd clients/desktop
+flutter pub get
+flutter analyze
+flutter test
+
+# 5. Package Ruyi.app + DMG (embeds ruyi-host and ruyi_kernel)
+cd ../..
+bash scripts/package-macos-desktop.sh 0.3.0
 ```
 
 ---
@@ -264,22 +257,22 @@ bash scripts/package-release.sh
 | Path | Responsibility |
 | :--- | :--- |
 | [`host-go/`](./host-go) | **Sole host** (Go 1.26, 14 packages, 8,894 LOC, 21/21 EHABI, 39 HTTP routes) |
-| [`kernel/`](./kernel) | **Deterministic kernel** (Blood 0.0.25, 4,496 LOC, `AgentLoop`, policy, recovery matrix, compaction, anti-loop, log-derived projection) |
-| [`clients/tui/`](./clients/tui) | **Unified Go CLI + TUI** (Go 1.24 zero deps, 2,601 LOC, `ruyi` / `ruyi-tui`) |
-| [`clients/cli/`](./clients/cli) | `@ruyido/ruyi` thin npm launcher (spawns native Go `ruyi` binary) |
-| [`clients/web-ide/`](./clients/web-ide) | Pure HTTP + SSE Web / IDE client |
+| [`kernel/`](./kernel) | **Deterministic kernel** (Blood 0.0.25, 4,496 LOC, `AgentLoop`, policy, recovery matrix, compaction, anti-loop, log projection) |
+| [`clients/desktop/`](./clients/desktop) | **Sole client** — Flutter macOS workbench (stateless HTTP+SSE, daemon manager, timeline, approvals, diff/revert, PTY jobs, provider auth) |
 | [`protocol/`](./protocol) | Shared contracts and RFC 8785 golden vectors |
-| [`tests/`](./tests) | SSE fixtures, 24-task eval suite, 7 core invariants & 7 architecture guards |
-| [`scripts/`](./scripts) | Release packaging (`package-release.sh`), eval (`run-eval.mjs`), benchmarks (`bench-perf.mjs`), Blood installer |
-| [`docs/`](./docs) | User guide site (GitHub Pages), gate reports, ADRs, user guides |
+| [`tests/`](./tests) | SSE fixtures, 24-task eval mapping, 7 core invariants & 8 architecture guards |
+| [`scripts/`](./scripts) | Desktop DMG packaging (`package-macos-desktop.sh`), eval (`run-eval.mjs`), benchmarks (`bench-perf.mjs`), Blood installer (`install-blood.sh`) |
+| [`docs/`](./docs) | User guide site (GitHub Pages), desktop roadmap, ADRs, gate reports, audit |
 
 ---
 
 ## Related Documents
 
 - [Online user guide (GitHub Pages, 中文)](https://ruyi-do.github.io/ruyi/) · [中文 Markdown 使用指南](./docs/user-guide.md)
-- [Design specification v3 (中文)](./deepseek_native_effect_driven_harness.md)
-- [ADR 0003: Single Go host and unified Go CLI/TUI](./docs/adr/0003-dual-host-and-unified-go-cli.md)
+- [Desktop roadmap (中文)](./docs/desktop-roadmap.md)
+- [ADR 0004: Flutter macOS-first desktop client](./docs/adr/0004-flutter-macos-desktop-client.md)
+- [ADR 0005: Desktop-only client consolidation](./docs/adr/0005-desktop-only-client-consolidation.md)
+- [Design specification v3 (中文)](./deepseek_native_effect_driven_harness.md) — backend/contract baseline; client delivery follows ADR 0005
 - [G1 feasibility probe report](./docs/gates/G1.md) · [Docs index](./docs/README.md)
 - Module READMEs: [host-go](./host-go/README.md) · [kernel](./kernel/README.md) · [clients](./clients/README.md) · [tests](./tests/README.md) · [docs](./docs/README.md)
 

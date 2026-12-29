@@ -9,8 +9,6 @@
     "rewriteRelativeImportExtensions": true
   },
   "include": [
-    "protocol/src/**/*.ts",
-    "clients/cli/**/*.ts",
-    "clients/web-ide/**/*.ts"
+    "protocol/src/**/*.ts"
   ]
 }

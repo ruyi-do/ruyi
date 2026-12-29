@@ -1,16 +1,9 @@
 # Clients
 
-所有客户端均为**无状态视图层**，通过 `host-go` 的 `HTTP + SSE` API 交互；会话事实唯一存储在 `host-go` SQLite `EventStore` 中。
+`clients/` 目前只保留一个官方客户端：**Flutter macOS 桌面工作台** [`desktop/`](./desktop)。
 
-```mermaid
-flowchart LR
-    NPM["clients/cli/\n@ruyido/ruyi\n(~65 行 Node 薄壳)"] -. "exec" .-> TUI["clients/tui/\nGo 1.24 stdlib\n(ruyi / ruyi-tui)"]
-    TUI -->|"HTTP + SSE"| HOST["host-go / ruyi-host\n(Go 1.26, 39 Routes)"]
-    WEB["clients/web-ide/\nTS + HTML\n(Browser / IDE)"] -->|"HTTP + SSE"| HOST
-```
+- 所有会话事实仍唯一存储在 `host-go/` 的 append-only SQLite `EventStore` 中；桌面端是**无状态视图层**，只通过 loopback `HTTP + SSE` 与 `ruyi-host` 交互。
+- 桌面端负责管理 `ruyi-host` / `ruyi_kernel` 生命周期（也支持附着已运行宿主）、模型凭证 UI（`~/.local/share/ruyi/auth.json`，`0600`）、流式时间线、审批/提问、Shadow-Git Diff 与 Revert、PTY 后台任务与 Metrics 面板。
+- 旧的 `clients/tui/`（Go CLI+TUI）、`clients/cli/`（npm 薄启动器）与 `clients/web-ide/` 已按 [ADR 0005](../docs/adr/0005-desktop-only-client-consolidation.md) 退役并移除；架构守护 `A7` 防止其重新引入。
 
-| 客户端 | 语言 / 依赖 | 产物 | 职责 |
-| :--- | :--- | :--- | :--- |
-| [`tui/`](./tui) | Go `1.24`（零第三方依赖，纯 stdlib MVU） | `bin/ruyi`、`bin/ruyi-tui` | 唯一 CLI + 终端交互 TUI（18 项测试） |
-| [`cli/`](./cli) | Node.js `24`（~65 行薄启动器） | npm `@ruyido/ruyi` | 转发命令至原生 Go `ruyi` 二进制 |
-| [`web-ide/`](./web-ide) | TypeScript / HTML | `dist/clients/web-ide/` | 纯 HTTP + SSE 的浏览器与 IDE 适配层 |
+详细架构与路线见 [Desktop 端产品与技术路线图](../docs/desktop-roadmap.md) 与 [ADR 0004](../docs/adr/0004-flutter-macos-desktop-client.md)。

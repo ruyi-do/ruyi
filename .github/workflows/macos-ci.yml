@@ -20,30 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tui-macos:
-    name: Go TUI (macos-15)
-    if: github.repository == 'ruyi-do/ruyi'
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.24'
-          cache-dependency-path: clients/tui/go.mod
-
-      - name: Test, vet, and build TUI
-        working-directory: clients/tui
-        run: |
-          go test -v ./...
-          go vet ./...
-          go build -o ../../.probe-out/ruyi .
-
   kernel-macos:
     name: Blood kernel & integration (macos-arm64)
     if: github.repository == 'ruyi-do/ruyi'

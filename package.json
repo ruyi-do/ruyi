@@ -1,57 +1,25 @@
 {
-  "name": "@ruyido/ruyi",
+  "name": "ruyi",
   "version": "0.3.0",
-  "description": "Effect-driven coding agent runtime: Blood kernel, pure-Go host, EHABI protocol, and thin npm CLI launcher",
+  "description": "Effect-driven coding agent runtime: Blood kernel, pure-Go host, EHABI protocol, and Flutter macOS desktop client",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ruyi-do/ruyi.git"
   },
-  "homepage": "https://github.com/ruyi-do/ruyi#readme",
-  "bugs": {
-    "url": "https://github.com/ruyi-do/ruyi/issues"
-  },
-  "bin": {
-    "ruyi": "dist/clients/cli/ruyi.js"
-  },
-  "exports": {
-    "./protocol": {
-      "types": "./dist/protocol/src/index.d.ts",
-      "import": "./dist/protocol/src/index.js"
-    },
-    "./cli": {
-      "types": "./dist/clients/cli/ruyi.d.ts",
-      "import": "./dist/clients/cli/ruyi.js"
-    },
-    "./web-ide": {
-      "types": "./dist/clients/web-ide/client.d.ts",
-      "import": "./dist/clients/web-ide/client.js"
-    }
-  },
-  "files": [
-    "LICENSE",
-    "README.md",
-    "dist",
-    "protocol/ehabi",
-    "protocol/deepseek",
-    "clients/web-ide/index.html",
-    "docs/user-guide.md"
-  ],
-  "publishConfig": {
-    "access": "public"
-  },
   "packageManager": "pnpm@12.16.1",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/clients/cli/ruyi.js",
-    "prepack": "pnpm build",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "pnpm -r typecheck && tsc -p tsconfig.build.json --noEmit",
-    "test": "pnpm -r test && node --test clients/web-ide/client.test.ts",
+    "test": "pnpm -r test",
     "p0": "bash probe/run-p0.sh",
     "eval": "node scripts/run-eval.mjs",
+    "goals": "node scripts/check-goals.mjs",
+    "goals:full": "node scripts/check-goals.mjs --full",
     "kernel:test": "cd kernel && ${BLOOD_BIN:-blood} check . && ${BLOOD_BIN:-blood} test .",
     "kernel:build": "cd kernel && ${BLOOD_BIN:-blood} build . -o ../.probe-out/ruyi_kernel",
     "kernel:ehabi-test": "cd host-go && go test -v -race -count=1 ./ehabi -run TestRunRealBloodKernelEhabiSelftest",
@@ -61,5 +29,6 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^7.1.2"
-  }
+  },
+  "private": true
 }

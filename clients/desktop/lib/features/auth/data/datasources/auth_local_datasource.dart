@@ -3,8 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-/// Reads and writes ~/.local/share/ruyi/auth.json using the exact same JSON schema
-/// and 0600 permissions as clients/tui/auth.go.
+/// Reads and writes ~/.local/share/ruyi/auth.json (schema v1, mode 0600).
 class AuthLocalDataSource {
   AuthLocalDataSource({String? authFilePath})
       : authFilePath = authFilePath ?? defaultAuthFilePath();

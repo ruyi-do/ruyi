@@ -1,0 +1,97 @@
+# Project Goals & Success Scorecard
+
+本文档汇总 `ruyi` **整体项目**与**各子系统**的成功度量标准、验收闸门、非功能预算与自动化检查入口。完整规格基线见 [deepseek_native_effect_driven_harness.md](../deepseek_native_effect_driven_harness.md)（§7、§12），客户端战略收口见 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md)。
+
+一键运行自动化度量面板：
+
+```sh
+pnpm goals           # 默认：契约/架构守护 + Go host (-race) + Blood kernel 单测 + Flutter 桌面分析与测试
+pnpm goals:full      # 全量：追加 24 项 eval oracle 与 Blood ↔ Go 实时集成测试
+pnpm goals -- --json # 输出结构化 JSON 记分卡（适合 CI / 脚本消费）
+```
+
+---
+
+## 一、整体项目成功标准
+
+项目定位为 **Local-first、DeepSeek-native、Effect-Driven** 的编码 Agent 运行时，以 Flutter macOS 原生桌面工作台（`clients/desktop/`）作为唯一官方客户端。整体成功由以下五个维度共同衡量：
+
+### 1.1 跨里程碑核心不变量（`I1`–`I11` & `A0`–`A7`）
+
+| 维度 | 核心要求 | 自动化验证 |
+| :--- | :--- | :--- |
+| **日志即事实源（`I1`, `I2`）** | `Model-visible means logged`；SQLite `event` 表强制只追加（`BEFORE UPDATE/DELETE` 触发器）；模型视图只能通过 `project_log` / `surfaceOp` / `revert` 投影推导 | `tests/invariants/invariants.test.ts`、`kernel/projection_tests.blood` |
+| **能力令牌与隔离（`I3`, `I4`）** | 封闭 `EffectKind` 词汇表；所有能力型副作用须持有单次 Capability Token 与 `effect/intent` + `effect/outcome`；路径收口拒绝越权、符号链接逃逸与敏感目录；工具环境变量不含凭证 | `host-go/capability`、`host-go/workspace`、`host-go/executil` |
+| **Fail-Closed 审批（`I5`）** | 仅 `allowed-once` / 合法 `savedRule` 放行；`approval/asked` 与 `approval/decided` 原子成对；通配规则受硬宽度限制（禁止 shell 裸 `*` 与写操作 `*`/`**`）且不可覆盖 `deny` | `protocol/test/policy.test.ts`、`host-go/ehabi` |
+| **前缀与回放确定性（`I6`, `I7`）** | 同系列请求规范化序列化前缀单调；修改前缀必须开新系列并计冷启动；录制轨迹回放确定性一致，篡改或哈希不符即硬失败 `REPLAY_MISMATCH` | `protocol/test/canonical.test.ts`、`host-go/ehabi` |
+| **有界预算与不可覆写扩展（`I8`–`I11`）** | 防死循环 L1/L2/L3 按阈值触发；硬上限（步数 64、后台任务 4、单帧 16 MiB 等）不可被配置、`steer` 或插件放宽；冲突工具写不并发 | `kernel/antiloop_tests.blood`、`kernel/loop_tests.blood` |
+| **架构与单端守护（`A0`–`A7`）** | 零 `host/` 遗留代码（`A0`）；`protocol/` 与桌面客户端无跨层依赖与本地 DB（`A1`）；`host-go` DAG 无环且零孤立包（`A2`, `A5`）；21/21 EHABI 覆盖（`A3`）；8 表 2 触发器（`A4`）；`MITNC-1.0`（`A6`）；退役客户端 `tui`/`cli`/`web-ide` 不得复活（`A7`） | `tests/invariants/architecture.test.ts` |
+
+### 1.2 功能发布闸门（`G1`–`G4`）
+
+| 闸门 | 判定条件 | 证据 / 当前状态 |
+| :--- | :--- | :--- |
+| **G1 · Blood 可行性** | P0 探针（native 构建、16 MiB NDJSON、9 项恶意 JSON fuzz、结构化取消、模型检查、EHABI 微基准、OS 沙箱）全过 | macOS arm64 已 8/8 通过（[G1.md](./gates/G1.md)）；Linux CI 报告待补归档（[ADR 0002](./adr/0002-macos-first-gate.md)） |
+| **G2 · DeepSeek API 钉住** | 模型 ID、thinking 参数格式、缓存计账字段、流字段与推理修复经真实端点验证 | `1-verified`（[profile.json](../protocol/deepseek/profile.json)） |
+| **G3 · 安全发布** | 沙箱逃逸、路径收口、env 脱敏、fail-closed 审批、规则负例全过方可启用写/shell | macOS Seatbelt + Linux bwrap 已接入并有单测守卫 |
+| **G4 · 回放诚实性** | 确定性回放断言严格限定于录制 fixture，禁止对真实世界重执行作确定性承诺 | `Replay` 强制校验 `requestHash` 与 fixture |
+
+### 1.3 非功能时延与内存预算（§7.2）
+
+详情与实测记录见 [perf.md](./gates/perf.md) 与 [bench-perf.mjs](../scripts/bench-perf.mjs)：
+
+| 指标 | 目标预算 | 最近实测 | 状态 |
+| :--- | :--- | :--- | :--- |
+| EHABI 小控制消息往返（≤64 KiB） | `p95 ≤ 2 ms` | `0.029 ms`（Blood 探针） | 达标 |
+| EventStore 追加 + fsync | `p95 ≤ 10 ms` | `0.100 ms` | 达标 |
+| 内核 `$/stream` 单分片开销 | `p95 ≤ 1 ms` | — | 待专项基准 |
+| Host → 客户端事件可见时延 | `p95 ≤ 100 ms` | `0.241 ms`（Host → SSE） | 达标 |
+| 步前 Shadow-Git 快照 | `p95 ≤ 150 ms`（≤10 万文件） | `79.78 ms`（5,000 文件） | 5k 达标，100k 待测 |
+| 活跃会话宿主 RSS | `≤ 50 MB / active session` | `+0.017 MB / session`（Node 10 会话测试） | `host-go` 多会话实测待补 |
+
+### 1.4 24 项基准评测与校准协议（§7.3）
+
+- **本地 Oracle 回归（`pnpm eval`）**：[tasks.json](../tests/eval/tasks.json) 定义 16 dev + 8 holdout 共 24 项任务，由 [run-eval.mjs](../scripts/run-eval.mjs) 映射到确定性单测、不变量与集成测试，作为每次变更的快速回归门禁。
+- **在线 LLM 校准协议**：基线锁定在 [baseline.lock](../tests/eval/baseline.lock)（`deepseek-flash` / `1-verified`），正式对比要求每任务每臂至少 5 次运行，报告通过率均值、95% CI、离差、分层 token/金额（缓存/未缓存/输出）、缓存命中率与 `startsSeriesByReason` 冷启动归因、无效步数、`loop/tripped` 与沙箱拦截次数。当前状态为 `g2-verified-awaiting-full-eval-calibration`。
+
+---
+
+## 二、各子系统成功度量
+
+### 2.1 确定性内核（`kernel/` — Blood `0.0.25`）
+
+- **成功标准**：
+  - `AgentLoop` T1–T21 状态机转换正确且步数严格受控（软额度 24、硬上限 64）。
+  - 封闭 `EffectKind` 词表与单次 Capability Token 校验无绕过路径。
+  - 防死循环规则（重复调用 2 次 → 第 3 次 L1 阻断；连续失败 3 次 / 无进展 6 步 → L2 提问暂停；步数耗尽 → L3 终止）确定性触发。
+  - `canonicalJson`、`requestHash`、`project_log`、`policy_fold`、`recovery` 与 `protocol/` 跨语言完全一致。
+- **验证入口**：`pnpm kernel:test`、`pnpm kernel:integration`、`bash probe/run-p0.sh`。
+- **已知缺口**：§5.3 批量工具调用当前按顺序执行（`I9` 安全成立，只读并发尚未实现）；Linux P0 探针报告待从 CI 归档。
+
+### 2.2 唯一生产宿主（`host-go/` — Go `1.26`, 14 包）
+
+- **成功标准**：
+  - **协议与架构**：21/21 EHABI v1 方法全实现（`A3`）；14 包 DAG 无环且零孤立包（`A2`, `A5`）；SQLite 8 表 2 触发器完整（`A4`）。
+  - **持久与恢复**：只追加事件写盘、幂等入队与晋升、SHA-256 Blob 去重与配额 GC、`RecoverSession` 幂等且重启不重派发副作用。
+  - **安全与三模式**：路径收口、Seatbelt/`bwrap` 沙箱与 env 清洗、fail-closed 审批与规则持久化；`DryRun` 零 OS/网络副作用、`Replay` 篡改必报 `REPLAY_MISMATCH`。
+  - **工作流与可观测**：Shadow-Git 步前后快照及 stage/commit/cancel/redo；后台 PTY 任务（4/会话上限、16 MiB 输出上限、TERM→KILL）；39 条 HTTP+SSE 路由、`/metrics` 与 `/export`（JSONL/JSON/OTLP）。
+- **验证入口**：`cd host-go && go test -race -count=1 ./...`、`go vet ./...`、三平台 `CGO_ENABLED=0` 交叉编译。
+- **已知缺口**：MCP 具体 stdio/Streamable-HTTP 传输未接入 CLI；声明式 `ExtensionRegistry`/skills/subagents/附件校验尚未从历史规格迁入 `host-go/`；10 万文件 Shadow-Git 基准待补。
+
+### 2.3 共享契约与验证套件（`protocol/` & `tests/`）
+
+- **成功标准**：
+  - 零运行时外部依赖，严格保持层隔离（`A1`：不引入 `host/`、`host-go/` 或 `clients/`）。
+  - RFC 8785 `canonicalJson`、`requestHash`、策略折叠优先级、`policyDigest`、EHABI 方法 Schema（[methods.json](../protocol/ehabi/methods.json)）与硬上限表（[limits.ts](../protocol/src/limits.ts)）在 TS / Go / Blood 三端黄金向量完全一致。
+  - 24 项本地 eval oracle 保持 100% 通过。
+- **验证入口**：`pnpm typecheck`、`pnpm test`、`node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`、`pnpm eval`。
+- **已知缺口**：全量 24×5 在线 LLM 校准待专门 API 预算；`tasks.json` 中 `dev-16` 仍沿用旧标题，后续可同步桌面端口径。
+
+### 2.4 桌面工作台（`clients/desktop/` — Flutter `3.50` / Dart `3.14`）
+
+- **成功标准**：
+  - **无状态客户端不变量**：`pubspec.yaml` 禁止任何本地数据库包（`A1`）；历史 TUI/CLI/Web-IDE 客户端保持移除（`A7`）。
+  - **进程与连接可靠性**：托管或附着 `ruyi-host` / `ruyi_kernel`，异常退出不留孤儿进程；SSE 断线游标续传与帧节流合并。
+  - **工作台闭环与分发**：工作区与会话全生命周期管理、流式对话与工具卡片、审批/提问与 `savedRule` 预览、Shadow-Git Diff 与回滚、PTY `xterm` 终端与 stdin/Kill、Provider Key（`0600 auth.json`）热加载、`Ruyi.app` + `.dmg` 可签名打包。
+- **验证入口**：`cd clients/desktop && flutter analyze && flutter test`、`bash scripts/package-macos-desktop.sh <version>`。
+- **已知缺口**：自动化校验 Dart DTO 与 `protocol/` 黄金向量 / `/openapi.json` 的契约一致性，以及 Release 签名包下完整的 Hardened Runtime + TCC 目录实测（见 [desktop-roadmap.md](./desktop-roadmap.md)）。

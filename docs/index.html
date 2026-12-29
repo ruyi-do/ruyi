@@ -3,925 +3,127 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ruyi（如意）使用指南 · DeepSeek 原生效应驱动编码 Agent</title>
-  <meta name="description" content="ruyi（如意）官方中文使用指南：安装、模型认证、Go 宿主启动、CLI 与终端 TUI、权限审批、快照回滚、后台任务、观测导出与 Web / IDE 接入。" />
-  <meta property="og:title" content="ruyi（如意）使用指南" />
-  <meta property="og:description" content="从安装到上手：ruyi 编码 Agent 运行时完整中文指南。" />
-  <meta property="og:type" content="website" />
-  <meta name="color-scheme" content="light dark" />
-  <meta id="theme-color-meta" name="theme-color" content="#f4efe4" />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
-  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
-  <meta property="og:image" content="https://ruyi-do.github.io/ruyi/assets/brand/icon-512.png" />
-  <script>
-    (function () {
-      var theme = 'light';
-      try {
-        var saved = localStorage.getItem('ruyi-guide-theme');
-        if (saved === 'light' || saved === 'dark') theme = saved;
-        else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
-      } catch (e) {}
-      document.documentElement.dataset.theme = theme;
-    })();
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" />
-  <link rel="stylesheet" href="assets/guide.css" />
-  <script src="assets/guide.js" defer></script>
+  <title>ruyi（如意）桌面端使用指南</title>
+  <meta name="description" content="ruyi（如意）唯一官方客户端：Flutter macOS 桌面工作台。事件溯源、效应驱动、可控执行与回滚。" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <style>
+    :root { color-scheme: light dark; --bg:#f7f8fa; --card:#fff; --ink:#16181d; --muted:#5d6470; --line:#e2e5ea; --accent:#2563eb; --code:#f2f4f7; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#0e1116; --card:#161b22; --ink:#e6edf3; --muted:#9aa4b2; --line:#2a313c; --accent:#6ea8fe; --code:#0b0f14; } }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif; background:var(--bg); color:var(--ink); }
+    main { max-width:880px; margin:0 auto; padding:48px 20px 72px; }
+    header { display:flex; gap:16px; align-items:center; margin-bottom:28px; }
+    header img { width:64px; height:64px; border-radius:16px; box-shadow:0 4px 16px rgba(0,0,0,.12); }
+    h1 { margin:0 0 4px; font-size:28px; letter-spacing:-.02em; }
+    h2 { margin:34px 0 10px; font-size:19px; }
+    p, li { color:var(--muted); }
+    .lead { color:var(--ink); font-size:16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin:14px 0; }
+    code, pre { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    code { background:var(--code); padding:1px 5px; border-radius:5px; font-size:.92em; }
+    pre { background:var(--code); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; font-size:13px; line-height:1.55; }
+    a { color:var(--accent); text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    .badges { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 4px; }
+    .badge { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:4px 10px; font-size:12.5px; color:var(--muted); }
+    table { width:100%; border-collapse:collapse; margin:10px 0; font-size:14px; }
+    th, td { text-align:left; border-bottom:1px solid var(--line); padding:8px 6px; vertical-align:top; }
+    th { color:var(--ink); font-weight:600; }
+    footer { margin-top:42px; padding-top:18px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+  </style>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">跳到正文</a>
-
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="#overview" aria-label="ruyi 使用指南首页">
-        <img class="brand-mark" src="assets/brand/icon-app.svg" alt="" width="36" height="36" />
-        <span>ruyi 使用指南</span>
-        <span class="version-pill">v0.3.0</span>
-      </a>
-
-      <div class="topbar-search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
-        <label for="doc-search" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">搜索指南内容</label>
-        <input id="doc-search" type="search" placeholder="搜索指南（如：回滚、端口、plan）" autocomplete="off" />
-        <kbd class="search-kbd" aria-hidden="true">/</kbd>
-      </div>
-
-      <div class="topbar-actions">
-        <a class="top-link" href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noopener noreferrer"><svg class="top-link-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.93.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.4-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>GitHub</a>
-        <a class="top-link" href="https://github.com/ruyi-do/ruyi/releases" target="_blank" rel="noopener noreferrer">Releases</a>
-        <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换为深色模式" title="切换为深色模式">
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="display:none"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
-        </button>
-        <button id="menu-toggle" class="icon-btn menu-btn" type="button" aria-label="打开章节目录" aria-controls="sidebar-nav" aria-expanded="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
-        </button>
+<main>
+  <header>
+    <img src="./assets/brand/icon-512.png" alt="ruyi（如意）图标" />
+    <div>
+      <h1>ruyi（如意）桌面端使用指南</h1>
+      <div class="badges">
+        <span class="badge">唯一官方客户端：Flutter macOS 工作台</span>
+        <span class="badge">Go 宿主 · Blood 内核 · EHABI 21/21</span>
+        <span class="badge">追加式事件日志</span>
       </div>
     </div>
-    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
   </header>
 
-  <section class="hero" id="overview">
-    <div class="hero-inner">
-      <div class="hero-copy-col">
-        <p class="eyebrow"><span class="seal-stamp" aria-hidden="true">如意</span><span>ruyi 官方中文使用指南</span></p>
-        <h1>上手 ruyi（如意）<br /><span class="hero-title-sub">效应驱动的编码 Agent</span></h1>
-        <p class="hero-lead">
-          会话事实只追加存储在 SQLite 事件日志中；确定性的 Blood 内核负责决策，唯一的 Go 原生宿主
-          <code>ruyi-host</code> 负责权限裁决、沙箱执行、Shadow-Git 快照回滚与崩溃恢复。
-          本指南按当前主干 Go 实现编写，覆盖从零运行到日常使用的完整流程。
-        </p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="#quick-start">5 分钟跑通第一次会话</a>
-          <a class="btn" href="#install">安装与部署方式</a>
-        </div>
-        <ul class="hero-metrics" aria-label="运行时核心指标">
-          <li><strong>21/21</strong><span>EHABI 方法</span></li>
-          <li><strong>39</strong><span>HTTP + SSE 路由</span></li>
-          <li><strong>4</strong><span>每会话后台任务</span></li>
-          <li><strong>0</strong><span>遗留 TS 宿主</span></li>
-        </ul>
-      </div>
+  <p class="lead"><strong>ruyi</strong> 是一个 DeepSeek 原生、效应驱动的编码 Agent 运行时。<code>clients/desktop/</code> 是唯一官方客户端：它托管或附着 <code>ruyi-host</code> / <code>ruyi_kernel</code>，提供会话时间线、审批/提问、Shadow-Git Diff 与 Undo/Redo、后台 PTY 任务和 Provider/Metrics 面板，本身不保存会话事实。</p>
 
-      <div class="hero-terminal" aria-label="最小可运行命令预览">
-        <div class="terminal-bar">
-          <div class="terminal-dots" aria-hidden="true"><span class="terminal-dot"></span><span class="terminal-dot"></span><span class="terminal-dot"></span></div>
-          <span class="terminal-title"><span class="terminal-file">quickstart.sh</span> · 最小可运行示例</span>
-          <button class="terminal-copy" id="hero-copy" type="button" aria-label="复制快速开始命令">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-            <span>复制</span>
-          </button>
-        </div>
-        <pre class="terminal-body"><span class="tok-c"># 终端 A：登录模型并启动宿主（显式对齐到 8787）</span>
-<span class="tok-p">$</span> ruyi auth login deepseek
-<span class="tok-p">$</span> ruyi-host <span class="tok-f">--port</span> <span class="tok-n">8787</span> <span class="tok-f">--workspace</span> . \
-  <span class="tok-f">--kernel</span> ./ruyi_kernel
-
-<span class="tok-c"># 终端 B：检查健康状态并进入 TUI</span>
-<span class="tok-k">export</span> RUYI_HOST_URL=http://127.0.0.1:8787
-<span class="tok-p">$</span> ruyi health
-<span class="tok-p">$</span> ruyi<span class="terminal-cursor" aria-hidden="true"></span></pre>
-        <div class="terminal-foot"><span class="status-dot" aria-hidden="true"></span>HTTP + SSE · 无状态客户端 · 事件只追加落盘</div>
-      </div>
-    </div>
-  </section>
-
-  <div class="layout">
-    <aside class="sidebar" id="sidebar-nav" aria-label="章节目录">
-      <nav>
-        <div class="sidebar-group">
-          <div class="sidebar-group-title">开始上手</div>
-          <a href="#overview" class="active">概览</a>
-          <a href="#quick-start">5 分钟快速开始</a>
-          <a href="#install">安装与源码构建</a>
-          <a href="#auth-models">认证与模型配置</a>
-        </div>
-        <div class="sidebar-group">
-          <div class="sidebar-group-title">日常使用</div>
-          <a href="#cli">CLI 命令参考</a>
-          <a href="#tui">终端 TUI 交互</a>
-          <a href="#permissions">权限、模式与沙箱</a>
-          <a href="#sessions">会话、分叉与回滚</a>
-          <a href="#jobs">后台任务管理</a>
-        </div>
-        <div class="sidebar-group">
-          <div class="sidebar-group-title">集成与参考</div>
-          <a href="#observability">指标观测与导出</a>
-          <a href="#web-ide">Web / IDE 客户端</a>
-          <a href="#paths">参数、环境变量与数据目录</a>
-          <a href="#architecture">运行架构速览</a>
-          <a href="#faq">常见问题排查</a>
-        </div>
-      </nav>
-      <p class="sidebar-empty">没有匹配的章节</p>
-    </aside>
-
-    <main class="content" id="main-content">
-      <div id="search-banner" class="search-empty-banner" role="status" aria-live="polite"></div>
-      <p id="search-empty" class="callout callout-warn" style="display:none">没有找到包含关键词的章节，换个关键词试试（支持空格分隔多个词）。</p>
-
-      <!-- 快速开始 -->
-      <section class="doc-section" id="quick-start">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">01</span>Quick Start</p>
-        <h2>5 分钟快速开始</h2>
-        <p>
-          ruyi 采用「<strong>一个 Go 宿主守护进程 + 多个无状态客户端</strong>」的运行方式。
-          客户端（TUI、<code>ruyi run</code>、Web 页面）本身不保存会话事实，全部通过 HTTP + SSE 连接 <code>ruyi-host</code>。
-          要让 Agent 真正执行模型推理与工具调用，启动宿主时必须提供 Blood 内核二进制 <code>ruyi_kernel</code>。
-        </p>
-
-        <div class="callout callout-warn">
-          <span class="callout-title">注意两个默认值不一致：端口 8788 vs 8787</span>
-          <p>
-            当前 <code>ruyi-host</code> 的默认监听端口是 <strong>8788</strong>，而 <code>ruyi</code> 客户端默认连接
-            <strong>http://127.0.0.1:8787</strong>。最省心的做法是像下面这样给宿主显式加上
-            <code>--port 8787</code>；否则请给客户端设置 <code>--url http://127.0.0.1:8788</code> 或环境变量
-            <code>RUYI_HOST_URL=http://127.0.0.1:8788</code>。
-          </p>
-        </div>
-
-        <div class="steps">
-          <div class="step-card">
-            <div class="step-head"><span class="step-num">STEP 1</span><h3>准备二进制文件</h3></div>
-            <p>如果已经下载了 Release 压缩包，解压后即可在 <code>bin/</code> 下看到可执行文件：</p>
-            <div class="code-block">
-              <div class="code-title">终端 · 解压发行包（以 macOS arm64 为例）</div>
-<pre><code>tar -xzf ruyi-0.3.0-darwin-arm64.tar.gz
-cd ruyi-0.3.0-darwin-arm64
-export PATH="$PWD/bin:$PATH"
-
-# 确认可执行文件（ruyi、ruyi-tui 是同一个统一二进制）
-ls -l bin</code></pre>
-            </div>
-            <p>
-              如果压缩包中带有 <code>bin/ruyi_kernel</code>，直接将它传给宿主的 <code>--kernel</code> 即可。
-              若没有该文件，或你希望从仓库源码构建，请按下一节
-              <a href="#install-source">从源码构建</a> 生成 <code>ruyi-host</code>、 <code>ruyi</code> 与 <code>ruyi_kernel</code>。
-            </p>
-          </div>
-
-          <div class="step-card">
-            <div class="step-head"><span class="step-num">STEP 2</span><h3>配置模型 API Key</h3></div>
-            <p>以 DeepSeek 为例（默认模型为 <code>deepseek/deepseek-flash</code>），任选一种认证方式：</p>
-            <div class="code-grid-2">
-              <div class="code-block">
-                <div class="code-title">方式 A · 写入 auth.json（0600）</div>
-<pre><code>ruyi auth login deepseek
-# 也可非交互传入（注意 shell 历史）：
-# ruyi auth login deepseek --key sk-xxxxxxxx</code></pre>
-              </div>
-              <div class="code-block">
-                <div class="code-title">方式 B · 环境变量（优先于 auth.json）</div>
-<pre><code>export DEEPSEEK_API_KEY="sk-xxxxxxxx"</code></pre>
-              </div>
-            </div>
-            <p>
-              验证凭证状态：<code>ruyi auth list</code>。凭证保存在
-              <code>~/.local/share/ruyi/auth.json</code>， <code>auth list</code> 只显示来源（<code>env</code> / <code>auth-file</code>），不会打印明文 Key。
-            </p>
-          </div>
-
-          <div class="step-card">
-            <div class="step-head"><span class="step-num">STEP 3</span><h3>启动 Go 宿主守护进程</h3></div>
-            <p>打开第一个终端，在你的项目目录下启动宿主：</p>
-            <div class="code-block">
-              <div class="code-title">终端 A · 启动 ruyi-host</div>
-<pre><code># 使用源码构建产物时，将 ruyi-host 替换为 ./.probe-out/ruyi-host，
-# 并将 --kernel 指向 ./.probe-out/ruyi_kernel
-ruyi-host \
-  --host 127.0.0.1 \
-  --port 8787 \
-  --workspace "$PWD" \
-  --kernel ./bin/ruyi_kernel \
-  --model deepseek/deepseek-flash</code></pre>
-            </div>
-            <p>
-              启动横幅中会打印 <code>listening at ...</code>、数据库路径、默认模型以及 <code>kernel:</code> 路径。
-              请确认 <code>kernel:</code> 不是 <code>none</code>。守护进程收到 <code>Ctrl+C</code>（SIGINT/SIGTERM）时会优雅停止会话并关闭服务。
-            </p>
-          </div>
-
-          <div class="step-card">
-            <div class="step-head"><span class="step-num">STEP 4</span><h3>运行第一个任务</h3></div>
-            <p>打开第二个终端，连接同一个宿主地址：</p>
-            <div class="code-block">
-              <div class="code-title">终端 B · CLI 与 TUI</div>
-<pre><code>export RUYI_HOST_URL=http://127.0.0.1:8787
-
-# 1. 健康检查、模型与提供商状态
-ruyi health
-ruyi providers
-ruyi models
-
-# 2. 非交互执行一次任务（先只读规划，安全观察行为）
-ruyi run "阅读 README 并总结这个仓库的结构" --permission-mode plan
-
-# 3. 进入交互式终端界面（不带子命令的 ruyi 默认就是启动 TUI）
-ruyi tui --mode build</code></pre>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 安装与构建 -->
-      <section class="doc-section" id="install">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">02</span>Installation</p>
-        <h2>安装与源码构建</h2>
-
-        <h3 id="install-release">方式一：下载 Release 发行包（推荐普通用户）</h3>
-        <p>
-          前往 GitHub <a href="https://github.com/ruyi-do/ruyi/releases" target="_blank" rel="noopener noreferrer">Releases 页面</a>
-          下载对应平台的 <code>.tar.gz</code> 与校验文件。当前打包矩阵生成以下归档名：
-        </p>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>平台</th><th>归档文件名（<code>&lt;ver&gt;</code> 为版本号）</th><th>沙箱依赖</th></tr></thead>
-            <tbody>
-              <tr><td>macOS Apple Silicon</td><td><code>ruyi-&lt;ver&gt;-darwin-arm64.tar.gz</code></td><td>系统自带 Seatbelt（<code>/usr/bin/sandbox-exec</code>）</td></tr>
-              <tr><td>Linux x86_64</td><td><code>ruyi-&lt;ver&gt;-linux-amd64.tar.gz</code></td><td>需安装 <code>bubblewrap</code>（<code>bwrap</code>）</td></tr>
-              <tr><td>Linux arm64</td><td><code>ruyi-&lt;ver&gt;-linux-arm64.tar.gz</code></td><td>需安装 <code>bubblewrap</code>（<code>bwrap</code>）</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="code-block">
-          <div class="code-title">校验 SHA-256 并安装到 ~/.local/bin</div>
-<pre><code># macOS 使用 shasum，Linux 替换为 sha256sum -c &lt;归档名&gt;.sha256
-shasum -a 256 -c ruyi-0.3.0-darwin-arm64.tar.gz.sha256
-
-mkdir -p ~/.local/opt ~/.local/bin
-tar -xzf ruyi-0.3.0-darwin-arm64.tar.gz -C ~/.local/opt
-# 将 bin 目录加入 PATH（可写入 ~/.zshrc 或 ~/.bashrc）
-export PATH="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin:$PATH"</code></pre>
-        </div>
-
-        <div class="callout callout-info">
-          <span class="callout-title">关于内核二进制 ruyi_kernel</span>
-          <p>
-            打包脚本 <code>scripts/package-release.sh</code> 只会在打包机上<strong>已经存在</strong>本机编译好的
-            <code>.probe-out/ruyi_kernel</code> 时，才把它复制进压缩包。下载后请先检查 <code>bin/</code>：
-            如果缺少 <code>ruyi_kernel</code>，请用下方源码构建中的内核编译步骤单独生成它，再用绝对路径传给
-            <code>ruyi-host --kernel /path/to/ruyi_kernel</code>（或设置 <code>RUYI_KERNEL_BIN</code>）。
-          </p>
-        </div>
-
-        <details class="fold-card" id="install-source">
-          <summary>方式二：从源码构建 <span class="fold-summary-hint">开发者 · 含 Blood 内核</span></summary>
-          <div class="fold-body">
-                    <div class="table-wrap">
-                      <table>
-                        <thead><tr><th>工具链</th><th>版本要求</th><th>用途</th></tr></thead>
-                        <tbody>
-                          <tr><td>Go</td><td>宿主需 <strong>1.26</strong>（<code>host-go/go.mod</code>）；客户端需 <strong>1.24+</strong></td><td>编译 <code>ruyi-host</code>、 <code>ruyi</code> / <code>ruyi-tui</code></td></tr>
-                          <tr><td>Node.js + pnpm</td><td>Node.js <strong>24+</strong>，pnpm（仓库指定 <code>pnpm@12.16.1</code>）</td><td>契约测试、内核构建脚本与打包</td></tr>
-                          <tr><td>Blood 编译器</td><td><strong>0.0.25</strong>（仓库提供固定 SHA-256 的安装脚本）</td><td>编译确定性内核 <code>kernel/</code></td></tr>
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div class="code-block">
-                      <div class="code-title">在仓库根目录执行</div>
-            <pre><code># 1. 安装并启用 Blood 0.0.25（支持 Darwin-arm64 / Linux-x86_64 / Linux-aarch64）
-            bash scripts/install-blood.sh
-            export PATH="$HOME/.blood/bin:$PATH"
-
-            # 2. 安装依赖并编译 Blood 内核 -> .probe-out/ruyi_kernel
-            corepack enable
-            pnpm install --frozen-lockfile
-            pnpm kernel:test
-            pnpm kernel:build
-
-            # 3. 编译 Go 宿主 -> .probe-out/ruyi-host（纯 Go SQLite，CGO_ENABLED=0）
-            (cd host-go &amp;&amp; CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host)
-
-            # 4. 编译统一 CLI + TUI -> .probe-out/ruyi（ruyi-tui 同源）
-            (cd clients/tui &amp;&amp; CGO_ENABLED=0 go build -trimpath -o ../../.probe-out/ruyi .)
-            cp .probe-out/ruyi .probe-out/ruyi-tui</code></pre>
-                    </div>
-          </div>
-        </details>
-
-        <details class="fold-card">
-          <summary>关于 npm 包 <code>@ruyido/ruyi</code> <span class="fold-summary-hint">Node 薄启动器</span></summary>
-          <div class="fold-body">
-                    <p>
-                      npm 包 <code>@ruyido/ruyi</code> 是一个约 65 行的 <strong>Node.js 薄启动器</strong>（要求 Node ≥ 24），它本身不包含原生 Go 二进制，
-                      而是按顺序查找并 <code>exec</code> 原生 <code>ruyi</code>：
-                      <code>RUYI_BIN</code> / <code>RUYI_TUI_BIN</code> 环境变量 → 包内/仓库 <code>.probe-out/ruyi</code> → <code>PATH</code> 中的 <code>ruyi</code>。
-                    </p>
-                    <div class="code-block">
-                      <div class="code-title">使用 npm 薄启动器时指定原生二进制</div>
-            <pre><code>npm install -g @ruyido/ruyi
-            export RUYI_BIN="$HOME/.local/opt/ruyi-0.3.0-darwin-arm64/bin/ruyi"
-            ruyi --version</code></pre>
-                    </div>
-                    <p>
-                      自更新命令 <code>ruyi update</code>（别名 <code>ruyi upgrade</code>）查询并执行的是
-                      <code>npm install -g @ruyido/ruyi@&lt;version&gt;</code>，它更新的是 npm 包；原生 Go 二进制升级仍需更新 Release 压缩包或重新编译。
-                    </p>
-          </div>
-        </details>
-
-      </section>
-
-      <!-- 认证与模型 -->
-      <section class="doc-section" id="auth-models">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">03</span>Auth &amp; Models</p>
-        <h2>认证与模型配置</h2>
-        <p>
-          ruyi 使用 OpenCode 风格的 <code>provider/model</code> 模型标识。默认模型是
-          <code>deepseek/deepseek-flash</code>。认证信息按以下优先级解析：
-          <strong>环境变量</strong> &gt; <strong><code>auth.json</code></strong>（Ollama 本地模型无需 Key，开箱即用）。
-        </p>
-
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Provider ID</th><th>API Key 环境变量</th><th>默认 Base URL</th><th>内置模型示例</th></tr></thead>
-            <tbody>
-              <tr><td><code>deepseek</code></td><td><code>DEEPSEEK_API_KEY</code></td><td><code>https://api.deepseek.com</code></td><td><code>deepseek-flash</code>（默认）、<code>deepseek-chat</code>、 <code>deepseek-v4-pro</code></td></tr>
-              <tr><td><code>openai</code></td><td><code>OPENAI_API_KEY</code></td><td><code>https://api.openai.com/v1</code></td><td><code>gpt-4.1</code>、 <code>gpt-4.1-mini</code>、 <code>o3-mini</code></td></tr>
-              <tr><td><code>openrouter</code></td><td><code>OPENROUTER_API_KEY</code></td><td><code>https://openrouter.ai/api/v1</code></td><td><code>anthropic/claude-sonnet-4</code> 等</td></tr>
-              <tr><td><code>moonshot</code></td><td><code>MOONSHOT_API_KEY</code></td><td><code>https://api.moonshot.cn/v1</code></td><td><code>kimi-k2-0905-preview</code></td></tr>
-              <tr><td><code>dashscope</code></td><td><code>DASHSCOPE_API_KEY</code></td><td><code>https://dashscope.aliyuncs.com/compatible-mode/v1</code></td><td><code>qwen3-coder-plus</code></td></tr>
-              <tr><td><code>zhipu</code></td><td><code>ZHIPU_API_KEY</code></td><td><code>https://open.bigmodel.cn/api/paas/v4</code></td><td><code>glm-4.5</code></td></tr>
-              <tr><td><code>siliconflow</code></td><td><code>SILICONFLOW_API_KEY</code></td><td>注册表内置（模型列表默认为空）</td><td>可配合模型注册接口扩展</td></tr>
-              <tr><td><code>ollama</code></td><td>可选（<code>OLLAMA_API_KEY</code>）</td><td><code>http://127.0.0.1:11434/v1</code></td><td><code>qwen3-coder</code>（需本地 Ollama 已拉取该模型）</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>凭证管理命令</h3>
-        <div class="code-block">
-<pre><code>ruyi auth list [--json]               # 查看各 provider 认证状态（不会输出明文 Key）
-ruyi auth login &lt;provider&gt;            # 交互式输入 API Key 并写入 auth.json（0600）
-ruyi auth login &lt;provider&gt; --key KEY  # 直接传入 Key
-ruyi auth logout &lt;provider&gt;           # 从 auth.json 移除该 provider 凭证</code></pre>
-        </div>
-        <p>
-          默认凭证文件为 <code>~/.local/share/ruyi/auth.json</code>，可用环境变量 <code>RUYI_AUTH_FILE</code> 指定其他路径。
-          设置默认模型有三种等价方式：宿主启动参数 <code>--model openai/gpt-4.1</code>、环境变量
-          <code>RUYI_MODEL=openai/gpt-4.1</code>，或在运行中的 TUI 会话内使用 <code>/model openai/gpt-4.1</code> 切换当前会话路由。
-        </p>
-
-        <details class="faq-item">
-          <summary>进阶说明：自定义网关 / <code>ruyi.json</code> 与 MCP 的当前接入状态</summary>
-          <div class="faq-body">
-            <p>
-              代码层的 <code>host-go/provider.Registry</code> 支持通过 <code>ApplyConfigFile</code> 合并自定义
-              <code>providers</code> 映射（支持 <code>{env:VAR}</code> 占位符），但当前 <code>cmd/ruyi-host/main.go</code>
-              构造注册表时<strong>只传入 <code>DefaultModel</code>（来自 <code>--model</code> / <code>RUYI_MODEL</code>）</strong>，
-              不会自动读取项目 <code>ruyi.json</code> 或 <code>~/.config/ruyi/providers.json</code>。
-              因此日常运行请使用内置 provider 的 <code>BaseURL</code>、环境变量与 <code>--model</code>；需要接入自建 OpenAI 兼容网关时，
-              可在 Go 代码中注入 <code>ConfigPaths</code> 或扩展启动参数。
-            </p>
-            <p>
-              同理，EHABI 协议层已实现 <code>mcp.list</code> / <code>mcp.call</code>，但只有向 <code>ehabi.Server</code> 注入
-              <code>McpClient</code> 实现后才可用；未注入时调用会返回 <code>MCP_UNAVAILABLE</code>。当前 <code>ruyi-host</code> 命令行入口默认未挂载外部 MCP 服务器进程。
-            </p>
-          </div>
-        </details>
-      </section>
-
-      <!-- CLI 参考 -->
-      <section class="doc-section" id="cli">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">04</span>CLI Reference</p>
-        <h2>CLI 命令参考</h2>
-        <p>
-          <code>ruyi</code> 与 <code>ruyi-tui</code> 是由同一个 Go 源码（<code>clients/tui/</code>）编译出的单二进制（纯标准库，无第三方依赖）。
-          不带参数运行 <code>ruyi</code> 等价于 <code>ruyi tui</code>；运行 <code>ruyi help &lt;command&gt;</code> 可查看子命令帮助。
-        </p>
-
-        <h3>全局选项与环境变量</h3>
-        <ul>
-          <li><code>--url URL</code>（兼容旧别名 <code>-url</code>）：宿主 HTTP 地址，默认取 <code>RUYI_HOST_URL</code>，未设置时为 <code>http://127.0.0.1:8787</code>。</li>
-          <li><code>--token TOKEN</code>：Bearer 认证令牌，默认取 <code>RUYI_CLIENT_TOKEN</code>。仅当宿主启动时设置了 <code>--token</code> 才需要。</li>
-          <li><code>-h, --help</code>、 <code>-v, --version</code>：查看帮助与版本。</li>
-        </ul>
-
-        <div class="filter-bar">
-          <label for="cli-filter">筛选命令</label>
-          <input id="cli-filter" type="search" placeholder="输入命令名、参数或用途关键字…" autocomplete="off" />
-          <span class="filter-count" id="cli-count">18 / 18 条</span>
-        </div>
-
-        <div class="table-wrap" id="cli-table">
-          <table>
-            <thead><tr><th>命令</th><th>说明与常用参数</th><th>示例</th></tr></thead>
-            <tbody>
-              <tr><td><code>ruyi</code> / <code>tui</code></td><td>启动终端 TUI。<code>[--url URL]</code> <code>[--token TOKEN]</code> <code>[--session-id ID]</code> <code>[--mode build|plan]</code></td><td><code>ruyi tui --mode plan</code></td></tr>
-              <tr><td><code>run</code> / <code>headless</code></td><td>非交互执行一次任务。<code>"task"</code> 必填；可选 <code>--session-id</code>、 <code>--json</code>、 <code>--permission-mode build|plan</code>、 <code>--approval-policy ask|never</code>、 <code>--delivery steer|queue</code>、 <code>--timeout-ms N</code>（默认 120000）</td><td><code>ruyi run "修复失败的单测" --permission-mode build</code></td></tr>
-              <tr><td><code>auth list</code></td><td>列出内置及自定义已存 provider 的认证来源与对应环境变量，支持 <code>--json</code></td><td><code>ruyi auth list</code></td></tr>
-              <tr><td><code>auth login</code></td><td>保存 API Key 到 <code>auth.json</code>（0600），支持 <code>--key</code> 与 <code>--json</code></td><td><code>ruyi auth login deepseek</code></td></tr>
-              <tr><td><code>auth logout</code></td><td>删除指定 provider 的本地凭证</td><td><code>ruyi auth logout openai</code></td></tr>
-              <tr><td><code>providers</code></td><td>列出模型提供商、默认模型、模型数量与认证状态，支持 <code>--json</code></td><td><code>ruyi providers</code></td></tr>
-              <tr><td><code>models</code></td><td>列出可用模型与上下文长度、推理/工具调用标记，支持 <code>--provider ID</code> 和 <code>--json</code></td><td><code>ruyi models --provider deepseek</code></td></tr>
-              <tr><td><code>sessions</code></td><td>列出宿主上的会话（原样输出宿主 JSON）</td><td><code>ruyi sessions</code></td></tr>
-              <tr><td><code>health</code> / <code>status</code></td><td>检查宿主连通性（请求 <code>GET /health</code>，返回 JSON）</td><td><code>ruyi health</code></td></tr>
-              <tr><td><code>metrics</code></td><td>获取会话指标（延迟、Token、缓存命中率、费用等）。必须指定 <code>--session-id</code>，可选 <code>--format json|jsonl|otel</code></td><td><code>ruyi metrics --session-id ses_xxx</code></td></tr>
-              <tr><td><code>export</code></td><td>导出会话记录或追踪，必须指定 <code>--session-id</code>，默认 <code>--format jsonl</code>（可选 <code>json</code> / <code>otel</code>）</td><td><code>ruyi export --session-id ses_xxx --format otel</code></td></tr>
-              <tr><td><code>jobs</code></td><td>列出会话后台任务，必须指定 <code>--session-id</code></td><td><code>ruyi jobs --session-id ses_xxx</code></td></tr>
-              <tr><td><code>job-output</code></td><td>读取任务输出，必须指定 <code>--session-id</code> 与 <code>--job-id</code>；可选 <code>--offset</code>、 <code>--limit</code>（1–1048576，默认 65536）、<code>--json</code></td><td><code>ruyi job-output --session-id ses_xxx --job-id job_1</code></td></tr>
-              <tr><td><code>job-input</code></td><td>向交互式后台任务写入 stdin。必须指定 <code>--session-id</code>、 <code>--job-id</code>、 <code>--data</code></td><td><code>ruyi job-input --session-id ses_xxx --job-id job_1 --data "y"</code></td></tr>
-              <tr><td><code>job-kill</code></td><td>终止运行中的后台任务，必须指定 <code>--session-id</code> 与 <code>--job-id</code></td><td><code>ruyi job-kill --session-id ses_xxx --job-id job_1</code></td></tr>
-              <tr><td><code>update</code> / <code>upgrade</code></td><td>检查或执行 npm 包自更新。<code>[--check] [--tag TAG|VERSION] [--json]</code>； <code>--check</code> 只提示不执行</td><td><code>ruyi update --check</code></td></tr>
-              <tr><td><code>help</code></td><td>查看总帮助或指定主题（<code>run</code>、 <code>auth</code>、 <code>tui</code>、 <code>update</code>）</td><td><code>ruyi help run</code></td></tr>
-              <tr><td><code>version</code></td><td>打印版本号</td><td><code>ruyi --version</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3><code>ruyi run</code> 的输出与退出码</h3>
-        <p>
-          未加 <code>--json</code> 时，命令等待本轮结束（收到 <code>turn/end</code> 事件），向 stdout 打印最后一条助手文本消息，
-          并向 stderr 打印 <code>[ruyi] session=&lt;id&gt; turn/end=&lt;reason&gt;</code>。加上 <code>--json</code> 后，stdout 会逐行输出流式收到的事件 JSON（NDJSON）。
-        </p>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>退出码</th><th>含义</th></tr></thead>
-            <tbody>
-              <tr><td><code>0</code></td><td>本轮结束原因（<code>turn/end.reason</code>）为 <code>completed</code></td></tr>
-              <tr><td><code>1</code></td><td>HTTP / 会话错误，或结束原因不是 <code>completed</code></td></tr>
-              <tr><td><code>2</code></td><td>命令行参数错误（如缺少任务文本、未知 flag、<code>--format</code> 非法）</td></tr>
-              <tr><td><code>124</code></td><td>超过 <code>--timeout-ms</code> 仍未结束（默认 120 秒）</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- TUI -->
-      <section class="doc-section" id="tui">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">05</span>Terminal UI</p>
-        <h2>终端 TUI 交互</h2>
-        <p>
-          运行 <code>ruyi</code> 或 <code>ruyi tui</code> 即可进入终端界面。顶部状态栏实时展示会话 ID、当前模型、
-          权限模式（<code>build</code>/<code>plan</code>）、审批策略、轮次/步数、Token 与缓存命中率、费用以及连接状态（<code>live</code> / <code>offline</code>）。
-        </p>
-
-        <div class="callout callout-info">
-          <span class="callout-title">输入方式说明：当前 TUI 按“整行输入 + 回车”处理</span>
-          <p>
-            当前实现通过标准输入按行读取（<code>bufio.Scanner</code>）后刷新视图，而不是全屏 raw-mode 按键捕获：
-            输入文字后按 <code>Enter</code> 发送；输入斜杠命令后按 <code>Enter</code> 执行；审批时输入
-            <code>o</code>、 <code>a</code> 或 <code>r</code> 后按 <code>Enter</code>。退出使用 <code>/quit</code>、 <code>/exit</code> 或直接按 <code>Ctrl+C</code>。
-          </p>
-        </div>
-
-        <div class="grid-2">
-          <div class="feature-card">
-            <h3>对话与投递</h3>
-            <p>直接输入文本 + Enter：立即投递（<code>steer</code>），在当前轮边界插入。输入 <code>/queue &lt;text&gt;</code>：排队到下一轮边界（<code>queue</code>）。</p>
-          </div>
-          <div class="feature-card">
-            <h3>审批与提问</h3>
-            <p>出现审批请求时输入 <code>o</code> 允许一次、<code>a</code> 允许并保存建议规则（<code>savedRule</code>）、<code>r</code> 拒绝（均需回车）。模型提问时用 <code>/answer &lt;text&gt;</code> 回答。</p>
-          </div>
-        </div>
-
-        <h3>斜杠命令速查</h3>
-        <div class="tui-groups">
-          <div class="tui-group">
-            <h3>会话与输入</h3>
-            <ul>
-              <li><code>/help</code><span>显示或切换底部命令速查面板</span></li>
-              <li><code>/mode [build|plan]</code><span>不带参数切换模式；带参数直接设置</span></li>
-              <li><code>/queue &lt;text&gt;</code><span>把提示词排到下一轮边界执行</span></li>
-              <li><code>/sessions</code><span>显示或隐藏会话列表</span></li>
-              <li><code>/switch &lt;sessionId&gt;</code><span>切换到已有会话并重新订阅 SSE</span></li>
-              <li><code>/fork [childId]</code><span>分叉当前会话，随后可 <code>/switch</code> 进入</span></li>
-              <li><code>/clear</code><span>清空 TUI 视图卡片（不影响事件日志）</span></li>
-              <li><span class="tui-cmd"><code>/quit</code><i>·</i><code>/exit</code></span><span>退出 TUI 客户端，不停止宿主</span></li>
-            </ul>
-          </div>
-          <div class="tui-group">
-            <h3>模型、模式与审批</h3>
-            <ul>
-              <li><code>/models</code><span>显示或隐藏可用模型列表</span></li>
-              <li><code>/model &lt;provider/model&gt;</code><span>设置当前会话模型路由；无参数打开列表</span></li>
-              <li><code>/answer &lt;text&gt;</code><span>回答最早一条待处理的模型提问</span></li>
-              <li><span class="tui-cmd"><code>/interrupt</code><i>·</i><code>/stop</code></span><span>取消当前会话待处理的已接收输入</span></li>
-              <li><code>/compact</code><span>触发上下文压缩</span></li>
-            </ul>
-          </div>
-          <div class="tui-group">
-            <h3>后台任务与规则</h3>
-            <ul>
-              <li><code>/jobs</code><span>显示或隐藏后台任务面板</span></li>
-              <li><code>/output &lt;jobId&gt;</code><span>查看指定任务最近输出片段</span></li>
-              <li><code>/input &lt;jobId&gt; &lt;text&gt;</code><span>向任务 stdin 发送一行文本</span></li>
-              <li><code>/kill &lt;jobId&gt;</code><span>终止指定后台任务</span></li>
-              <li><code>/rules</code><span>显示或隐藏已保存的权限规则</span></li>
-              <li><code>/unrule &lt;ruleId&gt;</code><span>移除指定已保存规则</span></li>
-            </ul>
-          </div>
-          <div class="tui-group">
-            <h3>快照与回滚</h3>
-            <ul>
-              <li><code>/undo</code><span>暂存回滚到最近一个 pre 快照</span></li>
-              <li><code>/redo</code><span>取消已暂存的回滚（恢复 redo 快照）</span></li>
-              <li><code>/commit-revert</code><span>提交（正式应用）已暂存的回滚</span></li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <!-- 权限与安全 -->
-      <section class="doc-section" id="permissions">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">06</span>Permissions &amp; Safety</p>
-        <h2>权限、模式与沙箱</h2>
-        <div class="grid-3">
-          <div class="feature-card">
-            <h3><code>build</code> 模式（默认）</h3>
-            <p>允许申请写效应（文件修改、命令执行等）。每次具体效果是否放行，由规则、已保存规则与审批流程共同决定。</p>
-          </div>
-          <div class="feature-card">
-            <h3><code>plan</code> 模式</h3>
-            <p>在 Capability Token 校验层硬性禁止一切写效应（<code>plan preset forbids write effects</code>），适合让 Agent 先阅读代码、分析并给出方案。</p>
-          </div>
-          <div class="feature-card">
-            <h3>审批策略 <code>ask</code> / <code>never</code></h3>
-            <p>默认 <code>ask</code>：需要人工确认的请求会挂起等待。<code>never</code> 用于无人值守：遇到需审批请求时<strong>直接确定性拒绝</strong>（fail-closed），而不是自动批准。</p>
-          </div>
-        </div>
-
-        <div class="callout callout-danger">
-          <span class="callout-title">常见误区：--approval-policy never 不等于“自动全部允许”</span>
-          <p>
-            如果你希望非交互任务顺畅执行写操作，请使用默认的 <code>--permission-mode build</code> <code>--approval-policy ask</code>
-            并在交互式客户端审批（或提前配置允许规则），不要依赖 <code>never</code> 放行——它在宿主代码中会把待审批请求直接裁决为 <code>rejected</code>。
-          </p>
-        </div>
-
-        <h3>多层安全防线</h3>
-        <div class="safety-grid">
-          <div class="safety-card">
-            <h3>硬边界不可放宽</h3>
-            <p>工作区路径强制 realpath 约束，拒绝符号链接/路径穿越与敏感目录；裸 <code>shell *</code> 全放行规则被硬拒绝。硬保护永远优先于用户保存的规则。</p>
-          </div>
-          <div class="safety-card">
-            <h3>单次 Capability Token</h3>
-            <p>内核发出的每个副作用意图（文件写入、Shell 执行、MCP 调用等）都绑定 session、effect、op、resource、policyDigest 与过期时间，消费一次即失效。</p>
-          </div>
-          <div class="safety-card">
-            <h3>审批与 savedRule</h3>
-            <p>审批时选「总是允许」（TUI 输入 <code>a</code> 回车）会把建议的 <code>action + resource</code> 通配模式持久化到会话策略，可将后续匹配的 <code>ask</code> 升级为 <code>allow</code>，但不能推翻 <code>deny</code>。用 <code>/rules</code> 查看、<code>/unrule &lt;ruleId&gt;</code> 撤销。</p>
-          </div>
-          <div class="safety-card">
-            <h3>OS 沙箱执行 Shell</h3>
-            <p>macOS 使用 Seatbelt（<code>/usr/bin/sandbox-exec</code>），Linux 使用 Bubblewrap（<code>bwrap</code>）；清洗子进程环境变量白名单、限制输出体积并安全终止进程组。</p>
-          </div>
-          <div class="safety-card">
-            <h3>宿主 HTTP 安全</h3>
-            <p>可选 Bearer Token 常量时间比较；拒绝非 loopback 来源的浏览器跨域请求（<code>Origin</code> 主机必须是 <code>127.0.0.1</code>、 <code>localhost</code> 或 <code>::1</code>，否则返回 <code>403 ORIGIN_DENIED</code>）。</p>
-          </div>
-          <div class="safety-card">
-            <h3><code>fs.patch</code> 补丁工具</h3>
-            <p>默认关闭，只有启动 <code>ruyi-host</code> 时显式加 <code>--enable-patch</code> 才开放；补丁同样受工作区边界约束并保证全成或全败。</p>
-          </div>
-        </div>
-      </section>
-
-      <!-- 会话与回滚 -->
-      <section class="doc-section" id="sessions">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">07</span>Sessions &amp; Revert</p>
-        <h2>会话、分叉与快照回滚</h2>
-        <p>
-          所有会话事件追加写入 SQLite（默认 <code>~/.local/share/ruyi/sessions.db</code>），数据库带有
-          <code>BEFORE UPDATE</code> / <code>BEFORE DELETE</code> 触发器保护事件不可篡改（只有删除整个会话的受控路径会临时恢复触发器）。
-          宿主重启后可通过 <code>/resume</code> 接口恢复会话内核，恢复过程会核对已执行写操作的哈希并关闭中断的 turn，避免重复执行副作用。
-        </p>
-
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>操作</th><th>在 TUI 中</th><th>对应 HTTP API（也可直接用 curl）</th></tr></thead>
-            <tbody>
-              <tr><td>创建 / 列出会话</td><td>启动 TUI 自动创建；<code>/sessions</code> 查看</td><td><code>POST /sessions</code>、 <code>GET /sessions</code></td></tr>
-              <tr><td>分叉会话</td><td><code>/fork [childId]</code></td><td><code>POST /sessions/{id}/fork</code></td></tr>
-              <tr><td>恢复会话</td><td>使用 <code>ruyi tui --session-id &lt;id&gt;</code> 挂载</td><td><code>POST /sessions/{id}/resume</code></td></tr>
-              <tr><td>上下文压缩</td><td><code>/compact</code></td><td>内核 compact 流程（上下文压力达阈值也会自动触发）</td></tr>
-              <tr><td>快照暂存回滚（Undo）</td><td><code>/undo</code>（定位最近 pre 快照）</td><td><code>POST /sessions/{id}/revert/stage</code></td></tr>
-              <tr><td>取消暂存回滚（Redo）</td><td><code>/redo</code></td><td><code>POST /sessions/{id}/revert/cancel</code></td></tr>
-              <tr><td>提交回滚</td><td><code>/commit-revert</code></td><td><code>POST /sessions/{id}/revert/commit</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <p>
-          回滚基于宿主维护的裸 Shadow-Git 仓库：内核在执行文件修改前自动创建 <code>phase=pre</code> 快照。
-          回滚采用<strong>两阶段语义</strong>——先 <code>stage</code>（暂存并记录 <code>revert/staged</code>，方便你检查或用 Redo 撤销），确认后再
-          <code>commit</code> 正式落地，也可以取消。快照元数据存储在 <code>~/.local/state/ruyi/snapshots</code>。
-        </p>
-      </section>
-
-      <!-- 后台任务 -->
-      <section class="doc-section" id="jobs">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">08</span>Background Jobs</p>
-        <h2>后台任务管理</h2>
-        <p>
-          当 Agent 通过 <code>shell.exec</code> 启动后台命令或长驻交互式进程时，任务由宿主的 <code>jobs</code> 管理器统一跟踪：
-          每个会话最多 <strong>4 个活跃任务</strong>，单个任务输出上限 <strong>16 MiB</strong>，单次 stdin 写入上限 <strong>64 KiB</strong>；
-          已退出任务按 FIFO 最多保留最近 <strong>32 条</strong>历史记录。
-        </p>
-        <div class="code-block">
-          <div class="code-title">在 TUI 内操作后台任务</div>
-<pre><code>/jobs                              # 查看后台任务列表（含 running / exited / timed-out 状态）
-/output job_01J...                 # 查看该任务的 stdout/stderr 片段
-/input job_01J... 确认继续执行      # 向交互式任务发送一行输入
-/kill job_01J...                   # 终止该后台任务</code></pre>
-        </div>
-        <div class="code-block">
-          <div class="code-title">在脚本中用 CLI 轮询输出</div>
-<pre><code>SID="ses_your_session_id"
-JOB="job_01J..."
-ruyi jobs --session-id "$SID"
-ruyi job-output --session-id "$SID" --job-id "$JOB" --offset 0 --limit 65536
-ruyi job-kill --session-id "$SID" --job-id "$JOB"</code></pre>
-        </div>
-      </section>
-
-      <!-- 观测与导出 -->
-      <section class="doc-section" id="observability">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">09</span>Observability</p>
-        <h2>指标观测与导出</h2>
-        <p>
-          会话运行过程中，你可以随时查询延迟、队列等待、Token 缓存命中率与按内置价格表估算的成本。
-          所有客户端查看的都是宿主聚合后的结果，不额外维护本地状态。
-        </p>
-        <div class="code-block">
-<pre><code># 指标 JSON（延迟 P50/P95、缓存命中率、冷启动细分、费用、质量计数）
-ruyi metrics --session-id &lt;sessionId&gt;
-
-# 导出 JSONL（session / turn / step 结构化行）
-ruyi export --session-id &lt;sessionId&gt; --format jsonl &gt; session.jsonl
-
-# 导出 OpenTelemetry Trace（OTLP/JSON，包含 turn.{id} 与 turn.{id}.step.{n} span）
-ruyi export --session-id &lt;sessionId&gt; --format otel &gt; session.otel.json
-
-# 查看宿主 OpenAPI 3.1 定义（39 个 HTTP 路由的权威清单）
-curl -s http://127.0.0.1:8787/openapi.json</code></pre>
-        </div>
-      </section>
-
-      <!-- Web / IDE -->
-      <section class="doc-section" id="web-ide">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">10</span>Web &amp; IDE</p>
-        <h2>Web / IDE 客户端</h2>
-        <p>
-          仓库提供两种浏览器与 IDE 接入方式：开箱即用的单页 Web 界面，以及可嵌入 TypeScript 项目的 <code>RuyiWebIdeClient</code> SDK。
-          它们同样是无状态 HTTP + SSE 视图，支持断线按 <code>seq</code>（<code>?after=</code>）重连续传。
-        </p>
-
-        <h3>运行独立 Web 页面</h3>
-        <div class="code-block">
-          <div class="code-title">在仓库根目录启动本地静态服务器（不要直接双击 file:// 打开）</div>
-<pre><code>python3 -m http.server 4173 --bind 127.0.0.1
-# 然后在浏览器打开：http://127.0.0.1:4173/clients/web-ide/index.html</code></pre>
-        </div>
-        <ol>
-          <li>顶部 <strong>Host URL</strong> 默认填的是 <code>http://127.0.0.1:8787</code>，请改成你 <code>ruyi-host</code> 实际的监听地址（例如 <code>http://127.0.0.1:8788</code>）。</li>
-          <li>如果宿主设置了 <code>--token</code>，在 <strong>Bearer token</strong> 输入框填入相同令牌。</li>
-          <li><strong>session id</strong> 留空则连接后新建会话；也可以填入已有 ID 恢复观察。</li>
-          <li>点击 <strong>Connect</strong> 后即可发送消息、切换 <code>build</code> / <code>plan</code>、处理审批卡片与提问、查看任务和执行 Undo/Redo。</li>
-        </ol>
-
-        <div class="callout callout-warn">
-          <span class="callout-title">跨域 Origin 限制</span>
-          <p>
-            宿主的 CSRF 防护要求浏览器请求的 <code>Origin</code> 主机名只能是 <code>127.0.0.1</code>、 <code>localhost</code> 或 <code>::1</code>。
-            请用 <code>http://localhost:4173</code> 或 <code>http://127.0.0.1:4173</code> 访问页面，不要使用局域网 IP（如 <code>192.168.x.x</code>）打开，否则会被拒绝（403）。
-          </p>
-        </div>
-
-        <h3>在代码中使用 SDK</h3>
-        <div class="code-block">
-          <div class="code-title">TypeScript · @ruyido/ruyi/web-ide</div>
-<pre><code>import { RuyiWebIdeClient } from "@ruyido/ruyi/web-ide";
-
-const client = new RuyiWebIdeClient("http://127.0.0.1:8787", {
-  clientToken: process.env.RUYI_CLIENT_TOKEN, // 宿主未开 --token 时可省略
-});
-
-const session = await client.createSession({ mode: "real" });
-await client.setMode(session.sessionId, { preset: "plan" });
-await client.prompt(session.sessionId, "阅读 README 并总结项目结构", "steer");
-
-// SSE 实时订阅：afterSeq 默认 -1 表示从头回放；断线后可传最后收到的 ev.seq 续传
-const abort = new AbortController();
-await client.subscribe(session.sessionId, (ev) =&gt; {
-  console.log(ev.seq, ev.type);
-}, { afterSeq: -1, signal: abort.signal });</code></pre>
-        </div>
-      </section>
-
-      <!-- 参数与目录 -->
-      <section class="doc-section" id="paths">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">11</span>Configuration &amp; Data</p>
-        <h2>参数、环境变量与数据目录</h2>
-
-        <h3><code>ruyi-host</code> 启动参数完整清单</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>参数</th><th>默认值</th><th>说明</th></tr></thead>
-            <tbody>
-              <tr><td><code>--host</code></td><td><code>127.0.0.1</code></td><td>HTTP 监听地址（非本机使用请自行评估网络暴露风险并设置 <code>--token</code>）</td></tr>
-              <tr><td><code>--port</code></td><td><strong><code>8788</code></strong></td><td>HTTP 监听端口（注意客户端默认连 8787）</td></tr>
-              <tr><td><code>--token</code></td><td>环境变量 <code>RUYI_CLIENT_TOKEN</code></td><td>可选 Bearer Token；非空时除 <code>GET /health</code> 外均需鉴权</td></tr>
-              <tr><td><code>--model</code></td><td><code>RUYI_MODEL</code> 或 <code>deepseek/deepseek-flash</code></td><td>宿主默认 <code>provider/model</code></td></tr>
-              <tr><td><code>--workspace</code></td><td>启动时的当前工作目录</td><td>新会话默认的工作区根目录（DefaultRoots）</td></tr>
-              <tr><td><code>--kernel</code></td><td><code>RUYI_KERNEL_BIN</code></td><td>Blood 内核二进制路径。不传则只提供存储/HTTP API，不启动内核 AgentLoop</td></tr>
-              <tr><td><code>--db</code></td><td><code>~/.local/share/ruyi/sessions.db</code></td><td>SQLite 事件数据库路径（传 <code>:memory:</code> 可用内存库）</td></tr>
-              <tr><td><code>--blobs</code></td><td><code>~/.local/state/ruyi/blobs</code></td><td>内容寻址（SHA-256）BlobStore 目录</td></tr>
-              <tr><td><code>--snapshots</code></td><td><code>~/.local/state/ruyi/snapshots</code></td><td>Shadow-Git 快照裸仓库目录</td></tr>
-              <tr><td><code>--enable-patch</code></td><td><code>false</code></td><td>开启 <code>fs.patch</code> 补丁工具（布尔开关，不需要跟值）</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h3>常用环境变量速查</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>变量</th><th>作用域</th><th>说明</th></tr></thead>
-            <tbody>
-              <tr><td><code>RUYI_HOST_URL</code></td><td>客户端</td><td>默认连接的宿主地址（覆盖内置的 <code>http://127.0.0.1:8787</code>）</td></tr>
-              <tr><td><code>RUYI_CLIENT_TOKEN</code></td><td>客户端 / 宿主</td><td>Bearer 令牌；客户端读取它，宿主 <code>--token</code> 默认也读它</td></tr>
-              <tr><td><code>RUYI_AUTH_FILE</code></td><td>客户端 / 宿主</td><td>自定义凭证 JSON 路径（默认 <code>~/.local/share/ruyi/auth.json</code>）</td></tr>
-              <tr><td><code>RUYI_MODEL</code></td><td>宿主</td><td>默认模型引用（如 <code>deepseek/deepseek-flash</code>）</td></tr>
-              <tr><td><code>RUYI_KERNEL_BIN</code></td><td>宿主</td><td>默认内核二进制路径（等价于 <code>--kernel</code>）</td></tr>
-              <tr><td><code>RUYI_BIN</code> / <code>RUYI_TUI_BIN</code></td><td>npm 薄启动器</td><td>指定要启动的原生 Go <code>ruyi</code> 可执行文件路径</td></tr>
-              <tr><td><code>BLOOD_BIN</code></td><td>构建脚本</td><td>指定 Blood 编译器路径（默认 <code>blood</code>）</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- 架构 -->
-      <section class="doc-section" id="architecture">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">12</span>Architecture</p>
-        <h2>运行架构速览</h2>
-        <p>
-          理解下面的数据流向，遇到问题时就能快速定位该看客户端还是看宿主日志：
-        </p>
-        <div class="flow-diagram" role="img" aria-label="客户端通过 HTTP 和 SSE 连接 Go 宿主，Go 宿主通过 EHABI stdio NDJSON 驱动 Blood 内核，并负责 SQLite 事件存储、沙箱与快照">
-          <div class="flow-node">
-            <strong>无状态客户端</strong>
-            <span>TUI / CLI (ruyi)<br />npm @ruyido/ruyi<br />Web / IDE (HTTP+SSE)</span>
-          </div>
-          <div class="flow-arrow">HTTP<br />+ SSE<br />→</div>
-          <div class="flow-node">
-            <strong>Go 原生宿主 ruyi-host</strong>
-            <span>权限裁决 · Token 核验<br />SQLite 事件日志 · BlobStore<br />Shadow-Git · 沙箱执行</span>
-          </div>
-          <div class="flow-arrow">EHABI v1<br />stdio NDJSON<br />↔</div>
-          <div class="flow-node">
-            <strong>Blood 确定性内核</strong>
-            <span>ruyi_kernel (AgentLoop)<br />纯状态转移 · 不碰 OS<br />策略折叠 · 反死循环</span>
-          </div>
-        </div>
-        <ul>
-          <li><strong>输入入库</strong>：你发送一条 prompt，宿主先把 <code>input/admitted</code> 原子写入 SQLite 并立即返回 <code>202 Accepted</code>，客户端通过 SSE 接收后续事件流。</li>
-          <li><strong>效应外置</strong>：Blood 内核本身不读写文件、不发网络请求，只输出效应意图；宿主核验单次 Token、询问权限、打快照、在沙箱中执行后再把结果送回内核。</li>
-          <li><strong>故障可恢复</strong>：因为所有输入、审批、工具结果与快照都先落事件日志，宿主或内核重启后可以回放确定性状态并安全恢复中断的会话。</li>
-        </ul>
-      </section>
-
-      <!-- FAQ -->
-      <section class="doc-section" id="faq">
-        <p class="section-kicker"><span class="kicker-num" aria-hidden="true">13</span>Troubleshooting</p>
-        <h2>常见问题排查</h2>
-
-        <details class="faq-item" open>
-          <summary>运行 <code>ruyi health</code> 报连接拒绝（connection refused）</summary>
-          <div class="faq-body">
-            <p>90% 是端口不一致：<code>ruyi-host</code> 默认监听 <code>8788</code>，而客户端默认连 <code>8787</code>。</p>
-            <ul>
-              <li>检查宿主启动日志里的 <code>listening at http://...</code> 地址。</li>
-              <li>客户端执行 <code>export RUYI_HOST_URL=http://127.0.0.1:8788</code>，或单次命令加 <code>--url http://127.0.0.1:8788</code>；或者重启宿主时加 <code>--port 8787</code>。</li>
-              <li>用 <code>curl http://127.0.0.1:8788/health</code> 验证宿主本身是否在运行。</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="faq-item">
-          <summary>TUI 能打开、prompt 也显示 202 入库了，但一直没有模型回复</summary>
-          <div class="faq-body">
-            <p>检查宿主启动横幅中的 <code>kernel:</code> 字段：</p>
-            <ul>
-              <li>如果显示 <code>kernel: none</code>，说明启动 <code>ruyi-host</code> 时漏了 <code>--kernel</code>（也没设 <code>RUYI_KERNEL_BIN</code>）。此时 HTTP 服务和 SQLite 写入正常，但没有内核进程消费收件箱。加上 <code>--kernel /path/to/ruyi_kernel</code> 重启宿主，然后恢复会话（<code>POST /sessions/{id}/resume</code> 或在 TUI 切换/重连）。</li>
-              <li>如果 kernel 路径正确，用 <code>ruyi providers</code> 确认模型提供商显示 <code>ready</code> 而不是 <code>missing key</code>，并在模型服务侧检查 API Key 余额与网络连通性。</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="faq-item">
-          <summary>npm 运行 <code>ruyi</code> 提示 <code>ruyi: native Go binary not found</code></summary>
-          <div class="faq-body">
-            <p><code>@ruyido/ruyi</code> 只是薄启动器，需要找到原生 Go 二进制。设置环境变量指向已编译的 <code>ruyi</code>：</p>
-            <div class="code-block">
-<pre><code>export RUYI_BIN=/absolute/path/to/ruyi
-ruyi --version</code></pre>
-            </div>
-          </div>
-        </details>
-
-        <details class="faq-item">
-          <summary>提示 <code>unauthorized</code>（401）或 <code>cross-origin request rejected</code>（403）</summary>
-          <div class="faq-body">
-            <ul>
-              <li><strong>401 UNAUTHORIZED</strong>：宿主启动时配置了 <code>--token</code>（或环境变量 <code>RUYI_CLIENT_TOKEN</code>），客户端请求没带同一个 Token。设置 <code>export RUYI_CLIENT_TOKEN=你的token</code> 或传 <code>--token</code>。注意 <code>GET /health</code> 不需要 Token。</li>
-              <li><strong>403 ORIGIN_DENIED</strong>：从浏览器访问时页面 Origin 不是本机回环地址。请改用 <code>http://localhost:端口</code> 或 <code>http://127.0.0.1:端口</code> 打开 Web 页面。</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="faq-item">
-          <summary>非交互任务执行写操作总是失败或被拒绝</summary>
-          <div class="faq-body">
-            <p>检查你是否同时传了以下参数之一：</p>
-            <ul>
-              <li><code>--permission-mode plan</code>：只读规划模式，Token 层硬性禁止写效应。需要修改文件时改为 <code>--permission-mode build</code>。</li>
-              <li><code>--approval-policy never</code>：无人值守策略，遇到审批请求会<strong>自动拒绝</strong>而不是批准。若需要执行写操作，请交互审批、提前配置允许规则，或先用 <code>plan</code> 模式确认方案。</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="faq-item">
-          <summary>Linux 下 Shell 工具提示沙箱不可用或 bwrap 报错</summary>
-          <div class="faq-body">
-            <p>ruyi 在 Linux 使用 Bubblewrap（<code>bwrap</code>）隔离 Shell：</p>
-            <div class="code-block">
-<pre><code># Debian / Ubuntu
-sudo apt-get install bubblewrap
-# Fedora / RHEL 系
-sudo dnf install bubblewrap</code></pre>
-            </div>
-            <p>部分容器或精简内核禁用了非特权 user namespace，需要在支持 sandbox namespace 的环境中运行宿主。</p>
-          </div>
-        </details>
-
-        <details class="faq-item">
-          <summary>网上旧教程里的 <code>ruyi serve</code>、 <code>ruyi headless</code>、TS 宿主路径还能用吗？</summary>
-          <div class="faq-body">
-            <ul>
-              <li><code>ruyi serve</code>：<strong>当前 Go 统一 CLI 没有 <code>serve</code> 子命令</strong>（执行会报 <code>unknown command: serve</code>）。启动宿主请直接运行 <code>ruyi-host</code> 二进制。</li>
-              <li><code>ruyi headless "task"</code>：仍然支持，是 <code>ruyi run</code> 的官方别名。</li>
-              <li><code>host/src/...</code>：旧的 TypeScript 参考宿主已从主干移除（归档在 Git 标签 <code>archive/ts-host</code>），现在唯一生产宿主是 <code>host-go/</code>。相关架构决策见仓库 ADR 0003。</li>
-            </ul>
-          </div>
-        </details>
-      </section>
-    </main>
+  <div class="card">
+    <strong>客户端收口说明：</strong>旧终端 TUI、命令行 <code>ruyi</code>、npm 启动器与 Web/IDE 客户端已按 <a href="./adr/0005-desktop-only-client-consolidation.md">ADR 0005</a> 退役移除。无头自动化请直接调用宿主 HTTP + SSE API（<code>GET /openapi.json</code>）。
   </div>
 
-  <footer class="footer">
-    <div class="footer-inner">
-      <div class="footer-brand">
-        <img src="assets/brand/icon-app.svg" alt="" width="36" height="36" />
-        <div>
-          <strong>ruyi（如意）</strong>
-          <p>事件溯源 · 效应驱动 · 本地优先的编码 Agent 运行时</p>
-        </div>
-      </div>
-      <div class="footer-links">
-        <a href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
-        <a href="https://github.com/ruyi-do/ruyi/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
-        <a href="https://github.com/ruyi-do/ruyi/blob/main/deepseek_native_effect_driven_harness.md" target="_blank" rel="noopener noreferrer">设计规范 v3</a>
-      </div>
-      <div class="footer-meta">MIT + No Claude License (MITNC-1.0) · 使用指南对应代码版本 v0.3.0</div>
-    </div>
-  </footer>
-  <svg class="liquid-defs" width="0" height="0" aria-hidden="true" focusable="false">
-    <defs>
-      <filter id="liquid-goo" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
-        <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur"></feGaussianBlur>
-        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 18 -7" result="goo"></feColorMatrix>
-      </filter>
-    </defs>
-  </svg>
-  <button id="back-to-top" class="back-to-top" type="button" aria-label="回到顶部" title="回到顶部">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-  </button>
+  <h2>1. 架构一览</h2>
+<pre><code>Flutter 桌面工作台 (clients/desktop/)
+        │  HTTP + SSE (loopback 127.0.0.1 + Bearer token)
+        ▼
+ruyi-host (host-go/, 唯一宿主) ── EHABI stdio ── ruyi_kernel (kernel/, Blood)
+        │
+        ├─ SQLite 追加式事件日志 (8 表 / 2 触发器)
+        ├─ BlobStore / Shadow-Git / OS 沙箱 (Seatbelt / bwrap)
+        └─ LLM SSE 适配器 / LSP / MCP / 后台 Jobs</code></pre>
+
+  <h2>2. 获取与运行</h2>
+  <div class="card">
+    <strong>Release DMG（推荐）</strong><br />
+    从 <a href="https://github.com/ruyi-do/ruyi/releases">GitHub Releases</a> 下载 <code>Ruyi-&lt;version&gt;-darwin-arm64.dmg</code> 与 <code>.sha256</code>，校验后拖入「应用程序」。应用内已内嵌 <code>ruyi-host</code> 与 <code>ruyi_kernel</code>。
+  </div>
+<pre><code># 从源码运行 / 打包（macOS 15+ arm64；需 Go 1.26、Flutter 3.50.3、Node 24+、Blood 0.0.25）
+bash scripts/install-blood.sh &amp;&amp; export PATH="$HOME/.blood/bin:$PATH"
+pnpm install --frozen-lockfile
+pnpm kernel:build                       # 产出 .probe-out/ruyi_kernel
+
+cd clients/desktop &amp;&amp; flutter pub get &amp;&amp; flutter run -d macos
+
+# 或打包 Ruyi.app + DMG（内嵌 ruyi-host / ruyi_kernel）
+bash scripts/package-macos-desktop.sh 0.3.0</code></pre>
+  <p>桌面端按 <code>RUYI_HOST_BIN</code> / <code>RUYI_KERNEL_BIN</code> → <code>.app/Contents/Resources/bin/</code> → 仓库 <code>.probe-out/</code> → <code>PATH</code> 解析二进制；也可在连接对话框附着到手动启动的宿主（默认 <code>http://127.0.0.1:8787</code>）。</p>
+
+  <h2>3. 认证与模型</h2>
+  <ul>
+    <li>在桌面端 <strong>Provider Keys</strong> 对话框保存各 Provider 的 API Key，写入 <code>~/.local/share/ruyi/auth.json</code>（权限 <code>0600</code>，可用 <code>RUYI_AUTH_FILE</code> 覆盖），保存后调用 <code>POST /providers/reload</code> 热加载。</li>
+    <li>也可使用环境变量（如 <code>DEEPSEEK_API_KEY</code>、<code>OPENAI_API_KEY</code>）或内置 provider 预设。</li>
+    <li>会话内可切换 <code>provider/model</code>，对应 <code>POST /sessions/{id}/mode {"route":"provider/model"}</code>。</li>
+  </ul>
+
+  <h2>4. 工作台功能</h2>
+  <table>
+    <tr><th>面板</th><th>能力</th></tr>
+    <tr><td>工作区与会话</td><td>选择工作区目录；创建 <code>real</code> / <code>dry-run</code> / <code>replay</code> 会话；Resume / Fork / Archive / Delete 与多会话切换。</td></tr>
+    <tr><td>流式时间线</td><td>文本与 Reasoning、工具调用卡片与结果；历史由事件日志投影而来。</td></tr>
+    <tr><td>审批与提问</td><td>Allow once / Allow always（savedRule 预览）/ Reject；待处理项在界面与 Dock 提示。</td></tr>
+    <tr><td>Diff 与 Revert</td><td>Shadow-Git 快照差异（unified diff）、Stage / Commit / Cancel Revert / Redo；提交后的 Revert 在模型投影中隐藏对应区间。</td></tr>
+    <tr><td>Jobs &amp; PTY</td><td>查看后台任务输出、写入 stdin、Kill；单会话最多 4 个任务，输出 16 MiB 截断。</td></tr>
+    <tr><td>Policy &amp; Metrics</td><td>查看/删除保存规则，查看 tokens、缓存命中率、冷启动归因与费用估算。</td></tr>
+  </table>
+
+  <h2>5. 权限、模式与沙箱</h2>
+  <ul>
+    <li><code>build</code>（默认）按规则放行工作区读写与需审批 Shell；<code>plan</code> 禁止写类工具与 <code>shell.exec</code>。</li>
+    <li>审批策略 <code>ask</code> 弹窗询问；<code>never</code> 直接拒绝需审批动作，不触达 answerer。</li>
+    <li>硬边界不可放宽：工作区外路径、敏感目录（<code>.git</code>/<code>.ssh</code>/<code>.aws</code>/<code>.gnupg</code>/<code>.kube</code> 等）、<code>plan</code> 写操作、read-before-edit 新鲜度均由内核与宿主双重拒绝。</li>
+    <li>写/编辑/Shell/Snapshot 必须携带一次性 Capability Token，宿主二次校验并核验折叠的 <code>policyDigest</code>；Shell 在 Seatbelt（macOS）或 <code>bwrap</code>（Linux）沙箱中执行并清洗环境变量。</li>
+    <li><code>fs.patch</code> 默认关闭，仅宿主以 <code>--enable-patch</code> 启动时开放。</li>
+  </ul>
+
+  <h2>6. 存储、导出与排障</h2>
+  <ul>
+    <li>会话数据库、Blob 与快照位于宿主 <code>--db</code> / <code>--blobs</code> / <code>--snapshots</code> 指定路径（桌面托管模式可见宿主日志）。</li>
+    <li><code>GET /sessions/{id}/export?format=jsonl|json|otlp</code> 导出日志/快照/OTLP JSON spans；<code>GET /metrics</code> 与 <code>GET /sessions/{id}/metrics</code> 观测指标。</li>
+    <li>宿主/内核异常退出后，重新打开桌面端或调用 <code>POST /sessions/{id}/resume</code> 执行幂等恢复，不自动重派副作用。</li>
+    <li>找不到宿主/内核：确认 <code>.app/Contents/Resources/bin/</code> 或设置 <code>RUYI_HOST_BIN</code> / <code>RUYI_KERNEL_BIN</code>；模型 401：检查 <code>auth.json</code> 与热加载；审批不弹：确认会话为 <code>real</code> 模式且审批策略为 <code>ask</code>。</li>
+  </ul>
+
+  <h2>7. 更多文档</h2>
+  <ul>
+    <li><a href="./user-guide.md">Markdown 版使用指南</a></li>
+    <li><a href="./desktop-roadmap.md">Desktop 端产品与技术路线图</a></li>
+    <li><a href="./adr/0004-flutter-macos-desktop-client.md">ADR 0004：Flutter macOS-First 桌面客户端</a> · <a href="./adr/0005-desktop-only-client-consolidation.md">ADR 0005：桌面单端化收口</a></li>
+    <li><a href="../README.zh-CN.md">仓库 README（中文）</a> · <a href="../README.md">README (English)</a></li>
+  </ul>
+
+  <footer>ruyi（如意） · MIT + No Claude License (MITNC-1.0) · 桌面端唯一客户端 · 后端：Go host + Blood kernel</footer>
+</main>
 </body>
 </html>

@@ -1,6 +1,7 @@
 # 新一代 DeepSeek-Native Effect-Driven Harness 规格与实施方案
 
-> 版本：v3.1（实施规格，取代 v3）。v3.1 平台修订（用户决定，ADR 0002）：当前开发平台为 macOS 15+ arm64；Linux 探针在 CI runner 可用后补跑，不阻塞 M1。
+> 版本：v3.1（实施规格，取代 v3）。
+> 2026-12-29 客户端交付更新：客户端战略以 [ADR 0005](./docs/adr/0005-desktop-only-client-consolidation.md) 为准（Flutter macOS 桌面端为唯一官方客户端；TUI/CLI/Web-IDE 已退役）；本文档其余后端、内核与契约规范仍然有效。v3.1 平台修订（用户决定，ADR 0002）：当前开发平台为 macOS 15+ arm64；Linux 探针在 CI runner 可用后补跑，不阻塞 M1。
 > v3 修正：能力令牌分类与签发顺序、权限优先级权威表、保存规则事件与约束、Effect Journal 对账字段、范围闭合、MCP/配置/后台任务/存储治理、核心数据类型与 `canonicalJson`、非功能预算、评测协议、P0 可行性探针前置。
 > 范围：MVP = P0 与 M0–M6 的全部交付物，MVP 之后的 backlog 仅列在 §12.3。里程碑只表达依赖顺序与验收标准，不含工期预估。
 

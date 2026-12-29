@@ -4,12 +4,14 @@
 
 本文档记录 `ruyi` Desktop 端的行业调研结论、产品定位、技术架构、已知风险与分阶段实施路线，作为后续桌面端开发的基线规划。
 
+> **2026-12-29 决策更新（[ADR 0005](./adr/0005-desktop-only-client-consolidation.md)）**：`clients/desktop/` 为唯一官方客户端；`clients/tui/`、`clients/cli/`、`clients/web-ide/` 与 CLI/npm 分发已移除，CI/发布/文档同步收口到桌面端。
+
 ---
 
 ## 一、目标与产品定位
 
 ### 1.1 核心目标
-- 提供**真正可双击运行的原生桌面客户端**（先打磨 macOS `.app` / `.dmg`，非套壳 Web 页面），把 `ruyi` 从命令行/TUI 原型升级为普通开发者与早期用户可顺手使用的日常工具。
+- 提供**真正可双击运行的原生桌面客户端**（先打磨 macOS `.app` / `.dmg`，非套壳 Web 页面），作为 `ruyi` 面向普通开发者与早期用户的唯一官方客户端。
 - **不折腾现有 TS 栈**：现阶段保留仓库已有 `protocol/`、`tests/invariants/`、`scripts/run-eval.mjs` 稳定运行，把全部研发重心投入到 `host-go` 必要支撑与 Flutter macOS 桌面产品闭环上。
 
 ### 1.2 产品定位边界
@@ -93,4 +95,4 @@ clients/desktop/                     # 无状态 Flutter Desktop 客户端（Fea
 ### Phase 4：打包分发与 CI 集成
 - 将 `darwin-arm64` 版 `ruyi-host` + `ruyi_kernel` 打入 `ruyi.app/Contents/Resources/bin/`，产出标准 `.dmg`/`.zip`；
 - 接入 [`.github/workflows/macos-ci.yml`](../.github/workflows/macos-ci.yml) 运行 `flutter analyze`、`flutter test` 与 Release 构建验证；
-- **后续可选收口（不阻塞主线）**：待桌面端稳定且确定不再依赖 `npm` 分发及 `clients/web-ide/` 后，再评估把 `tests/invariants/` 与 `scripts/run-eval.mjs` 迁至 Go、契约层迁至 Dart 并归档 TS。
+- **已执行（ADR 0005）**：非桌面客户端（`clients/tui/`、`clients/cli/`、`clients/web-ide/`）与 CLI/npm 分发已移除，架构守护 `A7` 防止回归；`protocol/` 契约与 `tests/invariants/`、`scripts/run-eval.mjs` 暂保留，后续可选择迁至 Dart/Go。

@@ -93,18 +93,6 @@ describe('architecture adherence (single host-go runtime)', () => {
       }
     }
 
-    for (const sub of ['web-ide', 'cli']) {
-      const files = walkFiles(join(ROOT, 'clients', sub), (f) => f.endsWith('.ts'));
-      for (const file of files) {
-        for (const spec of extractTsImports(readFileSync(file, 'utf8'))) {
-          assert.ok(
-            !spec.includes('host/src'),
-            `clients/${sub} must not import legacy host/src: ${file} -> ${spec}`,
-          );
-        }
-      }
-    }
-
     const desktopPubspec = join(ROOT, 'clients', 'desktop', 'pubspec.yaml');
     if (existsSync(desktopPubspec)) {
       const yaml = readFileSync(desktopPubspec, 'utf8');
@@ -202,6 +190,13 @@ describe('architecture adherence (single host-go runtime)', () => {
       .filter((pkg) => !pkg.startsWith('cmd/') && pkg !== '.' && !used.has(pkg))
       .sort();
     assert.deepEqual(orphans, [], `Orphaned (unwired) host-go packages: ${orphans.join(', ')}`);
+  });
+
+  it('A7: ensures retired non-desktop clients stay absent', () => {
+    for (const dir of ['clients/tui', 'clients/cli', 'clients/web-ide']) {
+      assert.equal(existsSync(join(ROOT, dir)), false, `${dir} must stay removed (desktop-only client strategy, ADR 0005)`);
+    }
+    assert.ok(existsSync(join(ROOT, 'clients', 'desktop')), 'clients/desktop must remain the sole first-party client');
   });
 
   it('A6: verifies MITNC-1.0 license metadata is intact', () => {

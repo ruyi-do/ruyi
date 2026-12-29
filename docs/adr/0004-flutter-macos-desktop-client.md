@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (Planned Direction)
 - **Date:** 2026-12-29
-- **Related:** [ADR 0002](./0002-macos-first-gate.md), [ADR 0003](./0003-dual-host-and-unified-go-cli.md), [Desktop Roadmap](../desktop-roadmap.md)
+- **Related:** [ADR 0002](./0002-macos-first-gate.md), [ADR 0003](./0003-dual-host-and-unified-go-cli.md), [ADR 0005](./0005-desktop-only-client-consolidation.md), [Desktop Roadmap](../desktop-roadmap.md)
 
 ## Context
 
@@ -23,8 +23,8 @@ To establish a complete desktop product form—**not a browser web page**—we e
 4. **Distribute outside macOS App Sandbox**:
    - Direct `.app`/`.dmg` builds set `com.apple.security.app-sandbox = false` (using Hardened Runtime + signing/notarization instead) so `ruyi.app` can spawn `ruyi-host` / `ruyi_kernel`, access `~/.local/share/ruyi/`, and execute Seatbelt-confined workspace tools across user-selected folders.
 5. **Defer TypeScript Removal (No Premature Rewrite)**:
-   - Existing TypeScript contracts, invariant guards, eval scripts, and npm launcher (`protocol/`, `tests/invariants/`, `scripts/run-eval.mjs`, `clients/cli/ruyi.ts`) **remain untouched** while building Desktop v0.1.
-   - Retiring TS (migrating `protocol/` contracts to Dart and `invariants`/`eval` to Go) is a follow-up option only after the Flutter desktop client is stabilized and npm/Web-IDE distribution is explicitly confirmed obsolete.
+   - Existing TypeScript protocol contracts, invariant guards, and eval scripts (`protocol/`, `tests/invariants/`, `scripts/run-eval.mjs`) remain in place while the desktop runtime stabilizes.
+   - The former npm launcher and other non-desktop clients are retired by [ADR 0005](./0005-desktop-only-client-consolidation.md); migrating `protocol/` contracts to Dart and `invariants`/`eval` to Go remains a later optional cleanup.
 
 ## Consequences
 

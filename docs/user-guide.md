@@ -1,131 +1,98 @@
-# ruyi（如意）使用指南
+# ruyi（如意）桌面端使用指南
 
-> 在线图文版（GitHub Pages 启用后访问）：<https://ruyi-do.github.io/ruyi/>
-> 对应版本：`v0.3.0`。所有客户端都是 `ruyi-host` HTTP + SSE API（定义见 `GET /openapi.json`）的无状态视图。
+> 对应版本：`v0.3.0`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
 
-## 1. 快速开始
+## 1. 架构与工作方式
 
-当前唯一生产宿主是 Go 二进制 `ruyi-host`（`host-go/`），统一 CLI / TUI 是 `ruyi`（`clients/tui/` 编译，亦同源复制为 `ruyi-tui`）。注意两点：
-
-- `ruyi` **没有 `serve` 子命令**；启动服务请直接运行 `ruyi-host`。
-- `ruyi-host` 默认端口是 **8788**，而 `ruyi` 客户端默认连接 **http://127.0.0.1:8787**。建议给宿主显式加 `--port 8787`，或给客户端设置 `RUYI_HOST_URL`。
-
-```sh
-# 终端 A：配置凭证并启动宿主（--kernel 必填才能真正跑模型 AgentLoop）
-ruyi auth login deepseek
-ruyi-host --host 127.0.0.1 --port 8787 --workspace "$PWD" \
-  --kernel /path/to/ruyi_kernel \
-  --model deepseek/deepseek-flash
-
-# 终端 B：健康检查、非交互任务与交互式 TUI
-export RUYI_HOST_URL=http://127.0.0.1:8787
-ruyi health
-ruyi providers
-ruyi models
-ruyi run "阅读 README 并总结项目结构" --permission-mode plan
-ruyi tui --mode build
+```text
+Flutter 桌面工作台 (clients/desktop/)
+        │  HTTP + SSE (loopback 127.0.0.1 + Bearer token)
+        ▼
+ruyi-host (host-go/, 唯一宿主) ── EHABI stdio ── ruyi_kernel (kernel/, Blood)
+        │
+        ├─ SQLite 追加式事件日志 (8 表 / 2 触发器)
+        ├─ BlobStore / Shadow-Git / OS 沙箱 (Seatbelt / bwrap)
+        └─ LLM SSE 适配器 / LSP / MCP / 后台 Jobs
 ```
 
-## 2. 获取二进制
+- 桌面端本身**不保存会话事实**，只负责渲染、输入与审批；所有状态在 `ruyi-host` 的 SQLite 事件日志中。
+- 桌面端默认**托管** `ruyi-host` 与 `ruyi_kernel` 子进程（启动时随机生成 loopback token），也可附着到已手动启动的宿主。
 
-- **Release 压缩包**：从 <https://github.com/ruyi-do/ruyi/releases> 下载对应平台归档（`darwin-arm64`、`linux-amd64`、`linux-arm64`）与 `.sha256` 校验后解压。`bin/` 内包含 `ruyi`、`ruyi-tui`、`ruyi-host`；只有当打包机上已存在本机编译好的 `.probe-out/ruyi_kernel` 时才会附带 `ruyi_kernel`，若没有请按源码方式自行编译并用 `--kernel` 指定。
-- **从源码构建**（需要 Go 1.26、Node.js 24+、pnpm）：
+## 2. 获取与运行
+
+### 方式一：Release DMG（推荐）
+
+从 <https://github.com/ruyi-do/ruyi/releases> 下载 `Ruyi-<version>-darwin-arm64.dmg` 与对应 `.sha256`，校验后拖入「应用程序」。`.app` 的 `Contents/Resources/bin/` 内已内嵌 `ruyi-host` 与 `ruyi_kernel`。
+
+### 方式二：从源码运行 / 打包（需要 macOS 15+ arm64）
+
+前置工具：Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Node.js `24+` 与 pnpm `12.16.1`；Blood `0.0.25`（若 `.probe-out/ruyi_kernel` 已构建则打包时可省略）。
 
 ```sh
-bash scripts/install-blood.sh          # 安装固定 SHA-256 的 Blood 0.0.25
-export PATH="$HOME/.blood/bin:$PATH"
+# 1. 构建 Blood 内核
+bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
 pnpm install --frozen-lockfile
-pnpm kernel:build                      # 生成 .probe-out/ruyi_kernel
-(cd host-go && CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host)
-(cd clients/tui && CGO_ENABLED=0 go build -trimpath -o ../../.probe-out/ruyi .)
+pnpm kernel:build                      # 产出 .probe-out/ruyi_kernel
+
+# 2. 开发模式运行桌面端
+cd clients/desktop
+flutter pub get
+flutter run -d macos
+
+# 3. 或直接打包 Ruyi.app + DMG（自动内嵌 ruyi-host 与 ruyi_kernel）
+cd ../..
+bash scripts/package-macos-desktop.sh 0.3.0
 ```
 
-- **npm 薄启动器**：`@ruyido/ruyi`（要求 Node ≥ 24）只是转发壳，需能找到原生 Go `ruyi`。可通过 `RUYI_BIN=/abs/path/to/ruyi` 显式指定，它会依次查找 `RUYI_BIN`/`RUYI_TUI_BIN` → 包内或仓库 `.probe-out/ruyi` → `PATH`。`ruyi update`（别名 `upgrade`）执行的是 `npm install -g @ruyido/ruyi@<version>`，原生二进制仍需从 Release 或源码更新。
+桌面端查找二进制顺序：`RUYI_HOST_BIN` / `RUYI_KERNEL_BIN` 环境变量 → `.app/Contents/Resources/bin/` → 工作区/当前目录向上查找 `.probe-out/` 或 `bin/` → `PATH`。
 
-## 3. 认证与模型
+### 方式三：附着外部宿主
 
-默认模型：`deepseek/deepseek-flash`（可用宿主 `--model` 或环境变量 `RUYI_MODEL` 覆盖）。模型引用格式为 `provider/model`。
+如需手动管理宿主（例如自定义端口或调试），可先启动：
 
-| Provider | 环境变量 | 说明 |
-| :--- | :--- | :--- |
-| `deepseek` | `DEEPSEEK_API_KEY` | 默认 Base URL `https://api.deepseek.com`，内置 `deepseek-flash` / `deepseek-chat` / `deepseek-v4-pro` |
-| `openai` | `OPENAI_API_KEY` | `gpt-4.1` / `gpt-4.1-mini` / `o3-mini` |
-| `openrouter` | `OPENROUTER_API_KEY` | 内置 Claude / DeepSeek 等条目 |
-| `moonshot` | `MOONSHOT_API_KEY` | `kimi-k2-0905-preview` |
-| `dashscope` | `DASHSCOPE_API_KEY` | `qwen3-coder-plus` |
-| `zhipu` | `ZHIPU_API_KEY` | `glm-4.5` |
-| `siliconflow` | `SILICONFLOW_API_KEY` | 内置模型表默认为空 |
-| `ollama` | `OLLAMA_API_KEY`（可选） | 本地 `http://127.0.0.1:11434/v1`，免 Key |
+```sh
+CGO_ENABLED=0 go build -trimpath -o .probe-out/ruyi-host ./host-go/cmd/ruyi-host
+.probe-out/ruyi-host --host 127.0.0.1 --port 8787 --workspace "$PWD" --kernel .probe-out/ruyi_kernel
+```
 
-凭证解析优先级：环境变量 > `~/.local/share/ruyi/auth.json`（`0600` 权限，可用 `RUYI_AUTH_FILE` 改路径）。
+然后在桌面端的连接对话框中填写 `http://127.0.0.1:8787`（如启用 Bearer 认证同时填写 token）。
 
-- `ruyi auth list [--json]`：查看认证状态与来源（不输出明文 Key）。
-- `ruyi auth login <provider> [--key KEY] [--json]`：保存凭证。
-- `ruyi auth logout <provider> [--json]`：移除凭证。
+## 3. 认证与模型配置
 
-> 自定义 `providers` 配置文件（`ApplyConfigFile`）目前只在 `provider.Registry` 代码层提供，`cmd/ruyi-host` 启动时不会自动读取 `ruyi.json` / `~/.config/ruyi/providers.json`；日常运行请使用内置 provider、环境变量与 `--model`。
+- 在桌面端的 **Provider Keys** 对话框填入各 Provider 的 API Key，保存到 `~/.local/share/ruyi/auth.json`（权限 `0600`，可用 `RUYI_AUTH_FILE` 覆盖路径），保存后桌面端会调用 `POST /providers/reload` 热加载。
+- 也可使用环境变量（如 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY` 等）或内置 provider 预设；`GET /providers`、`GET /models` 可查看非敏感元数据。
+- 会话内可通过模式/路由控件选择 `provider/model`，对应 `POST /sessions/{id}/mode {"route":"provider/model"}` → `policy/set route`。
+- 注意：自定义 `ruyi.json` providers 配置文件目前只在 `provider.Registry` 代码层支持，`cmd/ruyi-host` 默认不自动读取；日常使用内置 provider + `auth.json`/环境变量。
 
-## 4. CLI 参考
+## 4. 工作台功能
 
-全局参数：`--url URL`（默认读 `RUYI_HOST_URL`）、`--token TOKEN`（默认读 `RUYI_CLIENT_TOKEN`）、`-h/--help`、`-v/--version`。不带子命令运行 `ruyi` 等价于 `ruyi tui`。
+- **工作区与会话**：选择工作区目录，创建 `real` / `dry-run` / `replay` 会话，支持 Resume / Fork / Archive / Delete 与多会话切换。
+- **会话时间线**：流式文本、Reasoning 折叠、工具调用卡片与结果；历史由事件日志投影而来。
+- **审批与提问**：待处理审批/提问在界面与 Dock 中提示；支持 `Allow once`、`Allow always`（保存建议的 `savedRule` 通配模式，受宽度硬约束）与 `Reject`，并展示 `savedRule` 预览。
+- **Diff 与 Revert**：查看 Shadow-Git 快照差异（`GET /sessions/{id}/snapshots/diff`），执行 Stage / Commit / Cancel Revert 或 Redo；已提交的 Revert 会在模型历史投影中隐藏对应区间，原始事件日志不可改写。
+- **Jobs & PTY**：查看后台 shell/PTY 任务输出，向 stdin 写入输入或终止任务；单会话最多 4 个后台任务，输出 16 MiB 截断。
+- **Policy & Metrics**：查看与删除保存规则，查看 turns/steps/tokens、缓存命中率、系列冷启动归因与费用估算。
 
-| 命令 | 说明 |
-| :--- | :--- |
-| `ruyi tui [--session-id ID] [--mode build\|plan]` | 启动终端 TUI |
-| `ruyi run "task"`（别名 `headless`） | 非交互执行任务；支持 `--session-id`、`--json`（NDJSON 事件流）、`--permission-mode build\|plan`、`--approval-policy ask\|never`、`--delivery steer\|queue`（默认 steer）、`--timeout-ms N`（默认 120000） |
-| `ruyi providers [--json]` / `ruyi models [--provider ID] [--json]` | 查看提供商与可用模型 |
-| `ruyi sessions` / `ruyi health`（别名 `status`） | 列出会话 / 健康检查 |
-| `ruyi metrics --session-id ID [--format json\|jsonl\|otel]` | 会话指标（Token、缓存命中率、费用、步数等）；非 `json` 格式等价导出会话记录 |
-| `ruyi export --session-id ID [--format jsonl\|json\|otel]` | 导出会话记录（默认 `jsonl`） |
-| `ruyi jobs --session-id ID` | 列出后台任务 |
-| `ruyi job-output --session-id ID --job-id J [--offset N] [--limit N] [--json]` | 读取任务输出 |
-| `ruyi job-input --session-id ID --job-id J --data TEXT` | 向任务 stdin 写入文本 |
-| `ruyi job-kill --session-id ID --job-id J` | 终止后台任务 |
-| `ruyi approvals --session-id ID` / `ruyi questions --session-id ID` | 查看待处理审批 / 提问 |
-| `ruyi approve --session-id ID --approval-id A --decision allow\|deny\|cancel [--save-rule]` | 回应审批；`--save-rule` 使用建议的 savedRule |
-| `ruyi answer --session-id ID --question-id Q --answer TEXT` | 回答模型提问 |
-| `ruyi snapshots --session-id ID` / `ruyi reverts --session-id ID` | 查看快照 / 回滚记录 |
-| `ruyi revert-stage --session-id ID --target-seq N [--snapshot-id S]` | 暂存回滚（自动捕获 redo 快照并恢复文件） |
-| `ruyi revert-commit\|revert-cancel --session-id ID --target-seq N` | 提交或取消暂存回滚（取消会恢复 redo 快照） |
-| `ruyi update [--check] [--tag TAG]`（别名 `upgrade`） | 检查或执行 npm 包更新 |
-| `ruyi help [command]` / `ruyi version` | 帮助 / 版本 |
+## 5. 权限、模式与沙箱
 
-`ruyi run` 退出码：`0` = `turn/end` 原因为 `completed`；`1` = 请求错误或非正常结束；`2` = 参数错误；`124` = 超时。
+- `build` 模式（默认）按规则放行工作区读写与需审批的 shell；`plan` 模式禁止写类工具与 `shell.exec`。
+- 审批策略 `ask`（默认）弹窗询问；`never` 直接拒绝需审批动作，不触达 answerer。
+- 硬边界不可放宽：工作区外路径、敏感目录（`.git`/`.ssh`/`.aws`/`.gnupg`/`.kube` 等）、`plan` 写操作、read-before-edit 新鲜度均由内核/宿主双重拒绝。
+- 写/编辑/Shell/Snapshot 等能力类 Effect 必须携带一次性 Capability Token（绑定 session/kind/op/resource/preset/policyDigest），宿主会二次校验并核验宿主折叠的 `policyDigest`。
+- Shell 在 Seatbelt（macOS）或 `bwrap`（Linux）沙箱内执行并清洗环境变量；`fs.patch` 默认关闭，仅宿主以 `--enable-patch` 启动时开放。
+- 宿主 HTTP 默认带 Origin CSRF 防护与常量时间 Bearer 校验。
 
-## 5. TUI 交互
+## 6. 存储路径与运维
 
-当前 TUI 通过 stdin 按行读取并刷新视图：**输入文字或斜杠命令后按 `Enter` 提交**。审批时输入 `o` / `a` / `r` 再按 `Enter`。
+- 会话数据库与 Blob：由 `ruyi-host` 的 `--db` / `--blobs` / `--snapshots` 指定（桌面托管模式使用 `.ruyi/` 等默认数据目录；可从宿主日志确认实际路径）。
+- 凭证：`~/.local/share/ruyi/auth.json`（`0600`）。
+- 导出与观测：`GET /sessions/{id}/export?format=jsonl|json|otlp` 导出日志/快照/OTLP JSON spans；`GET /metrics` 与 `GET /sessions/{id}/metrics` 查看指标；`GET /openapi.json` 查看完整路由。
+- 恢复：宿主/内核异常退出后，重新打开桌面端或调用 `POST /sessions/{id}/resume` 会执行幂等恢复（闭合中断 turn、对账未结算 Effect、不自动重派副作用）。
 
-- 投递：直接输入文本 = `steer`（当前轮边界插入）；`/queue <text>` = 排队到下一轮。
-- 审批：`o` 允许一次，`a` 允许并保存建议规则（`savedRule`），`r` 拒绝。模型提问用 `/answer <text>`。
-- 常用命令：`/help`、`/mode [build|plan]`、`/models`、`/model <provider/model>`、`/sessions`、`/switch <id>`、`/fork [childId]`、`/compact`、`/interrupt`（别名 `/stop`）。
-- 规则与任务：`/rules`、`/unrule <ruleId>`、`/jobs`、`/output <jobId>`、`/input <jobId> <text>`、`/kill <jobId>`。
-- 快照回滚：`/undo`（暂存最近 pre 快照回滚）、`/redo`（取消暂存）、`/commit-revert`（正式提交回滚）。
-- 视图与退出：`/clear`（只清视图，不改事件日志）、`/quit` / `/exit` / `Ctrl+C`。
+## 7. 排障
 
-## 6. 权限、模式与沙箱
-
-- `build`（默认）：允许申请写效应；`plan`：在 Capability Token 层硬禁写效应（只读规划）。
-- `--approval-policy ask`（默认）：待审批请求挂起等待人工响应。`--approval-policy never`：**非交互无人值守策略，会把待审批请求直接确定性拒绝（fail-closed），绝不是自动批准**。
-- `savedRule`：可将匹配的 `ask` 升级为 `allow`（通配 `*` / `?`），但不能推翻硬保护（路径约束、敏感目录拒绝、裸 `shell *` 全放行拒绝等）。
-- Shell 沙箱：macOS 用 Seatbelt（`/usr/bin/sandbox-exec`），Linux 用 Bubblewrap（`bwrap`，需安装 `bubblewrap` 包）。
-- `fs.patch` 默认关闭，宿主启动时加 `--enable-patch` 才开放。
-- 浏览器跨域保护：带 `Origin` 的请求其主机名必须是 `127.0.0.1`、`localhost` 或 `::1`，否则返回 `403 ORIGIN_DENIED`。除 `GET /health` 外，宿主设置 `--token` 后所有请求都要求 Bearer Token。
-
-## 7. Web / IDE 客户端
-
-- 本地 Web 单页：在仓库根目录运行 `python3 -m http.server 4173 --bind 127.0.0.1`，浏览器打开 `http://127.0.0.1:4173/clients/web-ide/index.html`（勿用局域网 IP 打开，避免 Origin 403）。页面默认 Host URL 是 `http://127.0.0.1:8787`，按实际宿主地址修改后点击 Connect。
-- TypeScript SDK：`import { RuyiWebIdeClient } from "@ruyido/ruyi/web-ide"`，构造参数为 `new RuyiWebIdeClient(baseUrl, { clientToken })`，提供 `createSession`、`prompt`、`setMode`、`subscribe(sessionId, onEvent, { afterSeq, signal })`、`respondApproval`、`stageRevert` / `commitRevert` / `cancelRevert`、`getMetrics` 等方法。
-
-## 8. 存储路径与运维
-
-| 数据 | 默认路径 | 覆盖方式 |
-| :--- | :--- | :--- |
-| API Key 凭证 | `~/.local/share/ruyi/auth.json` | `RUYI_AUTH_FILE` |
-| SQLite 事件库 | `~/.local/share/ruyi/sessions.db` | `--db`（支持 `:memory:`） |
-| SHA-256 BlobStore | `~/.local/state/ruyi/blobs` | `--blobs` |
-| Shadow-Git 快照 | `~/.local/state/ruyi/snapshots` | `--snapshots` |
-
-后台任务限制：每会话最多 4 个活跃任务、单任务输出上限 16 MiB、单次 stdin 写入上限 64 KiB，已退出任务按 FIFO 保留 32 条。宿主收到 `SIGINT` / `SIGTERM` 会停止会话并优雅关闭。
-
-更多细节与排障案例见在线使用指南（`docs/index.html`）。
+- **桌面端提示找不到宿主/内核**：确认 `.app/Contents/Resources/bin/` 内存在两个二进制，或设置 `RUYI_HOST_BIN` / `RUYI_KERNEL_BIN`，或先构建 `.probe-out/ruyi-host` 与 `.probe-out/ruyi_kernel`。
+- **模型调用 401/未配置**：在 Provider Keys 中保存 Key，或确认 `auth.json` 与 `RUYI_AUTH_FILE` 路径正确，保存后会触发热重载。
+- **审批一直不弹**：确认会话为 `real` 模式且审批策略为 `ask`；`plan` 模式会直接拒绝写/Shell。
+- **Revert 未立即生效**：Revert 需先 Stage，再 Commit（新 prompt 提交也会自动 commit 已暂存的 revert）。
+- **CI / 本地验证命令**：`pnpm typecheck`、`pnpm test`、`node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts`、`cd host-go && go test -race ./... && go vet ./...`、`pnpm kernel:test`、`cd clients/desktop && flutter analyze && flutter test`。

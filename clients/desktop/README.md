@@ -1,17 +1,34 @@
-# ruyi_desktop
+# ruyi Desktop（Flutter macOS 工作台）
 
-A new Flutter project.
+`clients/desktop/` 是 ruyi 的**唯一官方客户端**（Flutter `3.50` / Dart `3.14`，macOS 优先）。它是无状态视图层：不保存本地会话数据库，只通过 loopback `HTTP + SSE` 与 `ruyi-host` 交互，并负责托管或附着 `ruyi-host` / `ruyi_kernel`。
 
-## Getting Started
+## 功能
 
-This project is a starting point for a Flutter application.
+- 工作区与会话管理（`real` / `dry-run` / `replay`，Resume/Fork/Archive/Delete）
+- 流式时间线（文本、Reasoning、工具调用卡片）
+- 审批与提问（`savedRule` 预览、Allow once / Allow always / Reject）
+- Shadow-Git Diff 与 Revert（Stage/Commit/Cancel/Redo）
+- 后台 Jobs & PTY 输出查看、stdin 输入与 Kill
+- Provider Keys 管理（读写 `~/.local/share/ruyi/auth.json`，`0600`）、策略与 Metrics 面板
 
-A few resources to get you started if this is your first Flutter project:
+## 开发与测试
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+要求 macOS 15+ arm64、Flutter `3.50.3`、Go `1.26`；可先构建 `ruyi-host` 与 `ruyi_kernel`（或依赖仓库 `.probe-out/`）。
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d macos
+```
+
+宿主/内核解析顺序：`RUYI_HOST_BIN` / `RUYI_KERNEL_BIN` → `.app/Contents/Resources/bin/` → 仓库 `.probe-out/` / `bin/` → `PATH`。
+
+## 打包
+
+```sh
+# 在仓库根目录执行：产出内嵌 ruyi-host 与 ruyi_kernel 的 Ruyi.app + DMG
+bash scripts/package-macos-desktop.sh 0.3.0
+```
+
+更多说明见 [Desktop 路线图](../../docs/desktop-roadmap.md)、[ADR 0004](../../docs/adr/0004-flutter-macos-desktop-client.md)、[ADR 0005](../../docs/adr/0005-desktop-only-client-consolidation.md) 与 [中文使用指南](../../docs/user-guide.md)。

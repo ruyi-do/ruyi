@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   typescript:
-    name: TypeScript (typecheck & tests)
+    name: TypeScript protocol (typecheck & tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -57,31 +57,8 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Run protocol, host, invariant, and architecture tests
+      - name: Run protocol, invariant, and architecture tests
         run: pnpm test && node --test tests/invariants/invariants.test.ts tests/invariants/architecture.test.ts
-
-  tui:
-    name: Go TUI (ubuntu-24.04)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.24'
-          cache-dependency-path: clients/tui/go.mod
-
-      - name: Test and build TUI
-        working-directory: clients/tui
-        run: |
-          go test -v ./...
-          go vet ./...
-          go build -o ../../.probe-out/ruyi .
 
   go-host:
     name: Go Host (${{ matrix.os }})
