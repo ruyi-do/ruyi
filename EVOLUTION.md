@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing; `host-go` 14 pkgs / 87 `Test*` funcs (`-race` + `go vet`) passing; Blood 41/41 passing; Flutter desktop `flutter analyze` clean + 30/30 tests passing.
+- Health: 0 build errors; Go `tests/go` passing; `host-go` 14 pkgs / 95 `Test*` funcs (`-race` + `go vet`) passing; Blood 41/41 passing; Flutter desktop `flutter analyze` clean + 30/30 tests passing.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -28,6 +28,7 @@
 - `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-180]` `EVOLUTION.md` | full stack check (`tests/go`, `host-go -race` + `go vet`, Blood 41/41, Flutter analyze + 30/30) PASS | round-40
 - `[EV-179]` `README.md`, `README.zh-CN.md`, `host-go/README.md`, `tests/README.md` | `tests/go` PASS | round-39
 - `[EV-178]` `host-go/httpapi/server_routes_test.go` | `go test -race -cover ./httpapi` + `go vet` PASS | round-38
 - `[EV-177]` `host-go/httpapi/server_routes_test.go` | `go test -race -cover ./httpapi` + `go vet` PASS | round-37
@@ -37,17 +38,7 @@
 - `[EV-173]` `host-go/ehabi/modes_test.go` | `go test -race ./ehabi -run TestModesWildcardSimulationAndFixtureStore` + `go vet` PASS | round-33
 - `[EV-172]` `host-go/ehabi/brokers_test.go` | `go test -race ./ehabi -run 'TestIsWithinRoot|TestValidateSavedRuleMatrix'` + `go vet` PASS | round-32
 - `[EV-171]` `README.md`, `README.zh-CN.md` | `tests/go` PASS | round-31
-- `[EV-170]` `EVOLUTION.md` | full stack check (`tests/go`, `host-go -race` + `go vet`, Blood 41/41, Flutter analyze + 30/30) PASS | round-30
-- `[EV-169]` `README.md`, `README.zh-CN.md`, `host-go/README.md`, `tests/README.md` | `tests/go` PASS | round-29
-- `[EV-168]` `clients/desktop/test/daemon_manager_test.dart` | `flutter test test/daemon_manager_test.dart` PASS | round-28
-- `[EV-167]` `host-go/adapter/adapter_test.go` | `go test -race -cover ./adapter` + `go vet` PASS | round-27
-- `[EV-166]` `host-go/workspace/workspace_test.go` | `go test -race -cover ./workspace` + `go vet` PASS | round-26
-- `[EV-165]` `host-go/provider/registry_test.go` | `go test -race -cover ./provider` + `go vet` PASS | round-25
-- `[EV-164]` `host-go/httpapi/server.go` | `go test -race ./httpapi` + `go vet` PASS | round-24
-- `[EV-163]` `README.md`, `README.zh-CN.md`, `host-go/README.md` | `tests/go` PASS | round-23
-- `[EV-162]` `host-go/ehabi/llm.go` | `go test -race ./ehabi` + `go vet` PASS | round-22
-- `[EV-161]` `host-go/ehabi/sessions.go` | `go test -race ./ehabi` + `go vet` PASS | round-21
-- _(Historical archive: earlier `EV-000`–`EV-160` rounds completed, incl. rounds 1–20 of this session; see `git log` for full commit trail.)_
+- _(Historical archive: earlier `EV-000`–`EV-170` rounds completed, incl. rounds 1–30 of this session; see `git log` for full commit trail.)_
 
 ## Blocked & Proposals
 - `RFC-101`: Full Web-IDE browser E2E automation harness (Web-IDE client retired per ADR 0005; out of scope).
