@@ -85,4 +85,56 @@ class MacosBridge {
       // Ignore when ServicesBinding is not initialized in pure Dart unit tests.
     }
   }
+
+  static Future<Map<String, String>> getAppVersion() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('getAppVersion');
+      if (raw == null) return const <String, String>{};
+      return <String, String>{
+        'version': '${raw['version'] ?? ''}',
+        'build': '${raw['build'] ?? ''}',
+        'bundlePath': '${raw['bundlePath'] ?? ''}',
+      };
+    } on MissingPluginException {
+      return const <String, String>{};
+    } on FlutterError {
+      return const <String, String>{};
+    }
+  }
+
+  static Future<bool> openUrl(String url) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'openUrl',
+        <String, dynamic>{'url': url},
+      );
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on FlutterError {
+      return false;
+    }
+  }
+
+  /// Launches the macOS DMG updater helper and terminates the app when ready.
+  /// Returns `'started'` on success, or a short error code string otherwise.
+  static Future<String> installUpdate({
+    required String dmgPath,
+    required String targetAppPath,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<String>(
+        'installUpdate',
+        <String, dynamic>{
+          'dmgPath': dmgPath,
+          'targetAppPath': targetAppPath,
+        },
+      );
+      return res ?? 'failed';
+    } on MissingPluginException {
+      return 'unsupported';
+    } on FlutterError {
+      return 'unsupported';
+    }
+  }
 }

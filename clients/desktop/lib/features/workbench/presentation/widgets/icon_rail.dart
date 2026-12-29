@@ -1,7 +1,10 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../app/di/injection.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../updater/presentation/cubit/update_cubit.dart';
+import '../../../updater/presentation/cubit/update_state.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_state.dart';
 
@@ -147,14 +150,58 @@ class IconRail extends StatelessWidget {
                 onTap: onOpenHost,
               ),
               if (onOpenSettings != null)
-                _RailButton(
+                _SettingsRailButton(
                   tooltip: l10n.settingsTitle,
-                  icon: Icons.tune_outlined,
                   onTap: onOpenSettings!,
+                  dotColor: palette.accent,
                 ),
               const SizedBox(height: 10),
             ],
           ),
+        );
+      },
+    );
+  }
+}
+
+class _SettingsRailButton extends StatelessWidget {
+  const _SettingsRailButton({
+    required this.tooltip,
+    required this.onTap,
+    required this.dotColor,
+  });
+
+  final String tooltip;
+  final VoidCallback onTap;
+  final Color dotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    UpdateCubit? updateCubit;
+    try {
+      updateCubit = context.read<UpdateCubit>();
+    } on Object {
+      if (sl.isRegistered<UpdateCubit>()) {
+        updateCubit = sl<UpdateCubit>();
+      }
+    }
+    if (updateCubit == null) {
+      return _RailButton(
+        tooltip: tooltip,
+        icon: Icons.tune_outlined,
+        onTap: onTap,
+      );
+    }
+    return BlocBuilder<UpdateCubit, UpdateState>(
+      bloc: updateCubit,
+      buildWhen: (p, n) => p.hasUpdate != n.hasUpdate,
+      builder: (context, state) {
+        return _RailButton(
+          tooltip: tooltip,
+          icon: Icons.tune_outlined,
+          showDot: state.hasUpdate,
+          dotColor: dotColor,
+          onTap: onTap,
         );
       },
     );

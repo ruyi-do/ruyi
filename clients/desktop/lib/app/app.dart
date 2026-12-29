@@ -7,6 +7,7 @@ import '../features/host_connection/presentation/bloc/host_event.dart';
 import '../features/host_connection/presentation/bloc/host_state.dart';
 import '../features/settings/presentation/cubit/settings_cubit.dart';
 import '../features/settings/presentation/cubit/settings_state.dart';
+import '../features/updater/presentation/cubit/update_cubit.dart';
 import '../features/workbench/presentation/bloc/workbench_bloc.dart';
 import '../features/workbench/presentation/bloc/workbench_event.dart';
 import '../features/workbench/presentation/pages/workbench_page.dart';
@@ -18,12 +19,23 @@ class RuyiDesktopApp extends StatelessWidget {
 
   final bool autoConnect;
 
+  UpdateCubit _resolveUpdateCubit() {
+    final cubit = sl<UpdateCubit>();
+    if (autoConnect) {
+      cubit.checkForUpdates(silent: true);
+    }
+    return cubit;
+  }
+
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
         BlocProvider<SettingsCubit>.value(
           value: sl<SettingsCubit>(),
+        ),
+        BlocProvider<UpdateCubit>.value(
+          value: _resolveUpdateCubit(),
         ),
         BlocProvider<HostBloc>(
           create: (_) {

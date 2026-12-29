@@ -51,18 +51,22 @@ class MainFlutterWindow: NSWindow {
         panel.prompt = "Select Workspace"
         if let args = call.arguments as? [String: Any],
            let initialPath = args["initialPath"] as? String,
-           !initialPath.isEmpty {
+           !initialPath.isEmpty,
+           FileManager.default.fileExists(atPath: initialPath) {
           panel.directoryURL = URL(fileURLWithPath: initialPath)
         }
         guard let window = self else {
           result(nil)
           return
         }
-        panel.beginSheetModal(for: window) { response in
-          if response == .OK, let url = panel.url {
-            result(url.path)
-          } else {
-            result(nil)
+        DispatchQueue.main.async {
+          NSApp.activate(ignoringOtherApps: true)
+          panel.beginSheetModal(for: window) { response in
+            if response == .OK, let url = panel.url {
+              result(url.path)
+            } else {
+              result(nil)
+            }
           }
         }
 
@@ -132,11 +136,181 @@ class MainFlutterWindow: NSWindow {
           }
         }
 
+      case "getAppVersion":
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        let build = info?["CFBundleVersion"] as? String ?? "1"
+        let bundlePath = Bundle.main.bundleURL.path
+        result([
+          "version": version,
+          "build": build,
+          "bundlePath": bundlePath,
+        ])
+
+      case "openUrl":
+        guard let args = call.arguments as? [String: Any],
+              let urlStr = args["url"] as? String,
+              let url = URL(string: urlStr) else {
+          result(false)
+          return
+        }
+        result(NSWorkspace.shared.open(url))
+
+      case "installUpdate":
+        guard let args = call.arguments as? [String: Any],
+              let dmgPath = args["dmgPath"] as? String,
+              !dmgPath.isEmpty else {
+          result("invalid_dmg")
+          return
+        }
+        let requestedTarget = (args["targetAppPath"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let targetAppPath = requestedTarget.isEmpty ? Bundle.main.bundleURL.path : requestedTarget
+        let fm = FileManager.default
+        guard targetAppPath.hasSuffix(".app"), fm.fileExists(atPath: targetAppPath) else {
+          NSWorkspace.shared.open(URL(fileURLWithPath: dmgPath))
+          result("invalid_bundle")
+          return
+        }
+        guard fm.fileExists(atPath: dmgPath) else {
+          result("invalid_dmg")
+          return
+        }
+        let parentDir = URL(fileURLWithPath: targetAppPath).deletingLastPathComponent().path
+        if !fm.isWritableFile(atPath: parentDir) {
+          NSWorkspace.shared.open(URL(fileURLWithPath: dmgPath))
+          result("not_writable")
+          return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+          let outcome = Self.launchDmgUpdater(dmgPath: dmgPath, targetAppPath: targetAppPath)
+          DispatchQueue.main.async {
+            result(outcome)
+            if outcome == "started" {
+              NSApp.terminate(nil)
+            }
+          }
+        }
+
       default:
         result(FlutterMethodNotImplemented)
       }
     }
 
     super.awakeFromNib()
+  }
+
+  private static func launchDmgUpdater(dmgPath: String, targetAppPath: String) -> String {
+    let mountPoint = NSTemporaryDirectory() + "ruyi_update_mount_\(UUID().uuidString)"
+    let fm = FileManager.default
+    do {
+      try fm.createDirectory(atPath: mountPoint, withIntermediateDirectories: true)
+    } catch {
+      return "mount_failed"
+    }
+
+    let attach = Process()
+    attach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+    attach.arguments = [
+      "attach", dmgPath,
+      "-nobrowse",
+      "-readonly",
+      "-mountpoint", mountPoint,
+      "-quiet",
+    ]
+    do {
+      try attach.run()
+      attach.waitUntilExit()
+    } catch {
+      try? fm.removeItem(atPath: mountPoint)
+      return "mount_failed"
+    }
+    guard attach.terminationStatus == 0 else {
+      try? fm.removeItem(atPath: mountPoint)
+      return "mount_failed"
+    }
+
+    var sourceAppPath = mountPoint + "/Ruyi.app"
+    if !fm.fileExists(atPath: sourceAppPath) {
+      let items = (try? fm.contentsOfDirectory(atPath: mountPoint)) ?? []
+      if let found = items.first(where: { $0.hasSuffix(".app") }) {
+        sourceAppPath = mountPoint + "/" + found
+      } else {
+        let detach = Process()
+        detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        detach.arguments = ["detach", mountPoint, "-quiet"]
+        try? detach.run()
+        detach.waitUntilExit()
+        try? fm.removeItem(atPath: mountPoint)
+        return "app_not_found"
+      }
+    }
+
+    let pid = ProcessInfo.processInfo.processIdentifier
+    let scriptPath = NSTemporaryDirectory() + "ruyi_updater_\(pid).sh"
+    let script = """
+    #!/bin/bash
+    set -euo pipefail
+    PID="$1"
+    SOURCE_APP="$2"
+    TARGET_APP="$3"
+    MOUNT_POINT="$4"
+    DMG_PATH="$5"
+    SCRIPT_PATH="$6"
+
+    while kill -0 "$PID" 2>/dev/null; do
+      sleep 0.25
+    done
+
+    TMP_APP="${TARGET_APP}.new"
+    BACKUP_APP="${TARGET_APP}.bak"
+    rm -rf "$TMP_APP" "$BACKUP_APP"
+    /usr/bin/ditto "$SOURCE_APP" "$TMP_APP"
+    /usr/bin/xattr -cr "$TMP_APP" 2>/dev/null || true
+
+    mv "$TARGET_APP" "$BACKUP_APP"
+    if mv "$TMP_APP" "$TARGET_APP"; then
+      rm -rf "$BACKUP_APP"
+    else
+      mv "$BACKUP_APP" "$TARGET_APP" || true
+    fi
+
+    /usr/bin/hdiutil detach "$MOUNT_POINT" -quiet || true
+    rmdir "$MOUNT_POINT" 2>/dev/null || true
+    rm -f "$DMG_PATH" "$SCRIPT_PATH"
+    /usr/bin/open "$TARGET_APP"
+    """
+
+    do {
+      try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
+      try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptPath)
+    } catch {
+      let detach = Process()
+      detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+      detach.arguments = ["detach", mountPoint, "-quiet"]
+      try? detach.run()
+      detach.waitUntilExit()
+      try? fm.removeItem(atPath: mountPoint)
+      return "script_failed"
+    }
+
+    let runner = Process()
+    runner.executableURL = URL(fileURLWithPath: "/bin/bash")
+    runner.arguments = [
+      scriptPath,
+      "\(pid)",
+      sourceAppPath,
+      targetAppPath,
+      mountPoint,
+      dmgPath,
+      scriptPath,
+    ]
+    runner.standardOutput = FileHandle.nullDevice
+    runner.standardError = FileHandle.nullDevice
+    do {
+      try runner.run()
+    } catch {
+      return "launch_failed"
+    }
+    return "started"
   }
 }

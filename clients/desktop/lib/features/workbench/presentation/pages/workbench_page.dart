@@ -12,6 +12,7 @@ import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/widgets/connect_host_dialog.dart';
 import '../../../settings/presentation/cubit/settings_cubit.dart';
 import '../../../settings/presentation/widgets/settings_dialog.dart';
+import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -154,7 +155,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     );
   }
 
-  Future<void> _openSettingsDialog() async {
+  Future<void> _openSettingsDialog({bool checkForUpdates = false}) async {
     SettingsCubit? settingsCubit;
     try {
       settingsCubit = context.read<SettingsCubit>();
@@ -164,6 +165,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       }
     }
     if (settingsCubit == null) return;
+    if (checkForUpdates && sl.isRegistered<UpdateCubit>()) {
+      sl<UpdateCubit>().checkForUpdates();
+    }
     await showDialog<void>(
       context: context,
       builder: (_) => BlocProvider<SettingsCubit>.value(
@@ -503,6 +507,17 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'dry-run'),
         ),
       ),
+      (
+        label: l10n.openWorkspace,
+        hint: '⌘O',
+        icon: Icons.create_new_folder_outlined,
+        run: () async {
+          final picked = await MacosBridge.pickDirectory(initialPath: ws);
+          if (picked != null && picked.isNotEmpty) {
+            widget.hostBloc.add(HostWorkspacePicked(picked));
+          }
+        },
+      ),
       if (wbState.activeSessionId != null)
         (
           label: l10n.compactContext,
@@ -551,6 +566,17 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         hint: l10n.themeSection,
         icon: Icons.tune_outlined,
         run: widget.onOpenSettings,
+      ),
+      (
+        label: l10n.checkForUpdatesCmd,
+        hint: l10n.updatesSection,
+        icon: Icons.system_update_alt_outlined,
+        run: () {
+          if (sl.isRegistered<UpdateCubit>()) {
+            sl<UpdateCubit>().checkForUpdates();
+          }
+          widget.onOpenSettings();
+        },
       ),
       (
         label: l10n.hostConnection,

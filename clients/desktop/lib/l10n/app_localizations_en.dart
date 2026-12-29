@@ -486,4 +486,57 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get done => 'Done';
+
+  @override
+  String get updatesSection => 'Updates';
+
+  @override
+  String currentVersionLabel(String version) {
+    return 'Current version: $version';
+  }
+
+  @override
+  String get checkForUpdates => 'Check for Updates';
+
+  @override
+  String get checkForUpdatesCmd => 'Check for Updates…';
+
+  @override
+  String get checkingForUpdates => 'Checking for updates…';
+
+  @override
+  String get upToDate => 'You are up to date';
+
+  @override
+  String updateAvailable(String version) {
+    return 'Version $version is available';
+  }
+
+  @override
+  String get downloadAndUpdate => 'Download Update';
+
+  @override
+  String downloadingUpdate(int percent) {
+    return 'Downloading update… $percent%';
+  }
+
+  @override
+  String get verifyingUpdate => 'Verifying checksum…';
+
+  @override
+  String get restartAndInstall => 'Restart & Install';
+
+  @override
+  String get installingUpdate => 'Starting updater…';
+
+  @override
+  String get openReleasePage => 'Open Release Page';
+
+  @override
+  String get retryCheck => 'Retry';
+
+  @override
+  String updateFailed(String error) {
+    return 'Update check failed: $error';
+  }
 }

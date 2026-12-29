@@ -958,6 +958,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Done'**
   String get done;
+
+  /// No description provided for @updatesSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates'**
+  String get updatesSection;
+
+  /// No description provided for @currentVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Current version: {version}'**
+  String currentVersionLabel(String version);
+
+  /// No description provided for @checkForUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for Updates'**
+  String get checkForUpdates;
+
+  /// No description provided for @checkForUpdatesCmd.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for Updates…'**
+  String get checkForUpdatesCmd;
+
+  /// No description provided for @checkingForUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking for updates…'**
+  String get checkingForUpdates;
+
+  /// No description provided for @upToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'You are up to date'**
+  String get upToDate;
+
+  /// No description provided for @updateAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} is available'**
+  String updateAvailable(String version);
+
+  /// No description provided for @downloadAndUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Update'**
+  String get downloadAndUpdate;
+
+  /// No description provided for @downloadingUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading update… {percent}%'**
+  String downloadingUpdate(int percent);
+
+  /// No description provided for @verifyingUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Verifying checksum…'**
+  String get verifyingUpdate;
+
+  /// No description provided for @restartAndInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart & Install'**
+  String get restartAndInstall;
+
+  /// No description provided for @installingUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting updater…'**
+  String get installingUpdate;
+
+  /// No description provided for @openReleasePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Release Page'**
+  String get openReleasePage;
+
+  /// No description provided for @retryCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retryCheck;
+
+  /// No description provided for @updateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Update check failed: {error}'**
+  String updateFailed(String error);
 }
 
 class _AppLocalizationsDelegate

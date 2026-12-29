@@ -11,6 +11,8 @@ import '../../features/host_connection/domain/repositories/host_repository.dart'
 import '../../features/host_connection/presentation/bloc/host_bloc.dart';
 import '../../features/settings/data/datasources/settings_local_datasource.dart';
 import '../../features/settings/presentation/cubit/settings_cubit.dart';
+import '../../features/updater/data/services/app_update_service.dart';
+import '../../features/updater/presentation/cubit/update_cubit.dart';
 import '../../features/workbench/data/repositories/workbench_repository_impl.dart';
 import '../../features/workbench/domain/repositories/workbench_repository.dart';
 import '../../features/workbench/domain/usecases/event_projector.dart';
@@ -76,4 +78,9 @@ Future<void> configureDependencies({
   );
   await settingsCubit.load();
   sl.registerSingleton<SettingsCubit>(settingsCubit);
+
+  sl.registerLazySingleton<AppUpdateService>(AppUpdateService.new);
+  final updateCubit = UpdateCubit(service: sl<AppUpdateService>());
+  await updateCubit.loadCurrentVersion();
+  sl.registerSingleton<UpdateCubit>(updateCubit);
 }

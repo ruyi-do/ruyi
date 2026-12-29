@@ -466,4 +466,57 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get done => '完成';
+
+  @override
+  String get updatesSection => '版本更新';
+
+  @override
+  String currentVersionLabel(String version) {
+    return '当前版本：$version';
+  }
+
+  @override
+  String get checkForUpdates => '检查更新';
+
+  @override
+  String get checkForUpdatesCmd => '检查更新…';
+
+  @override
+  String get checkingForUpdates => '正在检查更新…';
+
+  @override
+  String get upToDate => '已是最新版本';
+
+  @override
+  String updateAvailable(String version) {
+    return '发现新版本 $version';
+  }
+
+  @override
+  String get downloadAndUpdate => '下载更新';
+
+  @override
+  String downloadingUpdate(int percent) {
+    return '正在下载更新… $percent%';
+  }
+
+  @override
+  String get verifyingUpdate => '正在校验完整性…';
+
+  @override
+  String get restartAndInstall => '重启并安装';
+
+  @override
+  String get installingUpdate => '正在启动更新程序…';
+
+  @override
+  String get openReleasePage => '打开版本页面';
+
+  @override
+  String get retryCheck => '重试';
+
+  @override
+  String updateFailed(String error) {
+    return '检查更新失败：$error';
+  }
 }

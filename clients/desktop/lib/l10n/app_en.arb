@@ -252,5 +252,48 @@
   "languageSystem": "System Default",
   "languageEnglish": "English",
   "languageChinese": "简体中文",
-  "done": "Done"
+  "done": "Done",
+  "updatesSection": "Updates",
+  "currentVersionLabel": "Current version: {version}",
+  "@currentVersionLabel": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "checkForUpdates": "Check for Updates",
+  "checkForUpdatesCmd": "Check for Updates…",
+  "checkingForUpdates": "Checking for updates…",
+  "upToDate": "You are up to date",
+  "updateAvailable": "Version {version} is available",
+  "@updateAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadAndUpdate": "Download Update",
+  "downloadingUpdate": "Downloading update… {percent}%",
+  "@downloadingUpdate": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "verifyingUpdate": "Verifying checksum…",
+  "restartAndInstall": "Restart & Install",
+  "installingUpdate": "Starting updater…",
+  "openReleasePage": "Open Release Page",
+  "retryCheck": "Retry",
+  "updateFailed": "Update check failed: {error}",
+  "@updateFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  }
 }
