@@ -48,98 +48,64 @@ class InspectorPane extends StatelessWidget {
               ),
             ),
           ),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: palette.bgSubtle,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: palette.borderHairline),
-                  ),
-                  child: Row(
-                    children: [
-                      _TabChip(
-                        label: l10n.overviewTab,
-                        selected: selectedTab == 0,
-                        onTap: () => onSelectTab(0),
+          child: selectedTab == 0
+              ? _OverviewInspector(onSelectTab: onSelectTab)
+              : Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                      child: Row(
+                        children: [
+                          InkWell(
+                            onTap: () => onSelectTab(1),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: selectedTab == 1 ? palette.bgSubtle : Colors.transparent,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                l10n.diffTab,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: selectedTab == 1 ? FontWeight.w600 : FontWeight.w400,
+                                  color: selectedTab == 1 ? palette.textPrimary : palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            onTap: () => onSelectTab(2),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: selectedTab == 2 ? palette.bgSubtle : Colors.transparent,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                l10n.jobsTab,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: selectedTab == 2 ? FontWeight.w600 : FontWeight.w400,
+                                  color: selectedTab == 2 ? palette.textPrimary : palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      _TabChip(
-                        label: l10n.diffTab,
-                        selected: selectedTab == 1,
-                        onTap: () => onSelectTab(1),
-                      ),
-                      _TabChip(
-                        label: l10n.jobsTab,
-                        selected: selectedTab == 2,
-                        onTap: () => onSelectTab(2),
-                      ),
-                      _TabChip(
-                        label: l10n.policyTab,
-                        selected: selectedTab == 3,
-                        onTap: () => onSelectTab(3),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: selectedTab == 2
+                          ? const _JobsInspector()
+                          : const _DiffInspector(),
+                    ),
+                  ],
                 ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: switch (selectedTab) {
-                  0 => _OverviewInspector(onSelectTab: onSelectTab),
-                  1 => const _DiffInspector(),
-                  2 => const _JobsInspector(),
-                  _ => const _PolicyInspector(),
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TabChip extends StatelessWidget {
-  const _TabChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: AnimatedContainer(
-          duration: RuyiMotion.effective(context, RuyiMotion.instant),
-          curve: RuyiMotion.curve,
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          decoration: BoxDecoration(
-            color: selected ? palette.bgCanvas : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-            boxShadow: selected ? context.tokens.elevationLow : null,
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? palette.textPrimary : palette.textSecondary,
-            ),
-          ),
         ),
       ),
     );
@@ -175,9 +141,12 @@ class _OverviewInspector extends StatelessWidget {
           }
         }
 
-        final wsName = p.basename(hostState.workspaceRoot).isEmpty
-            ? hostState.workspaceRoot
-            : p.basename(hostState.workspaceRoot);
+        final matchedSessions = state.sessions.where((s) => s.sessionId == state.activeSessionId);
+        final activeSession = matchedSessions.isEmpty ? null : matchedSessions.first;
+        final wsPath = activeSession != null && activeSession.workspaceRoots.isNotEmpty
+            ? activeSession.workspaceRoots.first
+            : hostState.workspaceRoot;
+        final wsName = p.basename(wsPath).isEmpty ? wsPath : p.basename(wsPath);
 
         return ListView(
           padding: const EdgeInsets.all(12),
@@ -268,58 +237,85 @@ class _OverviewInspector extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            state.kernelAvailable ? Icons.bolt : Icons.warning_amber_rounded,
-                            size: 12.5,
-                            color: state.kernelAvailable ? palette.success : palette.error,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            state.kernelAvailable
-                                ? tr(context, en: 'Kernel ready', zh: '内核就绪')
-                                : l10n.kernelMissingTitle,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: state.kernelAvailable ? palette.success : palette.error,
+                      if (state.activeModel.isNotEmpty) ...[
+                        Row(
+                          children: [
+                            HugeIcon(
+                              icon: HugeIcons.strokeRoundedBrain02,
+                              size: 13,
+                              color: palette.textMuted,
                             ),
-                          ),
-                        ],
-                      ),
-                      if (state.trustByTurn.isNotEmpty)
-                        Builder(builder: (context) {
-                          final keys = state.trustByTurn.keys.toList()..sort();
-                          final last = state.trustByTurn[keys.last]!;
-                          return Row(
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${state.activeModel.contains('/') ? state.activeModel.split('/').last : state.activeModel} · ${state.thinkingLevel}',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.verified_outlined, size: 12.5, color: palette.textMuted),
-                              const SizedBox(width: 3),
+                              HugeIcon(
+                                icon: state.kernelAvailable
+                                    ? HugeIcons.strokeRoundedFlash
+                                    : HugeIcons.strokeRoundedAlert02,
+                                size: 12.5,
+                                color: state.kernelAvailable ? palette.success : palette.error,
+                              ),
+                              const SizedBox(width: 4),
                               Text(
-                                [
-                                  'T${last.turnIndex}',
-                                  if (last.cacheHitPercent != null)
-                                    'cache ${last.cacheHitPercent!.toStringAsFixed(0)}%',
-                                  if (last.durationMs != null)
-                                    '${(last.durationMs! / 1000).toStringAsFixed(1)}s',
-                                  'read ${last.observedFileCount}',
-                                ].join(' · '),
+                                state.kernelAvailable
+                                    ? tr(context, en: 'Kernel ready', zh: '内核就绪')
+                                    : l10n.kernelMissingTitle,
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  fontFamily: 'Menlo',
-                                  color: palette.textSecondary,
+                                  fontSize: 11.5,
+                                  color: state.kernelAvailable ? palette.success : palette.error,
                                 ),
                               ),
                             ],
-                          );
-                        }),
+                          ),
+                          if (state.trustByTurn.isNotEmpty)
+                            Builder(builder: (context) {
+                              final keys = state.trustByTurn.keys.toList()..sort();
+                              final last = state.trustByTurn[keys.last]!;
+                              final parts = <String>[
+                                if (last.durationMs != null)
+                                  '${(last.durationMs! / 1000).toStringAsFixed(1)}s',
+                                if (last.cacheHitPercent != null)
+                                  tr(
+                                    context,
+                                    en: 'cache ${last.cacheHitPercent!.toStringAsFixed(0)}%',
+                                    zh: '缓存 ${last.cacheHitPercent!.toStringAsFixed(0)}%',
+                                  ),
+                              ];
+                              if (parts.isEmpty) return const SizedBox.shrink();
+                              return Text(
+                                parts.join(' · '),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: palette.textSecondary,
+                                ),
+                              );
+                            }),
+                        ],
+                      ),
                     ],
                   ),
                   if (state.planSteps.isNotEmpty) ...[
@@ -385,7 +381,7 @@ class _OverviewInspector extends StatelessWidget {
                     icon: Icons.computer_outlined,
                     label: hostState.endpoint == null
                         ? l10n.disconnected
-                        : '${hostState.endpoint!.managed ? l10n.localLabel : l10n.remoteLabel} · ${hostState.endpoint!.baseUrl.replaceFirst("http://", "")}',
+                        : (hostState.endpoint!.managed ? l10n.localLabel : l10n.remoteLabel),
                   ),
                   const SizedBox(height: 6),
                   _EnvRow(
@@ -400,20 +396,41 @@ class _OverviewInspector extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  _EnvRow(
-                    icon: Icons.shield_outlined,
-                    label: '${state.preset} · ${state.approvalPolicy}',
-                    trailing: TextButton(
-                      onPressed: () => onSelectTab(3),
-                      style: TextButton.styleFrom(
-                        minimumSize: Size.zero,
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Text(l10n.policyTab, style: const TextStyle(fontSize: 11)),
+                  if (state.gitStatus != null &&
+                      state.gitStatus!.isRepo &&
+                      state.gitStatus!.branch.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        HugeIcon(
+                          icon: HugeIcons.strokeRoundedGitBranch,
+                          size: 13.5,
+                          color: state.gitStatus!.dirty
+                              ? palette.warning
+                              : palette.textMuted,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            state.gitStatus!.dirty
+                                ? tr(
+                                    context,
+                                    en: '${state.gitStatus!.branch} · ${state.gitStatus!.changedCount} changed',
+                                    zh: '${state.gitStatus!.branch} · ${state.gitStatus!.changedCount} 处改动',
+                                  )
+                                : state.gitStatus!.branch,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: state.gitStatus!.dirty
+                                  ? palette.warning
+                                  : palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -2121,153 +2138,6 @@ class _TermKey extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _PolicyInspector extends StatelessWidget {
-  const _PolicyInspector();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final l10n = context.l10n;
-    return BlocBuilder<WorkbenchBloc, WorkbenchState>(
-      buildWhen: (pState, nState) =>
-          pState.activeSessionId != nState.activeSessionId ||
-          pState.approvalPolicy != nState.approvalPolicy ||
-          pState.policyDigest != nState.policyDigest ||
-          pState.savedRules != nState.savedRules,
-      builder: (context, state) {
-        if (state.activeSessionId == null) {
-          return Center(
-            child: Text(l10n.noActiveSession, style: TextStyle(color: palette.textMuted)),
-          );
-        }
-        return ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            Text(
-              l10n.approvalPolicySection,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: 'ask', label: Text(l10n.policyAsk)),
-                ButtonSegment(value: 'never', label: Text(l10n.policyNever)),
-                if (state.approvalPolicy != 'ask' &&
-                    state.approvalPolicy != 'never' &&
-                    state.approvalPolicy.isNotEmpty)
-                  ButtonSegment(
-                    value: state.approvalPolicy,
-                    label: Text(state.approvalPolicy),
-                  ),
-              ],
-              selected: state.approvalPolicy.isEmpty
-                  ? const <String>{}
-                  : <String>{state.approvalPolicy},
-              emptySelectionAllowed: true,
-              onSelectionChanged: (sel) {
-                if (sel.isNotEmpty) {
-                  context
-                      .read<WorkbenchBloc>()
-                      .add(WorkbenchApprovalPolicyChanged(sel.first));
-                }
-              },
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: palette.borderHairline),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      l10n.policyDigestLabel(
-                        state.policyDigest.isEmpty ? '-' : state.policyDigest,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontFamily: 'Menlo',
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ),
-                  if (state.policyDigest.isNotEmpty)
-                    IconButton(
-                      tooltip: l10n.copy,
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(Icons.copy, size: 13, color: palette.textMuted),
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: state.policyDigest));
-                        RuyiToast.show(
-                          context,
-                          l10n.copied,
-                          kind: RuyiToastKind.success,
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Text(
-              l10n.savedRulesSection,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            if (state.savedRules.isEmpty)
-              Text(
-                l10n.noSavedRules,
-                style: TextStyle(color: palette.textMuted, fontSize: 12),
-              ),
-            for (final rule in state.savedRules)
-              ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                title: Text(
-                  rule.action,
-                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
-                ),
-                subtitle: Text(
-                  rule.resource,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'Menlo',
-                    color: palette.textSecondary,
-                  ),
-                ),
-                trailing: rule.ruleId == null
-                    ? null
-                    : IconButton(
-                        tooltip: l10n.removeRule,
-                        icon: const Icon(Icons.delete_outline, size: 16),
-                        onPressed: () => context
-                            .read<WorkbenchBloc>()
-                            .add(WorkbenchRuleRemoved(rule.ruleId!)),
-                      ),
-              ),
-          ],
-        );
-      },
     );
   }
 }

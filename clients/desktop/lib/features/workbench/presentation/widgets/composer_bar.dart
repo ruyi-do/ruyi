@@ -434,7 +434,19 @@ class _ComposerBarState extends State<ComposerBar> {
       },
       builder: (context, state) {
         final hostState = context.watch<HostBloc>().state;
-        final workspaceRoot = hostState.workspaceRoot;
+        SessionEntity? activeSession;
+        for (final s in state.sessions) {
+          if (s.sessionId == state.activeSessionId) {
+            activeSession = s;
+            break;
+          }
+        }
+        final workspaceRoot = activeSession != null && activeSession.workspaceRoots.isNotEmpty
+            ? activeSession.workspaceRoots.first
+            : hostState.workspaceRoot;
+        final wsName = p.basename(workspaceRoot).isEmpty
+            ? workspaceRoot
+            : p.basename(workspaceRoot);
 
         // Restore failed prompt draft (must be synchronous with build listener).
         if (state.lastFailedPrompt != null && state.failedPromptNonce > 0) {
@@ -1025,9 +1037,9 @@ class _ComposerBarState extends State<ComposerBar> {
                     child: SizedBox(
                       width: double.infinity,
                       child: Wrap(
-                        alignment: WrapAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 16,
+                        spacing: 12,
                         runSpacing: 4,
                         children: [
                           Row(
@@ -1050,6 +1062,43 @@ class _ComposerBarState extends State<ComposerBar> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: palette.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 160),
+                                child: InkWell(
+                                  onTap: () async {
+                                    final picked = await MacosBridge.pickDirectory(
+                                      initialPath: workspaceRoot,
+                                    );
+                                    if (picked != null && picked.isNotEmpty && context.mounted) {
+                                      context.read<HostBloc>().add(HostWorkspacePicked(picked));
+                                    }
+                                  },
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      HugeIcon(
+                                        icon: HugeIcons.strokeRoundedFolder01,
+                                        size: 12,
+                                        color: palette.textMuted,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          wsName,
+                                          overflow: TextOverflow.ellipsis,
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: palette.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                               if (state.gitStatus != null &&

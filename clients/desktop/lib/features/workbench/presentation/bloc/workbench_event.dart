@@ -249,6 +249,16 @@ final class WorkbenchInspectorToggled extends WorkbenchEvent {
   const WorkbenchInspectorToggled();
 }
 
+final class WorkbenchInspectorTabSelected extends WorkbenchEvent {
+  const WorkbenchInspectorTabSelected(this.tab, {this.toggleIfActive = false});
+
+  final int tab;
+  final bool toggleIfActive;
+
+  @override
+  List<Object?> get props => [tab, toggleIfActive];
+}
+
 final class WorkbenchErrorCleared extends WorkbenchEvent {
   const WorkbenchErrorCleared();
 }

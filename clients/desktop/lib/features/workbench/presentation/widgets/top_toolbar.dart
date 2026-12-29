@@ -114,12 +114,6 @@ class TopToolbar extends StatelessWidget {
 
                         return Row(
                           children: [
-                            HugeIcon(
-                              icon: HugeIcons.strokeRoundedFolder01,
-                              size: 15,
-                              color: palette.textSecondary,
-                            ),
-                            const SizedBox(width: 6),
                             Flexible(
                               child: activeSession == null
                                   ? Text(
@@ -132,39 +126,17 @@ class TopToolbar extends StatelessWidget {
                                         color: palette.textPrimary,
                                       ),
                                     )
-                                  : Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          TextSpan(
-                                            text: wsName,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w500,
-                                              color: palette.textSecondary,
-                                            ),
-                                          ),
-                                          TextSpan(
-                                            text: '  /  ',
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w400,
-                                              color: palette.borderStrong,
-                                            ),
-                                          ),
-                                          TextSpan(
-                                            text: activeSession.title.isNotEmpty
-                                                ? activeSession.title
-                                                : activeSession.sessionId,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              letterSpacing: -0.1,
-                                              fontWeight: FontWeight.w600,
-                                              color: palette.textPrimary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                  : Text(
+                                      activeSession.title.isNotEmpty
+                                          ? activeSession.title
+                                          : activeSession.sessionId,
                                       overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        letterSpacing: -0.1,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textPrimary,
+                                      ),
                                     ),
                             ),
                             if (activeSession != null && activeSession.mode != 'real') ...[
@@ -380,16 +352,29 @@ class TopToolbar extends StatelessWidget {
                     },
                   ),
                   const SizedBox(width: 6),
-                  BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
-                    selector: (s) => s.inspectorOpen,
-                    builder: (context, open) {
-                      return _HeaderIconBtn(
-                        tooltip: l10n.toggleInspector,
-                        icon: HugeIcons.strokeRoundedSidebarLeft,
-                        active: open,
-                        onPressed: () => context
-                            .read<WorkbenchBloc>()
-                            .add(const WorkbenchInspectorToggled()),
+                  BlocSelector<WorkbenchBloc, WorkbenchState, ({bool open, int tab})>(
+                    selector: (s) => (open: s.inspectorOpen, tab: s.inspectorTab),
+                    builder: (context, inspector) {
+                      final bloc = context.read<WorkbenchBloc>();
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _HeaderIconBtn(
+                            tooltip: l10n.overviewTab,
+                            icon: HugeIcons.strokeRoundedDashboardSquare01,
+                            active: inspector.open && inspector.tab == 0,
+                            onPressed: () => bloc.add(
+                              const WorkbenchInspectorTabSelected(0, toggleIfActive: true),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          _HeaderIconBtn(
+                            tooltip: l10n.toggleInspector,
+                            icon: HugeIcons.strokeRoundedPanelRight,
+                            active: inspector.open,
+                            onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
+                          ),
+                        ],
                       );
                     },
                   ),

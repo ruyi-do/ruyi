@@ -7,6 +7,7 @@ class WorkbenchState extends Equatable {
     this.connected = false,
     this.turnRunning = false,
     this.inspectorOpen = true,
+    this.inspectorTab = 0,
     this.showArchived = false,
     this.errorMessage,
     this.errorCode,
@@ -64,6 +65,7 @@ class WorkbenchState extends Equatable {
   final bool connected;
   final bool turnRunning;
   final bool inspectorOpen;
+  final int inspectorTab;
   final bool showArchived;
   final String? errorMessage;
   final String? errorCode;
@@ -150,6 +152,7 @@ class WorkbenchState extends Equatable {
     bool? connected,
     bool? turnRunning,
     bool? inspectorOpen,
+    int? inspectorTab,
     bool? showArchived,
     String? errorMessage,
     bool clearError = false,
@@ -223,6 +226,7 @@ class WorkbenchState extends Equatable {
       connected: connected ?? this.connected,
       turnRunning: turnRunning ?? this.turnRunning,
       inspectorOpen: inspectorOpen ?? this.inspectorOpen,
+      inspectorTab: inspectorTab ?? this.inspectorTab,
       showArchived: showArchived ?? this.showArchived,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       errorCode: clearError || clearErrorCode ? null : (errorCode ?? this.errorCode),
@@ -290,6 +294,7 @@ class WorkbenchState extends Equatable {
         connected,
         turnRunning,
         inspectorOpen,
+        inspectorTab,
         showArchived,
         errorMessage,
         errorCode,

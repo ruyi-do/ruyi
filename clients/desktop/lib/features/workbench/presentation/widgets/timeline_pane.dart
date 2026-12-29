@@ -81,6 +81,13 @@ class _TimelinePaneState extends State<TimelinePane> {
     if (!widget.scrollController.hasClients) return;
     final pos = widget.scrollController.position;
     pos.jumpTo(pos.maxScrollExtent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.scrollController.hasClients) return;
+      final settled = widget.scrollController.position;
+      if ((settled.maxScrollExtent - settled.pixels).abs() > 1) {
+        settled.jumpTo(settled.maxScrollExtent);
+      }
+    });
   }
 
   @override
@@ -306,6 +313,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                               final grouped = _groupTimelineCards(visibleCards);
                               return ListView.builder(
                                 controller: widget.scrollController,
+                                physics: const ClampingScrollPhysics(),
                                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
                                 itemCount: grouped.length,
                                 itemBuilder: (context, index) {

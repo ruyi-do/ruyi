@@ -58,7 +58,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   double _inspectorWidth = 330;
   bool _pluginsOpen = false;
   bool _pluginsMounted = false;
-  int _inspectorTab = 0;
 
   @override
   void initState() {
@@ -181,11 +180,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   }
 
   void _openInspectorTab(int tab) {
-    final wb = context.read<WorkbenchBloc>();
-    if (!wb.state.inspectorOpen) {
-      wb.add(const WorkbenchInspectorToggled());
-    }
-    setState(() => _inspectorTab = tab);
+    context.read<WorkbenchBloc>().add(WorkbenchInspectorTabSelected(tab));
   }
 
   void _submitPrompt() {
@@ -788,7 +783,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                   children: [
                     IconRail(
                       sidebarOpen: _sidebarOpen,
-                      inspectorTab: _inspectorTab,
+                      inspectorTab: context.select((WorkbenchBloc b) => b.state.inspectorTab),
                       pluginsActive: _pluginsOpen,
                       onToggleSidebar: _onChatRailPressed,
                       onSelectInspectorTab: (idx) {
@@ -839,10 +834,13 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                               ),
                               Expanded(
                                 child: Container(
-                                  margin: const EdgeInsets.fromLTRB(0, 0, 8, 4),
+                                  margin: const EdgeInsets.fromLTRB(0, 0, 8, 8),
                                   decoration: BoxDecoration(
                                     color: palette.bgCanvas,
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  foregroundDecoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(16),
                                     border: Border.all(color: palette.borderHairline),
                                   ),
                                   clipBehavior: Clip.antiAlias,
@@ -890,10 +888,12 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                   },
                                 ),
                               ),
-                              BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
-                                selector: (s) =>
-                                    s.inspectorOpen && s.activeSessionId != null,
-                                builder: (context, open) {
+                              BlocSelector<WorkbenchBloc, WorkbenchState, ({bool open, int tab})>(
+                                selector: (s) => (
+                                  open: s.inspectorOpen && s.activeSessionId != null,
+                                  tab: s.inspectorTab,
+                                ),
+                                builder: (context, inspector) {
                                   return AnimatedSize(
                                     duration: RuyiMotion.effective(
                                       context,
@@ -902,26 +902,33 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                     curve: Curves.easeOutCubic,
                                     alignment: Alignment.centerRight,
                                     clipBehavior: Clip.hardEdge,
-                                    child: open
-                                        ? Row(
-                                            mainAxisSize: MainAxisSize.min,
+                                    child: inspector.open
+                                        ? Stack(
+                                            clipBehavior: Clip.none,
                                             children: [
-                                              _PanelResizeHandle(
-                                                tooltip: tr(context, en: 'Resize inspector', zh: '调整检查器宽度'),
-                                                onDrag: (dx) => setState(() {
-                                                  _inspectorWidth =
-                                                      (_inspectorWidth - dx).clamp(260.0, 520.0);
-                                                }),
-                                                onDragEnd: _saveLayoutPrefs,
-                                                onDoubleTap: () {
-                                                  setState(() => _inspectorWidth = 330);
-                                                  _saveLayoutPrefs();
-                                                },
-                                              ),
                                               InspectorPane(
                                                 width: _inspectorWidth,
-                                                selectedTab: _inspectorTab,
-                                                onSelectTab: (idx) => setState(() => _inspectorTab = idx),
+                                                selectedTab: inspector.tab,
+                                                onSelectTab: (idx) => context
+                                                    .read<WorkbenchBloc>()
+                                                    .add(WorkbenchInspectorTabSelected(idx)),
+                                              ),
+                                              Positioned(
+                                                left: -3,
+                                                top: 0,
+                                                bottom: 0,
+                                                child: _PanelResizeHandle(
+                                                  tooltip: tr(context, en: 'Resize inspector', zh: '调整检查器宽度'),
+                                                  onDrag: (dx) => setState(() {
+                                                    _inspectorWidth =
+                                                        (_inspectorWidth - dx).clamp(260.0, 520.0);
+                                                  }),
+                                                  onDragEnd: _saveLayoutPrefs,
+                                                  onDoubleTap: () {
+                                                    setState(() => _inspectorWidth = 330);
+                                                    _saveLayoutPrefs();
+                                                  },
+                                                ),
                                               ),
                                             ],
                                           )

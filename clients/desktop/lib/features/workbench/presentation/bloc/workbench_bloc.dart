@@ -49,6 +49,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchJobKilled>(_onJobKilled);
     on<WorkbenchExportSessionRequested>(_onExportSession);
     on<WorkbenchInspectorToggled>(_onInspectorToggled);
+    on<WorkbenchInspectorTabSelected>(_onInspectorTabSelected);
     on<WorkbenchErrorCleared>(_onErrorCleared);
     on<WorkbenchEventsReceived>(_onEventsReceived);
     on<WorkbenchStreamDeltasReceived>(_onStreamDeltasReceived);
@@ -1429,6 +1430,18 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) {
     emit(state.copyWith(inspectorOpen: !state.inspectorOpen));
+  }
+
+  void _onInspectorTabSelected(
+    WorkbenchInspectorTabSelected event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    final tab = event.tab.clamp(0, 2);
+    if (event.toggleIfActive && state.inspectorOpen && state.inspectorTab == tab) {
+      emit(state.copyWith(inspectorOpen: false));
+      return;
+    }
+    emit(state.copyWith(inspectorOpen: true, inspectorTab: tab));
   }
 
   void _onErrorCleared(

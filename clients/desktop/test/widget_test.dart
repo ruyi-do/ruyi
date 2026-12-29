@@ -118,22 +118,23 @@ void main() {
     // Missing API key banner appears for unconfigured deepseek provider.
     expect(find.text('Configure Key'), findsOneWidget);
 
-    // Overview tab is active by default with Environment & Background Jobs sections.
-    expect(find.text('Overview'), findsOneWidget);
+    // Overview view is active by default with Environment & Background Jobs sections.
+    expect(find.byTooltip('Overview'), findsOneWidget);
     expect(find.text('Environment'), findsOneWidget);
     expect(find.text('Background Jobs'), findsOneWidget);
     expect(find.text('Artifacts & Changes'), findsOneWidget);
 
-    // Workspace-grouped sessions sidebar renders folder name 'ws'.
-    expect(find.text('ws'), findsOneWidget);
+    // Active session workspace name 'ws' appears in sidebar, composer bar, and overview.
+    expect(find.text('ws'), findsNWidgets(3));
 
-    // Switch to Policy tab (let inspector slide-in animation finish).
+    // Only Overview icon sits beside the right-sidebar toggle; Policy is removed.
     await tester.pump(const Duration(milliseconds: 250));
-    await tester.tap(find.text('Policy').first);
-    await tester.pump();
-    expect(find.text('Approval Policy'), findsOneWidget);
+    expect(find.text('Approval Policy'), findsNothing);
+    expect(find.byTooltip('Overview'), findsOneWidget);
+    expect(find.byTooltip('Diff'), findsNothing);
+    expect(find.byTooltip('Jobs'), findsNothing);
 
-    // Switch to Diff tab, load diff, and test Split toggle + floating diff pill.
+    // Switch to Diff via Overview's Diff shortcut, then verify Unified/Split.
     await tester.tap(find.text('Diff').first);
     await tester.pump();
     await tester.tap(find.text('Diff').last);
