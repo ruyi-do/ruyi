@@ -251,3 +251,45 @@ func TestJobLifecycleHook(t *testing.T) {
 		t.Fatalf("exited status must not be overwritten, got %+v ok=%v", got, ok)
 	}
 }
+
+func TestJobManagerActiveCountAndPeekBounds(t *testing.T) {
+	mgr := NewManager()
+	j, err := mgr.Register("b1", "s_bounds", "shell", 990300, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.AppendOutput([]byte("abcdef"), 1024)
+	if sl, ok := mgr.PeekOutput("b1", -5, 0); !ok || sl.Offset != 0 || sl.Content != "abcdef" || sl.NextOffset != 6 {
+		t.Fatalf("unexpected negative-offset slice: %+v ok=%v", sl, ok)
+	}
+	if sl, ok := mgr.PeekOutput("b1", 99, 2000000); !ok || sl.Offset != 6 || sl.Content != "" || sl.NextOffset != 6 {
+		t.Fatalf("unexpected past-end slice: %+v ok=%v", sl, ok)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			sid := fmt.Sprintf("s_conc_%d", idx)
+			for r := 0; r < 10; r++ {
+				id := fmt.Sprintf("j_%d_%d", idx, r)
+				job, err := mgr.Register(id, sid, "shell", 991000+idx*100+r, nil)
+				if err != nil {
+					t.Errorf("Register %s: %v", id, err)
+					return
+				}
+				job.AppendOutput([]byte("ok"), 64)
+				if r%2 == 0 {
+					mgr.Kill(id)
+				} else {
+					mgr.MarkDone(id, 0)
+				}
+			}
+			if got := mgr.ActiveCount(sid); got != 0 {
+				t.Errorf("session %s expected active count 0, got %d", sid, got)
+			}
+		}(i)
+	}
+	wg.Wait()
+}
