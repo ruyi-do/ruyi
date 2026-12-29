@@ -670,7 +670,7 @@ func (s *Server) handleExportSession(w http.ResponseWriter, r *http.Request) {
 	}
 	snaps, _ := s.store.ListSnapshots(ses.SessionID)
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
-	if format == "otel" {
+	if format == "otel" || format == "otlp" {
 		writeJSON(w, http.StatusOK, buildOTLPTraces(ses, events))
 		return
 	}

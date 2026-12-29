@@ -223,9 +223,20 @@ class HostDaemonManager {
       proc.exitCode.then((code) {
         _appendLog('[desktop] ruyi-host exited with code $code');
         if (!addrCompleter.isCompleted) {
-          addrCompleter.completeError(
-            StateError('ruyi-host exited early (code $code). Check logs.'),
-          );
+          final tail = _logs.length > 3 ? _logs.sublist(_logs.length - 3) : _logs;
+          final detail = tail.isEmpty ? '' : '\n${tail.join('\n')}';
+          if (Platform.isMacOS && code == 137) {
+            addrCompleter.completeError(
+              StateError(
+                'macOS blocked embedded ruyi-host (SIGKILL / code 137, Gatekeeper quarantine). '
+                'Copy Ruyi.app to /Applications and run: xattr -cr /Applications/Ruyi.app$detail',
+              ),
+            );
+          } else {
+            addrCompleter.completeError(
+              StateError('ruyi-host exited early (code $code).$detail'),
+            );
+          }
         }
         if (identical(_process, proc)) {
           _process = null;

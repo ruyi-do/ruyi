@@ -109,12 +109,21 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               style: TextStyle(color: palette.error, fontSize: 12),
                             ),
                           ),
+                        if (widget.providers.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              'Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.',
+                              style: TextStyle(color: palette.warning, fontSize: 12),
+                            ),
+                          ),
                         for (final entry in _controllers.entries)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: TextField(
                               controller: entry.value,
                               obscureText: !_revealed.contains(entry.key),
+                              onChanged: (_) => setState(() {}),
                               decoration: InputDecoration(
                                 labelText: _providerFor(entry.key)?.configured == true
                                     ? '${entry.key} (${_providerFor(entry.key)!.authSource})'
@@ -136,7 +145,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                       ),
                                     if (entry.value.text.isNotEmpty)
                                       IconButton(
-                                        tooltip: l10n.cancel,
+                                        tooltip: 'Clear',
                                         icon: const Icon(Icons.clear, size: 15),
                                         onPressed: () => setState(() => entry.value.clear()),
                                       ),
