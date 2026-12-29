@@ -2,14 +2,15 @@ name: macOS Native CI
 
 # Native macOS checks run off the per-push merge gate to avoid GitHub-hosted macOS
 # runner queue starvation (same pattern as gemini-cli / codex full CI).
-# Triggers: nightly schedule, manual dispatch, release tags, and opt-in **macos-ci** branches.
+# Triggers: nightly schedule, manual dispatch, and opt-in **macos-ci** branches.
+# Release tags are built and verified directly by release.yml to avoid queueing
+# 4 concurrent macos-15 jobs per tag.
 
 on:
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
   push:
-    tags: ['v*.*.*']
     branches: ['**macos-ci**']
 
 permissions:
