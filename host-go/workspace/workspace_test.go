@@ -70,3 +70,30 @@ func TestAtomicWritePreservesExistingMode(t *testing.T) {
 		t.Fatalf("expected new file mode 0600, got %o", finfo.Mode().Perm())
 	}
 }
+
+func TestSHA256AndResolvePathEdgeCases(t *testing.T) {
+	const emptySHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	if got := SHA256Bytes(nil); got != emptySHA {
+		t.Fatalf("unexpected SHA256Bytes(nil): %q", got)
+	}
+	if got := SHA256Text(""); got != emptySHA {
+		t.Fatalf("unexpected SHA256Text(\"\"): %q", got)
+	}
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	if _, err := ResolvePath(nil, "a.txt", true); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("expected ErrPathDenied with empty roots, got %v", err)
+	}
+	if _, err := ResolvePath([]string{root}, "", true); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("expected ErrPathDenied with empty path, got %v", err)
+	}
+	if _, err := ResolvePath([]string{root}, "a\x00b", true); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("expected ErrPathDenied with NUL byte, got %v", err)
+	}
+	if _, err := ResolvePath([]string{root}, "missing.txt", false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound when allowMissing=false, got %v", err)
+	}
+	resolved, err := ResolvePath([]string{root}, root, false)
+	if err != nil || resolved != root {
+		t.Fatalf("expected root itself allowed, got %q err=%v", resolved, err)
+	}
+}
