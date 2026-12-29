@@ -128,6 +128,8 @@ END;
 type SessionSummary struct {
 	SessionID      string   `json:"sessionId"`
 	FormatVersion  int      `json:"formatVersion"`
+	Mode           string   `json:"mode,omitempty"`
+	Title          string   `json:"title,omitempty"`
 	WorkspaceRoots []string `json:"workspaceRoots"`
 	ParentID       *string  `json:"parentId,omitempty"`
 	ArchivedAt     *int64   `json:"archivedAt,omitempty"`
@@ -280,27 +282,104 @@ func (s *Store) OpenSession(sessionID string, workspaceRoots []string, mode stri
 	return SessionSummary{
 		SessionID:      sessionID,
 		FormatVersion:  SessionFormatVersion,
+		Mode:           mode,
 		WorkspaceRoots: workspaceRoots,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}, nil
 }
 
+func parseSessionMode(headerJSON string) string {
+	var hdr struct {
+		Mode string `json:"mode"`
+	}
+	if json.Unmarshal([]byte(headerJSON), &hdr) == nil && hdr.Mode != "" {
+		return hdr.Mode
+	}
+	return "real"
+}
+
+func truncateTitle(raw string) string {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(raw, "\r", " "), "\n", " "))
+	if trimmed == "" {
+		return ""
+	}
+	runes := []rune(trimmed)
+	if len(runes) > 72 {
+		return string(runes[:71]) + "…"
+	}
+	return trimmed
+}
+
+func extractTextFromContent(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return truncateTitle(s)
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) == nil {
+		for _, b := range blocks {
+			if strings.TrimSpace(b.Text) != "" {
+				return truncateTitle(b.Text)
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Store) firstPromptTitle(sessionID string) string {
+	var payload string
+	err := s.db.QueryRow(
+		`SELECT payload_json FROM event WHERE session_id = ? AND type = 'user/message' ORDER BY seq ASC LIMIT 1`,
+		sessionID,
+	).Scan(&payload)
+	if err == nil {
+		var data struct {
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal([]byte(payload), &data) == nil {
+			if t := extractTextFromContent(data.Content); t != "" {
+				return t
+			}
+		}
+	}
+	var contentJSON string
+	err = s.db.QueryRow(
+		`SELECT content_json FROM input WHERE session_id = ? AND kind = 'prompt' ORDER BY admitted_at ASC LIMIT 1`,
+		sessionID,
+	).Scan(&contentJSON)
+	if err == nil {
+		var data struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal([]byte(contentJSON), &data) == nil {
+			return truncateTitle(data.Text)
+		}
+	}
+	return ""
+}
+
 func (s *Store) GetSession(sessionID string) (SessionSummary, bool, error) {
 	var out SessionSummary
+	var headerJSON string
 	var rootsJSON string
 	var parent sql.NullString
 	var archived sql.NullInt64
 	err := s.db.QueryRow(
-		`SELECT id, format_version, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session WHERE id = ?`,
+		`SELECT id, format_version, header_json, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session WHERE id = ?`,
 		sessionID,
-	).Scan(&out.SessionID, &out.FormatVersion, &rootsJSON, &parent, &archived, &out.CreatedAt, &out.UpdatedAt)
+	).Scan(&out.SessionID, &out.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &out.CreatedAt, &out.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionSummary{}, false, nil
 	}
 	if err != nil {
 		return SessionSummary{}, false, err
 	}
+	out.Mode = parseSessionMode(headerJSON)
+	out.Title = s.firstPromptTitle(out.SessionID)
 	_ = json.Unmarshal([]byte(rootsJSON), &out.WorkspaceRoots)
 	if parent.Valid {
 		v := parent.String
@@ -314,7 +393,7 @@ func (s *Store) GetSession(sessionID string) (SessionSummary, bool, error) {
 }
 
 func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
-	q := `SELECT id, format_version, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session`
+	q := `SELECT id, format_version, header_json, workspace_roots_json, parent_id, archived_at, created_at, updated_at FROM session`
 	if !includeArchived {
 		q += ` WHERE archived_at IS NULL`
 	}
@@ -327,12 +406,14 @@ func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
 	out := []SessionSummary{}
 	for rows.Next() {
 		var item SessionSummary
+		var headerJSON string
 		var rootsJSON string
 		var parent sql.NullString
 		var archived sql.NullInt64
-		if err := rows.Scan(&item.SessionID, &item.FormatVersion, &rootsJSON, &parent, &archived, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.SessionID, &item.FormatVersion, &headerJSON, &rootsJSON, &parent, &archived, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
+		item.Mode = parseSessionMode(headerJSON)
 		_ = json.Unmarshal([]byte(rootsJSON), &item.WorkspaceRoots)
 		if parent.Valid {
 			v := parent.String
@@ -344,7 +425,13 @@ func (s *Store) ListSessions(includeArchived bool) ([]SessionSummary, error) {
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Title = s.firstPromptTitle(out[i].SessionID)
+	}
+	return out, nil
 }
 
 func (s *Store) ArchiveSession(sessionID string, archived bool) error {

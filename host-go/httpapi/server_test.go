@@ -986,9 +986,12 @@ func TestServerJobOutputParameterValidationAndKernelStartError(t *testing.T) {
 	liveSessions := ehabi.NewSessionManager(store, nil, nil, fakeKernel, "")
 	defer liveSessions.StopAll()
 	srvLive := New(Options{Store: store, Sessions: liveSessions, DefaultRoots: []string{"/tmp"}})
-	if _, err := store.OpenSession("ses_live_ok", []string{"/tmp"}, "real"); err != nil {
+	if _, err := store.OpenSession("ses_live_ok", []string{"/tmp"}, "dry-run"); err != nil {
 		t.Fatalf("seed ses_live_ok: %v", err)
 	}
+	_, _ = store.Append("ses_live_ok", []eventstore.EventInput{
+		{Type: "user/message", Data: map[string]any{"content": []map[string]string{{"type": "text", "text": "Fix login bug"}}}},
+	})
 	if err := liveSessions.StartSession(context.Background(), "ses_live_ok", []string{"/tmp"}, ""); err != nil {
 		t.Fatalf("StartSession failed: %v", err)
 	}
@@ -996,6 +999,34 @@ func TestServerJobOutputParameterValidationAndKernelStartError(t *testing.T) {
 	srvLive.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_live_ok/resume", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"alreadyLive":true`) {
 		t.Fatalf("expected alreadyLive on live resume, got %d %s", w.Code, w.Body.String())
+	}
+
+	// Session list surfaces mode and first prompt title.
+	w = httptest.NewRecorder()
+	srvLive.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"mode":"dry-run"`) || !strings.Contains(w.Body.String(), `"title":"Fix login bug"`) {
+		t.Fatalf("expected mode and title in /sessions, got %d %s", w.Code, w.Body.String())
+	}
+
+	// Ephemeral stream.delta frames are forwarded over SSE without altering seq.
+	sCtx, sCancel := context.WithCancel(context.Background())
+	defer sCancel()
+	sReq := httptest.NewRequest(http.MethodGet, "/sessions/ses_live_ok/stream?after=-1", nil).WithContext(sCtx)
+	sw := httptest.NewRecorder()
+	doneCh := make(chan struct{})
+	go func() {
+		srvLive.ServeHTTP(sw, sReq)
+		close(doneCh)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	liveSessions.EmitStream("ses_live_ok", "eff_1", "text-delta", "hello ")
+	liveSessions.EmitStream("ses_live_ok", "eff_1", "reasoning-delta", "think ")
+	time.Sleep(30 * time.Millisecond)
+	sCancel()
+	<-doneCh
+	sseBody := sw.Body.String()
+	if !strings.Contains(sseBody, "event: stream.delta") || !strings.Contains(sseBody, `"text":"hello "`) || !strings.Contains(sseBody, `"type":"reasoning-delta"`) {
+		t.Fatalf("expected stream.delta SSE events, got %s", sseBody)
 	}
 }
 

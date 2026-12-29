@@ -545,7 +545,15 @@ func (s *Server) handleInterruptSession(w http.ResponseWriter, r *http.Request) 
 			cancelled = append(cancelled, it.InputID)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelledInputs": cancelled})
+	cancelledEffects := 0
+	if s.sessions != nil {
+		cancelledEffects = s.sessions.CancelActive(ses.SessionID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"cancelledInputs":  cancelled,
+		"cancelledEffects": cancelledEffects,
+	})
 }
 
 func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
@@ -1638,12 +1646,40 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	})
 	defer unsub()
 
+	type streamDelta struct {
+		Type     string `json:"type"`
+		EffectID string `json:"effectId,omitempty"`
+		Text     string `json:"text"`
+	}
+	deltaCh := make(chan streamDelta, 256)
+	if s.sessions != nil {
+		unsubDelta := s.sessions.SubscribeStream(func(evSID, effectID, deltaType, text string) {
+			if evSID != sid || text == "" {
+				return
+			}
+			select {
+			case deltaCh <- streamDelta{Type: deltaType, EffectID: effectID, Text: text}:
+			default:
+			}
+		})
+		defer unsubDelta()
+	}
+
 	send := func(ev eventstore.Event) {
 		b, err := json.Marshal(ev)
 		if err != nil {
 			return
 		}
 		_, _ = fmt.Fprintf(w, "id: %d\nevent: session.event\ndata: %s\n\n", ev.Seq, string(b))
+		flusher.Flush()
+	}
+
+	sendDelta := func(d streamDelta) {
+		b, err := json.Marshal(d)
+		if err != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "event: stream.delta\ndata: %s\n\n", string(b))
 		flusher.Flush()
 	}
 
@@ -1671,6 +1707,8 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 				lastSeq = ev.Seq
 				send(ev)
 			}
+		case d := <-deltaCh:
+			sendDelta(d)
 		case <-heartbeat.C:
 			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
 			flusher.Flush()

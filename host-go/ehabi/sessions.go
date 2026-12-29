@@ -31,9 +31,11 @@ type SessionManager struct {
 	KernelBinary string
 	DefaultModel string
 
-	mu       sync.Mutex
-	sessions map[string]*liveEntry
-	wg       sync.WaitGroup
+	mu             sync.Mutex
+	sessions       map[string]*liveEntry
+	streamSubs     map[int]StreamDeltaFn
+	nextStreamSub  int
+	wg             sync.WaitGroup
 }
 
 func NewSessionManager(store *eventstore.Store, providers *provider.Registry, snapshots *snapshot.ShadowGit, kernelBinary, defaultModel string) *SessionManager {
@@ -45,6 +47,32 @@ func NewSessionManager(store *eventstore.Store, providers *provider.Registry, sn
 		KernelBinary: kernelBinary,
 		DefaultModel: defaultModel,
 		sessions:     map[string]*liveEntry{},
+		streamSubs:   map[int]StreamDeltaFn{},
+	}
+}
+
+func (m *SessionManager) SubscribeStream(fn StreamDeltaFn) func() {
+	m.mu.Lock()
+	id := m.nextStreamSub
+	m.nextStreamSub++
+	m.streamSubs[id] = fn
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.streamSubs, id)
+		m.mu.Unlock()
+	}
+}
+
+func (m *SessionManager) EmitStream(sessionID, effectID, deltaType, text string) {
+	m.mu.Lock()
+	subs := make([]StreamDeltaFn, 0, len(m.streamSubs))
+	for _, fn := range m.streamSubs {
+		subs = append(subs, fn)
+	}
+	m.mu.Unlock()
+	for _, fn := range subs {
+		fn(sessionID, effectID, deltaType, text)
 	}
 }
 
@@ -80,6 +108,7 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		Fixtures:       m.Fixtures,
 		PatchEnabled:   m.PatchEnabled,
 		WorkspaceRoots: roots,
+		OnStream:       m.EmitStream,
 	})
 	m.sessions[sessionID] = &liveEntry{cancel: cancel, server: srv}
 	m.mu.Unlock()
@@ -116,6 +145,17 @@ func (m *SessionManager) IsLive(sessionID string) bool {
 	defer m.mu.Unlock()
 	_, ok := m.sessions[sessionID]
 	return ok
+}
+
+// CancelActive cancels all in-flight effects/requests for a live session.
+func (m *SessionManager) CancelActive(sessionID string) int {
+	m.mu.Lock()
+	entry, ok := m.sessions[sessionID]
+	m.mu.Unlock()
+	if !ok || entry.server == nil {
+		return 0
+	}
+	return entry.server.CancelActive()
 }
 
 func (m *SessionManager) StopSession(sessionID string) {

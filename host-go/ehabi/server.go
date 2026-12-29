@@ -29,6 +29,9 @@ const (
 // NotifyFn sends an unsolicited JSON-RPC notification (e.g. $/stream) to the kernel.
 type NotifyFn func(method string, params any)
 
+// StreamDeltaFn broadcasts ephemeral LLM text/reasoning deltas to external UI observers.
+type StreamDeltaFn func(sessionID, effectID, deltaType, text string)
+
 type Options struct {
 	Store          *eventstore.Store
 	Providers      *provider.Registry
@@ -42,6 +45,7 @@ type Options struct {
 	WorkspaceRoots []string
 	ContextWindow  int
 	Notify         NotifyFn
+	OnStream       StreamDeltaFn
 }
 
 type Server struct {
@@ -58,6 +62,7 @@ type Server struct {
 	roots         []string
 	contextWindow int
 	notify        NotifyFn
+	onStream      StreamDeltaFn
 
 	mu                sync.Mutex
 	initialized       bool
@@ -99,6 +104,7 @@ func NewServer(opts Options) *Server {
 		roots:             roots,
 		contextWindow:     cw,
 		notify:            opts.Notify,
+		onStream:          opts.OnStream,
 		activeCtx:         map[string]context.CancelFunc{},
 		pendingApprovals:  map[string]*pendingApproval{},
 		resolvedApprovals: map[string]bool{},
@@ -131,10 +137,38 @@ func (s *Server) trackActive(parent context.Context, reqID json.RawMessage, effe
 	}
 }
 
+// CancelActive cancels all currently tracked in-flight requests/effects and returns how many unique entries were signalled.
+func (s *Server) CancelActive() int {
+	s.mu.Lock()
+	if len(s.activeCtx) == 0 {
+		s.mu.Unlock()
+		return 0
+	}
+	toCancel := make([]context.CancelFunc, 0, len(s.activeCtx))
+	for k, c := range s.activeCtx {
+		toCancel = append(toCancel, c)
+		delete(s.activeCtx, k)
+	}
+	s.mu.Unlock()
+	for _, c := range toCancel {
+		c()
+	}
+	return len(toCancel)
+}
+
 func (s *Server) SetNotify(fn NotifyFn) {
 	s.mu.Lock()
 	s.notify = fn
 	s.mu.Unlock()
+}
+
+func (s *Server) emitStreamDelta(sessionID, effectID, deltaType, text string) {
+	s.mu.Lock()
+	fn := s.onStream
+	s.mu.Unlock()
+	if fn != nil && text != "" {
+		fn(sessionID, effectID, deltaType, text)
+	}
 }
 
 type rpcRequest struct {
