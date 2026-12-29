@@ -424,3 +424,29 @@ func TestListSessionsTitleFallbackPrecedence(t *testing.T) {
 		t.Fatalf("unexpected titles: %+v", got)
 	}
 }
+
+func TestLatestFsObservedHashPushdown(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("s_obs", []string{"/tmp"}, "real"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append("s_obs", []EventInput{
+		{Type: "fs/observed", Data: map[string]any{"path": "/tmp/a.go", "contentHash": "h1"}},
+		{Type: "fs/observed", Data: map[string]any{"path": "/tmp/b.go", "contentHash": "hb"}},
+		{Type: "fs/observed", Data: map[string]any{"path": "/tmp/a.go", "contentHash": "h2"}},
+		{Type: "fs/observed", Data: map[string]any{"path": "/tmp/a.go", "contentHash": ""}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.LatestFsObservedHash("s_obs", "/tmp/a.go")
+	if err != nil || !ok || got != "h2" {
+		t.Fatalf("expected h2, got %q ok=%v err=%v", got, ok, err)
+	}
+	if _, ok, err := s.LatestFsObservedHash("s_obs", "/tmp/missing.go"); err != nil || ok {
+		t.Fatalf("expected missing=false, got ok=%v err=%v", ok, err)
+	}
+}

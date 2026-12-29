@@ -672,6 +672,14 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 	}
 	now := time.Now().UnixMilli()
 	appended := make([]Event, 0, len(inputs))
+	insertStmt, err := tx.Prepare(
+		`INSERT INTO event (session_id, seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = insertStmt.Close() }()
+	var promoteStmt *sql.Stmt
 	for _, in := range inputs {
 		ts := in.Time
 		if ts == 0 {
@@ -686,8 +694,7 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 		}
 		surfaceOp := compactRawJSON(in.SurfaceOp)
 		sourceSeqs := compactRawJSON(in.SourceEventSeqs)
-		if _, err := tx.Exec(
-			`INSERT INTO event (session_id, seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := insertStmt.Exec(
 			sessionID, nextSeq, in.Type, ts, string(dataBytes), boolToInt(in.Ignorable), nullableJSON(surfaceOp), nullableJSON(sourceSeqs),
 		); err != nil {
 			return nil, err
@@ -697,10 +704,16 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 				InputID string `json:"inputId"`
 			}
 			if json.Unmarshal(dataBytes, &meta) == nil && meta.InputID != "" {
-				if _, err := tx.Exec(
-					`UPDATE input SET status = 'promoted', promoted_seq = ? WHERE session_id = ? AND input_id = ? AND status = 'admitted'`,
-					nextSeq, sessionID, meta.InputID,
-				); err != nil {
+				if promoteStmt == nil {
+					promoteStmt, err = tx.Prepare(
+						`UPDATE input SET status = 'promoted', promoted_seq = ? WHERE session_id = ? AND input_id = ? AND status = 'admitted'`,
+					)
+					if err != nil {
+						return nil, err
+					}
+					defer func() { _ = promoteStmt.Close() }()
+				}
+				if _, err := promoteStmt.Exec(nextSeq, sessionID, meta.InputID); err != nil {
 					return nil, err
 				}
 			}
@@ -761,31 +774,24 @@ func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
 
 // LatestFsObservedHash returns the most recent contentHash recorded by fs/observed for path in sessionID.
 func (s *Store) LatestFsObservedHash(sessionID, path string) (string, bool, error) {
-	rows, err := s.db.Query(
-		`SELECT payload_json FROM event WHERE session_id = ? AND type = 'fs/observed' ORDER BY seq DESC`,
-		sessionID,
-	)
+	var hash string
+	err := s.db.QueryRow(
+		`SELECT json_extract(payload_json, '$.contentHash')
+		 FROM event
+		 WHERE session_id = ? AND type = 'fs/observed'
+		   AND json_valid(payload_json)
+		   AND json_extract(payload_json, '$.path') = ?
+		   AND json_extract(payload_json, '$.contentHash') != ''
+		 ORDER BY seq DESC LIMIT 1`,
+		sessionID, path,
+	).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
 	if err != nil {
 		return "", false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
-			return "", false, err
-		}
-		var doc struct {
-			Path        string `json:"path"`
-			ContentHash string `json:"contentHash"`
-		}
-		if json.Unmarshal([]byte(payload), &doc) != nil {
-			continue
-		}
-		if doc.Path == path && doc.ContentHash != "" {
-			return doc.ContentHash, true, nil
-		}
-	}
-	return "", false, rows.Err()
+	return hash, true, nil
 }
 
 func boolToInt(v bool) int {
