@@ -2,7 +2,7 @@
 # Embeds ruyi-host and ruyi_kernel into Ruyi.app/Contents/Resources/bin during Xcode builds.
 set -eu
 
-REPO_ROOT="${PROJECT_DIR}/../.."
+REPO_ROOT="${PROJECT_DIR}/../../.."
 DEST_BIN="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/bin"
 mkdir -p "$DEST_BIN"
 
