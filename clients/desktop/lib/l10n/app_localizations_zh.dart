@@ -525,7 +525,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hostOfflineKeysNotice =>
-      '宿主当前离线。密钥将保存在本地 ~/.local/share/ruyi/auth.json，并在连接宿主后生效。';
+      '宿主当前离线。密钥将保存在本地 ~/.ruyi/auth.json，并在连接宿主后生效。';
 
   @override
   String get reasoningLabel => '思考';
@@ -659,5 +659,5 @@ class AppLocalizationsZh extends AppLocalizations {
   String get refreshAction => '刷新';
 
   @override
-  String get mcpConfigHint => '配置保存于 ~/.local/share/ruyi/mcp.json';
+  String get mcpConfigHint => '配置保存于 ~/.ruyi/mcp.json';
 }

@@ -1058,7 +1058,7 @@ abstract class AppLocalizations {
   /// No description provided for @hostOfflineKeysNotice.
   ///
   /// In en, this message translates to:
-  /// **'Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.'**
+  /// **'Host is currently offline. Keys will be saved locally to ~/.ruyi/auth.json and take effect when the host connects.'**
   String get hostOfflineKeysNotice;
 
   /// No description provided for @reasoningLabel.
@@ -1310,7 +1310,7 @@ abstract class AppLocalizations {
   /// No description provided for @mcpConfigHint.
   ///
   /// In en, this message translates to:
-  /// **'Saved to ~/.local/share/ruyi/mcp.json'**
+  /// **'Saved to ~/.ruyi/mcp.json'**
   String get mcpConfigHint;
 }
 

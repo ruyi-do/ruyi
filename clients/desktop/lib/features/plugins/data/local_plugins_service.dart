@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../../../core/paths/ruyi_paths.dart';
+
 class SkillEntry {
   const SkillEntry({
     required this.name,
@@ -86,17 +88,18 @@ class McpServerEntry {
 class LocalPluginsService {
   const LocalPluginsService();
 
-  static String get homeDir => Platform.environment['HOME'] ?? '';
+  static String get homeDir => RuyiPaths.homeDir();
 
-  static String get mcpConfigPath =>
-      p.join(homeDir, '.local', 'share', 'ruyi', 'mcp.json');
+  static String get mcpConfigPath => RuyiPaths.mcpConfigFile();
 
   List<(String sourceLabel, String dirPath)> _skillRoots(String workspaceRoot) {
     final roots = <(String, String)>[];
     if (workspaceRoot.isNotEmpty) {
+      roots.add(('workspace', RuyiPaths.workspaceSkillsDir(workspaceRoot)));
       roots.add(('workspace', p.join(workspaceRoot, '.agents', 'skills')));
       roots.add(('workspace', p.join(workspaceRoot, '.claude', 'skills')));
     }
+    roots.add(('~/.ruyi', RuyiPaths.globalSkillsDir()));
     if (homeDir.isNotEmpty) {
       roots.add(('~/.agents', p.join(homeDir, '.agents', 'skills')));
       roots.add(('~/.claude', p.join(homeDir, '.claude', 'skills')));

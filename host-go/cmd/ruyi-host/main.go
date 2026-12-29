@@ -26,8 +26,8 @@ func defaultStatePath(explicit, fallback string, rel ...string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		parts := append([]string{home}, rel...)
+	if ruyiHome := provider.RuyiHome(os.Getenv); ruyiHome != "" {
+		parts := append([]string{ruyiHome}, rel...)
 		return filepath.Join(parts...)
 	}
 	return fallback
@@ -38,18 +38,18 @@ func main() {
 	port := flag.Int("port", 8788, "Listen port")
 	token := flag.String("token", os.Getenv("RUYI_CLIENT_TOKEN"), "Optional Bearer client token")
 	defaultModel := flag.String("model", os.Getenv("RUYI_MODEL"), "Default provider/model")
-	blobRoot := flag.String("blobs", "", "Blob store directory (default: ~/.local/state/ruyi/blobs)")
-	snapRoot := flag.String("snapshots", "", "Shadow-git snapshot directory (default: ~/.local/state/ruyi/snapshots)")
-	dbPath := flag.String("db", "", "SQLite session database path (default: ~/.local/share/ruyi/sessions.db, or :memory:)")
+	blobRoot := flag.String("blobs", "", "Blob store directory (default: ~/.ruyi/blobs)")
+	snapRoot := flag.String("snapshots", "", "Shadow-git snapshot directory (default: ~/.ruyi/snapshots)")
+	dbPath := flag.String("db", "", "SQLite session database path (default: ~/.ruyi/sessions.db, or :memory:)")
 	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
 	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
 	enablePatch := flag.Bool("enable-patch", false, "Enable fs.patch EHABI tool")
 	watchParentStdin := flag.Bool("watch-parent-stdin", false, "Shut down cleanly when stdin reaches EOF (for desktop sidecar supervision)")
 	flag.Parse()
 
-	bRoot := defaultStatePath(*blobRoot, ".ruyi-blobs", ".local", "state", "ruyi", "blobs")
-	sRoot := defaultStatePath(*snapRoot, ".ruyi-snapshots", ".local", "state", "ruyi", "snapshots")
-	dbFile := defaultStatePath(*dbPath, ":memory:", ".local", "share", "ruyi", "sessions.db")
+	bRoot := defaultStatePath(*blobRoot, ".ruyi-blobs", "blobs")
+	sRoot := defaultStatePath(*snapRoot, ".ruyi-snapshots", "snapshots")
+	dbFile := defaultStatePath(*dbPath, ":memory:", "sessions.db")
 	if dbFile != ":memory:" {
 		if err := os.MkdirAll(filepath.Dir(dbFile), 0o700); err != nil {
 			fmt.Fprintf(os.Stderr, "[ruyi-host-go] failed to create database directory %s: %v\n", filepath.Dir(dbFile), err)

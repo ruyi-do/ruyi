@@ -70,7 +70,7 @@ CGO_ENABLED=0 go build -trimpath -o .probe-out/ruyi-host ./host-go/cmd/ruyi-host
 
 ## 3. 认证与模型配置
 
-- 在桌面端的 **Provider Keys** 对话框填入各 Provider 的 API Key，保存到 `~/.local/share/ruyi/auth.json`（权限 `0600`，可用 `RUYI_AUTH_FILE` 覆盖路径），保存后桌面端会调用 `POST /providers/reload` 热加载。
+- 在桌面端的 **Provider Keys** 对话框填入各 Provider 的 API Key，保存到 `~/.ruyi/auth.json`（权限 `0600`，可用 `RUYI_AUTH_FILE` 覆盖路径），保存后桌面端会调用 `POST /providers/reload` 热加载。
 - 也可使用环境变量（如 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY` 等）或内置 provider 预设；`GET /providers`、`GET /models` 可查看非敏感元数据。
 - 会话内可通过模式/路由控件选择 `provider/model`，对应 `POST /sessions/{id}/mode {"route":"provider/model"}` → `policy/set route`。
 - 注意：自定义 `ruyi.json` providers 配置文件目前只在 `provider.Registry` 代码层支持，`cmd/ruyi-host` 默认不自动读取；日常使用内置 provider + `auth.json`/环境变量。
@@ -96,7 +96,7 @@ CGO_ENABLED=0 go build -trimpath -o .probe-out/ruyi-host ./host-go/cmd/ruyi-host
 ## 6. 存储路径与运维
 
 - 会话数据库与 Blob：由 `ruyi-host` 的 `--db` / `--blobs` / `--snapshots` 指定（桌面托管模式使用 `.ruyi/` 等默认数据目录；可从宿主日志确认实际路径）。
-- 凭证：`~/.local/share/ruyi/auth.json`（`0600`）。
+- 凭证：`~/.ruyi/auth.json`（`0600`）。
 - 导出与观测：`GET /sessions/{id}/export?format=jsonl|json|otlp` 导出日志/快照/OTLP JSON spans；`GET /metrics` 与 `GET /sessions/{id}/metrics` 查看指标；`GET /openapi.json` 查看完整路由。
 - 恢复：宿主/内核异常退出后，重新打开桌面端或调用 `POST /sessions/{id}/resume` 会执行幂等恢复（闭合中断 turn、对账未结算 Effect、不自动重派副作用）。
 

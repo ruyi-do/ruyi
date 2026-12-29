@@ -545,7 +545,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hostOfflineKeysNotice =>
-      'Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.';
+      'Host is currently offline. Keys will be saved locally to ~/.ruyi/auth.json and take effect when the host connects.';
 
   @override
   String get reasoningLabel => 'Reasoning';
@@ -679,5 +679,5 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refreshAction => 'Refresh';
 
   @override
-  String get mcpConfigHint => 'Saved to ~/.local/share/ruyi/mcp.json';
+  String get mcpConfigHint => 'Saved to ~/.ruyi/mcp.json';
 }

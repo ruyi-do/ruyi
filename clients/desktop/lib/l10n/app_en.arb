@@ -297,7 +297,7 @@
     }
   },
   "clearAction": "Clear",
-  "hostOfflineKeysNotice": "Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.",
+  "hostOfflineKeysNotice": "Host is currently offline. Keys will be saved locally to ~/.ruyi/auth.json and take effect when the host connects.",
   "reasoningLabel": "Reasoning",
   "toolResultLabel": "Result",
   "toolErrorLabel": "Error",
@@ -367,5 +367,5 @@
   "saveAction": "Save",
   "editAction": "Edit",
   "refreshAction": "Refresh",
-  "mcpConfigHint": "Saved to ~/.local/share/ruyi/mcp.json"
+  "mcpConfigHint": "Saved to ~/.ruyi/mcp.json"
 }

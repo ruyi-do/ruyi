@@ -185,6 +185,20 @@ type RegistryOptions struct {
 	DefaultModel string
 }
 
+// RuyiHome resolves Ruyi's unified configuration and state directory.
+// Defaults to ~/.ruyi and can be overridden with RUYI_HOME.
+func RuyiHome(getenv func(string) string) string {
+	if getenv != nil {
+		if v := strings.TrimSpace(getenv("RUYI_HOME")); v != "" {
+			return v
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".ruyi")
+	}
+	return ".ruyi"
+}
+
 func NewRegistry(opts RegistryOptions) *Registry {
 	getenv := os.Getenv
 	if opts.Env != nil {
@@ -198,8 +212,8 @@ func NewRegistry(opts RegistryOptions) *Registry {
 	if authPath == "" {
 		if p := getenv("RUYI_AUTH_FILE"); p != "" {
 			authPath = p
-		} else if home, err := os.UserHomeDir(); err == nil {
-			authPath = filepath.Join(home, ".local", "share", "ruyi", "auth.json")
+		} else {
+			authPath = filepath.Join(RuyiHome(getenv), "auth.json")
 		}
 	}
 	defModel := opts.DefaultModel

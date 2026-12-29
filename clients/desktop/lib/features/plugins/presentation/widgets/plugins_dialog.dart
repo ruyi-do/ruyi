@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
-
+import '../../../../core/paths/ruyi_paths.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../data/local_plugins_service.dart';
@@ -148,13 +147,13 @@ class _PluginsDialogState extends State<PluginsDialog> {
     if (created == true) {
       final isWorkspace = scope == 'workspace' && widget.workspaceRoot.isNotEmpty;
       final targetRoot = isWorkspace
-          ? p.join(widget.workspaceRoot, '.agents', 'skills')
-          : p.join(LocalPluginsService.homeDir, '.agents', 'skills');
+          ? RuyiPaths.workspaceSkillsDir(widget.workspaceRoot)
+          : RuyiPaths.globalSkillsDir();
       final skill = await widget.service.createSkill(
         name: nameCtrl.text,
         description: descCtrl.text,
         targetRootDir: targetRoot,
-        sourceLabel: isWorkspace ? 'workspace' : '~/.agents',
+        sourceLabel: isWorkspace ? 'workspace' : '~/.ruyi',
       );
       await _reload();
       if (mounted) {

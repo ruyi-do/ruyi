@@ -1,22 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
+import '../../../../core/paths/ruyi_paths.dart';
 
-/// Reads and writes ~/.local/share/ruyi/auth.json (schema v1, mode 0600).
+/// Reads and writes ~/.ruyi/auth.json (schema v1, mode 0600).
 class AuthLocalDataSource {
   AuthLocalDataSource({String? authFilePath})
       : authFilePath = authFilePath ?? defaultAuthFilePath();
 
   final String authFilePath;
 
-  static String defaultAuthFilePath({Map<String, String>? env}) {
-    final environment = env ?? Platform.environment;
-    final explicit = environment['RUYI_AUTH_FILE']?.trim();
-    if (explicit != null && explicit.isNotEmpty) return explicit;
-    final home = environment['HOME'] ?? environment['USERPROFILE'] ?? '.';
-    return p.join(home, '.local', 'share', 'ruyi', 'auth.json');
-  }
+  static String defaultAuthFilePath({Map<String, String>? env}) =>
+      RuyiPaths.authFile(env: env);
 
   Future<Map<String, String>> loadEntries() async {
     final file = File(authFilePath);

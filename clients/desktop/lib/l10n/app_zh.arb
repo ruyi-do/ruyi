@@ -160,7 +160,7 @@
   "retryCheck": "重试",
   "updateFailed": "检查更新失败：{error}",
   "clearAction": "清空",
-  "hostOfflineKeysNotice": "宿主当前离线。密钥将保存在本地 ~/.local/share/ruyi/auth.json，并在连接宿主后生效。",
+  "hostOfflineKeysNotice": "宿主当前离线。密钥将保存在本地 ~/.ruyi/auth.json，并在连接宿主后生效。",
   "reasoningLabel": "思考",
   "toolResultLabel": "结果",
   "toolErrorLabel": "错误",
@@ -202,5 +202,5 @@
   "saveAction": "保存",
   "editAction": "编辑",
   "refreshAction": "刷新",
-  "mcpConfigHint": "配置保存于 ~/.local/share/ruyi/mcp.json"
+  "mcpConfigHint": "配置保存于 ~/.ruyi/mcp.json"
 }

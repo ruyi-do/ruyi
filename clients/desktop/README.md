@@ -9,7 +9,7 @@
 - 审批与提问（`savedRule` 预览、Allow once / Allow always / Reject）
 - Shadow-Git Diff 与 Revert（Stage/Commit/Cancel/Redo）
 - 后台 Jobs & PTY 输出查看、stdin 输入与 Kill
-- Provider Keys 管理（读写 `~/.local/share/ruyi/auth.json`，`0600`）、策略与 Metrics 面板
+- Provider Keys 管理（读写 `~/.ruyi/auth.json`，`0600`）、策略与 Metrics 面板
 
 ## 开发与测试
 
