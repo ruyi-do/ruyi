@@ -21,6 +21,7 @@ import (
 	"ruyi.local/host/blob"
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/extensions"
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
@@ -44,6 +45,7 @@ type Options struct {
 	Jobs         *jobs.Manager
 	Sessions     *ehabi.SessionManager
 	Fixtures     *ehabi.FixtureStore
+	Extensions   *extensions.Registry
 	Snapshots    SnapshotService
 	MCP          *mcpclient.Manager
 	DefaultRoots []string
@@ -57,6 +59,7 @@ type Server struct {
 	jobs         *jobs.Manager
 	sessions     *ehabi.SessionManager
 	fixtures     *ehabi.FixtureStore
+	extensions   *extensions.Registry
 	snapshots    SnapshotService
 	mcp          *mcpclient.Manager
 	defaultRoots []string
@@ -86,6 +89,7 @@ func New(opts Options) *Server {
 		jobs:         opts.Jobs,
 		sessions:     opts.Sessions,
 		fixtures:     fixtures,
+		extensions:   opts.Extensions,
 		snapshots:    opts.Snapshots,
 		mcp:          opts.MCP,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
@@ -117,6 +121,9 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("DELETE /mcp/servers/{name}", s.handleMcpServerDelete)
 	s.mux.HandleFunc("POST /mcp/servers/{name}/test", s.handleMcpServerTest)
 	s.mux.HandleFunc("GET /skills", s.handleListSkills)
+	s.mux.HandleFunc("GET /extensions", s.handleListExtensions)
+	s.mux.HandleFunc("GET /subagents", s.handleListSubagents)
+	s.mux.HandleFunc("POST /attachments/validate", s.handleValidateAttachment)
 	s.mux.HandleFunc("PUT /skills/{name}", s.handleSkillPut)
 	s.mux.HandleFunc("DELETE /skills/{name}", s.handleSkillDelete)
 	s.mux.HandleFunc("POST /skills/enabled", s.handleSkillSetEnabled)
@@ -345,6 +352,33 @@ func (s *Server) handleGetBlob(w http.ResponseWriter, r *http.Request) {
 	hash := r.PathValue("hash")
 	if !blob.IsValidHash(hash) {
 		writeError(w, http.StatusBadRequest, "INVALID_HASH", "expected 64-char sha256 hex")
+		return
+	}
+	if q := r.URL.Query(); q.Get("offset") != "" || q.Get("limit") != "" {
+		offset, err1 := strconv.ParseInt(q.Get("offset"), 10, 64)
+		if q.Get("offset") == "" {
+			err1 = nil
+			offset = 0
+		}
+		limit, err2 := strconv.ParseInt(q.Get("limit"), 10, 64)
+		if q.Get("limit") == "" {
+			err2 = nil
+			limit = 0
+		}
+		if err1 != nil || err2 != nil || offset < 0 || limit < 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_RANGE", "offset and limit must be non-negative integers")
+			return
+		}
+		chunk, total, truncated, rErr := s.blobs.ReadRange(hash, offset, limit)
+		if rErr != nil {
+			writeError(w, http.StatusNotFound, "BLOB_NOT_FOUND", "unknown blob hash")
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Blob-Total-Size", strconv.FormatInt(total, 10))
+		w.Header().Set("X-Blob-Truncated", strconv.FormatBool(truncated))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(chunk)
 		return
 	}
 	data, err := s.blobs.Get(hash)

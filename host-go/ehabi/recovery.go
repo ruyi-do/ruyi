@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/executil"
+	"ruyi.local/host/snapshot"
 	"ruyi.local/host/workspace"
 )
 
@@ -22,6 +24,10 @@ type RecoveryOutcome struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
+type RecoveryOptions struct {
+	AutoRestoreSnapshots bool
+}
+
 type RecoveryReport struct {
 	SessionID       string            `json:"sessionId"`
 	Recovered       bool              `json:"recovered"`
@@ -29,6 +35,7 @@ type RecoveryReport struct {
 	Outcomes        []RecoveryOutcome `json:"outcomes"`
 	ApprovalsClosed []string          `json:"approvalsClosed"`
 	JobsReconciled  []string          `json:"jobsReconciled"`
+	AutoRestored    []string          `json:"autoRestored,omitempty"`
 	EventsAppended  []int             `json:"eventsAppended"`
 	NoticeInputID   string            `json:"noticeInputId,omitempty"`
 }
@@ -137,8 +144,61 @@ func reconcileEffect(data map[string]any, snapshotIDs map[string]bool, roots []s
 }
 
 // RecoverSession performs append-only, idempotent crash reconciliation (§2.4).
-// It never re-dispatches effects.
+// It never re-dispatches effects and leaves workspace files untouched by default.
 func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, error) {
+	return RecoverSessionWithOptions(store, sessionID, nil, RecoveryOptions{})
+}
+
+func conflictedFsWritePaths(data map[string]any, roots []string) []string {
+	rec, _ := data["recovery"].(map[string]any)
+	rawFiles, _ := rec["files"].([]any)
+	if len(rawFiles) == 0 || len(roots) == 0 {
+		return nil
+	}
+	root := roots[0]
+	var out []string
+	for _, item := range rawFiles {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		p, ok1 := m["path"].(string)
+		bh, ok2 := m["beforeHash"].(string)
+		ah, ok3 := m["afterHash"].(string)
+		if !ok1 || !ok2 || !ok3 {
+			continue
+		}
+		resolved, rErr := workspace.ResolvePath(roots, p, false)
+		if rErr != nil {
+			continue
+		}
+		cur := currentFileSHA256(resolved)
+		if cur != bh && cur != ah {
+			if rel, err := filepath.Rel(root, resolved); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+				out = append(out, filepath.ToSlash(rel))
+			}
+		}
+	}
+	return out
+}
+
+func latestPreSnapshot(store *eventstore.Store, sessionID string) (eventstore.SnapshotRecord, bool) {
+	snaps, err := store.ListSnapshots(sessionID)
+	if err != nil {
+		return eventstore.SnapshotRecord{}, false
+	}
+	for i := len(snaps) - 1; i >= 0; i-- {
+		if snaps[i].Phase == "pre" {
+			return snaps[i], true
+		}
+	}
+	return eventstore.SnapshotRecord{}, false
+}
+
+// RecoverSessionWithOptions performs append-only crash reconciliation and, when
+// opts.AutoRestoreSnapshots is true, restores conflicted FsWrite paths from the
+// latest pre-step shadow-git snapshot.
+func RecoverSessionWithOptions(store *eventstore.Store, sessionID string, snaps *snapshot.ShadowGit, opts RecoveryOptions) (RecoveryReport, error) {
 	report := RecoveryReport{
 		SessionID:       sessionID,
 		Outcomes:        []RecoveryOutcome{},
@@ -224,6 +284,19 @@ func RecoverSession(store *eventstore.Store, sessionID string) (RecoveryReport, 
 		}
 		if reason != "" {
 			outData["reason"] = reason
+		}
+		if opts.AutoRestoreSnapshots && snaps != nil && kind == "FsWrite" && status == "unknown" && len(roots) > 0 {
+			if paths := conflictedFsWritePaths(it.data, roots); len(paths) > 0 {
+				if preSnap, ok := latestPreSnapshot(store, sessionID); ok {
+					restored, deleted, rErr := snaps.RestorePaths(sessionID, roots[0], preSnap.RepoOID, paths)
+					if rErr == nil && (len(restored) > 0 || len(deleted) > 0) {
+						outData["autoRestored"] = true
+						outData["snapshotId"] = preSnap.SnapshotID
+						outData["restoredPaths"] = append(append([]string(nil), restored...), deleted...)
+						report.AutoRestored = append(report.AutoRestored, outData["restoredPaths"].([]string)...)
+					}
+				}
+			}
 		}
 		toAppend = append(toAppend, eventstore.EventInput{Type: "effect/outcome", Data: outData})
 		report.Outcomes = append(report.Outcomes, RecoveryOutcome{

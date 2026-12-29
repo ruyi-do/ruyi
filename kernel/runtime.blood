@@ -9,6 +9,8 @@ namespace ruyi_kernel
 @derive(std.Json)
 struct ReadArgs {
     path: str
+    offset: Option<u64>
+    limit: Option<u64>
 }
 
 @derive(std.Json)
@@ -237,7 +239,7 @@ fn decode_args<T: std.Json>(raw: str) -> Option<T> {
 }
 
 fn resolve_path(root: str, path: str) -> str {
-    if path.starts_with("/") {
+    if path.starts_with("/") || path.starts_with("blob://") {
         path.clone()
     } else if path.starts_with("./") {
         "${root}/${path[2..]}"
@@ -578,7 +580,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
     let patch_tool_json = if patch_enabled { ",{\"name\":\"patch\",\"description\":\"Apply a unified diff patch atomically inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"patch\":{\"type\":\"string\"}},\"required\":[\"patch\"]}}" } else { "" }
     let lsp_tool_json = if lsp_enabled { ",{\"name\":\"lsp\",\"description\":\"Query a configured language server (definition, references, hover, documentSymbol)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"definition\",\"references\",\"hover\",\"documentSymbol\"]},\"path\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"character\":{\"type\":\"integer\"}},\"required\":[\"op\",\"path\"]}}" } else { "" }
     let mcp_suffix_json = mcp_tools_suffix_json(mcp_tools)
-    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}${lsp_tool_json}${mcp_suffix_json}]"
+    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace or a spilled blob:// handle range\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}${lsp_tool_json}${mcp_suffix_json}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"1-verified\"}"
     let header_id = sha256_hex_text("hdr.v2|${header_json}")
     let series_broken = prior_last_revert_seq > prior_last_dispatch_seq || prior_last_replace_seq > prior_last_dispatch_seq
@@ -618,6 +620,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
     let failure_sigs = Vec.new<str>()
     let no_progress_steps: u64 = 0
     let step_progress = false
+    let turn_start_ms: u64 = now_ms
+    let turn_tokens_used: u64 = 0
+    let turn_budget_hit = false
     let loop_abort = false
     let llm_retries: u64 = 0
     let trunc_continuations: u64 = 0
@@ -816,6 +821,12 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
             }
         } else {
             llm_retries = 0
+            match outcome.usage {
+                .Some(u) => {
+                    turn_tokens_used = turn_tokens_used + u.inputTokens + u.outputTokens
+                }
+                .None => {}
+            }
             let _ = log_ok(ev_effect_outcome_ok(llm_eff), next_id, mut pending)?
             next_id = next_id + 1
             let assistant_id = "msg_assistant_${cur_step}"
@@ -831,6 +842,134 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
             if finish_reason == "tool_calls" && tool_calls.len() > 0 {
                 let act = advance(state, Signal.ThinkToolCalls)?
                 state = act.state
+                // §5.3 / I9: pipeline read-only `read` batches concurrently over EHABI
+                // while keeping every mutating or interactive tool strictly serial.
+                let all_parallel_reads = tool_calls.len() >= 2 && !loop_abort
+                if all_parallel_reads {
+                    let check_view = tool_calls.view_of()
+                    let ci: u64 = 0
+                    while ci < check_view.len() {
+                        if !is_parallel_read_tool(check_view[ci].name) {
+                            all_parallel_reads = false
+                            ci = check_view.len()
+                        } else {
+                            let c_sig = call_signature(check_view[ci].name.clone(), check_view[ci].argumentsRaw.clone())
+                            if c_sig == last_call_sig && repeat_call_trips(consecutive_same_calls) {
+                                all_parallel_reads = false
+                                ci = check_view.len()
+                            } else {
+                                match decode_args<ReadArgs>(check_view[ci].argumentsRaw.clone()) {
+                                    .Some(_) => { ci = ci + 1 }
+                                    .None => {
+                                        all_parallel_reads = false
+                                        ci = check_view.len()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if all_parallel_reads {
+                    let batch_call_ids = Vec.new<str>()
+                    let batch_eff_ids = Vec.new<str>()
+                    let batch_rpc_ids = Vec.new<u64>()
+                    let batch_paths = Vec.new<str>()
+                    let batch_tokens = Vec.new<str>()
+                    let batch_offsets = Vec.new<Option<u64>>()
+                    let batch_limits = Vec.new<Option<u64>>()
+                    let batch_failed_sigs = Vec.new<str>()
+                    for call in move tool_calls {
+                        let call_id = call.id.clone()
+                        let tool_name = call.name.clone()
+                        let arguments_raw = call.argumentsRaw.clone()
+                        let _ = log_ok(ev_tool_call(turn, cur_step, call_id.clone(), tool_name.clone(), arguments_raw.clone()), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let args = decode_args<ReadArgs>(arguments_raw.clone())?
+                        let resolved = resolve_path(workspace_root, args.path)
+                        eff_counter = eff_counter + 1
+                        let tool_eff = "eff_fs_${eff_counter}"
+                        let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id.clone(), "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                        let args_hash = sha256_hex_text(arguments_raw.clone())
+                        let _ = log_ok(ev_effect_intent_with_token(tool_eff.clone(), "FsRead", call_id.clone(), args_hash, token.clone()), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let rpc_id = next_id
+                        next_id = next_id + 1
+                        let c_sig = call_signature(tool_name, arguments_raw.clone())
+                        if c_sig == last_call_sig {
+                            consecutive_same_calls = consecutive_same_calls + 1
+                        } else {
+                            last_call_sig = c_sig.clone()
+                            consecutive_same_calls = 1
+                        }
+                        batch_call_ids.push(call_id)
+                        batch_eff_ids.push(tool_eff)
+                        batch_rpc_ids.push(rpc_id)
+                        batch_paths.push(resolved)
+                        batch_tokens.push(token)
+                        batch_offsets.push(args.offset)
+                        batch_limits.push(args.limit)
+                        batch_failed_sigs.push(arguments_raw)
+                    }
+                    let si: u64 = 0
+                    while si < batch_rpc_ids.len() {
+                        let p_path = (batch_paths.get(si) ?? "").clone()
+                        let p_tok = (batch_tokens.get(si) ?? "").clone()
+                        let p_cid = (batch_call_ids.get(si) ?? "").clone()
+                        let p_off = batch_offsets.get(si) ?? .None
+                        let p_lim = batch_limits.get(si) ?? .None
+                        let p_id = batch_rpc_ids.get(si) ?? 0
+                        if !fs_read_send(p_path, p_tok, .Some(p_cid), p_off, p_lim, p_id) {
+                            return .None
+                        }
+                        si = si + 1
+                    }
+                    let batch_results = collect_read_batch(batch_rpc_ids, mut pending)?
+                    let ri: u64 = 0
+                    while ri < batch_results.len() {
+                        let r_cid = (batch_call_ids.get(ri) ?? "").clone()
+                        let r_eff = (batch_eff_ids.get(ri) ?? "").clone()
+                        let r_args = (batch_failed_sigs.get(ri) ?? "").clone()
+                        let read = try { batch_results.get(ri)? } catch { std.NotFound { .. } => return .None }
+                        if read.ok {
+                            let content = match read.content {
+                                .Some(value) => value,
+                                .None => ""
+                            }
+                            let _ = log_ok(ev_effect_outcome_ok(r_eff), next_id, mut pending)?
+                            next_id = next_id + 1
+                            let result_history = tool_result_history(r_cid.clone(), content.clone())
+                            let result_seq = log_one(ev_tool_result_ok(turn, cur_step, r_cid, content), next_id, mut pending)?
+                            next_id = next_id + 1
+                            entry_jsons.push(result_history.clone())
+                            entry_seqs.push(result_seq)
+                            entry_kinds.push("tool".clone())
+                            history_json = "${history_json},${result_history}"
+                            step_progress = true
+                        } else {
+                            let code = match read.error {
+                                .Some(err) => err.code.clone(),
+                                .None => "IO_ERROR"
+                            }
+                            let message = match read.error {
+                                .Some(err) => err.message.clone(),
+                                .None => "read failed"
+                            }
+                            let _ = log_ok(ev_effect_outcome_error(r_eff, code.clone(), message.clone()), next_id, mut pending)?
+                            next_id = next_id + 1
+                            let text = "${code}: ${message}"
+                            let result_history = tool_result_history(r_cid.clone(), text.clone())
+                            let result_seq = log_one(ev_tool_result_error(turn, cur_step, r_cid, text, code.clone()), next_id, mut pending)?
+                            next_id = next_id + 1
+                            entry_jsons.push(result_history.clone())
+                            entry_seqs.push(result_seq)
+                            entry_kinds.push("tool".clone())
+                            history_json = "${history_json},${result_history}"
+                            let fsig = failure_signature("read", r_args, code)
+                            failure_sigs.push(fsig)
+                        }
+                        ri = ri + 1
+                    }
+                } else {
                 for call in move tool_calls {
                     let call_id = call.id.clone()
                     let tool_name = call.name.clone()
@@ -890,7 +1029,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                                 next_id = next_id + 1
                                 let read_id = next_id
                                 next_id = next_id + 1
-                                let read = fs_read(resolved, token, .Some(call_id.clone()), read_id, mut pending)?
+                                let read = fs_read_range(resolved, token, .Some(call_id.clone()), args.offset, args.limit, read_id, mut pending)?
                                 if read.ok {
                                     let content = match read.content {
                                         .Some(value) => value,
@@ -1583,6 +1722,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                         }
                     }
                 }
+                }
 
                 if step_progress {
                     no_progress_steps = 0
@@ -1605,6 +1745,25 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                 let next = advance(state, Signal.ToolResultsOweRequest)?
                 state = next.state
                 if state.phase is .Assemble {
+                    now_ms = clock_now(next_id, mut pending)?
+                    next_id = next_id + 1
+                    let elapsed_ms = if now_ms >= turn_start_ms { now_ms - turn_start_ms } else { 0 }
+                    if token_budget_trips(turn_tokens_used, TURN_TOKEN_BUDGET_HARD) {
+                        let _ = log_ok(ev_loop_tripped("token_budget", "turn token budget exhausted (${turn_tokens_used}/${TURN_TOKEN_BUDGET_HARD})", "L3"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        turn_budget_hit = true
+                        state = initial_state()
+                    } else if time_budget_trips(elapsed_ms, TURN_TIME_BUDGET_MS_HARD) {
+                        let _ = log_ok(ev_loop_tripped("time_budget", "turn time budget exhausted (${elapsed_ms}ms/${TURN_TIME_BUDGET_MS_HARD}ms)", "L3"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
+                        next_id = next_id + 1
+                        turn_budget_hit = true
+                        state = initial_state()
+                    }
+                    if !turn_budget_hit {
                     // Mid-turn safe boundary: deliver any admitted `steer` prompt before the next step.
                     if is_serve {
                         let steer_claim = inbox_claim("step", 0, next_id, mut pending)?
@@ -1630,6 +1789,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                     }
                     let _ = log_ok(ev_step_start(turn, state.step), next_id, mut pending)?
                     next_id = next_id + 1
+                    }
                 } else if state.phase is .Finish {
                     let finalized = advance(state, Signal.Finalize)?
                     let reason = if state.end_reason is .Some(EndReason.Budget) { "budget" } else { "error" }

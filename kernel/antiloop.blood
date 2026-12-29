@@ -7,6 +7,36 @@ namespace ruyi_kernel
 pub const REPEAT_CALL_LIMIT: u64 = 2
 pub const REPEAT_FAILURE_LIMIT: u64 = 3
 pub const NO_PROGRESS_LIMIT: u64 = 6
+pub const TURN_TOKEN_BUDGET_HARD: u64 = 200000
+pub const TURN_TIME_BUDGET_MS_HARD: u64 = 600000
+
+/// Hard-clamps a requested per-turn token budget so config/plugins cannot relax it.
+pub fn clamp_turn_token_budget(requested: u64) -> u64 {
+    if requested == 0 || requested > TURN_TOKEN_BUDGET_HARD {
+        TURN_TOKEN_BUDGET_HARD
+    } else {
+        requested
+    }
+}
+
+/// Hard-clamps a requested per-turn wall-clock budget in milliseconds.
+pub fn clamp_turn_time_budget_ms(requested: u64) -> u64 {
+    if requested == 0 || requested > TURN_TIME_BUDGET_MS_HARD {
+        TURN_TIME_BUDGET_MS_HARD
+    } else {
+        requested
+    }
+}
+
+/// L3: trips once accumulated tokens for the turn reach or exceed the hard budget.
+pub fn token_budget_trips(used_tokens: u64, budget: u64) -> bool {
+    budget > 0 && used_tokens >= budget
+}
+
+/// L3: trips once elapsed wall-clock milliseconds for the turn reach or exceed the budget.
+pub fn time_budget_trips(elapsed_ms: u64, budget_ms: u64) -> bool {
+    budget_ms > 0 && elapsed_ms >= budget_ms
+}
 
 /// Signature for an identical tool call (tool name + canonical/raw arguments).
 pub fn call_signature(tool_name: str, arguments_raw: str) -> str {

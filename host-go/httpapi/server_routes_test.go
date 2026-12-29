@@ -168,3 +168,57 @@ func TestFixturesAndControlsDrainEndpoints(t *testing.T) {
 		t.Fatalf("unexpected drain response: status=%d body=%+v", drainResp.StatusCode, drainBody)
 	}
 }
+
+func TestBlobRangeAndExtensionsEndpoints(t *testing.T) {
+	ws := t.TempDir()
+	blobs := blob.New(t.TempDir())
+	rec, err := blobs.Put([]byte("0123456789abcdef"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(Options{Blobs: blobs, DefaultRoots: []string{ws}})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	// Blob range read.
+	r, err := http.Get(ts.URL + "/blobs/" + rec.Hash + "?offset=4&limit=6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(r.Body)
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK || buf.String() != "456789" || r.Header.Get("X-Blob-Truncated") != "true" {
+		t.Fatalf("unexpected range response: status=%d body=%q truncated=%q", r.StatusCode, buf.String(), r.Header.Get("X-Blob-Truncated"))
+	}
+
+	// Extensions & subagents list endpoints.
+	for _, ep := range []string{"/extensions", "/subagents"} {
+		resp, err := http.Get(ts.URL + ep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s want 200 got %d", ep, resp.StatusCode)
+		}
+	}
+
+	// Attachment validation endpoint.
+	okAtt, err := http.Post(ts.URL+"/attachments/validate", "application/json", strings.NewReader(`{"name":"note.md","mimeType":"text/markdown","sizeBytes":42}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	okAtt.Body.Close()
+	if okAtt.StatusCode != http.StatusOK {
+		t.Fatalf("expected valid attachment 200, got %d", okAtt.StatusCode)
+	}
+	badAtt, err := http.Post(ts.URL+"/attachments/validate", "application/json", strings.NewReader(`{"name":"../evil","mimeType":"application/x-sh","sizeBytes":10}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	badAtt.Body.Close()
+	if badAtt.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected invalid attachment 400, got %d", badAtt.StatusCode)
+	}
+}

@@ -97,3 +97,16 @@ test "recovery disposition maps error codes to bounded actions" {
     assert recovery_disposition("CONTENT_FILTER") is .Abort
     assert recovery_disposition("INVALID_REQUEST") is .Abort
 }
+
+test "readonly tool classification excludes mutating and interactive tools" {
+    assert is_readonly_tool("read")
+    assert is_readonly_tool("lsp")
+    assert !is_readonly_tool("write")
+    assert !is_readonly_tool("edit")
+    assert !is_readonly_tool("patch")
+    assert !is_readonly_tool("shell")
+    assert !is_readonly_tool("mcp")
+    assert !is_readonly_tool("question")
+    assert is_parallel_read_tool("read")
+    assert !is_parallel_read_tool("write")
+}

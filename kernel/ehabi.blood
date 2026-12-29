@@ -500,6 +500,98 @@ pub fn fs_read(path: str, token_json: str, call_id: Option<str>, id: u64, mut pe
     }
 }
 
+pub fn fs_read_range(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    let escaped_path = json_escape(path)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    let off_suffix = match offset {
+        .Some(v) => ",\"offset\":${v}"
+        .None => ""
+    }
+    let lim_suffix = match limit {
+        .Some(v) => ",\"limit\":${v}"
+        .None => ""
+    }
+    let params = "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
+    let line = rpc_request("fs.read", params, id, mut pending)?
+    let response: ReadResponse = decode_line<ReadResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+/// Sends an fs.read request frame without waiting for the response so multiple
+/// read-only calls can execute concurrently on the Go host.
+pub fn fs_read_send(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>, id: u64) -> bool needs { std.sys.Stdio } {
+    let escaped_path = json_escape(path)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    let off_suffix = match offset {
+        .Some(v) => ",\"offset\":${v}"
+        .None => ""
+    }
+    let lim_suffix = match limit {
+        .Some(v) => ",\"limit\":${v}"
+        .None => ""
+    }
+    let params = "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
+    let frame = "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"fs.read\",\"params\":${params}}"
+    write_line(frame)
+}
+
+/// Reads responses until every id in `ids` has been received, returning decoded
+/// ReadResultJson values in the same order as `ids` regardless of arrival order.
+pub fn collect_read_batch(ids: Vec<u64>, mut pending: std.bytes.Bytes) -> Option<Vec<ReadResultJson>> needs { std.sys.Stdio } {
+    let total = ids.len()
+    let got = Vec.new<bool>()
+    let lines = Vec.new<str>()
+    let init_i: u64 = 0
+    while init_i < total {
+        got.push(false)
+        lines.push("".clone())
+        init_i = init_i + 1
+    }
+    let remaining = total
+    while remaining > 0 {
+        let line = read_line(mut pending)?
+        match response_id(line) {
+            .Some(resp_id) => {
+                let idx: u64 = 0
+                while idx < total {
+                    let want = ids.get(idx) ?? 0
+                    let done = got.get(idx) ?? false
+                    if !done && want == resp_id {
+                        let raw = line.to_str() ?? ""
+                        let _ = try { got.set(idx, true)? } catch { std.NotFound { .. } => () }
+                        let _ = try { lines.set(idx, raw)? } catch { std.NotFound { .. } => () }
+                        remaining = remaining - 1
+                        idx = total
+                    } else {
+                        idx = idx + 1
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    let out = Vec.new<ReadResultJson>()
+    let k: u64 = 0
+    while k < total {
+        let raw = (lines.get(k) ?? "").clone()
+        let raw_bytes = std.bytes.Bytes.from_vec(std.bytes.of_str(raw))
+        let response: ReadResponse = decode_line<ReadResponse>(raw_bytes)?
+        out.push(response.result)
+        k = k + 1
+    }
+    .Some(out)
+}
+
 
 pub fn inbox_claim(boundary: str, wait_ms: u64, id: u64, mut pending: std.bytes.Bytes) -> Option<ClaimResultJson> needs { std.sys.Stdio } {
     let params = "{\"boundary\":\"${boundary}\",\"waitMs\":${wait_ms}}"

@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync"
 
+	"ruyi.local/host/blob"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/lsp"
@@ -20,16 +21,18 @@ type liveEntry struct {
 
 // SessionManager spawns one Blood kernel subprocess (`serve <sessionId> [model]`) per session.
 type SessionManager struct {
-	Store        *eventstore.Store
-	Providers    *provider.Registry
-	Snapshots    *snapshot.ShadowGit
-	Jobs         *jobs.Manager
-	LSP          *lsp.Manager
-	MCP          McpClient
-	Fixtures     *FixtureStore
-	PatchEnabled bool
-	KernelBinary string
-	DefaultModel string
+	Store                *eventstore.Store
+	Blobs                *blob.Store
+	Providers            *provider.Registry
+	Snapshots            *snapshot.ShadowGit
+	Jobs                 *jobs.Manager
+	LSP                  *lsp.Manager
+	MCP                  McpClient
+	Fixtures             *FixtureStore
+	PatchEnabled         bool
+	AutoRestoreSnapshots bool
+	KernelBinary         string
+	DefaultModel         string
 
 	mu            sync.Mutex
 	sessions      map[string]*liveEntry
@@ -98,17 +101,19 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		mode = m.Store.SessionMode(sessionID)
 	}
 	srv := NewServer(Options{
-		Store:          m.Store,
-		Providers:      m.Providers,
-		Snapshots:      m.Snapshots,
-		Jobs:           m.Jobs,
-		LSP:            m.LSP,
-		MCP:            m.MCP,
-		Mode:           mode,
-		Fixtures:       m.Fixtures,
-		PatchEnabled:   m.PatchEnabled,
-		WorkspaceRoots: roots,
-		OnStream:       m.EmitStream,
+		Store:                m.Store,
+		Blobs:                m.Blobs,
+		Providers:            m.Providers,
+		Snapshots:            m.Snapshots,
+		Jobs:                 m.Jobs,
+		LSP:                  m.LSP,
+		MCP:                  m.MCP,
+		Mode:                 mode,
+		Fixtures:             m.Fixtures,
+		PatchEnabled:         m.PatchEnabled,
+		AutoRestoreSnapshots: m.AutoRestoreSnapshots,
+		WorkspaceRoots:       roots,
+		OnStream:             m.EmitStream,
 	})
 	entry := &liveEntry{cancel: cancel, server: srv}
 	m.sessions[sessionID] = entry

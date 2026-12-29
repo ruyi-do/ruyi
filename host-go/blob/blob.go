@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -110,6 +111,48 @@ func (s *Store) Get(hash string) ([]byte, error) {
 		return nil, fmt.Errorf("invalid blob hash: %s", hash)
 	}
 	return os.ReadFile(s.PathFor(hash))
+}
+
+// ReadRange reads up to limit bytes starting at offset from a stored blob without
+// loading the entire file into memory.
+func (s *Store) ReadRange(hash string, offset, limit int64) (content []byte, total int64, truncated bool, err error) {
+	if !IsValidHash(hash) {
+		return nil, 0, false, fmt.Errorf("invalid blob hash: %s", hash)
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	const maxRangeLimit int64 = 2 * 1024 * 1024
+	if limit <= 0 || limit > maxRangeLimit {
+		limit = maxRangeLimit
+	}
+	f, err := os.Open(s.PathFor(hash))
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, false, err
+	}
+	total = info.Size()
+	if offset >= total {
+		return []byte{}, total, false, nil
+	}
+	toRead := total - offset
+	if toRead > limit {
+		toRead = limit
+		truncated = true
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return nil, 0, false, err
+	}
+	buf := make([]byte, toRead)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, 0, false, err
+	}
+	return buf[:n], total, truncated, nil
 }
 
 func (s *Store) Delete(hash string) (bool, error) {

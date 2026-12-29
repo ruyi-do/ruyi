@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"ruyi.local/host/blob"
 	"ruyi.local/host/capability"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
@@ -33,32 +34,36 @@ type NotifyFn func(method string, params any)
 type StreamDeltaFn func(sessionID, effectID, deltaType, text string)
 
 type Options struct {
-	Store          *eventstore.Store
-	Providers      *provider.Registry
-	Snapshots      *snapshot.ShadowGit
-	Jobs           *jobs.Manager
-	LSP            *lsp.Manager
-	MCP            McpClient
-	Mode           string
-	Fixtures       *FixtureStore
-	PatchEnabled   bool
-	WorkspaceRoots []string
-	ContextWindow  int
-	Notify         NotifyFn
-	OnStream       StreamDeltaFn
+	Store                *eventstore.Store
+	Blobs                *blob.Store
+	Providers            *provider.Registry
+	Snapshots            *snapshot.ShadowGit
+	Jobs                 *jobs.Manager
+	LSP                  *lsp.Manager
+	MCP                  McpClient
+	Mode                 string
+	Fixtures             *FixtureStore
+	PatchEnabled         bool
+	AutoRestoreSnapshots bool
+	WorkspaceRoots       []string
+	ContextWindow        int
+	Notify               NotifyFn
+	OnStream             StreamDeltaFn
 }
 
 type Server struct {
-	store         *eventstore.Store
-	providers     *provider.Registry
-	snapshots     *snapshot.ShadowGit
-	jobs          *jobs.Manager
-	lsp           *lsp.Manager
-	mcp           McpClient
-	mode          string
-	fixtures      *FixtureStore
-	patchEnabled  bool
-	verifier      *capability.Verifier
+	store                *eventstore.Store
+	blobs                *blob.Store
+	providers            *provider.Registry
+	snapshots            *snapshot.ShadowGit
+	jobs                 *jobs.Manager
+	lsp                  *lsp.Manager
+	mcp                  McpClient
+	mode                 string
+	fixtures             *FixtureStore
+	patchEnabled         bool
+	autoRestoreSnapshots bool
+	verifier             *capability.Verifier
 	roots         []string
 	contextWindow int
 	notify        NotifyFn
@@ -92,16 +97,18 @@ func NewServer(opts Options) *Server {
 		cw = DefaultContextWindow
 	}
 	return &Server{
-		store:             opts.Store,
-		providers:         opts.Providers,
-		snapshots:         opts.Snapshots,
-		jobs:              opts.Jobs,
-		lsp:               opts.LSP,
-		mcp:               opts.MCP,
-		mode:              NormalizeMode(opts.Mode),
-		fixtures:          opts.Fixtures,
-		patchEnabled:      opts.PatchEnabled,
-		verifier:          capability.NewVerifier(),
+		store:                opts.Store,
+		blobs:                opts.Blobs,
+		providers:            opts.Providers,
+		snapshots:            opts.Snapshots,
+		jobs:                 opts.Jobs,
+		lsp:                  opts.LSP,
+		mcp:                  opts.MCP,
+		mode:                 NormalizeMode(opts.Mode),
+		fixtures:             opts.Fixtures,
+		patchEnabled:         opts.PatchEnabled,
+		autoRestoreSnapshots: opts.AutoRestoreSnapshots,
+		verifier:             capability.NewVerifier(),
 		roots:             roots,
 		contextWindow:     cw,
 		notify:            opts.Notify,
@@ -366,7 +373,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 				s.mu.Unlock()
 				return errResp(id, -32603, "failed to open session: "+err.Error(), map[string]string{"code": "STORE_ERROR"})
 			}
-		} else if _, err := RecoverSession(s.store, p.SessionID); err != nil {
+		} else if _, err := RecoverSessionWithOptions(s.store, p.SessionID, s.snapshots, RecoveryOptions{AutoRestoreSnapshots: s.autoRestoreSnapshots}); err != nil {
 			s.mu.Unlock()
 			return errResp(id, -32603, "session recovery failed: "+err.Error(), map[string]string{"code": "RECOVERY_ERROR"})
 		}

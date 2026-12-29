@@ -66,7 +66,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
   - 防死循环规则（重复调用 2 次 → 第 3 次 L1 阻断；连续失败 3 次 / 无进展 6 步 → L2 提问暂停；步数耗尽 → L3 终止）确定性触发。
   - `request_hash` 由内核针对确定性请求字节计算，`project_log`、`policy_fold`、`recovery` 与 `protocol/` 契约向量保持一致；`policyDigest` 以宿主返回的不透明 revision 透传。
 - **验证入口**：`make kernel-test`、`make kernel-integration`、`bash probe/run-p0.sh`。
-- **已知缺口**：§5.3 批量工具调用当前按顺序执行（`I9` 安全成立，只读并发尚未实现）；Linux P0 探针报告待从 CI 归档。
+- **已知缺口**：Linux P0 探针报告待从 CI 归档。
 
 ### 2.2 唯一生产宿主（`host-go/` — Go `1.26`, 15 包）
 
@@ -76,7 +76,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
   - **安全与三模式**：路径收口、Seatbelt/`bwrap` 沙箱与 env 清洗、fail-closed 审批与规则持久化；`DryRun` 零 OS/网络副作用、`Replay` 篡改必报 `REPLAY_MISMATCH`。
   - **工作流与可观测**：Shadow-Git 步前后快照及 stage/commit/cancel/redo；后台 PTY 任务（4/会话上限、16 MiB 输出上限、TERM→KILL）；39 条 HTTP+SSE 路由、`/metrics` 与 `/export`（JSONL/JSON/OTLP）。
 - **验证入口**：`cd host-go && go test -race -count=1 ./...`、`go vet ./...`、三平台 `CGO_ENABLED=0` 交叉编译。
-- **已知缺口**：声明式 `ExtensionRegistry`/subagents/附件校验尚未从历史规格迁入 `host-go/`；10 万文件 Shadow-Git 基准与 `host-go` 多会话 RSS 实测待补。
+- **已知缺口**：10 万文件 Shadow-Git 基准与 `host-go` 多会话 RSS 实测待补。
 
 ### 2.3 共享契约与验证套件（`protocol/` & `tests/`）
 

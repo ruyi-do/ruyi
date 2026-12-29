@@ -156,3 +156,13 @@ pub fn recovery_disposition(code: str) -> RecoveryDisposition {
         RecoveryDisposition.Abort
     }
 }
+
+/// True when a tool performs only reads and cannot mutate workspace files or external state (§5.3 / I9).
+pub fn is_readonly_tool(tool_name: str) -> bool {
+    tool_name == "read" || tool_name == "lsp"
+}
+
+/// True when consecutive calls to this tool may be pipelined concurrently over EHABI.
+pub fn is_parallel_read_tool(tool_name: str) -> bool {
+    tool_name == "read"
+}

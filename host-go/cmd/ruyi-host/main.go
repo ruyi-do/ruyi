@@ -17,6 +17,7 @@ import (
 	"ruyi.local/host/blob"
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/extensions"
 	"ruyi.local/host/httpapi"
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/lsp"
@@ -85,6 +86,7 @@ func main() {
 	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
 	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
 	enablePatch := flag.Bool("enable-patch", false, "Enable fs.patch EHABI tool")
+	autoRestoreRecovery := flag.Bool("auto-restore-on-recovery", false, "Automatically restore conflicted FsWrite files from pre-step shadow-git snapshots on crash recovery")
 	watchParentStdin := flag.Bool("watch-parent-stdin", false, "Shut down cleanly when stdin reaches EOF (for desktop sidecar supervision)")
 	flag.Parse()
 
@@ -136,10 +138,16 @@ func main() {
 		}
 	}()
 	snaps := snapshot.New(sRoot)
+	blobs := blob.New(bRoot)
 	jobMgr := jobs.NewManager()
 	mcpMgr := mcpclient.NewManager()
 	mcpMgr.StartBackground()
 	defer mcpMgr.Close()
+	extReg := extensions.NewRegistry()
+	if ruyiHome := provider.RuyiHome(os.Getenv); ruyiHome != "" {
+		_, _ = extReg.LoadFromDir(filepath.Join(ruyiHome, "extensions"))
+	}
+	_, _ = extReg.LoadFromDir(filepath.Join(ws, ".ruyi", "extensions"))
 	rtCfg := loadHostRuntimeConfig(configPaths)
 	var lspMgr *lsp.Manager
 	if len(rtCfg.LSPServers) > 0 {
@@ -149,18 +157,21 @@ func main() {
 	var sessions *ehabi.SessionManager
 	if *kernelBin != "" {
 		sessions = ehabi.NewSessionManager(store, reg, snaps, *kernelBin, reg.DefaultModel())
+		sessions.Blobs = blobs
 		sessions.Jobs = jobMgr
 		sessions.LSP = lspMgr
 		sessions.PatchEnabled = patchEnabled
+		sessions.AutoRestoreSnapshots = *autoRestoreRecovery
 		sessions.MCP = mcpMgr
 	}
 	handler := httpapi.New(httpapi.Options{
 		ClientToken:  *token,
 		Providers:    reg,
-		Blobs:        blob.New(bRoot),
+		Blobs:        blobs,
 		Store:        store,
 		Jobs:         jobMgr,
 		Sessions:     sessions,
+		Extensions:   extReg,
 		Snapshots:    snaps,
 		MCP:          mcpMgr,
 		DefaultRoots: []string{ws},

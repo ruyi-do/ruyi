@@ -39,3 +39,17 @@ test "count_signature counts accumulated occurrences" {
     assert count_signature(sigs, "b") == 1
     assert count_signature(sigs, "c") == 0
 }
+
+test "token and time budgets clamp to hard caps and trip at limit" {
+    assert clamp_turn_token_budget(0) == TURN_TOKEN_BUDGET_HARD
+    assert clamp_turn_token_budget(500000) == TURN_TOKEN_BUDGET_HARD
+    assert clamp_turn_token_budget(10000) == 10000
+    assert clamp_turn_time_budget_ms(0) == TURN_TIME_BUDGET_MS_HARD
+    assert clamp_turn_time_budget_ms(9999999) == TURN_TIME_BUDGET_MS_HARD
+    assert clamp_turn_time_budget_ms(30000) == 30000
+
+    assert !token_budget_trips(199999, TURN_TOKEN_BUDGET_HARD)
+    assert token_budget_trips(200000, TURN_TOKEN_BUDGET_HARD)
+    assert !time_budget_trips(599999, TURN_TIME_BUDGET_MS_HARD)
+    assert time_budget_trips(600000, TURN_TIME_BUDGET_MS_HARD)
+}

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"ruyi.local/host/blob"
 	"ruyi.local/host/capability"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/executil"
@@ -33,10 +34,45 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	var p struct {
 		Path   string            `json:"path"`
 		CallID string            `json:"callId"`
+		Offset int64             `json:"offset"`
+		Limit  int64             `json:"limit"`
 		Token  *capability.Token `json:"token"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.Path == "" {
 		return errResp(id, -32602, "fs.read requires path", nil)
+	}
+	if strings.HasPrefix(p.Path, BlobHandlePrefix) {
+		hash := strings.TrimPrefix(p.Path, BlobHandlePrefix)
+		if !blob.IsValidHash(hash) {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "INVALID_HANDLE", "message": "invalid blob handle"}})
+		}
+		digest, _, _, _ := s.foldedPolicy(sessionID)
+		if err := s.verifier.VerifyAndConsume(capability.Expectation{
+			SessionID: sessionID, EffectKind: "FsRead", Op: "read", Resource: p.Path, Write: false, PolicyDigest: digest,
+		}, p.Token); err != nil {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+		}
+		if s.blobs == nil {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "BLOB_UNAVAILABLE", "message": "blob store is not configured"}})
+		}
+		chunk, total, truncated, err := s.blobs.ReadRange(hash, p.Offset, p.Limit)
+		if err != nil {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
+		}
+		res := map[string]any{
+			"ok":        true,
+			"path":      p.Path,
+			"content":   string(chunk),
+			"size":      len(chunk),
+			"totalSize": total,
+			"offset":    p.Offset,
+			"truncated": truncated,
+		}
+		if s.mode == ModeDryRun {
+			res["simulated"] = true
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
 	}
 	resolved, err := workspace.ResolvePath(s.roots, p.Path, false)
 	if err != nil {
@@ -80,7 +116,21 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 			{Type: "fs/observed", Data: obs},
 		})
 	}
-	res := map[string]any{"ok": true, "path": resolved, "content": string(data), "size": len(data), "contentHash": contentHash}
+	outContent := string(data)
+	spilled := false
+	blobHash := ""
+	// Only spill model reads (callId present); internal pre-reads need full bytes to hash edits.
+	if p.CallID != "" && s.blobs != nil {
+		sr := MaybeSpill(s.blobs, outContent, "fs-read")
+		outContent = sr.Content
+		spilled = sr.Spilled
+		blobHash = sr.BlobHash
+	}
+	res := map[string]any{"ok": true, "path": resolved, "content": outContent, "size": len(data), "contentHash": contentHash}
+	if spilled {
+		res["spilled"] = true
+		res["blobHandle"] = BlobHandlePrefix + blobHash
+	}
 	if s.mode == ModeDryRun {
 		res["simulated"] = true
 	}
@@ -449,6 +499,16 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
 			"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
 		})
+	}
+	if s.blobs != nil {
+		if sr := MaybeSpill(s.blobs, res.Stdout, "shell-stdout"); sr.Spilled {
+			res.Stdout = sr.Content
+			res.Truncated = true
+		}
+		if sr := MaybeSpill(s.blobs, res.Stderr, "shell-stderr"); sr.Spilled {
+			res.Stderr = sr.Content
+			res.Truncated = true
+		}
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
