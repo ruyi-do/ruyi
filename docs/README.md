@@ -74,6 +74,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | [性能记录](./gates/perf.md) | EHABI 与运行开销基准 | 参考 |
 | [待办审计（M0–M6）](./audit/remaining-deliverables.md) | 里程碑交付清单与当前状态 | 持续更新 |
 | [Workspace 代码审查报告（2026-12-29）](./audit/2026-12-29-workspace-code-review.md) | 工作区未提交改动的委托模式审查：覆盖、严重度分级问题与行为变化 | 一次性快照 |
+| [Workspace 代码审查报告 · 第二轮修复复核（2026-12-29）](./audit/2026-12-29-workspace-code-review-round2.md) | 对 commit `15fdf23` 修复增量的第二轮委托审查：修复核验与遗留/新发现问题 | 一次性快照 |
 
 ---
 

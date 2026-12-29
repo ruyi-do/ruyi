@@ -1423,7 +1423,11 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                       ),
                     ],
                   ),
-                  style: const TextStyle(fontSize: 10.5, fontFamily: 'Menlo'),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'Menlo',
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
                 PopupMenuButton<String>(
                   tooltip: tr(context, en: 'File actions', zh: '文件操作'),
@@ -1558,12 +1562,14 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                             decoration: BoxDecoration(
                               color: palette.bgSubtle,
                               borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: palette.borderHairline),
                             ),
                             child: Text(
                               comment.line != null ? 'L${comment.line}' : 'file',
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 10,
                                 fontFamily: 'Menlo',
+                                fontFeatures: const [FontFeature.tabularFigures()],
                                 color: palette.textSecondary,
                               ),
                             ),
@@ -1892,14 +1898,34 @@ class _JobsInspectorState extends State<_JobsInspector> {
                           .add(WorkbenchJobOutputRequested(job.jobId)),
                       selected: job.jobId == activeId,
                       selectedTileColor: palette.bgSubtle,
-                      title: Text(
-                        '${job.jobId} · ${switch (job.status) {
-                          'running' => tr(context, en: 'running', zh: '运行中'),
-                          'exited' => tr(context, en: 'exited', zh: '已结束'),
-                          'killed' => tr(context, en: 'killed', zh: '已终止'),
-                          _ => job.status,
-                        }}',
-                        style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                      title: Row(
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: job.status == 'running'
+                                  ? palette.warning
+                                  : job.status == 'exited'
+                                      ? palette.success
+                                      : palette.textMuted,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${job.jobId} · ${switch (job.status) {
+                                'running' => tr(context, en: 'running', zh: '运行中'),
+                                'exited' => tr(context, en: 'exited', zh: '已结束'),
+                                'killed' => tr(context, en: 'killed', zh: '已终止'),
+                                _ => job.status,
+                              }}',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                            ),
+                          ),
+                        ],
                       ),
                       subtitle: Text(
                         job.command,
@@ -1940,6 +1966,20 @@ class _JobsInspectorState extends State<_JobsInspector> {
                           ),
                         ),
                         const Spacer(),
+                        IconButton(
+                          tooltip: l10n.copy,
+                          icon: const Icon(Icons.copy, size: 14),
+                          onPressed: () {
+                            Clipboard.setData(
+                              ClipboardData(text: state.activeJobOutput!.content),
+                            );
+                            RuyiToast.show(
+                              context,
+                              l10n.copied,
+                              kind: RuyiToastKind.success,
+                            );
+                          },
+                        ),
                         if (activeId != null)
                           IconButton(
                             tooltip: l10n.refreshOutput,

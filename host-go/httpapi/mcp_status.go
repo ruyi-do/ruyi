@@ -517,18 +517,115 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func hasSensitiveSkillSegment(p string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(filepath.Clean(p)), "/") {
+		switch seg {
+		case ".git", ".ssh", ".aws", ".gnupg", ".kube":
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) isAllowedWorkspaceRoot(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return true
+	}
+	cand := filepath.Clean(trimmed)
+	if !filepath.IsAbs(cand) {
+		return false
+	}
+	realCand, err := filepath.EvalSymlinks(cand)
+	if err != nil {
+		realCand = cand
+	}
+	for _, root := range s.defaultRoots {
+		rc := filepath.Clean(root)
+		realRoot, err := filepath.EvalSymlinks(rc)
+		if err != nil {
+			realRoot = rc
+		}
+		if realCand == realRoot {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveRealPath resolves symlinks for target when it exists, or for its
+// nearest existing parent directory when creating a new file.
+func resolveRealPath(target string) (string, error) {
+	cleaned := filepath.Clean(target)
+	if real, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return real, nil
+	}
+	dir := filepath.Dir(cleaned)
+	base := filepath.Base(cleaned)
+	if dir == cleaned {
+		return cleaned, nil
+	}
+	realDir, err := resolveRealPath(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(realDir, base), nil
+}
+
+func isWithinRealRoot(realRoot, realTarget string) bool {
+	rel, err := filepath.Rel(realRoot, realTarget)
+	return err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel)
+}
+
+func (s *Server) matchAllowedSkillRoot(target string, roots []skillRootDir) (string, string, bool) {
+	if hasSensitiveSkillSegment(target) {
+		return "", "", false
+	}
+	realTarget, err := resolveRealPath(target)
+	if err != nil || hasSensitiveSkillSegment(realTarget) {
+		return "", "", false
+	}
+	for _, sr := range roots {
+		root := filepath.Clean(sr.Dir)
+		realRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			continue
+		}
+		if isWithinRealRoot(realRoot, realTarget) {
+			return realTarget, sr.Label, true
+		}
+	}
+	return "", "", false
+}
+
+func isSkillFrontmatterStripKey(line string) bool {
+	if line == "" || strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+		return false
+	}
+	return strings.HasPrefix(line, "name:") ||
+		strings.HasPrefix(line, "description:") ||
+		strings.HasPrefix(line, "disabled:") ||
+		strings.HasPrefix(line, "enabled:")
+}
+
 func updateSkillFrontmatter(existing, name, desc string, disabled bool, skillText string) string {
 	norm := strings.ReplaceAll(existing, "\r\n", "\n")
 	var kept []string
 	if strings.HasPrefix(norm, "---\n") {
 		if end := strings.Index(norm[4:], "\n---"); end >= 0 {
 			header := norm[4 : 4+end]
-			for _, line := range strings.Split(header, "\n") {
-				trimmed := strings.TrimSpace(line)
-				if strings.HasPrefix(trimmed, "name:") ||
-					strings.HasPrefix(trimmed, "description:") ||
-					strings.HasPrefix(trimmed, "disabled:") ||
-					strings.HasPrefix(trimmed, "enabled:") {
+			lines := strings.Split(header, "\n")
+			skippingBlock := false
+			for _, line := range lines {
+				if skippingBlock {
+					// Indented lines or blank lines belong to the stripped YAML key's block scalar.
+					if line == "" || strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+						continue
+					}
+					skippingBlock = false
+				}
+				if isSkillFrontmatterStripKey(line) {
+					skippingBlock = true
 					continue
 				}
 				kept = append(kept, line)
@@ -557,10 +654,6 @@ func updateSkillFrontmatter(existing, name, desc string, disabled bool, skillTex
 
 func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !skillNamePattern.MatchString(name) {
-		writeError(w, http.StatusBadRequest, "INVALID_NAME", "skill name must match [a-zA-Z0-9][a-zA-Z0-9._-]*")
-		return
-	}
 	ruyiHome := provider.RuyiHome(os.Getenv)
 	if ruyiHome == "" {
 		writeError(w, http.StatusInternalServerError, "NO_HOME", "ruyi home directory is unavailable")
@@ -577,37 +670,38 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be a JSON object")
 		return
 	}
+	trimmedPath := strings.TrimSpace(body.Path)
+	if trimmedPath == "" && !skillNamePattern.MatchString(name) {
+		writeError(w, http.StatusBadRequest, "INVALID_NAME", "skill name must match [a-zA-Z0-9][a-zA-Z0-9._-]*")
+		return
+	}
 	sourceLabel := "~/.ruyi"
 	var dir, skillPath string
-	if trimmedPath := strings.TrimSpace(body.Path); trimmedPath != "" {
+	if trimmedPath != "" {
+		if !s.isAllowedWorkspaceRoot(body.Root) {
+			writeError(w, http.StatusForbidden, "FORBIDDEN", "root is outside allowed workspace roots")
+			return
+		}
 		target := filepath.Clean(trimmedPath)
 		if !filepath.IsAbs(target) || filepath.Base(target) != "SKILL.md" {
 			writeError(w, http.StatusBadRequest, "INVALID_PATH", "path must be an absolute path to SKILL.md")
 			return
 		}
-		allowed := false
-		for _, sr := range s.skillRoots(s.resolveQueryRoot(body.Root)) {
-			root := filepath.Clean(sr.Dir)
-			rel, err := filepath.Rel(root, target)
-			if err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
-				allowed = true
-				sourceLabel = sr.Label
-				break
-			}
-		}
+		realTarget, label, allowed := s.matchAllowedSkillRoot(target, s.skillRoots(s.resolveQueryRoot(body.Root)))
 		if !allowed {
 			writeError(w, http.StatusForbidden, "FORBIDDEN", "path is outside known skill directories")
 			return
 		}
-		skillPath = target
-		dir = filepath.Dir(target)
+		sourceLabel = label
+		skillPath = realTarget
+		dir = filepath.Dir(realTarget)
 	} else {
 		dir = filepath.Join(ruyiHome, "skills", name)
 		skillPath = filepath.Join(dir, "SKILL.md")
 	}
 	existing, _ := os.ReadFile(skillPath)
 	oldName, oldDesc := parseSkillFrontmatter(string(existing))
-	if strings.TrimSpace(body.Path) != "" && oldName != "" {
+	if trimmedPath != "" && oldName != "" {
 		name = oldName
 	}
 	desc := oldDesc
@@ -654,7 +748,8 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSkillDelete(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !skillNamePattern.MatchString(name) {
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if rawPath == "" && !skillNamePattern.MatchString(name) {
 		writeError(w, http.StatusBadRequest, "INVALID_NAME", "invalid skill name")
 		return
 	}
@@ -665,7 +760,7 @@ func (s *Server) handleSkillDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	base := filepath.Clean(filepath.Join(ruyiHome, "skills"))
 	dir := filepath.Join(base, name)
-	if rawPath := strings.TrimSpace(r.URL.Query().Get("path")); rawPath != "" {
+	if rawPath != "" {
 		target := filepath.Clean(rawPath)
 		if !filepath.IsAbs(target) || filepath.Base(target) != "SKILL.md" {
 			writeError(w, http.StatusBadRequest, "INVALID_PATH", "path must be an absolute path to SKILL.md")
@@ -673,17 +768,26 @@ func (s *Server) handleSkillDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		dir = filepath.Dir(target)
 	}
-	rel, err := filepath.Rel(base, dir)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+	if hasSensitiveSkillSegment(dir) {
 		writeError(w, http.StatusForbidden, "FORBIDDEN", "only user skills under ~/.ruyi/skills can be deleted from here")
 		return
 	}
-	info, err := os.Stat(dir)
+	realBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		writeError(w, http.StatusForbidden, "NOT_USER_SKILL", "only user skills under ~/.ruyi/skills can be deleted from here")
+		return
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil || !isWithinRealRoot(realBase, realDir) || hasSensitiveSkillSegment(realDir) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "only user skills under ~/.ruyi/skills can be deleted from here")
+		return
+	}
+	info, err := os.Stat(realDir)
 	if err != nil || !info.IsDir() {
 		writeError(w, http.StatusForbidden, "NOT_USER_SKILL", "only user skills under ~/.ruyi/skills can be deleted from here")
 		return
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	if err := os.RemoveAll(realDir); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
@@ -704,19 +808,12 @@ func (s *Server) handleSkillSetEnabled(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_PATH", "path must be an absolute path to SKILL.md")
 		return
 	}
-	allowed := false
-	for _, sr := range s.skillRoots("") {
-		root := filepath.Clean(sr.Dir)
-		rel, err := filepath.Rel(root, target)
-		if err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
-			allowed = true
-			break
-		}
-	}
+	realTarget, _, allowed := s.matchAllowedSkillRoot(target, s.skillRoots(""))
 	if !allowed {
 		writeError(w, http.StatusForbidden, "FORBIDDEN", "path is outside known skill directories")
 		return
 	}
+	target = realTarget
 	raw, err := os.ReadFile(target)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "SKILL.md not found")

@@ -36,4 +36,11 @@ void main() {
     expect(capturedBody!['snapshotId'], 'snap_1');
     expect(capturedBody!['paths'], ['lib/a.dart', 'lib/b.dart']);
   });
+
+  test('package-macos-desktop.sh does not pass @env: to notarytool', () {
+    final script = File('../../scripts/package-macos-desktop.sh').readAsStringSync();
+    expect(script, isNot(contains('@env:APPLE_APP_PASSWORD')));
+    expect(script, contains('notarytool store-credentials'));
+    expect(script, contains('--keychain-profile'));
+  });
 }

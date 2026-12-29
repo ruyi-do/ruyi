@@ -451,6 +451,50 @@ func (s *Store) SetSessionTitle(sessionID, title string) error {
 	return nil
 }
 
+// RenameSession atomically updates the session title and appends a
+// session/renamed event in a single SQLite transaction.
+func (s *Store) RenameSession(sessionID, title string) (Event, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Event{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	now := time.Now().UnixMilli()
+	res, err := tx.Exec(`UPDATE session SET title = ?, updated_at = ? WHERE id = ?`, title, now, sessionID)
+	if err != nil {
+		return Event{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Event{}, ErrSessionNotFound
+	}
+	var nextSeq int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq) + 1, 0) FROM event WHERE session_id = ?`, sessionID).Scan(&nextSeq); err != nil {
+		return Event{}, err
+	}
+	dataBytes, err := json.Marshal(map[string]any{"title": title})
+	if err != nil {
+		return Event{}, err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO event (session_id, seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json) VALUES (?, ?, ?, ?, ?, 0, NULL, NULL)`,
+		sessionID, nextSeq, "session/renamed", now, string(dataBytes),
+	); err != nil {
+		return Event{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Event{}, err
+	}
+	ev := Event{
+		Seq:  nextSeq,
+		Time: now,
+		Type: "session/renamed",
+		Data: json.RawMessage(dataBytes),
+	}
+	s.emit(sessionID, ev)
+	return ev, nil
+}
+
 func (s *Store) SetSessionTitleIfEmpty(sessionID, title string) (bool, error) {
 	res, err := s.db.Exec(`UPDATE session SET title = ? WHERE id = ? AND (title IS NULL OR title = '')`, title, sessionID)
 	if err != nil {

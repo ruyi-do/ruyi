@@ -814,26 +814,35 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                           b.state.pendingApprovals.isNotEmpty ||
                                           b.state.pendingQuestions.isNotEmpty,
                                     );
-                                    return Column(
-                                      children: [
-                                        const _ModeBanner(),
-                                        Expanded(
-                                          child: TimelinePane(
-                                            scrollController: _timelineScroll,
-                                            onOpenDiffTab: () => _openInspectorTab(1),
-                                          ),
-                                        ),
-                                        if (hasPending)
-                                          const InteractionDock(),
-                                        _MissingAuthBanner(onConfigure: _openAuthDialog),
-                                        ComposerBar(
-                                          promptController: _promptCtrl,
-                                          focusNode: _composerFocus,
-                                          delivery: _delivery,
-                                          onDeliveryChanged: (v) => setState(() => _delivery = v),
-                                          onSubmit: _submitPrompt,
-                                        ),
-                                      ],
+                                    return LayoutBuilder(
+                                      builder: (context, constraints) {
+                                        final maxDockHeight =
+                                            (constraints.maxHeight * 0.35)
+                                                .clamp(120.0, 280.0);
+                                        return Column(
+                                          children: [
+                                            const _ModeBanner(),
+                                            Expanded(
+                                              child: TimelinePane(
+                                                scrollController: _timelineScroll,
+                                                onOpenDiffTab: () => _openInspectorTab(1),
+                                              ),
+                                            ),
+                                            if (hasPending)
+                                              InteractionDock(
+                                                maxHeight: maxDockHeight,
+                                              ),
+                                            _MissingAuthBanner(onConfigure: _openAuthDialog),
+                                            ComposerBar(
+                                              promptController: _promptCtrl,
+                                              focusNode: _composerFocus,
+                                              delivery: _delivery,
+                                              onDeliveryChanged: (v) => setState(() => _delivery = v),
+                                              onSubmit: _submitPrompt,
+                                            ),
+                                          ],
+                                        );
+                                      },
                                     );
                                   },
                                 ),
@@ -990,7 +999,7 @@ class _ErrorBanner extends StatelessWidget {
               child: Text(
                 wbErrorCode,
                 style: TextStyle(
-                  fontSize: 10,
+                  fontSize: 10.5,
                   fontFamily: 'Menlo',
                   color: palette.error,
                 ),

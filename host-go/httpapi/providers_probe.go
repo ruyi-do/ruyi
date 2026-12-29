@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 )
 
@@ -209,11 +208,7 @@ func (s *Server) handleRenameSession(w http.ResponseWriter, r *http.Request) {
 	if len(runes) > 120 {
 		title = string(runes[:120])
 	}
-	if err := s.store.SetSessionTitle(ses.SessionID, title); err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
-		return
-	}
-	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{Type: "session/renamed", Data: map[string]any{"title": title}}}); err != nil {
+	if _, err := s.store.RenameSession(ses.SessionID, title); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}

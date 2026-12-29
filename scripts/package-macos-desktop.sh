@@ -100,11 +100,29 @@ rm -rf "$STAGE" "$BIN_STAGE"
 
 if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
   echo "Notarizing DMG with Apple ID ${APPLE_ID}..."
-  APPLE_APP_PASSWORD="$APPLE_APP_PASSWORD" xcrun notarytool submit "$DMG_OUT" \
+  NOTARY_TMP_DIR="$(mktemp -d)"
+  NOTARY_KEYCHAIN="$NOTARY_TMP_DIR/notary.keychain-db"
+  NOTARY_KEYCHAIN_PASS="$(openssl rand -hex 24)"
+  NOTARY_PROFILE_TMP="ruyi-notary-$$"
+  cleanup_notary() {
+    security delete-keychain "$NOTARY_KEYCHAIN" >/dev/null 2>&1 || true
+    rm -rf "$NOTARY_TMP_DIR"
+  }
+  trap cleanup_notary EXIT
+  security create-keychain -p "$NOTARY_KEYCHAIN_PASS" "$NOTARY_KEYCHAIN"
+  security unlock-keychain -p "$NOTARY_KEYCHAIN_PASS" "$NOTARY_KEYCHAIN"
+  xcrun notarytool store-credentials "$NOTARY_PROFILE_TMP" \
     --apple-id "$APPLE_ID" \
     --team-id "$APPLE_TEAM_ID" \
-    --password "@env:APPLE_APP_PASSWORD" \
+    --password "$APPLE_APP_PASSWORD" \
+    --keychain "$NOTARY_KEYCHAIN" \
+    --no-validate
+  xcrun notarytool submit "$DMG_OUT" \
+    --keychain-profile "$NOTARY_PROFILE_TMP" \
+    --keychain "$NOTARY_KEYCHAIN" \
     --wait
+  cleanup_notary
+  trap - EXIT
   xcrun stapler staple "$DMG_OUT"
   xcrun stapler validate "$DMG_OUT"
 elif [ -n "${NOTARY_PROFILE:-}" ]; then

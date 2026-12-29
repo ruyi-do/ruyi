@@ -160,7 +160,15 @@ class _PluginsViewState extends State<PluginsView> {
               timeout: const Duration(seconds: 15),
             );
       }
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        RuyiToast.show(
+          context,
+          '${tr(context, en: 'MCP reload failed', zh: 'MCP 重载失败')}: $e',
+          kind: RuyiToastKind.error,
+        );
+      }
+    }
     await _reload();
   }
 
@@ -451,7 +459,7 @@ class _PluginsViewState extends State<PluginsView> {
                 TextField(
                   controller: nameCtrl,
                   autofocus: existing == null,
-                  enabled: true,
+                  enabled: existing == null,
                   decoration: InputDecoration(
                     labelText: l10n.mcpNameLabel,
                     hintText: 'filesystem',
@@ -689,36 +697,39 @@ class _PluginsViewState extends State<PluginsView> {
                 Divider(height: 1, color: palette.borderHairline),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                  child: InkWell(
-                    onTap: () => MacosBridge.revealInFinder(
-                      LocalPluginsService.mcpConfigPath,
-                    ),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 5,
+                  child: Tooltip(
+                    message: l10n.revealInFinder,
+                    child: InkWell(
+                      onTap: () => MacosBridge.revealInFinder(
+                        LocalPluginsService.mcpConfigPath,
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.folder_open_outlined,
-                            size: 14,
-                            color: palette.textMuted,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '~/.ruyi/mcp.json',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'Menlo',
-                                color: palette.textMuted,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 5,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.folder_open_outlined,
+                              size: 14,
+                              color: palette.textMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '~/.ruyi/mcp.json',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontFamily: 'Menlo',
+                                  color: palette.textMuted,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -792,17 +803,23 @@ class _PluginsViewState extends State<PluginsView> {
                         onPressed: (_active == _PluginsSection.mcp && _apiAvailable)
                             ? _reloadMcpRuntime
                             : _reload,
-                        icon: (_reloadingMcp)
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 1.7),
-                              )
-                            : Icon(
-                                Icons.refresh,
-                                size: 18,
-                                color: palette.textSecondary,
-                              ),
+                        icon: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: Center(
+                            child: _reloadingMcp
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(strokeWidth: 1.7),
+                                  )
+                                : Icon(
+                                    Icons.refresh,
+                                    size: 18,
+                                    color: palette.textSecondary,
+                                  ),
+                          ),
+                        ),
                         visualDensity: VisualDensity.compact,
                         splashRadius: 16,
                       ),
@@ -909,11 +926,12 @@ class _PluginsViewState extends State<PluginsView> {
                               decoration: BoxDecoration(
                                 color: palette.bgSidebar,
                                 borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: palette.borderHairline),
                               ),
                               child: Text(
                                 s.sourceLabel,
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 10.5,
                                   fontFamily: 'Menlo',
                                   color: palette.textMuted,
                                 ),
@@ -1035,13 +1053,22 @@ class _PluginsViewState extends State<PluginsView> {
                     Expanded(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.all(20),
-                        child: SelectableText(
-                          _selectedSkill!.content,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            height: 1.55,
-                            fontFamily: 'Menlo',
-                            color: palette.textPrimary,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: palette.bgCode,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: palette.borderHairline),
+                          ),
+                          child: SelectableText(
+                            _selectedSkill!.content,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.55,
+                              fontFamily: 'Menlo',
+                              color: palette.textPrimary,
+                            ),
                           ),
                         ),
                       ),
@@ -1068,7 +1095,9 @@ class _PluginsViewState extends State<PluginsView> {
             decoration: BoxDecoration(
               color: palette.warningBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: palette.warningBorder),
+              border: Border.all(
+                color: palette.warningBorder.withValues(alpha: 0.6),
+              ),
             ),
             child: Row(
               children: [
@@ -1313,7 +1342,7 @@ class _PluginsViewState extends State<PluginsView> {
                                 icon: Icon(
                                   Icons.delete_outline,
                                   size: 16,
-                                  color: palette.textMuted,
+                                  color: palette.error.withValues(alpha: 0.8),
                                 ),
                                 visualDensity: VisualDensity.compact,
                                 splashRadius: 16,

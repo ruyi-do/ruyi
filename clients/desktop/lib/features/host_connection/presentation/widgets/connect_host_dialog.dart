@@ -69,7 +69,20 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
         width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(
+              tr(
+                context,
+                en: 'Attach to an already running remote or local ruyi-host daemon.',
+                zh: '连接到已启动的本地或远程 ruyi-host 守护进程。',
+              ),
+              style: TextStyle(
+                fontSize: 12,
+                color: context.palette.textMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _urlCtrl,
               autofocus: true,

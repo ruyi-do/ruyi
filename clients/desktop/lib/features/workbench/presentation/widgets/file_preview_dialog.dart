@@ -218,17 +218,33 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              _error!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 12.5, color: palette.error),
-                            ),
-                          ),
-                        )
+                      : _error != null
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.error_outline, size: 28, color: palette.error),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      _error!,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 12.5, color: palette.error),
+                                    ),
+                                    if (widget.fullPath.isNotEmpty) ...[
+                                      const SizedBox(height: 12),
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            MacosBridge.revealInFinder(widget.fullPath),
+                                        icon: const Icon(Icons.folder_open_outlined, size: 15),
+                                        label: Text(l10n.revealInFinder),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            )
                       : _isImage
                           ? Center(
                               child: Padding(
@@ -248,8 +264,21 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(Icons.picture_as_pdf_outlined, size: 32, color: palette.textMuted),
-                                      const SizedBox(height: 10),
+                                      Container(
+                                        width: 52,
+                                        height: 52,
+                                        decoration: BoxDecoration(
+                                          color: palette.bgSubtle,
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(color: palette.borderHairline),
+                                        ),
+                                        child: Icon(
+                                          Icons.picture_as_pdf_outlined,
+                                          size: 26,
+                                          color: palette.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
                                       Text(
                                         tr(
                                           context,
@@ -343,13 +372,16 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                         )
                                       : SingleChildScrollView(
                                       padding: const EdgeInsets.all(14),
-                                      child: SelectableText(
-                                        _text ?? '',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          height: 1.5,
-                                          fontFamily: 'Menlo',
-                                          color: palette.textPrimary,
+                                      child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        child: SelectableText(
+                                          _text ?? '',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            height: 1.5,
+                                            fontFamily: 'Menlo',
+                                            color: palette.textPrimary,
+                                          ),
                                         ),
                                       ),
                                     ),
