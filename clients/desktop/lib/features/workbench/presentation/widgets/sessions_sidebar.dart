@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -20,6 +21,7 @@ class SessionsSidebar extends StatefulWidget {
 
 class _SessionsSidebarState extends State<SessionsSidebar> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final Set<String> _collapsedRoots = <String>{};
   String _query = '';
   bool _searching = false;
 
@@ -27,6 +29,36 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _closeSearch() {
+    setState(() {
+      _searching = false;
+      _searchCtrl.clear();
+      _query = '';
+    });
+  }
+
+  void _toggleCollapse(String root) {
+    setState(() {
+      if (_collapsedRoots.contains(root)) {
+        _collapsedRoots.remove(root);
+      } else {
+        _collapsedRoots.add(root);
+      }
+    });
+  }
+
+  Future<void> _copySessionId(BuildContext context, String sessionId) async {
+    final l10n = context.l10n;
+    await Clipboard.setData(ClipboardData(text: sessionId));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l10n.sessionIdCopied),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _confirmDelete(BuildContext context, String sessionId) async {
@@ -68,6 +100,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
       builder: (context, state) {
         final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
         final query = _query.trim().toLowerCase();
+        final archivedCount = state.sessions.where((s) => s.archivedAt != null).length;
+
         final visibleSessions = state.sessions.where((s) {
           if (!state.showArchived && s.archivedAt != null) return false;
           if (query.isEmpty) return true;
@@ -77,7 +111,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
               ws.toLowerCase().contains(query);
         }).toList(growable: false);
 
-        // Group sessions by workspace root while preserving order and always showing current workspace.
+        // Group sessions by workspace root while preserving active workspace.
         final grouped = <String, List<SessionEntity>>{};
         if (workspaceRoot.isNotEmpty && query.isEmpty) {
           grouped[workspaceRoot] = <SessionEntity>[];
@@ -86,6 +120,16 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           final root = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : workspaceRoot;
           grouped.putIfAbsent(root, () => <SessionEntity>[]).add(s);
         }
+        // Sort each workspace's sessions by most recently updated first.
+        for (final list in grouped.values) {
+          list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        }
+
+        final archivedLabel = state.showArchived
+            ? l10n.archivedOn
+            : archivedCount > 0
+                ? '${l10n.archived} ($archivedCount)'
+                : l10n.archived;
 
         return SizedBox(
           width: 240,
@@ -145,13 +189,13 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         _SidebarActionRow(
                           icon: Icons.search,
                           label: _searching ? l10n.hideSearch : l10n.search,
-                          onTap: () => setState(() {
-                            _searching = !_searching;
-                            if (!_searching) {
-                              _searchCtrl.clear();
-                              _query = '';
+                          onTap: () {
+                            if (_searching) {
+                              _closeSearch();
+                            } else {
+                              setState(() => _searching = true);
                             }
-                          }),
+                          },
                         ),
                       ],
                     ),
@@ -159,27 +203,33 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                   if (_searching)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
-                      child: TextField(
-                        controller: _searchCtrl,
-                        autofocus: true,
-                        onChanged: (v) => setState(() => _query = v),
-                        style: TextStyle(fontSize: 12, color: palette.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: l10n.filterSessionsHint,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 7,
+                      child: CallbackShortcuts(
+                        bindings: <ShortcutActivator, VoidCallback>{
+                          const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
+                        },
+                        child: TextField(
+                          controller: _searchCtrl,
+                          autofocus: true,
+                          onChanged: (v) => setState(() => _query = v),
+                          style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                          decoration: InputDecoration(
+                            hintText: l10n.filterSessionsHint,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 7,
+                            ),
+                            suffixIcon: _query.isNotEmpty
+                                ? IconButton(
+                                    tooltip: l10n.clearAction,
+                                    icon: const Icon(Icons.close, size: 14),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _query = '');
+                                    },
+                                  )
+                                : null,
                           ),
-                          suffixIcon: _query.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.close, size: 14),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _query = '');
-                                  },
-                                )
-                              : null,
                         ),
                       ),
                     ),
@@ -210,7 +260,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              state.showArchived ? l10n.archivedOn : l10n.archived,
+                              archivedLabel,
                               style: TextStyle(
                                 fontSize: 10,
                                 color: state.showArchived
@@ -225,43 +275,72 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                     ),
                   ),
                   Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
-                      children: [
-                        for (final entry in grouped.entries)
-                          _WorkspaceGroup(
-                            workspacePath: entry.key,
-                            sessions: entry.value,
-                            activeSessionId: state.activeSessionId,
-                            turnRunning: state.turnRunning,
-                            connected: state.connected,
-                            onCreateInWorkspace: () => context.read<WorkbenchBloc>().add(
-                                  WorkbenchCreateSessionRequested(workspaceRoot: entry.key),
+                    child: query.isNotEmpty && visibleSessions.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Text(
+                                l10n.noMatchingSessions,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.textMuted,
                                 ),
-                            onSelectSession: (sid) => context
-                                .read<WorkbenchBloc>()
-                                .add(WorkbenchSelectSessionRequested(sid)),
-                            onArchiveSession: (sid, archived) => context
-                                .read<WorkbenchBloc>()
-                                .add(WorkbenchArchiveSessionRequested(sid, archived: archived)),
-                            onExportSession: (sid) async {
-                              final wb = context.read<WorkbenchBloc>();
-                              final outPath = await MacosBridge.saveFile(
-                                suggestedName: '$sid.jsonl',
-                              );
-                              if (outPath != null && outPath.isNotEmpty) {
-                                wb.add(
-                                  WorkbenchExportSessionRequested(
-                                    sessionId: sid,
-                                    outputPath: outPath,
-                                  ),
-                                );
-                              }
-                            },
-                            onDeleteSession: (sid) => _confirmDelete(context, sid),
+                              ),
+                            ),
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+                            children: [
+                              for (final entry in grouped.entries)
+                                _WorkspaceGroup(
+                                  workspacePath: entry.key,
+                                  sessions: entry.value,
+                                  activeSessionId: state.activeSessionId,
+                                  turnRunning: state.turnRunning,
+                                  connected: state.connected,
+                                  collapsed: query.isEmpty && _collapsedRoots.contains(entry.key),
+                                  onToggleCollapse: () => _toggleCollapse(entry.key),
+                                  onRevealWorkspace: () =>
+                                      MacosBridge.revealInFinder(entry.key),
+                                  onCreateInWorkspace: () =>
+                                      context.read<WorkbenchBloc>().add(
+                                            WorkbenchCreateSessionRequested(
+                                              workspaceRoot: entry.key,
+                                            ),
+                                          ),
+                                  onSelectSession: (sid) => context
+                                      .read<WorkbenchBloc>()
+                                      .add(WorkbenchSelectSessionRequested(sid)),
+                                  onCopySessionId: (sid) => _copySessionId(context, sid),
+                                  onRevealSessionWorkspace: (wsPath) =>
+                                      MacosBridge.revealInFinder(wsPath),
+                                  onArchiveSession: (sid, archived) => context
+                                      .read<WorkbenchBloc>()
+                                      .add(
+                                        WorkbenchArchiveSessionRequested(
+                                          sid,
+                                          archived: archived,
+                                        ),
+                                      ),
+                                  onExportSession: (sid) async {
+                                    final wb = context.read<WorkbenchBloc>();
+                                    final outPath = await MacosBridge.saveFile(
+                                      suggestedName: '$sid.jsonl',
+                                    );
+                                    if (outPath != null && outPath.isNotEmpty) {
+                                      wb.add(
+                                        WorkbenchExportSessionRequested(
+                                          sessionId: sid,
+                                          outputPath: outPath,
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  onDeleteSession: (sid) => _confirmDelete(context, sid),
+                                ),
+                            ],
                           ),
-                      ],
-                    ),
                   ),
                 ],
               ),
@@ -323,15 +402,20 @@ class _SidebarActionRow extends StatelessWidget {
   }
 }
 
-class _WorkspaceGroup extends StatelessWidget {
+class _WorkspaceGroup extends StatefulWidget {
   const _WorkspaceGroup({
     required this.workspacePath,
     required this.sessions,
     required this.activeSessionId,
     required this.turnRunning,
     required this.connected,
+    required this.collapsed,
+    required this.onToggleCollapse,
+    required this.onRevealWorkspace,
     required this.onCreateInWorkspace,
     required this.onSelectSession,
+    required this.onCopySessionId,
+    required this.onRevealSessionWorkspace,
     required this.onArchiveSession,
     required this.onExportSession,
     required this.onDeleteSession,
@@ -342,98 +426,164 @@ class _WorkspaceGroup extends StatelessWidget {
   final String? activeSessionId;
   final bool turnRunning;
   final bool connected;
+  final bool collapsed;
+  final VoidCallback onToggleCollapse;
+  final VoidCallback onRevealWorkspace;
   final VoidCallback onCreateInWorkspace;
   final ValueChanged<String> onSelectSession;
+  final ValueChanged<String> onCopySessionId;
+  final ValueChanged<String> onRevealSessionWorkspace;
   final void Function(String sessionId, bool archived) onArchiveSession;
   final ValueChanged<String> onExportSession;
   final ValueChanged<String> onDeleteSession;
 
   @override
+  State<_WorkspaceGroup> createState() => _WorkspaceGroupState();
+}
+
+class _WorkspaceGroupState extends State<_WorkspaceGroup> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
-    final folderName = p.basename(workspacePath).isEmpty
-        ? workspacePath
-        : p.basename(workspacePath);
+    final folderName = p.basename(widget.workspacePath).isEmpty
+        ? widget.workspacePath
+        : p.basename(widget.workspacePath);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Tooltip(
-            message: workspacePath,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.folder_outlined,
-                    size: 14,
-                    color: palette.textSecondary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      folderName,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+          MouseRegion(
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: Tooltip(
+              message: widget.workspacePath,
+              child: InkWell(
+                onTap: widget.onToggleCollapse,
+                borderRadius: BorderRadius.circular(6),
+                hoverColor: palette.bgHover,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Row(
+                    children: [
+                      Icon(
+                        widget.collapsed
+                            ? Icons.chevron_right
+                            : Icons.expand_more,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.folder_outlined,
+                        size: 14,
                         color: palette.textSecondary,
                       ),
-                    ),
-                  ),
-                  if (connected)
-                    InkWell(
-                      onTap: onCreateInWorkspace,
-                      borderRadius: BorderRadius.circular(4),
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(
-                          Icons.add,
-                          size: 14,
-                          color: palette.textMuted,
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          folderName,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: palette.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                      if (widget.collapsed && widget.sessions.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            '${widget.sessions.length}',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontFamily: 'Menlo',
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      if (_hovered && widget.workspacePath.isNotEmpty)
+                        Tooltip(
+                          message: l10n.revealInFinder,
+                          child: InkWell(
+                            onTap: widget.onRevealWorkspace,
+                            borderRadius: BorderRadius.circular(4),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.folder_open_outlined,
+                                size: 13.5,
+                                color: palette.textMuted,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (widget.connected)
+                        InkWell(
+                          onTap: widget.onCreateInWorkspace,
+                          borderRadius: BorderRadius.circular(4),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.add,
+                              size: 14,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-          if (sessions.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 24, top: 2, bottom: 4),
-              child: Text(
-                l10n.noSessionsYet,
-                style: TextStyle(fontSize: 11, color: palette.textMuted),
-              ),
-            )
-          else
-            for (final s in sessions)
-              _SessionRow(
-                key: ValueKey(s.sessionId),
-                session: s,
-                active: s.sessionId == activeSessionId,
-                running: s.sessionId == activeSessionId && turnRunning,
-                onTap: () => onSelectSession(s.sessionId),
-                onArchive: () => onArchiveSession(s.sessionId, s.archivedAt == null),
-                onExport: () => onExportSession(s.sessionId),
-                onDelete: () => onDeleteSession(s.sessionId),
-              ),
+          if (!widget.collapsed) ...[
+            if (widget.sessions.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 26, top: 2, bottom: 4),
+                child: Text(
+                  l10n.noSessionsYet,
+                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+                ),
+              )
+            else
+              for (final s in widget.sessions)
+                _SessionRow(
+                  key: ValueKey(s.sessionId),
+                  session: s,
+                  active: s.sessionId == widget.activeSessionId,
+                  running: s.sessionId == widget.activeSessionId && widget.turnRunning,
+                  onTap: () => widget.onSelectSession(s.sessionId),
+                  onCopyId: () => widget.onCopySessionId(s.sessionId),
+                  onReveal: s.workspaceRoots.isNotEmpty
+                      ? () => widget.onRevealSessionWorkspace(s.workspaceRoots.first)
+                      : null,
+                  onArchive: () =>
+                      widget.onArchiveSession(s.sessionId, s.archivedAt == null),
+                  onExport: () => widget.onExportSession(s.sessionId),
+                  onDelete: () => widget.onDeleteSession(s.sessionId),
+                ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _SessionRow extends StatelessWidget {
+class _SessionRow extends StatefulWidget {
   const _SessionRow({
     super.key,
     required this.session,
     required this.active,
     required this.running,
     required this.onTap,
+    required this.onCopyId,
+    this.onReveal,
     required this.onArchive,
     required this.onExport,
     required this.onDelete,
@@ -443,115 +593,175 @@ class _SessionRow extends StatelessWidget {
   final bool active;
   final bool running;
   final VoidCallback onTap;
+  final VoidCallback onCopyId;
+  final VoidCallback? onReveal;
   final VoidCallback onArchive;
   final VoidCallback onExport;
   final VoidCallback onDelete;
 
   @override
+  State<_SessionRow> createState() => _SessionRowState();
+}
+
+class _SessionRowState extends State<_SessionRow> {
+  bool _hovered = false;
+
+  String _formatRelativeTime(BuildContext context, int rawTs) {
+    if (rawTs <= 0) return '';
+    final l10n = context.l10n;
+    final ms = rawTs < 100000000000 ? rawTs * 1000 : rawTs;
+    final diff = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
+    if (diff.inSeconds < 60) return l10n.justNow;
+    if (diff.inMinutes < 60) return l10n.minutesAgo(diff.inMinutes);
+    if (diff.inHours < 24) return l10n.hoursAgo(diff.inHours);
+    return l10n.daysAgo(diff.inDays);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
+    final session = widget.session;
     final isArchived = session.archivedAt != null;
+    final showMenu = _hovered || widget.active;
+    final relTime = _formatRelativeTime(context, session.updatedAt);
+
     return Padding(
-      padding: const EdgeInsets.only(left: 8, bottom: 2),
-      child: Material(
-        color: active ? palette.bgSubtle : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onTap,
+      padding: const EdgeInsets.only(left: 12, bottom: 2),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          color: widget.active ? palette.bgSubtle : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          hoverColor: palette.bgHover,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              children: [
-                if (running)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 6),
-                    child: SizedBox(
-                      width: 11,
-                      height: 11,
-                      child: CircularProgressIndicator(strokeWidth: 1.8),
-                    ),
-                  )
-                else if (isArchived)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Icon(
-                      Icons.archive_outlined,
-                      size: 13,
-                      color: palette.textMuted,
-                    ),
-                  ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        session.title.isNotEmpty ? session.title : l10n.newSession,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                          color: isArchived
-                              ? palette.textMuted
-                              : palette.textPrimary,
-                        ),
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(8),
+            hoverColor: palette.bgHover,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                children: [
+                  if (widget.running)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: SizedBox(
+                        width: 11,
+                        height: 11,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
                       ),
-                      if (session.mode != 'real')
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-                            decoration: BoxDecoration(
-                              color: palette.warningBg,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: palette.warningBorder),
-                            ),
-                            child: Text(
-                              session.mode.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w600,
-                                color: palette.warning,
+                    )
+                  else if (isArchived)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Icon(
+                        Icons.archive_outlined,
+                        size: 13,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          session.title.isNotEmpty ? session.title : l10n.newSession,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                            color: isArchived
+                                ? palette.textMuted
+                                : palette.textPrimary,
+                          ),
+                        ),
+                        if (session.mode != 'real')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 0.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.warningBg,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: palette.warningBorder),
+                              ),
+                              child: Text(
+                                session.mode.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.warning,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: l10n.sessionActions,
-                  icon: Icon(
-                    Icons.more_horiz,
-                    size: 14,
-                    color: palette.textMuted,
-                  ),
-                  iconSize: 14,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                  onSelected: (act) {
-                    switch (act) {
-                      case 'archive':
-                        onArchive();
-                      case 'export':
-                        onExport();
-                      case 'delete':
-                        onDelete();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'archive',
-                      child: Text(isArchived ? l10n.unarchive : l10n.archive),
+                      ],
                     ),
-                    PopupMenuItem(value: 'export', child: Text(l10n.exportJsonl)),
-                    PopupMenuItem(value: 'delete', child: Text(l10n.deleteAction)),
-                  ],
-                ),
-              ],
+                  ),
+                  const SizedBox(width: 4),
+                  if (showMenu)
+                    PopupMenuButton<String>(
+                      tooltip: l10n.sessionActions,
+                      icon: Icon(
+                        Icons.more_horiz,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
+                      iconSize: 14,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                      onSelected: (act) {
+                        switch (act) {
+                          case 'copy_id':
+                            widget.onCopyId();
+                          case 'reveal':
+                            widget.onReveal?.call();
+                          case 'archive':
+                            widget.onArchive();
+                          case 'export':
+                            widget.onExport();
+                          case 'delete':
+                            widget.onDelete();
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'copy_id',
+                          child: Text(l10n.copySessionId),
+                        ),
+                        if (widget.onReveal != null)
+                          PopupMenuItem(
+                            value: 'reveal',
+                            child: Text(l10n.revealInFinder),
+                          ),
+                        PopupMenuItem(
+                          value: 'archive',
+                          child: Text(isArchived ? l10n.unarchive : l10n.archive),
+                        ),
+                        PopupMenuItem(
+                          value: 'export',
+                          child: Text(l10n.exportJsonl),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text(l10n.deleteAction),
+                        ),
+                      ],
+                    )
+                  else if (relTime.isNotEmpty)
+                    Text(
+                      relTime,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

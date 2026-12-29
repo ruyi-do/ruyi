@@ -539,4 +539,145 @@ class AppLocalizationsEn extends AppLocalizations {
   String updateFailed(String error) {
     return 'Update check failed: $error';
   }
+
+  @override
+  String get clearAction => 'Clear';
+
+  @override
+  String get hostOfflineKeysNotice =>
+      'Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.';
+
+  @override
+  String get reasoningLabel => 'Reasoning';
+
+  @override
+  String get toolResultLabel => 'Result';
+
+  @override
+  String get toolErrorLabel => 'Error';
+
+  @override
+  String get requestFailed => 'Request failed';
+
+  @override
+  String get approvalRequested => 'Approval requested';
+
+  @override
+  String get presetBuild => 'Preset: build';
+
+  @override
+  String get presetPlan => 'Preset: plan';
+
+  @override
+  String get approvalAsk => 'Approval: ask';
+
+  @override
+  String get approvalNever => 'Approval: never';
+
+  @override
+  String get policyAsk => 'Ask';
+
+  @override
+  String get policyNever => 'Never';
+
+  @override
+  String policyDigestLabel(String digest) {
+    return 'Digest: $digest';
+  }
+
+  @override
+  String get copySessionId => 'Copy Session ID';
+
+  @override
+  String get sessionIdCopied => 'Session ID copied';
+
+  @override
+  String get noMatchingSessions => 'No matching sessions';
+
+  @override
+  String get justNow => 'now';
+
+  @override
+  String minutesAgo(int count) {
+    return '${count}m';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '${count}h';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '${count}d';
+  }
+
+  @override
+  String get pluginsTitle => 'Plugins';
+
+  @override
+  String get skillsTab => 'Skills';
+
+  @override
+  String get mcpTab => 'MCP';
+
+  @override
+  String get newSkill => 'New Skill';
+
+  @override
+  String get addMcpServer => 'Add Server';
+
+  @override
+  String get searchPluginsHint => 'Search skills or MCP servers…';
+
+  @override
+  String get noSkillsFound => 'No local skills found';
+
+  @override
+  String get noMcpServersConfigured => 'No MCP servers configured';
+
+  @override
+  String get skillNameLabel => 'Skill Name';
+
+  @override
+  String get skillDescLabel => 'Description';
+
+  @override
+  String get skillScopeWorkspace => 'Workspace';
+
+  @override
+  String get skillScopeGlobal => 'Global';
+
+  @override
+  String get mcpNameLabel => 'Server Name';
+
+  @override
+  String get mcpCommandLabel => 'Command';
+
+  @override
+  String get mcpArgsLabel => 'Arguments (space-separated)';
+
+  @override
+  String get mcpUrlLabel => 'Endpoint URL';
+
+  @override
+  String get mcpTransportStdio => 'stdio';
+
+  @override
+  String get mcpTransportHttp => 'http';
+
+  @override
+  String get createAction => 'Create';
+
+  @override
+  String get saveAction => 'Save';
+
+  @override
+  String get editAction => 'Edit';
+
+  @override
+  String get refreshAction => 'Refresh';
+
+  @override
+  String get mcpConfigHint => 'Saved to ~/.local/share/ruyi/mcp.json';
 }

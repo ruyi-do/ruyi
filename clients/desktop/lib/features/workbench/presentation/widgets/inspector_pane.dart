@@ -189,16 +189,19 @@ class _OverviewInspector extends StatelessWidget {
                         color: palette.accent,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        state.activeSessionId == null
-                            ? l10n.noActiveSession
-                            : state.turnRunning
-                                ? l10n.runningTurn(state.turn)
-                                : l10n.turnAndStep(state.turn, state.step),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textPrimary,
+                      Expanded(
+                        child: Text(
+                          state.activeSessionId == null
+                              ? l10n.noActiveSession
+                              : state.turnRunning
+                                  ? l10n.runningTurn(state.turn)
+                                  : l10n.turnAndStep(state.turn, state.step),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: palette.textPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -209,7 +212,7 @@ class _OverviewInspector extends StatelessWidget {
                         (state.activeSessionId == null
                             ? l10n.createOrSelectHint
                             : l10n.readyForInstruction),
-                    maxLines: 5,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
@@ -1136,8 +1139,8 @@ class _PolicyInspector extends StatelessWidget {
             const SizedBox(height: 6),
             SegmentedButton<String>(
               segments: [
-                const ButtonSegment(value: 'ask', label: Text('ask')),
-                const ButtonSegment(value: 'never', label: Text('never')),
+                ButtonSegment(value: 'ask', label: Text(l10n.policyAsk)),
+                ButtonSegment(value: 'never', label: Text(l10n.policyNever)),
                 if (state.approvalPolicy != 'ask' &&
                     state.approvalPolicy != 'never' &&
                     state.approvalPolicy.isNotEmpty)
@@ -1160,7 +1163,9 @@ class _PolicyInspector extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              'Digest: ${state.policyDigest.isEmpty ? "-" : state.policyDigest}',
+              l10n.policyDigestLabel(
+                state.policyDigest.isEmpty ? '-' : state.policyDigest,
+              ),
               style: TextStyle(
                 fontSize: 10.5,
                 fontFamily: 'Menlo',

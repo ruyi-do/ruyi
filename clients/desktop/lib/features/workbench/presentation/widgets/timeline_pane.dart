@@ -405,35 +405,38 @@ class _CardItemState extends State<_CardItem> {
     // 3. Collapsible reasoning & tool disclosure rows (Codex / Antigravity style).
     if (card.kind == TimelineCardKind.reasoning || card.kind == TimelineCardKind.tool) {
       final isReasoning = card.kind == TimelineCardKind.reasoning;
-      final isToolResult = !isReasoning && card.title == 'tool/result';
-      final displayTitle = isToolResult
-          ? 'result'
-          : card.title.startsWith('tool: ')
-              ? card.title.substring(6)
-              : card.title;
+      final isToolResult = !isReasoning && card.title.startsWith('tool/result');
+      final isErrorResult = isToolResult && card.title.contains('error');
+      final displayTitle = isReasoning
+          ? l10n.reasoningLabel
+          : isToolResult
+              ? (isErrorResult ? l10n.toolErrorLabel : l10n.toolResultLabel)
+              : card.title.startsWith('tool: ')
+                  ? card.title.substring(6)
+                  : card.title;
+      final isCompact = isReasoning || isToolResult;
       return Padding(
         padding: EdgeInsets.only(
-          left: isToolResult ? 18 : 0,
-          bottom: 6,
+          left: isToolResult ? 16 : 0,
+          bottom: isToolResult ? 10 : 4,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Material(
-              color: isReasoning || isToolResult
-                  ? Colors.transparent
-                  : palette.bgSidebar,
+              color: isCompact ? Colors.transparent : palette.bgSidebar,
               borderRadius: BorderRadius.circular(8),
               child: InkWell(
                 onTap: () => setState(() => _expanded = !_expanded),
                 borderRadius: BorderRadius.circular(8),
                 hoverColor: palette.bgHover,
                 child: Container(
+                  width: isCompact ? null : double.infinity,
                   padding: EdgeInsets.symmetric(
-                    horizontal: isReasoning || isToolResult ? 6 : 10,
-                    vertical: isReasoning || isToolResult ? 4 : 7,
+                    horizontal: isCompact ? 6 : 10,
+                    vertical: isCompact ? 3 : 6,
                   ),
-                  decoration: isReasoning || isToolResult
+                  decoration: isCompact
                       ? null
                       : BoxDecoration(
                           borderRadius: BorderRadius.circular(8),
@@ -441,40 +444,58 @@ class _CardItemState extends State<_CardItem> {
                         ),
                   child: Row(
                     mainAxisSize:
-                        isReasoning || isToolResult ? MainAxisSize.min : MainAxisSize.max,
+                        isCompact ? MainAxisSize.min : MainAxisSize.max,
                     children: [
                       Icon(
                         isReasoning
                             ? Icons.psychology_outlined
-                            : isToolResult
-                                ? Icons.subdirectory_arrow_right
-                                : Icons.terminal_outlined,
-                        size: 14,
-                        color: isReasoning || isToolResult
-                            ? palette.textMuted
-                            : palette.textSecondary,
-                      ),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          displayTitle,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontFamily: isReasoning || isToolResult ? null : 'Menlo',
-                            color: isReasoning || isToolResult
+                            : isErrorResult
+                                ? Icons.error_outline
+                                : isToolResult
+                                    ? Icons.subdirectory_arrow_right
+                                    : Icons.terminal_outlined,
+                        size: 13.5,
+                        color: isErrorResult
+                            ? palette.error
+                            : isCompact
                                 ? palette.textMuted
-                                : palette.textPrimary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
+                                : palette.textSecondary,
                       ),
                       const SizedBox(width: 6),
-                      if (!isReasoning && !isToolResult) const Spacer(),
+                      if (isCompact)
+                        Flexible(
+                          child: Text(
+                            displayTitle,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isErrorResult
+                                  ? palette.error
+                                  : palette.textMuted,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: Text(
+                            displayTitle,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'Menlo',
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: 6),
                       Icon(
                         _expanded ? Icons.expand_more : Icons.chevron_right,
-                        size: 15,
-                        color: palette.textMuted,
+                        size: 14,
+                        color: isErrorResult
+                            ? palette.error.withValues(alpha: 0.75)
+                            : palette.textMuted,
                       ),
                     ],
                   ),
@@ -487,8 +508,12 @@ class _CardItemState extends State<_CardItem> {
                 margin: const EdgeInsets.only(left: 10, top: 4, bottom: 2),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: palette.bgCode,
-                  border: Border.all(color: palette.borderHairline),
+                  color: isErrorResult ? palette.errorBg : palette.bgCode,
+                  border: Border.all(
+                    color: isErrorResult
+                        ? palette.errorBorder.withValues(alpha: 0.7)
+                        : palette.borderHairline,
+                  ),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(
@@ -498,10 +523,12 @@ class _CardItemState extends State<_CardItem> {
                       child: Text(
                         card.body,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           height: 1.45,
                           fontFamily: 'Menlo',
-                          color: palette.textSecondary,
+                          color: isErrorResult
+                              ? palette.error
+                              : palette.textSecondary,
                         ),
                       ),
                     ),
@@ -524,21 +551,24 @@ class _CardItemState extends State<_CardItem> {
       );
     }
 
-    // 4. Approval or Error inline card (clean left-accent card style).
+    // 4. Approval or Error inline card (clean compact left-accent card style).
     if (card.kind == TimelineCardKind.approval || card.kind == TimelineCardKind.error) {
       final isError = card.kind == TimelineCardKind.error;
       final accentColor = isError ? palette.error : palette.warning;
       final bgColor = isError ? palette.errorBg : palette.warningBg;
       final borderColor = isError
           ? palette.errorBorder.withValues(alpha: 0.7)
-          : palette.warningBorder.withValues(alpha: 0.55);
+          : palette.warningBorder.withValues(alpha: 0.5);
       return Container(
         width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: EdgeInsets.only(
+          left: isError ? 0 : 16,
+          bottom: isError ? 10 : 4,
+        ),
         decoration: BoxDecoration(
           color: bgColor,
           border: Border.all(color: borderColor),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
         ),
         clipBehavior: Clip.antiAlias,
         child: IntrinsicHeight(
@@ -548,7 +578,7 @@ class _CardItemState extends State<_CardItem> {
               Container(width: 3, color: accentColor),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -556,25 +586,26 @@ class _CardItemState extends State<_CardItem> {
                         children: [
                           Icon(
                             isError ? Icons.error_outline : Icons.shield_outlined,
-                            size: 15,
+                            size: 14,
                             color: accentColor,
                           ),
-                          const SizedBox(width: 7),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               card.title == 'assistant/attempt'
-                                  ? 'Request failed'
+                                  ? l10n.requestFailed
                                   : card.title == 'approval/asked'
-                                      ? 'Approval requested'
+                                      ? l10n.approvalRequested
                                       : card.title,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
                                 color: accentColor,
                               ),
                             ),
                           ),
-                          if (isError && card.body.isNotEmpty)
+                          if (card.body.isNotEmpty)
                             InkWell(
                               onTap: () => Clipboard.setData(ClipboardData(text: card.body)),
                               borderRadius: BorderRadius.circular(4),
@@ -582,20 +613,22 @@ class _CardItemState extends State<_CardItem> {
                                 padding: const EdgeInsets.all(2),
                                 child: Icon(
                                   Icons.copy,
-                                  size: 13,
-                                  color: accentColor.withValues(alpha: 0.8),
+                                  size: 12.5,
+                                  color: accentColor.withValues(alpha: 0.75),
                                 ),
                               ),
                             ),
                         ],
                       ),
                       if (card.body.isNotEmpty) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 4),
                         Text(
                           card.body,
+                          maxLines: isError ? null : 3,
+                          overflow: isError ? null : TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
-                            height: 1.45,
+                            fontSize: 11.5,
+                            height: 1.4,
                             fontFamily: 'Menlo',
                             color: palette.textPrimary,
                           ),

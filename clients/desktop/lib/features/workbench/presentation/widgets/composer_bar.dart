@@ -238,26 +238,26 @@ class ComposerBar extends StatelessWidget {
                                             PopupMenuItem(
                                               value: 'preset:build',
                                               child: Text(
-                                                'Preset: build${state.preset == 'build' ? ' ✓' : ''}',
+                                                '${l10n.presetBuild}${state.preset == 'build' ? ' ✓' : ''}',
                                               ),
                                             ),
                                             PopupMenuItem(
                                               value: 'preset:plan',
                                               child: Text(
-                                                'Preset: plan${state.preset == 'plan' ? ' ✓' : ''}',
+                                                '${l10n.presetPlan}${state.preset == 'plan' ? ' ✓' : ''}',
                                               ),
                                             ),
                                             const PopupMenuDivider(),
                                             PopupMenuItem(
                                               value: 'approval:ask',
                                               child: Text(
-                                                'Approval: ask${state.approvalPolicy == 'ask' ? ' ✓' : ''}',
+                                                '${l10n.approvalAsk}${state.approvalPolicy == 'ask' ? ' ✓' : ''}',
                                               ),
                                             ),
                                             PopupMenuItem(
                                               value: 'approval:never',
                                               child: Text(
-                                                'Approval: never${state.approvalPolicy == 'never' ? ' ✓' : ''}',
+                                                '${l10n.approvalNever}${state.approvalPolicy == 'never' ? ' ✓' : ''}',
                                               ),
                                             ),
                                           ],
@@ -344,60 +344,15 @@ class ComposerBar extends StatelessWidget {
                                       ],
                                     ),
                                     if (state.models.isNotEmpty)
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(maxWidth: 220),
-                                        child: PopupMenuButton<String>(
-                                          tooltip: l10n.selectModel,
-                                          onSelected: (val) => context
-                                              .read<WorkbenchBloc>()
-                                              .add(WorkbenchModelChanged(val)),
-                                          itemBuilder: (_) => [
-                                            for (final m in state.models)
-                                              PopupMenuItem(
-                                                value: m.id,
-                                                child: Text(
-                                                  m.id ==
-                                                          (state.models.any((e) => e.id == state.activeModel)
-                                                              ? state.activeModel
-                                                              : state.models.first.id)
-                                                      ? '${m.id} ✓'
-                                                      : m.id,
-                                                  overflow: TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                          ],
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 4,
-                                              vertical: 4,
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Flexible(
-                                                  child: Text(
-                                                    state.models.any((m) => m.id == state.activeModel)
-                                                        ? state.activeModel
-                                                        : state.models.first.id,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    maxLines: 1,
-                                                    style: TextStyle(
-                                                      fontSize: 11.5,
-                                                      color: palette.textSecondary,
-                                                      fontWeight: FontWeight.w500,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 2),
-                                                Icon(
-                                                  Icons.keyboard_arrow_down,
-                                                  size: 14,
-                                                  color: palette.textMuted,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
+                                      _ModelPickerButton(
+                                        models: state.models,
+                                        activeModelId: state.models.any((e) => e.id == state.activeModel)
+                                            ? state.activeModel
+                                            : state.models.first.id,
+                                        tooltip: l10n.selectModel,
+                                        onSelected: (val) => context
+                                            .read<WorkbenchBloc>()
+                                            .add(WorkbenchModelChanged(val)),
                                       )
                                     else if (state.activeModel.isNotEmpty)
                                       ConstrainedBox(
@@ -639,6 +594,323 @@ class ComposerBar extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+
+class _ModelPickerButton extends StatefulWidget {
+  const _ModelPickerButton({
+    required this.models,
+    required this.activeModelId,
+    required this.tooltip,
+    required this.onSelected,
+  });
+
+  final List<ModelEntity> models;
+  final String activeModelId;
+  final String tooltip;
+  final ValueChanged<String> onSelected;
+
+  @override
+  State<_ModelPickerButton> createState() => _ModelPickerButtonState();
+}
+
+class _ModelPickerButtonState extends State<_ModelPickerButton> {
+  final OverlayPortalController _portal = OverlayPortalController();
+  final LayerLink _link = LayerLink();
+  bool _open = false;
+
+  void _toggle() {
+    setState(() => _open = !_open);
+    if (_open) {
+      _portal.show();
+    } else {
+      _portal.hide();
+    }
+  }
+
+  void _close() {
+    if (!_open) return;
+    setState(() => _open = false);
+    _portal.hide();
+  }
+
+  ModelEntity get _activeModel {
+    for (final m in widget.models) {
+      if (m.id == widget.activeModelId) return m;
+    }
+    return widget.models.first;
+  }
+
+  static String _formatCtx(int limit) {
+    if (limit <= 0) return '';
+    if (limit >= 1000000) {
+      return '${(limit / 1000000).toStringAsFixed(limit % 1000000 == 0 ? 0 : 1)}M';
+    }
+    if (limit >= 1000) {
+      return '${(limit / 1000).round()}K';
+    }
+    return '$limit';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final active = _activeModel;
+
+    // Group models by providerId preserving order.
+    final grouped = <String, List<ModelEntity>>{};
+    for (final m in widget.models) {
+      final key = m.providerId.isEmpty ? 'other' : m.providerId;
+      grouped.putIfAbsent(key, () => <ModelEntity>[]).add(m);
+    }
+
+    return CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _portal,
+        overlayChildBuilder: (overlayCtx) {
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _close,
+                ),
+              ),
+              CompositedTransformFollower(
+                link: _link,
+                showWhenUnlinked: false,
+                targetAnchor: Alignment.topRight,
+                followerAnchor: Alignment.bottomRight,
+                offset: const Offset(0, -8),
+                child: Material(
+                  color: palette.bgCanvas,
+                  elevation: 0,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 300,
+                    constraints: const BoxConstraints(maxHeight: 340),
+                    decoration: BoxDecoration(
+                      color: palette.bgCanvas,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.borderHairline),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1A000000),
+                          blurRadius: 18,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final entry in grouped.entries) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: entry.value.any((m) => m.configured)
+                                          ? palette.success
+                                          : palette.warning,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    entry.key.toUpperCase(),
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.4,
+                                      color: palette.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            for (final m in entry.value)
+                              _ModelOptionRow(
+                                model: m,
+                                selected: m.id == widget.activeModelId,
+                                ctxLabel: _formatCtx(m.contextLimit),
+                                onTap: () {
+                                  _close();
+                                  widget.onSelected(m.id);
+                                },
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+        child: Tooltip(
+          message: widget.tooltip,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: Material(
+              color: _open ? palette.bgSubtle : Colors.transparent,
+              borderRadius: BorderRadius.circular(6),
+              child: InkWell(
+                onTap: _toggle,
+                borderRadius: BorderRadius.circular(6),
+                hoverColor: palette.bgHover,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          active.id,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: palette.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        _open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModelOptionRow extends StatelessWidget {
+  const _ModelOptionRow({
+    required this.model,
+    required this.selected,
+    required this.ctxLabel,
+    required this.onTap,
+  });
+
+  final ModelEntity model;
+  final bool selected;
+  final String ctxLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final primaryLabel = model.name.isNotEmpty ? model.name : model.modelId;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      child: Material(
+        color: selected ? palette.bgSubtle : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          hoverColor: palette.bgHover,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        primaryLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              model.modelId,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontFamily: 'Menlo',
+                                color: palette.textMuted,
+                              ),
+                            ),
+                          ),
+                          if (ctxLabel.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 0.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.bgHover,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                ctxLabel,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontFamily: 'Menlo',
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (model.reasoning) ...[
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.psychology_outlined,
+                              size: 12.5,
+                              color: palette.textMuted,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 16,
+                  child: selected
+                      ? Icon(Icons.check, size: 15, color: palette.accent)
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

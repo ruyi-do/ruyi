@@ -17,6 +17,7 @@ class IconRail extends StatelessWidget {
     required this.onSelectInspectorTab,
     required this.onOpenAuth,
     required this.onOpenHost,
+    this.onOpenPlugins,
     this.onOpenSettings,
   });
 
@@ -26,6 +27,7 @@ class IconRail extends StatelessWidget {
   final ValueChanged<int> onSelectInspectorTab;
   final VoidCallback onOpenAuth;
   final VoidCallback onOpenHost;
+  final VoidCallback? onOpenPlugins;
   final VoidCallback? onOpenSettings;
 
   @override
@@ -81,6 +83,12 @@ class IconRail extends StatelessWidget {
                 active: sidebarOpen,
                 onTap: onToggleSidebar,
               ),
+              if (onOpenPlugins != null)
+                _RailButton(
+                  tooltip: l10n.pluginsTitle,
+                  icon: Icons.extension_outlined,
+                  onTap: onOpenPlugins!,
+                ),
               const Spacer(),
               if (pendingCount > 0)
                 Padding(

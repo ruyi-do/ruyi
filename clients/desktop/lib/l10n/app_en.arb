@@ -295,5 +295,77 @@
         "type": "String"
       }
     }
-  }
+  },
+  "clearAction": "Clear",
+  "hostOfflineKeysNotice": "Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.",
+  "reasoningLabel": "Reasoning",
+  "toolResultLabel": "Result",
+  "toolErrorLabel": "Error",
+  "requestFailed": "Request failed",
+  "approvalRequested": "Approval requested",
+  "presetBuild": "Preset: build",
+  "presetPlan": "Preset: plan",
+  "approvalAsk": "Approval: ask",
+  "approvalNever": "Approval: never",
+  "policyAsk": "Ask",
+  "policyNever": "Never",
+  "policyDigestLabel": "Digest: {digest}",
+  "@policyDigestLabel": {
+    "placeholders": {
+      "digest": {
+        "type": "String"
+      }
+    }
+  },
+  "copySessionId": "Copy Session ID",
+  "sessionIdCopied": "Session ID copied",
+  "noMatchingSessions": "No matching sessions",
+  "justNow": "now",
+  "minutesAgo": "{count}m",
+  "@minutesAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hoursAgo": "{count}h",
+  "@hoursAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "daysAgo": "{count}d",
+  "@daysAgo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsTitle": "Plugins",
+  "skillsTab": "Skills",
+  "mcpTab": "MCP",
+  "newSkill": "New Skill",
+  "addMcpServer": "Add Server",
+  "searchPluginsHint": "Search skills or MCP servers…",
+  "noSkillsFound": "No local skills found",
+  "noMcpServersConfigured": "No MCP servers configured",
+  "skillNameLabel": "Skill Name",
+  "skillDescLabel": "Description",
+  "skillScopeWorkspace": "Workspace",
+  "skillScopeGlobal": "Global",
+  "mcpNameLabel": "Server Name",
+  "mcpCommandLabel": "Command",
+  "mcpArgsLabel": "Arguments (space-separated)",
+  "mcpUrlLabel": "Endpoint URL",
+  "mcpTransportStdio": "stdio",
+  "mcpTransportHttp": "http",
+  "createAction": "Create",
+  "saveAction": "Save",
+  "editAction": "Edit",
+  "refreshAction": "Refresh",
+  "mcpConfigHint": "Saved to ~/.local/share/ruyi/mcp.json"
 }

@@ -10,6 +10,7 @@ import '../../../auth/presentation/widgets/provider_auth_dialog.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/widgets/connect_host_dialog.dart';
+import '../../../plugins/presentation/widgets/plugins_dialog.dart';
 import '../../../settings/presentation/cubit/settings_cubit.dart';
 import '../../../settings/presentation/widgets/settings_dialog.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
@@ -193,6 +194,14 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     );
   }
 
+  Future<void> _openPluginsDialog() async {
+    final workspaceRoot = context.read<HostBloc>().state.workspaceRoot;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => PluginsDialog(workspaceRoot: workspaceRoot),
+    );
+  }
+
   Future<void> _openHostDialog() async {
     final hostBloc = context.read<HostBloc>();
     await showDialog<void>(
@@ -311,6 +320,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                       onSelectInspectorTab: _openInspectorTab,
                       onOpenAuth: _openAuthDialog,
                       onOpenHost: _openHostDialog,
+                      onOpenPlugins: _openPluginsDialog,
                       onOpenSettings: _openSettingsDialog,
                     ),
                     if (_sidebarOpen) const SessionsSidebar(),

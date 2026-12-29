@@ -1048,6 +1048,270 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update check failed: {error}'**
   String updateFailed(String error);
+
+  /// No description provided for @clearAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get clearAction;
+
+  /// No description provided for @hostOfflineKeysNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.'**
+  String get hostOfflineKeysNotice;
+
+  /// No description provided for @reasoningLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reasoning'**
+  String get reasoningLabel;
+
+  /// No description provided for @toolResultLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Result'**
+  String get toolResultLabel;
+
+  /// No description provided for @toolErrorLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Error'**
+  String get toolErrorLabel;
+
+  /// No description provided for @requestFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Request failed'**
+  String get requestFailed;
+
+  /// No description provided for @approvalRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Approval requested'**
+  String get approvalRequested;
+
+  /// No description provided for @presetBuild.
+  ///
+  /// In en, this message translates to:
+  /// **'Preset: build'**
+  String get presetBuild;
+
+  /// No description provided for @presetPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Preset: plan'**
+  String get presetPlan;
+
+  /// No description provided for @approvalAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Approval: ask'**
+  String get approvalAsk;
+
+  /// No description provided for @approvalNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Approval: never'**
+  String get approvalNever;
+
+  /// No description provided for @policyAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask'**
+  String get policyAsk;
+
+  /// No description provided for @policyNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get policyNever;
+
+  /// No description provided for @policyDigestLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Digest: {digest}'**
+  String policyDigestLabel(String digest);
+
+  /// No description provided for @copySessionId.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Session ID'**
+  String get copySessionId;
+
+  /// No description provided for @sessionIdCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Session ID copied'**
+  String get sessionIdCopied;
+
+  /// No description provided for @noMatchingSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching sessions'**
+  String get noMatchingSessions;
+
+  /// No description provided for @justNow.
+  ///
+  /// In en, this message translates to:
+  /// **'now'**
+  String get justNow;
+
+  /// No description provided for @minutesAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}m'**
+  String minutesAgo(int count);
+
+  /// No description provided for @hoursAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}h'**
+  String hoursAgo(int count);
+
+  /// No description provided for @daysAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d'**
+  String daysAgo(int count);
+
+  /// No description provided for @pluginsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugins'**
+  String get pluginsTitle;
+
+  /// No description provided for @skillsTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Skills'**
+  String get skillsTab;
+
+  /// No description provided for @mcpTab.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP'**
+  String get mcpTab;
+
+  /// No description provided for @newSkill.
+  ///
+  /// In en, this message translates to:
+  /// **'New Skill'**
+  String get newSkill;
+
+  /// No description provided for @addMcpServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Server'**
+  String get addMcpServer;
+
+  /// No description provided for @searchPluginsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search skills or MCP servers…'**
+  String get searchPluginsHint;
+
+  /// No description provided for @noSkillsFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No local skills found'**
+  String get noSkillsFound;
+
+  /// No description provided for @noMcpServersConfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'No MCP servers configured'**
+  String get noMcpServersConfigured;
+
+  /// No description provided for @skillNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Skill Name'**
+  String get skillNameLabel;
+
+  /// No description provided for @skillDescLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get skillDescLabel;
+
+  /// No description provided for @skillScopeWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace'**
+  String get skillScopeWorkspace;
+
+  /// No description provided for @skillScopeGlobal.
+  ///
+  /// In en, this message translates to:
+  /// **'Global'**
+  String get skillScopeGlobal;
+
+  /// No description provided for @mcpNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Server Name'**
+  String get mcpNameLabel;
+
+  /// No description provided for @mcpCommandLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Command'**
+  String get mcpCommandLabel;
+
+  /// No description provided for @mcpArgsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Arguments (space-separated)'**
+  String get mcpArgsLabel;
+
+  /// No description provided for @mcpUrlLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Endpoint URL'**
+  String get mcpUrlLabel;
+
+  /// No description provided for @mcpTransportStdio.
+  ///
+  /// In en, this message translates to:
+  /// **'stdio'**
+  String get mcpTransportStdio;
+
+  /// No description provided for @mcpTransportHttp.
+  ///
+  /// In en, this message translates to:
+  /// **'http'**
+  String get mcpTransportHttp;
+
+  /// No description provided for @createAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get createAction;
+
+  /// No description provided for @saveAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get saveAction;
+
+  /// No description provided for @editAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get editAction;
+
+  /// No description provided for @refreshAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get refreshAction;
+
+  /// No description provided for @mcpConfigHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to ~/.local/share/ruyi/mcp.json'**
+  String get mcpConfigHint;
 }
 
 class _AppLocalizationsDelegate

@@ -519,4 +519,145 @@ class AppLocalizationsZh extends AppLocalizations {
   String updateFailed(String error) {
     return '检查更新失败：$error';
   }
+
+  @override
+  String get clearAction => '清空';
+
+  @override
+  String get hostOfflineKeysNotice =>
+      '宿主当前离线。密钥将保存在本地 ~/.local/share/ruyi/auth.json，并在连接宿主后生效。';
+
+  @override
+  String get reasoningLabel => '思考';
+
+  @override
+  String get toolResultLabel => '结果';
+
+  @override
+  String get toolErrorLabel => '错误';
+
+  @override
+  String get requestFailed => '请求失败';
+
+  @override
+  String get approvalRequested => '请求审批';
+
+  @override
+  String get presetBuild => '模式：build（构建）';
+
+  @override
+  String get presetPlan => '模式：plan（规划）';
+
+  @override
+  String get approvalAsk => '审批：询问';
+
+  @override
+  String get approvalNever => '审批：从不';
+
+  @override
+  String get policyAsk => '询问';
+
+  @override
+  String get policyNever => '从不';
+
+  @override
+  String policyDigestLabel(String digest) {
+    return '摘要：$digest';
+  }
+
+  @override
+  String get copySessionId => '复制会话 ID';
+
+  @override
+  String get sessionIdCopied => '已复制会话 ID';
+
+  @override
+  String get noMatchingSessions => '未找到匹配的会话';
+
+  @override
+  String get justNow => '刚刚';
+
+  @override
+  String minutesAgo(int count) {
+    return '$count分钟';
+  }
+
+  @override
+  String hoursAgo(int count) {
+    return '$count小时';
+  }
+
+  @override
+  String daysAgo(int count) {
+    return '$count天';
+  }
+
+  @override
+  String get pluginsTitle => '插件';
+
+  @override
+  String get skillsTab => 'Skills';
+
+  @override
+  String get mcpTab => 'MCP';
+
+  @override
+  String get newSkill => '新建 Skill';
+
+  @override
+  String get addMcpServer => '添加服务';
+
+  @override
+  String get searchPluginsHint => '搜索 Skill 或 MCP 服务…';
+
+  @override
+  String get noSkillsFound => '未发现本地 Skill';
+
+  @override
+  String get noMcpServersConfigured => '尚未配置 MCP 服务';
+
+  @override
+  String get skillNameLabel => 'Skill 名称';
+
+  @override
+  String get skillDescLabel => '描述';
+
+  @override
+  String get skillScopeWorkspace => '当前工作区';
+
+  @override
+  String get skillScopeGlobal => '全局';
+
+  @override
+  String get mcpNameLabel => '服务名称';
+
+  @override
+  String get mcpCommandLabel => '启动命令';
+
+  @override
+  String get mcpArgsLabel => '参数（空格分隔）';
+
+  @override
+  String get mcpUrlLabel => '服务地址 (URL)';
+
+  @override
+  String get mcpTransportStdio => 'stdio';
+
+  @override
+  String get mcpTransportHttp => 'http';
+
+  @override
+  String get createAction => '创建';
+
+  @override
+  String get saveAction => '保存';
+
+  @override
+  String get editAction => '编辑';
+
+  @override
+  String get refreshAction => '刷新';
+
+  @override
+  String get mcpConfigHint => '配置保存于 ~/.local/share/ruyi/mcp.json';
 }

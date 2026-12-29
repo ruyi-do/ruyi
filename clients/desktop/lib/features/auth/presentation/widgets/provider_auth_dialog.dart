@@ -113,7 +113,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: Text(
-                              'Host is currently offline. Keys will be saved locally to ~/.local/share/ruyi/auth.json and take effect when the host connects.',
+                              l10n.hostOfflineKeysNotice,
                               style: TextStyle(color: palette.warning, fontSize: 12),
                             ),
                           ),
@@ -145,7 +145,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                       ),
                                     if (entry.value.text.isNotEmpty)
                                       IconButton(
-                                        tooltip: 'Clear',
+                                        tooltip: l10n.clearAction,
                                         icon: const Icon(Icons.clear, size: 15),
                                         onPressed: () => setState(() => entry.value.clear()),
                                       ),
