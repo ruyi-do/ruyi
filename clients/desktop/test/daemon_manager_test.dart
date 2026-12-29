@@ -89,4 +89,29 @@ void main() {
 
     expect(resolved.hostBinary, probeHost.path);
   });
+
+  test('resolveBinaries prefers RUYI_HOST_BIN and RUYI_KERNEL_BIN env overrides', () async {
+    final tmp = await Directory.systemTemp.createTemp('ruyi_bin_env_');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final appRoot = p.join(tmp.path, 'Ruyi.app');
+    final execPath = p.join(appRoot, 'Contents', 'MacOS', 'Ruyi');
+    await _createExecutable(execPath);
+    await _createExecutable(p.join(appRoot, 'Contents', 'Resources', 'bin', 'ruyi-host'));
+    final envHost = await _createExecutable(p.join(tmp.path, 'custom-host'));
+    final envKernel = await _createExecutable(p.join(tmp.path, 'custom-kernel'));
+
+    final resolved = HostDaemonManager.resolveBinaries(
+      env: {
+        'PATH': '',
+        'RUYI_HOST_BIN': envHost.path,
+        'RUYI_KERNEL_BIN': envKernel.path,
+      },
+      executablePath: execPath,
+      workingDirectory: '/',
+    );
+
+    expect(resolved.hostBinary, envHost.path);
+    expect(resolved.kernelBinary, envKernel.path);
+  });
 }
