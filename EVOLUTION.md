@@ -29,6 +29,7 @@
 _(No open items from prior baseline; active 50-round roadmap in progress: EventStore, ShadowGit, Adapter, Framing, Capability, Workspace, Executil, Jobs, Provider, EHABI, HTTPAPI, Desktop, Kernel, Bench.)_
 
 ## Done
+- `[EV-213]` `host-go/ehabi/compact.go`, `host-go/ehabi/compact_test.go` | `go test -race -run 'TestBuildMechanicalSummary|TestTruncateRunes' ./ehabi && go vet` PASS | round-33
 - `[EV-212]` `host-go/provider/registry.go`, `host-go/provider/registry_test.go` | `go test -race ./provider && go vet` PASS | round-32
 - `[EV-211]` `host-go/provider/registry.go`, `host-go/provider/registry_test.go` | `go test -race ./provider && go vet` PASS | round-31
 - `[EV-210]` `host-go/jobs/jobs_test.go` | `go test -race ./jobs && go vet` PASS | round-30

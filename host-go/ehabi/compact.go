@@ -10,12 +10,34 @@ import (
 	"ruyi.local/host/provider"
 )
 
+const (
+	maxCompactPromptBytes  = 64 * 1024
+	maxCompactSummaryBytes = 16 * 1024
+)
+
 func truncateRunes(s string, maxRunes int) string {
-	if utf8.RuneCountInString(s) <= maxRunes {
+	if maxRunes <= 0 {
+		return ""
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i] + "..."
+		}
+		count++
+	}
+	return s
+}
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
 		return s
 	}
-	runes := []rune(s)
-	return string(runes[:maxRunes]) + "..."
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func buildMechanicalSummary(texts []string) string {
@@ -85,14 +107,20 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 					Headers:        s.providers.ResolveHeaders(def.ID),
 					ThinkingFormat: def.ThinkingFormat,
 				}
-				prompt := "Summarize the following compacted conversation context for a coding agent. Keep file paths, commands, decisions, and open tasks. Be concise.\n\n" + strings.Join(p.Texts, "\n---\n")
+				joined := truncateUTF8Bytes(strings.Join(p.Texts, "\n---\n"), maxCompactPromptBytes)
+				prompt := "Summarize the following compacted conversation context for a coding agent. Keep file paths, commands, decisions, and open tasks. Be concise.\n\n" + joined
 				var out strings.Builder
 				finish := ""
 				err := client.Stream(ctx, parsed.ModelID, []adapter.Message{
 					{Role: "user", Content: prompt},
 				}, "off", func(ch adapter.StreamChunk) {
-					if ch.Text != "" {
-						out.WriteString(ch.Text)
+					if ch.Text != "" && out.Len() < maxCompactSummaryBytes {
+						rem := maxCompactSummaryBytes - out.Len()
+						if len(ch.Text) > rem {
+							out.WriteString(truncateUTF8Bytes(ch.Text, rem))
+						} else {
+							out.WriteString(ch.Text)
+						}
 					}
 					if ch.FinishReason != "" {
 						finish = ch.FinishReason

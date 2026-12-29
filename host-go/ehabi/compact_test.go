@@ -28,3 +28,20 @@ func TestBuildMechanicalSummaryPreservesUTF8AndCapsLength(t *testing.T) {
 		t.Fatalf("expected summary bounded near 4000 bytes, got %d", len(capped))
 	}
 }
+
+func TestTruncateRunesAndUTF8Bytes(t *testing.T) {
+	if got := truncateRunes("你好世界", 2); got != "你好..." {
+		t.Fatalf("unexpected truncateRunes: %q", got)
+	}
+	if got := truncateRunes("abc", 5); got != "abc" {
+		t.Fatalf("expected unmodified string, got %q", got)
+	}
+	if got := truncateRunes("abc", 0); got != "" {
+		t.Fatalf("expected empty for maxRunes=0, got %q", got)
+	}
+	cjk := "你好世界"
+	cut := truncateUTF8Bytes(cjk, 5)
+	if !utf8.ValidString(cut) || cut != "你" {
+		t.Fatalf("expected clean UTF-8 boundary cut, got %q", cut)
+	}
+}
