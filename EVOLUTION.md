@@ -29,6 +29,7 @@
 - `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-188]` `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` PASS | round-8
 - `[EV-187]` `host-go/lsp/client.go`, `host-go/lsp/client_test.go` | `go test -race ./lsp && go vet` + `TestArchitectureGuards` PASS | round-7
 - `[EV-186]` `host-go/mcpclient/manager_test.go` | `go test -race ./mcpclient && go vet` PASS | round-6
 - `[EV-185]` `host-go/mcpclient/manager.go`, `host-go/mcpclient/manager_test.go` | `go test -race ./mcpclient && go vet` PASS | round-5

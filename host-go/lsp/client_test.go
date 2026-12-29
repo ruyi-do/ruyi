@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHelperLSPServer(t *testing.T) {
@@ -213,5 +214,88 @@ func TestWarmSessionReusesProcessAndSendsDidChange(t *testing.T) {
 	}
 	if got := strings.Count(log, "textDocument/didChange\n"); got != 1 {
 		t.Fatalf("expected single didChange after edit, got %d in:\n%s", got, log)
+	}
+}
+
+func TestSessionRecoversFromCrashAndRejectsOversizedFile(t *testing.T) {
+	if os.Getenv("RUYI_LSP_CRASH_HELPER") == "1" {
+		flagFile := os.Getenv("RUYI_LSP_CRASH_FLAG")
+		dec := &FrameDecoder{}
+		buf := make([]byte, 8192)
+		for {
+			n, err := os.Stdin.Read(buf)
+			if n > 0 {
+				msgs, _ := dec.Push(buf[:n])
+				for _, raw := range msgs {
+					var req struct {
+						ID     *int   `json:"id"`
+						Method string `json:"method"`
+					}
+					if json.Unmarshal(raw, &req) != nil {
+						continue
+					}
+					if req.Method == "exit" {
+						os.Exit(0)
+					}
+					if req.ID == nil {
+						continue
+					}
+					if req.Method == "textDocument/hover" {
+						if _, statErr := os.Stat(flagFile); os.IsNotExist(statErr) {
+							_ = os.WriteFile(flagFile, []byte("crashed"), 0o600)
+							os.Exit(1)
+						}
+					}
+					resp := map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{"recovered": true}}
+					if req.Method == "shutdown" {
+						resp["result"] = nil
+					}
+					frame, _ := EncodeFrame(resp)
+					_, _ = os.Stdout.Write(frame)
+				}
+			}
+			if err != nil {
+				os.Exit(0)
+			}
+		}
+	}
+
+	root := t.TempDir()
+	sample := filepath.Join(root, "a.go")
+	if err := os.WriteFile(sample, []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	huge := filepath.Join(root, "huge.go")
+	f, err := os.Create(huge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(maxSourceBytes + 1); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+
+	flagFile := filepath.Join(root, "crashed.once")
+	t.Setenv("RUYI_LSP_CRASH_HELPER", "1")
+	t.Setenv("RUYI_LSP_CRASH_FLAG", flagFile)
+	mgr := NewManager([]ServerConfig{{
+		Command:    []string{os.Args[0], "-test.run=^TestSessionRecoversFromCrashAndRejectsOversizedFile$"},
+		Extensions: []string{".go"},
+	}})
+	defer mgr.Close()
+
+	if _, err := mgr.Query(context.Background(), []string{root}, QueryParams{Op: "hover", Path: huge}); !errors.Is(err, ErrFileTooBig) {
+		t.Fatalf("expected ErrFileTooBig, got %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := mgr.Query(ctx, []string{root}, QueryParams{Op: "hover", Path: sample})
+	if err != nil {
+		t.Fatalf("expected transparent restart recovery, got error: %v", err)
+	}
+	if !strings.Contains(string(res), "recovered") {
+		t.Fatalf("unexpected recovery result: %s", string(res))
 	}
 }
