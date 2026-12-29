@@ -15,6 +15,7 @@ type PolicyRule struct {
 	Action   string `json:"action"`
 	Resource string `json:"resource"`
 	RuleID   string `json:"ruleId,omitempty"`
+	Decision string `json:"decision,omitempty"` // allow (default) | ask | deny
 }
 
 func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []string) (digest, preset, approval string, rules []PolicyRule) {
@@ -69,8 +70,9 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 					rid, _ := data["ruleId"].(string)
 					act, _ := data["action"].(string)
 					res, _ := data["resource"].(string)
+					dec, _ := data["decision"].(string)
 					if rid != "" && act != "" && res != "" {
-						rulesMap[rid] = PolicyRule{Action: act, Resource: res, RuleID: rid}
+						rulesMap[rid] = PolicyRule{Action: act, Resource: res, RuleID: rid, Decision: dec}
 					}
 				case "permission/rule-removed":
 					if rid, ok := data["ruleId"].(string); ok {
@@ -135,8 +137,127 @@ func PolicyThinking(store *eventstore.Store, sessionID string) string {
 	return thinking
 }
 
+type policyFoldCache struct {
+	initialized   bool
+	sessionID     string
+	lastSeq       int
+	lastPolicySeq int
+	preset        string
+	approval      string
+	rulesMap      map[string]PolicyRule
+	thinking      string
+	route         string
+	digest        string
+	sortedRules   []PolicyRule
+}
+
+func (s *Server) syncPolicyCacheLocked(sessionID string) (digest, preset, approval string, rules []PolicyRule, thinking, route string) {
+	c := &s.policyCache
+	if !c.initialized || c.sessionID != sessionID {
+		c.initialized = true
+		c.sessionID = sessionID
+		c.lastSeq = -1
+		c.lastPolicySeq = -1
+		c.preset = "build"
+		c.approval = "ask"
+		c.rulesMap = map[string]PolicyRule{}
+		c.thinking = ""
+		c.route = ""
+		c.digest = "pol.v2:" + sessionID + ":-1"
+		c.sortedRules = []PolicyRule{}
+	}
+	if s.store != nil && sessionID != "" {
+		events, err := s.store.ReadAfter(sessionID, c.lastSeq)
+		if err == nil && len(events) > 0 {
+			rulesDirty := false
+			for _, ev := range events {
+				if ev.Seq > c.lastSeq {
+					c.lastSeq = ev.Seq
+				}
+				if ev.Type == "policy/set" || ev.Type == "permission/rule-added" || ev.Type == "permission/rule-removed" {
+					c.lastPolicySeq = ev.Seq
+				}
+				var data map[string]any
+				if json.Unmarshal(ev.Data, &data) != nil {
+					continue
+				}
+				switch ev.Type {
+				case "policy/set":
+					k, _ := data["key"].(string)
+					v, _ := data["value"].(string)
+					switch k {
+					case "preset":
+						if v != "" {
+							c.preset = v
+						}
+					case "approval":
+						if v == "ask" || v == "never" {
+							c.approval = v
+						}
+					case "thinking":
+						if v != "" {
+							c.thinking = v
+						}
+					case "route":
+						if v != "" {
+							c.route = v
+						}
+					}
+				case "permission/rule-added":
+					rid, _ := data["ruleId"].(string)
+					act, _ := data["action"].(string)
+					res, _ := data["resource"].(string)
+					dec, _ := data["decision"].(string)
+					if rid != "" && act != "" && res != "" {
+						c.rulesMap[rid] = PolicyRule{Action: act, Resource: res, RuleID: rid, Decision: dec}
+						rulesDirty = true
+					}
+				case "permission/rule-removed":
+					if rid, ok := data["ruleId"].(string); ok {
+						delete(c.rulesMap, rid)
+						rulesDirty = true
+					}
+				}
+			}
+			c.digest = "pol.v2:" + sessionID + ":" + strconv.Itoa(c.lastPolicySeq)
+			if rulesDirty {
+				keys := make([]string, 0, len(c.rulesMap))
+				for k := range c.rulesMap {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				sorted := make([]PolicyRule, 0, len(keys))
+				for _, k := range keys {
+					sorted = append(sorted, c.rulesMap[k])
+				}
+				c.sortedRules = sorted
+			}
+		}
+	}
+	rulesCopy := make([]PolicyRule, len(c.sortedRules))
+	copy(rulesCopy, c.sortedRules)
+	return c.digest, c.preset, c.approval, rulesCopy, c.thinking, c.route
+}
+
 func (s *Server) foldedPolicy(sessionID string) (digest, preset, approval string, rules []PolicyRule) {
-	return FoldPolicy(s.store, sessionID, s.roots)
+	s.mu.Lock()
+	digest, preset, approval, rules, _, _ = s.syncPolicyCacheLocked(sessionID)
+	s.mu.Unlock()
+	return
+}
+
+func (s *Server) policyThinking(sessionID string) string {
+	s.mu.Lock()
+	_, _, _, _, thinking, _ := s.syncPolicyCacheLocked(sessionID)
+	s.mu.Unlock()
+	return thinking
+}
+
+func (s *Server) policyRoute(sessionID string) string {
+	s.mu.Lock()
+	_, _, _, _, _, route := s.syncPolicyCacheLocked(sessionID)
+	s.mu.Unlock()
+	return route
 }
 
 // PolicyRoute returns the latest route override recorded via policy/set{key:"route"}.

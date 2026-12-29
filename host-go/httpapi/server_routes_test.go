@@ -117,3 +117,54 @@ func TestJobInputEndpoint(t *testing.T) {
 		t.Fatalf("expected 400 for malformed JSON, got %d", badResp.StatusCode)
 	}
 }
+
+func TestFixturesAndControlsDrainEndpoints(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.OpenSession("ses_ctrl", []string{t.TempDir()}, "real"); err != nil {
+		t.Fatalf("open session: %v", err)
+	}
+	srv := New(Options{Store: store})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	// Import & export fixtures.
+	impResp, err := http.Post(ts.URL+"/fixtures/import", "application/json", strings.NewReader(`{"effects":{"llm.call:abc":{"finishReason":"stop","simulated":true}}}`))
+	if err != nil {
+		t.Fatalf("POST /fixtures/import failed: %v", err)
+	}
+	var impBody map[string]any
+	_ = json.NewDecoder(impResp.Body).Decode(&impBody)
+	impResp.Body.Close()
+	if impResp.StatusCode != http.StatusOK || impBody["imported"].(float64) != 1 {
+		t.Fatalf("unexpected import response: status=%d body=%+v", impResp.StatusCode, impBody)
+	}
+	expResp, err := http.Get(ts.URL + "/fixtures")
+	if err != nil {
+		t.Fatalf("GET /fixtures failed: %v", err)
+	}
+	var expBody map[string]any
+	_ = json.NewDecoder(expResp.Body).Decode(&expBody)
+	expResp.Body.Close()
+	if expResp.StatusCode != http.StatusOK || expBody["count"].(float64) != 1 {
+		t.Fatalf("unexpected export response: status=%d body=%+v", expResp.StatusCode, expBody)
+	}
+
+	// Admit control input and drain it.
+	if _, _, err := store.AdmitInput("ses_ctrl", "queue", "control", "", map[string]string{"control": "compact"}); err != nil {
+		t.Fatalf("admit control: %v", err)
+	}
+	drainResp, err := http.Post(ts.URL+"/sessions/ses_ctrl/controls/drain", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST controls/drain failed: %v", err)
+	}
+	var drainBody map[string]any
+	_ = json.NewDecoder(drainResp.Body).Decode(&drainBody)
+	drainResp.Body.Close()
+	if drainResp.StatusCode != http.StatusOK || len(drainBody["drained"].([]any)) != 1 {
+		t.Fatalf("unexpected drain response: status=%d body=%+v", drainResp.StatusCode, drainBody)
+	}
+}

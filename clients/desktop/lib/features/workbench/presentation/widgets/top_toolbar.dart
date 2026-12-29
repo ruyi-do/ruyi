@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +7,9 @@ import 'package:path/path.dart' as p;
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
+import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/bloc/host_state.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../bloc/workbench_bloc.dart';
@@ -324,61 +327,221 @@ class TopToolbar extends StatelessWidget {
                   ),
                   BlocBuilder<HostBloc, HostState>(
                     builder: (context, hostState) {
+                      final sseError = context.select(
+                        (WorkbenchBloc b) {
+                          final msg = b.state.errorMessage;
+                          return (msg != null && msg.startsWith('SSE stream error:'))
+                              ? msg
+                              : null;
+                        },
+                      );
+                      final hostError = hostState.errorMessage;
+                      final hasBothErrors = sseError != null && hostError != null;
+                      final connError = hasBothErrors
+                          ? '$sseError\n\n$hostError'
+                          : (sseError ?? hostError);
                       final ep = hostState.endpoint;
-                      final statusColor = hostState.isConnected
-                          ? palette.success
-                          : hostState.isConnecting
-                              ? palette.warning
-                              : palette.error;
-                      return InkWell(
-                        onTap: onOpenHost,
-                        borderRadius: BorderRadius.circular(999),
-                        hoverColor: palette.bgHover,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: palette.bgSidebar,
-                            border: Border.all(color: palette.borderHairline),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
+                      final statusColor = connError != null
+                          ? palette.error
+                          : hostState.isConnected
+                              ? palette.success
+                              : hostState.isConnecting
+                                  ? palette.warning
+                                  : palette.error;
+                      final baseShortLabel = sseError != null
+                          ? (sseError.toLowerCase().contains('timeout')
+                              ? tr(context, en: 'Stream timeout', zh: '流超时')
+                              : tr(context, en: 'Stream error', zh: '流异常'))
+                          : tr(context, en: 'Host error', zh: '连接异常');
+                      final connShortLabel =
+                          hasBothErrors ? '$baseShortLabel (2)' : baseShortLabel;
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (connError != null) ...[
+                            Tooltip(
+                              message: connError,
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(7, 3, 4, 3),
                                 decoration: BoxDecoration(
-                                  color: statusColor,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: statusColor.withValues(alpha: 0.35),
-                                      blurRadius: 4,
+                                  color: palette.errorBg,
+                                  border: Border.all(
+                                    color: palette.errorBorder.withValues(alpha: 0.8),
+                                  ),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    InkWell(
+                                      onTap: () => showDialog<void>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          backgroundColor: palette.bgCanvas,
+                                          surfaceTintColor: Colors.transparent,
+                                          title: Text(
+                                            connShortLabel,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              color: palette.textPrimary,
+                                            ),
+                                          ),
+                                          content: SizedBox(
+                                            width: 440,
+                                            child: SelectableText(
+                                              connError,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontFamily: 'Menlo',
+                                                color: palette.error,
+                                              ),
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () {
+                                                Clipboard.setData(
+                                                  ClipboardData(text: connError),
+                                                );
+                                                RuyiToast.show(
+                                                  ctx,
+                                                  ctx.l10n.copied,
+                                                  kind: RuyiToastKind.success,
+                                                );
+                                              },
+                                              child: Text(ctx.l10n.copy),
+                                            ),
+                                            TextButton(
+                                              onPressed: () {
+                                                Navigator.of(ctx).pop();
+                                                context
+                                                    .read<WorkbenchBloc>()
+                                                    .add(const WorkbenchKernelHealthRequested());
+                                              },
+                                              child: Text(ctx.l10n.retry),
+                                            ),
+                                            TextButton(
+                                              onPressed: () {
+                                                Navigator.of(ctx).pop();
+                                                onOpenHost();
+                                              },
+                                              child: Text(ctx.l10n.hostConnection),
+                                            ),
+                                            FilledButton(
+                                              onPressed: () => Navigator.of(ctx).pop(),
+                                              child: Text(ctx.l10n.close),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          HugeIcon(
+                                            icon: HugeIcons.strokeRoundedAlertCircle,
+                                            size: 12.5,
+                                            color: palette.error,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 110),
+                                            child: Text(
+                                              connShortLabel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w500,
+                                                color: palette.error,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    InkWell(
+                                      onTap: () {
+                                        if (sseError != null) {
+                                          context
+                                              .read<WorkbenchBloc>()
+                                              .add(const WorkbenchErrorCleared());
+                                        }
+                                        if (hostError != null) {
+                                          context
+                                              .read<HostBloc>()
+                                              .add(const HostErrorCleared());
+                                        }
+                                      },
+                                      borderRadius: BorderRadius.circular(999),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(2),
+                                        child: HugeIcon(
+                                          icon: HugeIcons.strokeRoundedCancel01,
+                                          size: 11.5,
+                                          color: palette.error,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 190),
-                                child: Text(
-                                  hostState.isConnecting
-                                      ? l10n.startingHost
-                                      : ep == null
-                                          ? l10n.disconnected
-                                          : (ep.managed ? l10n.localLabel : l10n.remoteLabel),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: palette.textSecondary,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          InkWell(
+                            onTap: onOpenHost,
+                            borderRadius: BorderRadius.circular(999),
+                            hoverColor: palette.bgHover,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: palette.bgSidebar,
+                                border: Border.all(color: palette.borderHairline),
+                                borderRadius: BorderRadius.circular(999),
                               ),
-                            ],
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: statusColor,
+                                      shape: BoxShape.circle,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: statusColor.withValues(alpha: 0.35),
+                                          blurRadius: 4,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 190),
+                                    child: Text(
+                                      hostState.isConnecting
+                                          ? l10n.startingHost
+                                          : ep == null
+                                              ? l10n.disconnected
+                                              : (ep.managed ? l10n.localLabel : l10n.remoteLabel),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: palette.textSecondary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       );
                     },
                   ),

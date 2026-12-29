@@ -56,3 +56,17 @@ test "reconcile_effect handles every closed EffectKind variant exhaustively" {
     let blob = reconcile_effect(EffectKind.Blob, FsWriteMatch.NoHashes, false)
     assert blob.status == RecoveryStatus.Unknown
 }
+
+test "strip_reasoning_from_message drops reasoning blocks from assistant messages only" {
+    let assistant = "{\"id\":\"m1\",\"role\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"thinking\":\"hmm\"},{\"type\":\"text\",\"text\":\"answer\"}]}"
+    let cleaned = strip_reasoning_from_message(assistant)
+    assert !cleaned.contains("\"reasoning\"")
+    assert cleaned.contains("\"text\"")
+    assert cleaned.contains("\"answer\"")
+
+    let user = "{\"id\":\"u1\",\"role\":\"user\",\"content\":[{\"type\":\"reasoning\",\"thinking\":\"keep\"}]}"
+    assert strip_reasoning_from_message(user) == user
+
+    let no_reasoning = "{\"id\":\"m2\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"plain\"}]}"
+    assert strip_reasoning_from_message(no_reasoning) == no_reasoning
+}

@@ -789,6 +789,15 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                 if disp is .Repair {
                     let repaired = advance(recover.state, Signal.RecoverRepair)?
                     state = repaired.state
+                    let stripped_entries = Vec.new<str>()
+                    let ri: u64 = 0
+                    while ri < entry_jsons.len() {
+                        let raw_entry = (entry_jsons.get(ri) ?? "").clone()
+                        stripped_entries.push(strip_reasoning_from_message(raw_entry))
+                        ri = ri + 1
+                    }
+                    entry_jsons = stripped_entries
+                    history_json = join_history(entry_jsons.view_of())
                     header_logged = false
                     force_new_series = true
                 } else {

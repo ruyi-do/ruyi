@@ -38,6 +38,16 @@ func buildMechanicalSummary(texts []string) string {
 }
 
 func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.RawMessage) *rpcResponse {
+	key := effectFixtureKey("compact.summarize", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded compact.summarize outcome"},
+		})
+	}
 	var p struct {
 		Texts []string `json:"texts"`
 		Model string   `json:"model"`
@@ -48,6 +58,16 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 	summary := buildMechanicalSummary(p.Texts)
 	strategy := "mechanical"
 
+	if s.mode == ModeDryRun {
+		res := map[string]any{
+			"summary":   summary,
+			"strategy":  strategy,
+			"simulated": true,
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
+
 	if s.providers != nil {
 		modelRef := p.Model
 		if modelRef == "" {
@@ -55,12 +75,12 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 		}
 		parsed := provider.ParseModelRef(modelRef, "deepseek")
 		if def, ok := s.providers.GetProvider(parsed.ProviderID); ok {
-			key, _, _ := s.providers.ResolveAuth(def.ID)
-			if strings.TrimSpace(key) != "" || def.AuthOptional {
+			keyAuth, _, _ := s.providers.ResolveAuth(def.ID)
+			if strings.TrimSpace(keyAuth) != "" || def.AuthOptional {
 				client := &adapter.Client{
 					ProviderName:   def.Name,
 					BaseURL:        def.BaseURL,
-					APIKey:         key,
+					APIKey:         keyAuth,
 					AuthOptional:   def.AuthOptional,
 					Headers:        s.providers.ResolveHeaders(def.ID),
 					ThinkingFormat: def.ThinkingFormat,
@@ -87,8 +107,10 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 			}
 		}
 	}
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"summary":  summary,
 		"strategy": strategy,
-	})
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }

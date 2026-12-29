@@ -69,6 +69,16 @@ func sandboxEscape(s string) string {
 
 // BuildSandboxCmd builds a platform-sandboxed /bin/sh -c command (Seatbelt on macOS, bwrap on Linux).
 func BuildSandboxCmd(ctx context.Context, roots []string, workdir, command, shellHome string) (*exec.Cmd, error) {
+	return buildSandboxCmd(ctx, roots, workdir, command, shellHome, false)
+}
+
+// BuildSandboxPTYCmd builds a sandboxed command wrapped in a PTY via /usr/bin/script (or script on Linux).
+// Only PTY devices and /dev/null are added to the write allowlist when running on macOS Seatbelt.
+func BuildSandboxPTYCmd(ctx context.Context, roots []string, workdir, command, shellHome string) (*exec.Cmd, error) {
+	return buildSandboxCmd(ctx, roots, workdir, command, shellHome, true)
+}
+
+func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shellHome string, pty bool) (*exec.Cmd, error) {
 	switch runtime.GOOS {
 	case "darwin":
 		if _, err := os.Stat(DefaultSandboxExec); err != nil {
@@ -83,6 +93,9 @@ func BuildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 			seen[r] = true
 			fmt.Fprintf(&writes, `(allow file-write* (subpath "%s"))`, sandboxEscape(r))
 		}
+		if pty {
+			writes.WriteString(`(allow file-write* (literal "/dev/null") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))`)
+		}
 		realHome := os.Getenv("HOME")
 		var denyReads strings.Builder
 		if realHome != "" {
@@ -92,7 +105,16 @@ func BuildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		}
 		denyReads.WriteString(`(literal "/etc/shadow")`)
 		profile := fmt.Sprintf(`(version 1)(allow default)(deny network-outbound)(deny file-read* %s)(deny file-write*)%s`, denyReads.String(), writes.String())
-		cmd := exec.CommandContext(ctx, DefaultSandboxExec, "-p", profile, "/bin/sh", "-c", command)
+		args := []string{"-p", profile}
+		if pty {
+			if _, err := os.Stat("/usr/bin/script"); err != nil {
+				return nil, fmt.Errorf("%w: /usr/bin/script missing for PTY", ErrSandboxUnavailable)
+			}
+			args = append(args, "/usr/bin/script", "-q", "/dev/null", "/bin/sh", "-c", command)
+		} else {
+			args = append(args, "/bin/sh", "-c", command)
+		}
+		cmd := exec.CommandContext(ctx, DefaultSandboxExec, args...)
 		cmd.Dir = workdir
 		cmd.Env = ScrubEnv(map[string]string{"HOME": shellHome})
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -106,7 +128,16 @@ func BuildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		for _, r := range roots {
 			args = append(args, "--bind", r, r)
 		}
-		args = append(args, "--bind", shellHome, shellHome, "--dev-bind", "/dev", "/dev", "--unshare-net", "--chdir", workdir, "/bin/sh", "-c", command)
+		args = append(args, "--bind", shellHome, shellHome, "--dev-bind", "/dev", "/dev", "--unshare-net", "--chdir", workdir)
+		if pty {
+			scriptBin, err := exec.LookPath("script")
+			if err != nil {
+				return nil, fmt.Errorf("%w: script missing for PTY", ErrSandboxUnavailable)
+			}
+			args = append(args, scriptBin, "-q", "-e", "-f", "-c", command, "/dev/null")
+		} else {
+			args = append(args, "/bin/sh", "-c", command)
+		}
 		cmd := exec.CommandContext(ctx, DefaultBwrap, args...)
 		cmd.Dir = workdir
 		cmd.Env = ScrubEnv(map[string]string{"HOME": shellHome})

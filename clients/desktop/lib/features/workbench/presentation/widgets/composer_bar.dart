@@ -648,7 +648,9 @@ class _ComposerBarState extends State<ComposerBar> {
                         ),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
-                          child: Row(
+                          child: Material(
+                            color: Colors.transparent,
+                            child: Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Expanded(
@@ -663,24 +665,48 @@ class _ComposerBarState extends State<ComposerBar> {
                                       spacing: 4,
                                       runSpacing: 4,
                                       children: [
-                                        PopupMenuButton<String>(
+                                        _ComposerPopoverMenu(
                                           tooltip: l10n.quickActions,
                                           enabled: state.connected && state.kernelAvailable,
-                                          padding: EdgeInsets.zero,
-                                          style: IconButton.styleFrom(
-                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                            minimumSize: const Size(28, 28),
-                                            padding: EdgeInsets.zero,
-                                          ),
-                                          icon: HugeIcon(
-                                            icon: HugeIcons.strokeRoundedAddCircle,
-                                            size: 18,
-                                            color: palette.textSecondary,
-                                          ),
-                                          constraints: const BoxConstraints(
-                                            minWidth: 28,
-                                            minHeight: 28,
-                                          ),
+                                          width: 224,
+                                          alignRight: false,
+                                          isIconTrigger: true,
+                                          items: [
+                                            _PopoverItem(
+                                              value: 'real',
+                                              icon: HugeIcons.strokeRoundedFlash,
+                                              label: l10n.newRealSession,
+                                            ),
+                                            _PopoverItem(
+                                              value: 'dry-run',
+                                              icon: HugeIcons.strokeRoundedTestTube01,
+                                              label: l10n.newDryRunSession,
+                                            ),
+                                            _PopoverItem(
+                                              value: 'replay',
+                                              icon: HugeIcons.strokeRoundedRepeat,
+                                              label: tr(
+                                                context,
+                                                en: 'New Replay Session',
+                                                zh: '新建回放会话',
+                                              ),
+                                            ),
+                                            const _PopoverDivider(),
+                                            _PopoverItem(
+                                              value: 'attach',
+                                              icon: HugeIcons.strokeRoundedAttachment01,
+                                              label: tr(
+                                                context,
+                                                en: 'Attach files…',
+                                                zh: '添加附件…',
+                                              ),
+                                            ),
+                                            _PopoverItem(
+                                              value: 'open_ws',
+                                              icon: HugeIcons.strokeRoundedFolderAdd,
+                                              label: l10n.openWorkspace,
+                                            ),
+                                          ],
                                           onSelected: (act) async {
                                             final wb = context.read<WorkbenchBloc>();
                                             if (act == 'attach') {
@@ -705,38 +731,79 @@ class _ComposerBarState extends State<ComposerBar> {
                                               );
                                             }
                                           },
-                                          itemBuilder: (_) => [
-                                            PopupMenuItem(
-                                              value: 'real',
-                                              child: Text(l10n.newRealSession),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'dry-run',
-                                              child: Text(l10n.newDryRunSession),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'replay',
-                                              child: Text(
-                                                tr(context, en: 'New Replay Session', zh: '新建回放会话'),
+                                          triggerBuilder: (open) => SizedBox(
+                                            width: 28,
+                                            height: 28,
+                                            child: Center(
+                                              child: HugeIcon(
+                                                icon: HugeIcons.strokeRoundedAddCircle,
+                                                size: 18,
+                                                color: open
+                                                    ? palette.textPrimary
+                                                    : palette.textSecondary,
                                               ),
                                             ),
-                                            const PopupMenuDivider(),
-                                            PopupMenuItem(
-                                              value: 'attach',
-                                              child: Text(
-                                                tr(context, en: 'Attach files…', zh: '添加附件…'),
-                                              ),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'open_ws',
-                                              child: Text(l10n.openWorkspace),
-                                            ),
-                                          ],
+                                          ),
                                         ),
                                         const SizedBox(width: 4),
-                                        PopupMenuButton<String>(
+                                        _ComposerPopoverMenu(
                                           tooltip: l10n.presetAndPolicy,
                                           enabled: state.activeSessionId != null,
+                                          width: 232,
+                                          alignRight: false,
+                                          items: [
+                                            _PopoverHeader(
+                                              tr(context, en: 'Mode', zh: '模式'),
+                                            ),
+                                            _PopoverItem(
+                                              value: 'preset:build',
+                                              icon: HugeIcons.strokeRoundedWrench01,
+                                              label: tr(context, en: 'Build', zh: '构建 (build)'),
+                                              subtitle: tr(
+                                                context,
+                                                en: 'Edit files and run tools',
+                                                zh: '编辑文件并执行工具',
+                                              ),
+                                              selected: state.preset != 'plan',
+                                            ),
+                                            _PopoverItem(
+                                              value: 'preset:plan',
+                                              icon: HugeIcons.strokeRoundedCheckList,
+                                              label: tr(context, en: 'Plan', zh: '规划 (plan)'),
+                                              subtitle: tr(
+                                                context,
+                                                en: 'Read-only planning mode',
+                                                zh: '只读分析与规划方案',
+                                              ),
+                                              selected: state.preset == 'plan',
+                                            ),
+                                            const _PopoverDivider(),
+                                            _PopoverHeader(
+                                              tr(context, en: 'Approval', zh: '审批策略'),
+                                            ),
+                                            _PopoverItem(
+                                              value: 'approval:ask',
+                                              icon: HugeIcons.strokeRoundedShield01,
+                                              label: tr(context, en: 'Ask', zh: '询问'),
+                                              subtitle: tr(
+                                                context,
+                                                en: 'Confirm before sensitive ops',
+                                                zh: '敏感操作前先询问确认',
+                                              ),
+                                              selected: state.approvalPolicy != 'never',
+                                            ),
+                                            _PopoverItem(
+                                              value: 'approval:never',
+                                              icon: HugeIcons.strokeRoundedFlash,
+                                              label: tr(context, en: 'Auto', zh: '自动'),
+                                              subtitle: tr(
+                                                context,
+                                                en: 'Run without prompting',
+                                                zh: '直接执行，不再提示确认',
+                                              ),
+                                              selected: state.approvalPolicy == 'never',
+                                            ),
+                                          ],
                                           onSelected: (val) {
                                             final wb = context.read<WorkbenchBloc>();
                                             if (val == 'preset:build') {
@@ -753,95 +820,81 @@ class _ComposerBarState extends State<ComposerBar> {
                                               );
                                             }
                                           },
-                                          itemBuilder: (_) => [
-                                            PopupMenuItem(
-                                              value: 'preset:build',
-                                              child: Text(
-                                                '${l10n.presetBuild}${state.preset == 'build' ? ' ✓' : ''}',
-                                              ),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'preset:plan',
-                                              child: Text(
-                                                '${l10n.presetPlan}${state.preset == 'plan' ? ' ✓' : ''}',
-                                              ),
-                                            ),
-                                            const PopupMenuDivider(),
-                                            PopupMenuItem(
-                                              value: 'approval:ask',
-                                              child: Text(
-                                                '${l10n.approvalAsk}${state.approvalPolicy == 'ask' ? ' ✓' : ''}',
-                                              ),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'approval:never',
-                                              child: Text(
-                                                '${l10n.approvalNever}${state.approvalPolicy == 'never' ? ' ✓' : ''}',
-                                              ),
-                                            ),
-                                          ],
-                                          child: Container(
+                                          triggerBuilder: (open) => ConstrainedBox(
                                             constraints: const BoxConstraints(maxWidth: 200),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 7,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: palette.bgSidebar,
-                                              borderRadius: RuyiRadius.radiusSm,
-                                              border: Border.all(
-                                                color: palette.borderHairline,
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 4,
                                               ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                HugeIcon(
-                                                  icon: HugeIcons.strokeRoundedShield01,
-                                                  size: 13,
-                                                  color: palette.textSecondary,
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Flexible(
-                                                  child: Text(
-                                                    '${state.preset == 'plan' ? 'plan' : 'build'} · ${state.approvalPolicy == 'never' ? tr(context, en: 'auto', zh: '自动') : tr(context, en: 'ask', zh: '询问')}',
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 11.5,
-                                                      color: palette.textSecondary,
-                                                      fontWeight: FontWeight.w500,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  HugeIcon(
+                                                    icon: HugeIcons.strokeRoundedShield01,
+                                                    size: 13,
+                                                    color: palette.textSecondary,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Flexible(
+                                                    child: Text(
+                                                      '${state.preset == 'plan' ? 'plan' : 'build'} · ${state.approvalPolicy == 'never' ? tr(context, en: 'auto', zh: '自动') : tr(context, en: 'ask', zh: '询问')}',
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        color: palette.textSecondary,
+                                                        fontWeight: FontWeight.w500,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                                HugeIcon(
-                                                  icon: HugeIcons.strokeRoundedArrowDown01,
-                                                  size: 14,
-                                                  color: palette.textMuted,
-                                                ),
-                                              ],
+                                                  const SizedBox(width: 2),
+                                                  HugeIcon(
+                                                    icon: open
+                                                        ? HugeIcons.strokeRoundedArrowUp01
+                                                        : HugeIcons.strokeRoundedArrowDown01,
+                                                    size: 14,
+                                                    color: palette.textMuted,
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 4),
-                                        PopupMenuButton<String>(
+                                        _ComposerPopoverMenu(
                                           tooltip: l10n.promptDelivery,
-                                          onSelected: widget.onDeliveryChanged,
-                                          itemBuilder: (_) => [
-                                            PopupMenuItem(
-                                              value: 'steer',
-                                              child: Text(
-                                                '${tr(context, en: 'Steer', zh: '即时插入')}${widget.delivery == 'steer' ? ' ✓' : ''}',
-                                              ),
+                                          width: 224,
+                                          alignRight: false,
+                                          items: [
+                                            _PopoverHeader(
+                                              tr(context, en: 'Delivery', zh: '发送方式'),
                                             ),
-                                            PopupMenuItem(
-                                              value: 'queue',
-                                              child: Text(
-                                                '${tr(context, en: 'Queue', zh: '排队')}${widget.delivery == 'queue' ? ' ✓' : ''}',
+                                            _PopoverItem(
+                                              value: 'steer',
+                                              icon: HugeIcons.strokeRoundedFlash,
+                                              label: tr(context, en: 'Steer', zh: '即时插入'),
+                                              subtitle: tr(
+                                                context,
+                                                en: 'Interrupt and guide now',
+                                                zh: '立即插入当前运行轮次',
                                               ),
+                                              selected: widget.delivery == 'steer',
+                                            ),
+                                            _PopoverItem(
+                                              value: 'queue',
+                                              icon: HugeIcons.strokeRoundedTimer01,
+                                              label: tr(context, en: 'Queue', zh: '排队'),
+                                              subtitle: tr(
+                                                context,
+                                                en: 'Wait for current turn to finish',
+                                                zh: '等当前轮次完成后发送',
+                                              ),
+                                              selected: widget.delivery == 'queue',
                                             ),
                                           ],
-                                          child: Padding(
+                                          onSelected: widget.onDeliveryChanged,
+                                          triggerBuilder: (open) => Padding(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 6,
                                               vertical: 4,
@@ -869,7 +922,9 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 ),
                                                 const SizedBox(width: 2),
                                                 HugeIcon(
-                                                  icon: HugeIcons.strokeRoundedArrowDown01,
+                                                  icon: open
+                                                      ? HugeIcons.strokeRoundedArrowUp01
+                                                      : HugeIcons.strokeRoundedArrowDown01,
                                                   size: 14,
                                                   color: palette.textMuted,
                                                 ),
@@ -913,26 +968,62 @@ class _ComposerBarState extends State<ComposerBar> {
                                               ),
                                             ),
                                           ),
-                                        PopupMenuButton<String>(
+                                        _ComposerPopoverMenu(
                                           tooltip: tr(
                                             context,
                                             en: 'Reasoning effort',
                                             zh: '推理强度',
                                           ),
                                           enabled: state.activeSessionId != null,
+                                          width: 196,
+                                          alignRight: true,
+                                          items: [
+                                            _PopoverHeader(
+                                              tr(context, en: 'Reasoning effort', zh: '推理强度'),
+                                            ),
+                                            for (final opt in [
+                                              (
+                                                'auto',
+                                                tr(context, en: 'Auto', zh: '自动'),
+                                                tr(context, en: 'Model default', zh: '按模型默认'),
+                                              ),
+                                              (
+                                                'off',
+                                                tr(context, en: 'Off', zh: '关闭'),
+                                                tr(context, en: 'Fastest reply', zh: '最快响应'),
+                                              ),
+                                              (
+                                                'low',
+                                                tr(context, en: 'Low', zh: '低'),
+                                                tr(context, en: 'Light thinking', zh: '轻量思考'),
+                                              ),
+                                              (
+                                                'medium',
+                                                tr(context, en: 'Medium', zh: '中'),
+                                                tr(context, en: 'Balanced depth', zh: '均衡推理'),
+                                              ),
+                                              (
+                                                'high',
+                                                tr(context, en: 'High', zh: '高'),
+                                                tr(context, en: 'Deep reasoning', zh: '深度思考'),
+                                              ),
+                                              (
+                                                'max',
+                                                tr(context, en: 'Max', zh: '最高'),
+                                                tr(context, en: 'Maximum budget', zh: '最大预算'),
+                                              ),
+                                            ])
+                                              _PopoverItem(
+                                                value: opt.$1,
+                                                label: opt.$2,
+                                                subtitle: opt.$3,
+                                                selected: state.thinkingLevel == opt.$1,
+                                              ),
+                                          ],
                                           onSelected: (val) => context
                                               .read<WorkbenchBloc>()
                                               .add(WorkbenchThinkingLevelChanged(val)),
-                                          itemBuilder: (_) => [
-                                            for (final lvl in const ['auto', 'off', 'low', 'medium', 'high', 'max'])
-                                              PopupMenuItem(
-                                                value: lvl,
-                                                child: Text(
-                                                  '$lvl${state.thinkingLevel == lvl ? ' ✓' : ''}',
-                                                ),
-                                              ),
-                                          ],
-                                          child: Padding(
+                                          triggerBuilder: (open) => Padding(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 6,
                                               vertical: 4,
@@ -956,7 +1047,9 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 ),
                                                 const SizedBox(width: 2),
                                                 HugeIcon(
-                                                  icon: HugeIcons.strokeRoundedArrowDown01,
+                                                  icon: open
+                                                      ? HugeIcons.strokeRoundedArrowUp01
+                                                      : HugeIcons.strokeRoundedArrowDown01,
                                                   size: 14,
                                                   color: palette.accent.withValues(alpha: 0.7),
                                                 ),
@@ -1027,6 +1120,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                 ),
                               ),
                             ],
+                          ),
                           ),
                         ),
                       ],
@@ -1354,6 +1448,269 @@ class _SuggestionPanel extends StatelessWidget {
                     );
                   },
                 ),
+    );
+  }
+}
+
+sealed class _PopoverEntry {
+  const _PopoverEntry();
+}
+
+class _PopoverHeader extends _PopoverEntry {
+  const _PopoverHeader(this.label);
+
+  final String label;
+}
+
+class _PopoverDivider extends _PopoverEntry {
+  const _PopoverDivider();
+}
+
+class _PopoverItem extends _PopoverEntry {
+  const _PopoverItem({
+    required this.value,
+    required this.label,
+    this.subtitle,
+    this.icon,
+    this.selected = false,
+  });
+
+  final String value;
+  final String label;
+  final String? subtitle;
+  final List<List<dynamic>>? icon;
+  final bool selected;
+}
+
+class _ComposerPopoverMenu extends StatefulWidget {
+  const _ComposerPopoverMenu({
+    required this.tooltip,
+    required this.items,
+    required this.onSelected,
+    required this.triggerBuilder,
+    this.width = 220,
+    this.alignRight = false,
+    this.enabled = true,
+    this.isIconTrigger = false,
+  });
+
+  final String tooltip;
+  final List<_PopoverEntry> items;
+  final ValueChanged<String> onSelected;
+  final Widget Function(bool open) triggerBuilder;
+  final double width;
+  final bool alignRight;
+  final bool enabled;
+  final bool isIconTrigger;
+
+  @override
+  State<_ComposerPopoverMenu> createState() => _ComposerPopoverMenuState();
+}
+
+class _ComposerPopoverMenuState extends State<_ComposerPopoverMenu> {
+  final LayerLink _link = LayerLink();
+  final OverlayPortalController _portal = OverlayPortalController();
+  bool _open = false;
+
+  void _toggle() {
+    if (!widget.enabled) return;
+    if (_open) {
+      _close();
+    } else {
+      setState(() => _open = true);
+      _portal.show();
+    }
+  }
+
+  void _close() {
+    if (!_open) return;
+    setState(() => _open = false);
+    _portal.hide();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final radius = BorderRadius.circular(widget.isIconTrigger ? 14 : 6);
+    return CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _portal,
+        overlayChildBuilder: (_) => Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _close,
+              ),
+            ),
+            CompositedTransformFollower(
+              link: _link,
+              showWhenUnlinked: false,
+              targetAnchor: widget.alignRight
+                  ? Alignment.topRight
+                  : Alignment.topLeft,
+              followerAnchor: widget.alignRight
+                  ? Alignment.bottomRight
+                  : Alignment.bottomLeft,
+              offset: const Offset(0, -8),
+              child: Material(
+                color: palette.bgCanvas,
+                elevation: 0,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  width: widget.width,
+                  decoration: BoxDecoration(
+                    color: palette.bgCanvas,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: palette.borderHairline),
+                    boxShadow: context.tokens.elevationHigh,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final entry in widget.items)
+                        switch (entry) {
+                          _PopoverHeader(:final label) => Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 5, 14, 3),
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.3,
+                                  color: palette.textMuted,
+                                ),
+                              ),
+                            ),
+                          _PopoverDivider() => Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              child: Divider(
+                                height: 1,
+                                color: palette.borderHairline.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          final _PopoverItem item => _PopoverMenuRow(
+                              item: item,
+                              onTap: () {
+                                _close();
+                                widget.onSelected(item.value);
+                              },
+                            ),
+                        },
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        child: Tooltip(
+          message: widget.tooltip,
+          child: Opacity(
+            opacity: widget.enabled ? 1.0 : 0.5,
+            child: Material(
+              color: _open ? palette.bgSubtle : Colors.transparent,
+              borderRadius: radius,
+              child: InkWell(
+                onTap: widget.enabled ? _toggle : null,
+                borderRadius: radius,
+                hoverColor: palette.bgHover,
+                child: widget.triggerBuilder(_open),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PopoverMenuRow extends StatelessWidget {
+  const _PopoverMenuRow({required this.item, required this.onTap});
+
+  final _PopoverItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          hoverColor: palette.bgHover.withValues(alpha: 0.8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6.5),
+            child: Row(
+              children: [
+                if (item.icon != null) ...[
+                  HugeIcon(
+                    icon: item.icon!,
+                    size: 14.5,
+                    color: item.selected
+                        ? palette.accent
+                        : palette.textSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight:
+                              item.selected ? FontWeight.w600 : FontWeight.w500,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      if (item.subtitle != null) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          item.subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: palette.textMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 15,
+                  child: item.selected
+                      ? HugeIcon(
+                          icon: HugeIcons.strokeRoundedTick02,
+                          size: 14.5,
+                          color: palette.accent,
+                        )
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -73,6 +73,7 @@ type Server struct {
 	resolvedApprovals map[string]bool
 	pendingQuestions  map[string]*pendingQuestion
 	resolvedQuestions map[string]bool
+	policyCache       policyFoldCache
 }
 
 func NewServer(opts Options) *Server {
@@ -277,7 +278,18 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 	case "log.read":
 		resp = s.handleLogRead(req.ID, req.Params, sid)
 	case "clock.now":
-		resp = okResp(req.ID, map[string]any{"nowMs": time.Now().UnixMilli()})
+		key := effectFixtureKey("clock.now", req.Params)
+		if s.mode == ModeReplay {
+			if rec, ok := s.fixtures.GetEffect(key); ok {
+				resp = okResp(req.ID, rec)
+			} else {
+				resp = okResp(req.ID, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded clock.now outcome"}})
+			}
+		} else {
+			res := map[string]any{"nowMs": time.Now().UnixMilli()}
+			s.fixtures.RecordEffect(key, res)
+			resp = okResp(req.ID, res)
+		}
 	case "policy.get":
 		digest, preset, approval, rules := s.foldedPolicy(sid)
 		resp = okResp(req.ID, map[string]any{
@@ -285,7 +297,7 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 			"preset":       preset,
 			"approval":     approval,
 			"savedRules":   rules,
-			"route":        PolicyRoute(s.store, sid),
+			"route":        s.policyRoute(sid),
 		})
 	case "inbox.claim":
 		resp = s.handleInboxClaim(ctx, req.ID, req.Params, sid)
@@ -379,7 +391,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"policyDigest":    digest,
 		"savedRules":      saved,
 		"preset":          preset,
-		"route":           PolicyRoute(s.store, p.SessionID),
+		"route":           s.policyRoute(p.SessionID),
 		"contextWindow":   s.contextWindow,
 		"patchEnabled":    s.patchEnabled,
 		"lspEnabled":      s.lsp.HasServers(),

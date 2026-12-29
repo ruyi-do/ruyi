@@ -103,3 +103,92 @@ pub fn reconcile_effect(
         }
     }
 }
+
+fn json_obj_str_field(value: std.json.Value, target: str) -> Option<str> {
+    match value {
+        std.json.Value.Object { keys, values } => {
+            let ks = keys.view_of()
+            let vs = values.view_of()
+            let i: u64 = 0
+            while i < ks.len() {
+                if ks[i] == target {
+                    return match vs[i] {
+                        std.json.Value.Str { value: s } => .Some(s.clone())
+                        _ => .None
+                    }
+                }
+                i = i + 1
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// Remove `{"type":"reasoning", ...}` blocks from an assistant message's `content`
+/// array so reasoning-repair retries do not resend rejected reasoning payloads.
+pub fn strip_reasoning_from_message(msg_json: str) -> str {
+    let value = try {
+        std.json.decode_value_bytes(std.bytes.of_str(msg_json), 512)?
+    } catch {
+        std.json.Bad { .. } => return msg_json.clone()
+    }
+    let role = json_obj_str_field(value, "role") ?? ""
+    if role != "assistant" {
+        return msg_json.clone()
+    }
+    match value {
+        std.json.Value.Object { keys, values } => {
+            let ks = keys.view_of()
+            let vs = values.view_of()
+            let out = std.bytes.Bytes.new()
+            out.push_str("{")
+            let stripped = false
+            let i: u64 = 0
+            while i < ks.len() {
+                if i > 0 {
+                    out.push_byte(44u8)
+                }
+                let k = ks[i].clone()
+                out.push_str(std.json.encode<str>(k.clone()))
+                out.push_byte(58u8)
+                if k == "content" {
+                    match vs[i] {
+                        std.json.Value.List { items } => {
+                            out.push_str("[")
+                            let slice = items.view_of()
+                            let emitted = 0u64
+                            let j: u64 = 0
+                            while j < slice.len() {
+                                let btype = json_obj_str_field(slice[j], "type") ?? ""
+                                if btype == "reasoning" {
+                                    stripped = true
+                                } else {
+                                    if emitted > 0 {
+                                        out.push_byte(44u8)
+                                    }
+                                    out.push_str(canonical_json_bytes(slice[j]) ?? "null")
+                                    emitted = emitted + 1
+                                }
+                                j = j + 1
+                            }
+                            out.push_str("]")
+                        }
+                        _ => {
+                            out.push_str(canonical_json_bytes(vs[i]) ?? "null")
+                        }
+                    }
+                } else {
+                    out.push_str(canonical_json_bytes(vs[i]) ?? "null")
+                }
+                i = i + 1
+            }
+            out.push_str("}")
+            if !stripped {
+                return msg_json.clone()
+            }
+            out.to_str() ?? msg_json.clone()
+        }
+        _ => msg_json.clone()
+    }
+}

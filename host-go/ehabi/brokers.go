@@ -228,6 +228,11 @@ func (s *Server) Close() {
 		a.ch <- ApprovalResult{ApprovalID: a.info.ApprovalID, Outcome: "cancelled"}
 	}
 	for _, q := range questions {
+		if s.store != nil && sid != "" {
+			_, _ = s.store.Append(sid, []eventstore.EventInput{
+				{Type: "question/answered", Data: map[string]any{"questionId": q.info.QuestionID, "answered": false, "reason": "cancelled"}},
+			})
+		}
 		q.ch <- QuestionResult{QuestionID: q.info.QuestionID, Answered: false, Reason: "cancelled"}
 	}
 }
@@ -430,6 +435,7 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 
 	select {
 	case res := <-entry.ch:
+		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	case <-callCtx.Done():
 		s.mu.Lock()
@@ -443,7 +449,9 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 			return okResp(id, ApprovalResult{ApprovalID: approvalID, Outcome: "cancelled"})
 		}
 		s.mu.Unlock()
-		return okResp(id, <-entry.ch)
+		res := <-entry.ch
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
 	}
 }
 
@@ -458,10 +466,26 @@ func (s *Server) handleQuestionAsk(ctx context.Context, id, rawParams json.RawMe
 	if err := json.Unmarshal(rawParams, &p); err != nil || len(p.Questions) == 0 {
 		return errResp(id, -32602, "question.ask requires questions", nil)
 	}
-	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
-	defer cleanup()
+	key := effectFixtureKey("question.ask", rawParams)
 	questionID := randomBrokerID("q")
 	now := time.Now().UnixMilli()
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, QuestionResult{QuestionID: questionID, Answered: false, Reason: "REPLAY_MISMATCH"})
+	}
+	if s.mode == ModeDryRun {
+		res := QuestionResult{QuestionID: questionID, Answered: false, Reason: "simulated"}
+		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+			{Type: "question/asked", Data: map[string]any{"questionId": questionID, "questions": p.Questions, "mode": ModeDryRun}, Time: now},
+			{Type: "question/answered", Data: map[string]any{"questionId": questionID, "answered": false, "reason": "simulated", "mode": ModeDryRun}},
+		})
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
+	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
+	defer cleanup()
 	if _, err := s.store.Append(sessionID, []eventstore.EventInput{
 		{Type: "question/asked", Data: map[string]any{"questionId": questionID, "questions": p.Questions}, Time: now},
 	}); err != nil {
@@ -481,6 +505,7 @@ func (s *Server) handleQuestionAsk(ctx context.Context, id, rawParams json.RawMe
 
 	select {
 	case res := <-entry.ch:
+		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	case <-callCtx.Done():
 		s.mu.Lock()
@@ -488,14 +513,29 @@ func (s *Server) handleQuestionAsk(ctx context.Context, id, rawParams json.RawMe
 			delete(s.pendingQuestions, questionID)
 			s.resolvedQuestions[questionID] = true
 			s.mu.Unlock()
+			_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+				{Type: "question/answered", Data: map[string]any{"questionId": questionID, "answered": false, "reason": "cancelled"}},
+			})
 			return okResp(id, QuestionResult{QuestionID: questionID, Answered: false, Reason: "cancelled"})
 		}
 		s.mu.Unlock()
-		return okResp(id, <-entry.ch)
+		res := <-entry.ch
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
 	}
 }
 
 func (s *Server) handleSnapshotCreate(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("snapshot.create", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded snapshot.create outcome"},
+		})
+	}
 	if s.store == nil || s.snapshots == nil {
 		return errResp(id, -32603, "snapshot service unavailable", map[string]string{"code": "SNAPSHOT_UNAVAILABLE"})
 	}
@@ -518,12 +558,22 @@ func (s *Server) handleSnapshotCreate(id, rawParams json.RawMessage, sessionID s
 	}, p.Token); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
 	}
+	snapshotID := randomBrokerID("snap")
+	if s.mode == ModeDryRun {
+		res := map[string]any{
+			"ok":         true,
+			"simulated":  true,
+			"snapshotId": snapshotID,
+			"repoOid":    "dry-run",
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
 	label := fmt.Sprintf("snapshot %s turn=%d step=%d phase=%s", sessionID, p.Turn, p.Step, p.Phase)
 	repoOid, err := s.snapshots.CreateSnapshot(sessionID, root, label)
 	if err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "SNAPSHOT_FAILED", "message": err.Error()}})
 	}
-	snapshotID := randomBrokerID("snap")
 	if err := s.store.InsertSnapshot(eventstore.SnapshotRecord{
 		SnapshotID: snapshotID,
 		SessionID:  sessionID,
@@ -549,14 +599,26 @@ func (s *Server) handleSnapshotCreate(id, rawParams json.RawMessage, sessionID s
 		_ = s.store.DeleteSnapshot(sessionID, snapshotID)
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "SNAPSHOT_FAILED", "message": err.Error()}})
 	}
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"ok":         true,
 		"snapshotId": snapshotID,
 		"repoOid":    repoOid,
-	})
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }
 
 func (s *Server) handleSnapshotRestore(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("snapshot.restore", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded snapshot.restore outcome"},
+		})
+	}
 	if s.store == nil || s.snapshots == nil {
 		return errResp(id, -32603, "snapshot service unavailable", map[string]string{"code": "SNAPSHOT_UNAVAILABLE"})
 	}
@@ -573,6 +635,17 @@ func (s *Server) handleSnapshotRestore(id, rawParams json.RawMessage, sessionID 
 		SessionID: sessionID, EffectKind: "Snapshot", Op: "restore", Resource: p.SnapshotID, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+	}
+	if s.mode == ModeDryRun {
+		res := map[string]any{
+			"ok":         true,
+			"simulated":  true,
+			"snapshotId": p.SnapshotID,
+			"restored":   append([]string(nil), p.Paths...),
+			"deleted":    []string{},
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
 	}
 	rec, found, err := s.store.GetSnapshot(sessionID, p.SnapshotID)
 	if err != nil {
@@ -601,10 +674,12 @@ func (s *Server) handleSnapshotRestore(id, rawParams json.RawMessage, sessionID 
 			"error":      map[string]string{"code": "SNAPSHOT_FAILED", "message": rErr.Error()},
 		})
 	}
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"ok":         true,
 		"snapshotId": p.SnapshotID,
 		"restored":   restored,
 		"deleted":    deleted,
-	})
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }

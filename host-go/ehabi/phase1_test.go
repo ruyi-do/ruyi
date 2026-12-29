@@ -11,6 +11,7 @@ import (
 
 	"ruyi.local/host/capability"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/jobs"
 	"ruyi.local/host/lsp"
 	"ruyi.local/host/workspace"
 )
@@ -169,7 +170,16 @@ func TestEhabiDryRunAndReplayModes(t *testing.T) {
 		t.Fatalf("dry-run must not write file to disk, err=%v", err)
 	}
 
-	shResp := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":3,"method":"shell.exec","params":{"command":"rm -rf nope"}}`))
+	shTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_sh_dry", SessionID: "ses_dry", Turn: 1, Step: 2,
+		EffectKind: "ShellExec", Ops: []string{"exec"}, Resources: []string{"rm -rf nope"},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	shReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "shell.exec",
+		"params": map[string]any{"command": "rm -rf nope", "token": json.RawMessage(shTok)},
+	})
+	shResp := dry.Handle(ctx, shReq)
 	sm := shResp.Result.(map[string]any)
 	if sm["ok"] != true || sm["simulated"] != true {
 		t.Fatalf("expected simulated shell.exec, got %+v", sm)
@@ -183,7 +193,7 @@ func TestEhabiDryRunAndReplayModes(t *testing.T) {
 	// Replay returns recorded fixture and rejects missing fixture with REPLAY_MISMATCH.
 	rep := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeReplay, Fixtures: fixtures})
 	rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_rep"}}`))
-	hit := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":2,"method":"shell.exec","params":{"command":"rm -rf nope"}}`))
+	hit := rep.Handle(ctx, shReq)
 	if hit.Result.(map[string]any)["ok"] != true {
 		t.Fatalf("expected replay hit, got %+v", hit)
 	}
@@ -211,6 +221,18 @@ func TestEhabiDryRunAndReplayFsEditAndPatch(t *testing.T) {
 	dry := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Mode: ModeDryRun, Fixtures: fixtures, PatchEnabled: true})
 	digest := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_dry_fs"}}`)).Result.(map[string]any)["policyDigest"].(string)
 	now := time.Now().UnixMilli()
+	readTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_r_dry", SessionID: "ses_dry_fs", Turn: 1, Step: 1,
+		EffectKind: "FsRead", Ops: []string{"read"}, Resources: []string{target},
+		Write: false, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	readReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 10, "method": "fs.read",
+		"params": map[string]any{"path": target, "callId": "call_read_dry", "token": json.RawMessage(readTok)},
+	})
+	if r := dry.Handle(ctx, readReq).Result.(map[string]any); r["ok"] != true {
+		t.Fatalf("dry-run fs.read before edit failed: %+v", r)
+	}
 	editTok, _ := json.Marshal(&capability.Token{
 		CapID: "cap_e1", SessionID: "ses_dry_fs", Turn: 1, Step: 1,
 		EffectKind: "FsWrite", Ops: []string{"edit"}, Resources: []string{target},
@@ -501,5 +523,126 @@ func TestRecoverSessionConfinesFsWritePaths(t *testing.T) {
 	rep2, err := RecoverSession(store, "ses_rec_noroots")
 	if err != nil || len(rep2.Outcomes) != 1 || rep2.Outcomes[0].Status != "unknown" || !strings.Contains(rep2.Outcomes[0].Reason, "no workspace roots") {
 		t.Fatalf("expected no-roots unknown outcome, got %+v err=%v", rep2.Outcomes, err)
+	}
+}
+
+func TestEhabiReadBeforeEditAndStaleRead(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	target := filepath.Join(root, "edit.txt")
+	if err := os.WriteFile(target, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{root}})
+	ctx := context.Background()
+	digest := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_rbe"}}`)).Result.(map[string]any)["policyDigest"].(string)
+	now := time.Now().UnixMilli()
+
+	makeTok := func(capID, kind, op string, write bool) json.RawMessage {
+		b, _ := json.Marshal(&capability.Token{
+			CapID: capID, SessionID: "ses_rbe", Turn: 1, Step: 1,
+			EffectKind: kind, Ops: []string{op}, Resources: []string{target},
+			Write: write, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+		})
+		return b
+	}
+	doEdit := func(id int, capID, oldStr, newStr string) map[string]any {
+		req, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "fs.edit",
+			"params": map[string]any{"path": target, "oldString": oldStr, "newString": newStr, "token": makeTok(capID, "FsWrite", "edit", true)},
+		})
+		return srv.Handle(ctx, req).Result.(map[string]any)
+	}
+	doRead := func(id int, capID, callID string) map[string]any {
+		params := map[string]any{"path": target, "token": makeTok(capID, "FsRead", "read", false)}
+		if callID != "" {
+			params["callId"] = callID
+		}
+		req, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "fs.read", "params": params})
+		return srv.Handle(ctx, req).Result.(map[string]any)
+	}
+
+	// 1) Edit before any read -> STALE_READ.
+	if r := doEdit(2, "e1", "hello", "hi"); r["ok"] != false || r["error"].(map[string]string)["code"] != "STALE_READ" {
+		t.Fatalf("expected STALE_READ before read, got %+v", r)
+	}
+	// 2) Internal read (no callId) must not emit fs/observed or satisfy read-before-edit.
+	if r := doRead(3, "r1", ""); r["ok"] != true {
+		t.Fatalf("internal read failed: %+v", r)
+	}
+	if r := doEdit(4, "e2", "hello", "hi"); r["ok"] != false || r["error"].(map[string]string)["code"] != "STALE_READ" {
+		t.Fatalf("expected STALE_READ after internal read, got %+v", r)
+	}
+	// 3) Model read (with callId) emits fs/observed and allows edit.
+	if r := doRead(5, "r2", "call_read_1"); r["ok"] != true {
+		t.Fatalf("model read failed: %+v", r)
+	}
+	if _, found, _ := store.LatestFsObservedHash("ses_rbe", target); !found {
+		t.Fatal("expected fs/observed recorded for model read")
+	}
+	if r := doEdit(6, "e3", "hello", "hi"); r["ok"] != true {
+		t.Fatalf("expected edit to succeed after model read, got %+v", r)
+	}
+	// 4) Chained edit succeeds because successful edit refreshed fs/observed.
+	if r := doEdit(7, "e4", "world", "ruyi"); r["ok"] != true {
+		t.Fatalf("expected chained edit to succeed, got %+v", r)
+	}
+	// 5) External modification invalidates freshness -> STALE_READ.
+	if err := os.WriteFile(target, []byte("external change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := doEdit(8, "e5", "external", "internal"); r["ok"] != false || r["error"].(map[string]string)["code"] != "STALE_READ" {
+		t.Fatalf("expected STALE_READ after external edit, got %+v", r)
+	}
+}
+
+func TestEhabiShellExecBackgroundPTY(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	jm := jobs.NewManager()
+	srv := NewServer(Options{WorkspaceRoots: []string{root}, Jobs: jm})
+	defer srv.Close()
+	ctx := context.Background()
+	digest := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_pty"}}`)).Result.(map[string]any)["policyDigest"].(string)
+
+	cmdText := "test -t 0 && test -t 1 && echo PTY_OK"
+	now := time.Now().UnixMilli()
+	tok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_pty1", SessionID: "ses_pty", Turn: 1, Step: 1,
+		EffectKind: "ShellExec", Ops: []string{"exec"}, Resources: []string{cmdText},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+	})
+	req, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "shell.exec",
+		"params": map[string]any{"command": cmdText, "background": true, "pty": true, "token": json.RawMessage(tok)},
+	})
+	rm := srv.Handle(ctx, req).Result.(map[string]any)
+	if rm["ok"] != true {
+		if errMap, ok := rm["error"].(map[string]string); ok && errMap["code"] == "SANDBOX_UNAVAILABLE" {
+			t.Skipf("sandbox unavailable on this runner: %s", errMap["message"])
+		}
+		t.Fatalf("PTY background shell.exec failed: %+v", rm)
+	}
+	jobID := rm["jobId"].(string)
+	info, ok := jm.Get("ses_pty", jobID)
+	if !ok || info.Kind != "pty" {
+		t.Fatalf("expected job kind pty, got ok=%v info=%+v", ok, info)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	out := ""
+	for time.Now().Before(deadline) {
+		if sl, ok := jm.PeekOutput(jobID, 0, 1024); ok && strings.Contains(sl.Content, "PTY_OK") {
+			out = sl.Content
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(out, "PTY_OK") {
+		t.Fatalf("expected PTY_OK output from sandboxed PTY job, got %q", out)
 	}
 }

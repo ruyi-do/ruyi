@@ -726,6 +726,35 @@ func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
 	return out, rows.Err()
 }
 
+// LatestFsObservedHash returns the most recent contentHash recorded by fs/observed for path in sessionID.
+func (s *Store) LatestFsObservedHash(sessionID, path string) (string, bool, error) {
+	rows, err := s.db.Query(
+		`SELECT payload_json FROM event WHERE session_id = ? AND type = 'fs/observed' ORDER BY seq DESC`,
+		sessionID,
+	)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return "", false, err
+		}
+		var doc struct {
+			Path        string `json:"path"`
+			ContentHash string `json:"contentHash"`
+		}
+		if json.Unmarshal([]byte(payload), &doc) != nil {
+			continue
+		}
+		if doc.Path == path && doc.ContentHash != "" {
+			return doc.ContentHash, true, nil
+		}
+	}
+	return "", false, rows.Err()
+}
+
 func boolToInt(v bool) int {
 	if v {
 		return 1

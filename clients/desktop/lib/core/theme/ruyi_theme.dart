@@ -533,12 +533,22 @@ ThemeData _buildTheme(
     popupMenuTheme: PopupMenuThemeData(
       color: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
-      elevation: 6,
-      shadowColor: const Color(0xFF000000).withValues(alpha: isDark ? 0.45 : 0.14),
-      menuPadding: const EdgeInsets.symmetric(vertical: 4),
-      textStyle: RuyiTextStyles.bodySmall.copyWith(color: palette.textPrimary),
+      elevation: 8,
+      shadowColor: const Color(0xFF000000).withValues(alpha: isDark ? 0.50 : 0.12),
+      menuPadding: const EdgeInsets.symmetric(vertical: 5),
+      textStyle: RuyiTextStyles.bodySmall.copyWith(
+        color: palette.textPrimary,
+        fontWeight: FontWeight.w400,
+      ),
+      labelTextStyle: WidgetStatePropertyAll(
+        RuyiTextStyles.bodySmall.copyWith(
+          color: palette.textPrimary,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w400,
+        ),
+      ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: palette.borderHairline),
       ),
     ),

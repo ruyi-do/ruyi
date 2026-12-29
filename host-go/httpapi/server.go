@@ -43,6 +43,7 @@ type Options struct {
 	Store        *eventstore.Store
 	Jobs         *jobs.Manager
 	Sessions     *ehabi.SessionManager
+	Fixtures     *ehabi.FixtureStore
 	Snapshots    SnapshotService
 	MCP          *mcpclient.Manager
 	DefaultRoots []string
@@ -55,6 +56,7 @@ type Server struct {
 	store        *eventstore.Store
 	jobs         *jobs.Manager
 	sessions     *ehabi.SessionManager
+	fixtures     *ehabi.FixtureStore
 	snapshots    SnapshotService
 	mcp          *mcpclient.Manager
 	defaultRoots []string
@@ -69,6 +71,13 @@ func New(opts Options) *Server {
 	if p == nil {
 		p = provider.NewRegistry(provider.RegistryOptions{})
 	}
+	fixtures := opts.Fixtures
+	if fixtures == nil && opts.Sessions != nil && opts.Sessions.Fixtures != nil {
+		fixtures = opts.Sessions.Fixtures
+	}
+	if fixtures == nil {
+		fixtures = ehabi.NewFixtureStore()
+	}
 	s := &Server{
 		token:        opts.ClientToken,
 		providers:    p,
@@ -76,6 +85,7 @@ func New(opts Options) *Server {
 		store:        opts.Store,
 		jobs:         opts.Jobs,
 		sessions:     opts.Sessions,
+		fixtures:     fixtures,
 		snapshots:    opts.Snapshots,
 		mcp:          opts.MCP,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
@@ -91,6 +101,8 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /providers/reload", s.handleReloadProviders)
 	s.mux.HandleFunc("POST /providers/test", s.handleProviderTest)
 	s.mux.HandleFunc("GET /models", s.handleModels)
+	s.mux.HandleFunc("GET /fixtures", s.handleExportFixtures)
+	s.mux.HandleFunc("POST /fixtures/import", s.handleImportFixtures)
 	s.mux.HandleFunc("GET /blobs", s.handleListBlobs)
 	s.mux.HandleFunc("POST /blobs/gc", s.handleBlobsGC)
 	s.mux.HandleFunc("GET /blobs/{hash}", s.handleGetBlob)
@@ -136,6 +148,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /sessions/{id}/revert/commit", s.handleCommitRevert)
 	s.mux.HandleFunc("POST /sessions/{id}/revert/cancel", s.handleCancelRevert)
 	s.mux.HandleFunc("POST /sessions/{id}/control", s.handleSessionControl)
+	s.mux.HandleFunc("POST /sessions/{id}/controls/drain", s.handleControlsDrain)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs", s.handleListJobs)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs/{jobId}/output", s.handleJobOutput)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs/{jobId}/output/stream", s.handleJobOutputStream)
@@ -1640,6 +1653,69 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "inputId": in.InputID, "duplicate": dup, "control": body.Control})
+}
+
+func (s *Server) handleExportFixtures(w http.ResponseWriter, _ *http.Request) {
+	effects := s.fixtures.Export()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"count":   len(effects),
+		"effects": effects,
+	})
+}
+
+func (s *Server) handleImportFixtures(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Effects map[string]json.RawMessage `json:"effects"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&body); err != nil || body.Effects == nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body must be JSON with an effects map")
+		return
+	}
+	imported := s.fixtures.Import(body.Effects)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"imported": imported,
+		"count":    len(s.fixtures.Export()),
+	})
+}
+
+func (s *Server) handleControlsDrain(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	inputs, err := s.store.ListInputs(ses.SessionID, "admitted")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	drained := make([]map[string]any, 0)
+	for _, in := range inputs {
+		if in.Kind != "control" {
+			continue
+		}
+		var payload map[string]any
+		_ = json.Unmarshal(in.Content, &payload)
+		controlName, _ := payload["control"].(string)
+		if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{
+			{Type: "control/applied", Data: map[string]any{
+				"inputId": in.InputID,
+				"control": controlName,
+				"outcome": "drained",
+			}},
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		drained = append(drained, map[string]any{
+			"inputId": in.InputID,
+			"control": controlName,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"drained": drained,
+	})
 }
 
 func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {

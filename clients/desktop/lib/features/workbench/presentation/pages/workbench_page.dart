@@ -1036,12 +1036,14 @@ class _ErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final hostError = context.select((HostBloc b) => b.state.errorMessage);
     final wbError = context.select((WorkbenchBloc b) => b.state.errorMessage);
     final wbErrorCode = context.select((WorkbenchBloc b) => b.state.errorCode);
     final lastFailedPrompt = context.select((WorkbenchBloc b) => b.state.lastFailedPrompt);
-    final message = wbError ?? hostError;
-    if (message == null) return const SizedBox.shrink();
+    // Host and SSE connection errors are surfaced in TopToolbar beside the host status pill.
+    if (wbError == null || wbError.startsWith('SSE stream error:')) {
+      return const SizedBox.shrink();
+    }
+    final message = wbError;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1053,7 +1055,7 @@ class _ErrorBanner extends StatelessWidget {
         children: [
           HugeIcon(icon: HugeIcons.strokeRoundedAlertCircle, size: 16, color: palette.error),
           const SizedBox(width: 8),
-          if (wbError != null && wbErrorCode != null && wbErrorCode.isNotEmpty) ...[
+          if (wbErrorCode != null && wbErrorCode.isNotEmpty) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(
@@ -1078,15 +1080,14 @@ class _ErrorBanner extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: palette.error),
             ),
           ),
-          if (wbError != null &&
-              (wbErrorCode == 'KERNEL_UNAVAILABLE' || wbErrorCode == 'HTTP_503'))
+          if (wbErrorCode == 'KERNEL_UNAVAILABLE' || wbErrorCode == 'HTTP_503')
             TextButton(
               onPressed: () =>
                   context.read<WorkbenchBloc>().add(const WorkbenchKernelHealthRequested()),
               style: TextButton.styleFrom(foregroundColor: palette.error),
               child: Text(context.l10n.retry),
             )
-          else if (wbError != null && lastFailedPrompt != null)
+          else if (lastFailedPrompt != null)
             TextButton(
               onPressed: () =>
                   context.read<WorkbenchBloc>().add(WorkbenchRetryPrompt(lastFailedPrompt)),
@@ -1099,13 +1100,8 @@ class _ErrorBanner extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             padding: EdgeInsets.zero,
             icon: HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 14, color: palette.error),
-            onPressed: () {
-              if (wbError != null) {
-                context.read<WorkbenchBloc>().add(const WorkbenchErrorCleared());
-              } else {
-                context.read<HostBloc>().add(const HostErrorCleared());
-              }
-            },
+            onPressed: () =>
+                context.read<WorkbenchBloc>().add(const WorkbenchErrorCleared()),
           ),
         ],
       ),

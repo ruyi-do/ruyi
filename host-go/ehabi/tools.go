@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ruyi.local/host/capability"
+	"ruyi.local/host/eventstore"
 	"ruyi.local/host/executil"
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/workspace"
@@ -30,8 +31,9 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.read outcome"}})
 	}
 	var p struct {
-		Path  string            `json:"path"`
-		Token *capability.Token `json:"token"`
+		Path   string            `json:"path"`
+		CallID string            `json:"callId"`
+		Token  *capability.Token `json:"token"`
 	}
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.Path == "" {
 		return errResp(id, -32602, "fs.read requires path", nil)
@@ -60,7 +62,25 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	if err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
 	}
-	res := map[string]any{"ok": true, "path": resolved, "content": string(data), "size": len(data)}
+	contentHash := workspace.SHA256Bytes(data)
+	// Model reads (callId present) record fs/observed for read-before-edit freshness.
+	// Internal recovery pre-reads omit callId and must not satisfy read-before-edit.
+	if p.CallID != "" && s.store != nil && sessionID != "" {
+		obs := map[string]any{
+			"path":        resolved,
+			"contentHash": contentHash,
+			"size":        len(data),
+			"mtimeNs":     info.ModTime().UnixNano(),
+			"callId":      p.CallID,
+		}
+		if p.Token != nil && p.Token.Turn > 0 {
+			obs["turn"] = p.Token.Turn
+		}
+		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+			{Type: "fs/observed", Data: obs},
+		})
+	}
+	res := map[string]any{"ok": true, "path": resolved, "content": string(data), "size": len(data), "contentHash": contentHash}
 	if s.mode == ModeDryRun {
 		res["simulated"] = true
 	}
@@ -150,6 +170,19 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 	if err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
 	}
+	if s.store != nil && sessionID != "" {
+		curHash := workspace.SHA256Bytes(origBytes)
+		obsHash, found, obsErr := s.store.LatestFsObservedHash(sessionID, resolved)
+		if obsErr != nil {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "STORE_ERROR", "message": obsErr.Error()}})
+		}
+		if !found {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "STALE_READ", "message": "file must be read before editing"}})
+		}
+		if obsHash != curHash {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "STALE_READ", "message": "file changed since last read; read it again before editing"}})
+		}
+	}
 	orig := string(origBytes)
 	count := strings.Count(orig, p.OldString)
 	if count == 0 {
@@ -164,12 +197,13 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 		next = strings.ReplaceAll(orig, p.OldString, p.NewString)
 		replacements = count
 	}
+	nextHash := workspace.SHA256Text(next)
 	res := map[string]any{
 		"ok":           true,
 		"path":         resolved,
 		"size":         len(next),
 		"replacements": replacements,
-		"contentHash":  workspace.SHA256Text(next),
+		"contentHash":  nextHash,
 	}
 	if s.mode == ModeDryRun {
 		res["simulated"] = true
@@ -178,6 +212,22 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 	}
 	if err := workspace.AtomicWrite(resolved, []byte(next), 0o644); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
+	}
+	if s.store != nil && sessionID != "" {
+		obs := map[string]any{
+			"path":        resolved,
+			"contentHash": nextHash,
+			"size":        len(next),
+		}
+		if info, stErr := os.Stat(resolved); stErr == nil {
+			obs["mtimeNs"] = info.ModTime().UnixNano()
+		}
+		if p.Token != nil && p.Token.Turn > 0 {
+			obs["turn"] = p.Token.Turn
+		}
+		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+			{Type: "fs/observed", Data: obs},
+		})
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
@@ -199,6 +249,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 		Workdir    string            `json:"workdir"`
 		TimeoutMs  int               `json:"timeoutMs"`
 		Background bool              `json:"background"`
+		PTY        bool              `json:"pty"`
 		CallID     string            `json:"callId"`
 		EffectID   string            `json:"effectId"`
 		Token      *capability.Token `json:"token"`
@@ -227,6 +278,12 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 		}
 		workdir = resolved
 	}
+	digest, _, _, _ := s.foldedPolicy(sessionID)
+	if err := s.verifier.VerifyAndConsume(capability.Expectation{
+		SessionID: sessionID, EffectKind: "ShellExec", Op: "exec", Resource: p.Command, Write: true, PolicyDigest: digest,
+	}, p.Token); err != nil {
+		return shellErr("CAPABILITY_DENIED", err.Error())
+	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{
 			"ok":        true,
@@ -239,12 +296,6 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 		}
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
-	}
-	digest, _, _, _ := s.foldedPolicy(sessionID)
-	if err := s.verifier.VerifyAndConsume(capability.Expectation{
-		SessionID: sessionID, EffectKind: "ShellExec", Op: "exec", Resource: p.Command, Write: true, PolicyDigest: digest,
-	}, p.Token); err != nil {
-		return shellErr("CAPABILITY_DENIED", err.Error())
 	}
 	if p.Background {
 		if s.jobs == nil || sessionID == "" {
@@ -271,7 +322,12 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			timeout = 30 * time.Minute
 		}
 		jobCtx, cancelJob := context.WithTimeout(context.Background(), timeout)
-		cmd, err := executil.BuildSandboxCmd(jobCtx, s.roots, workdir, p.Command, shellHome)
+		var cmd *exec.Cmd
+		if p.PTY {
+			cmd, err = executil.BuildSandboxPTYCmd(jobCtx, s.roots, workdir, p.Command, shellHome)
+		} else {
+			cmd, err = executil.BuildSandboxCmd(jobCtx, s.roots, workdir, p.Command, shellHome)
+		}
 		if err != nil {
 			cancelJob()
 			_ = os.RemoveAll(shellHome)
@@ -310,7 +366,11 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			return shellErr("SPAWN_FAILED", err.Error())
 		}
 		jobID := randomBrokerID("job")
-		job, err := s.jobs.Register(jobID, sessionID, "shell", cmd.Process.Pid, stdinPipe)
+		jobKind := "shell"
+		if p.PTY {
+			jobKind = "pty"
+		}
+		job, err := s.jobs.Register(jobID, sessionID, jobKind, cmd.Process.Pid, stdinPipe)
 		if err != nil {
 			executil.KillGroup(cmd.Process.Pid, syscall.SIGKILL)
 			_ = cmd.Wait()

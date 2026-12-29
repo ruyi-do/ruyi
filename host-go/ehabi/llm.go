@@ -12,6 +12,18 @@ import (
 )
 
 func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("llm.call", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"finishReason": "error",
+			"failure":      map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded llm.call outcome"},
+			"blocksJson":   "[]",
+			"toolCalls":    []any{},
+		})
+	}
 	var p struct {
 		EffectID string            `json:"effectId"`
 		Token    *capability.Token `json:"token"`
@@ -31,8 +43,40 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	if err := json.Unmarshal(rawParams, &p); err != nil {
 		return errResp(id, -32602, "invalid llm.call params", nil)
 	}
-	if tm := PolicyThinking(s.store, sessionID); tm != "" {
+	if tm := s.policyThinking(sessionID); tm != "" {
 		p.Request.Config.ThinkingMode = tm
+	}
+	if s.mode == ModeDryRun {
+		if p.Token != nil {
+			parsed := provider.ParseModelRef(p.Request.Config.Model, "deepseek")
+			digest, _, _, _ := s.foldedPolicy(sessionID)
+			if err := s.verifier.VerifyAndConsume(capability.Expectation{
+				SessionID: sessionID, EffectKind: "LLMCall", Op: "call", Resource: parsed.ProviderID + "/" + parsed.ModelID, Write: false, PolicyDigest: digest,
+			}, p.Token); err != nil {
+				return okResp(id, map[string]any{
+					"finishReason": "error",
+					"failure":      map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()},
+					"blocksJson":   "[]",
+					"toolCalls":    []any{},
+				})
+			}
+		}
+		simText := "[dry-run] simulated llm response for " + p.Request.Config.Model
+		blocksBytes, _ := marshalNoEscapeHTML([]map[string]any{{"type": "text", "text": simText}})
+		res := map[string]any{
+			"finishReason": "stop",
+			"simulated":    true,
+			"blocksJson":   string(blocksBytes),
+			"toolCalls":    []any{},
+			"usage": map[string]any{
+				"inputTokens":      0,
+				"cacheReadTokens":  0,
+				"cacheWriteTokens": 0,
+				"outputTokens":     0,
+			},
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
 	}
 	if s.providers == nil {
 		return okResp(id, map[string]any{
@@ -52,7 +96,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 			"toolCalls":    []any{},
 		})
 	}
-	key, _, _ := s.providers.ResolveAuth(def.ID)
+	apiKey, _, _ := s.providers.ResolveAuth(def.ID)
 	if p.Token != nil {
 		digest, _, _, _ := s.foldedPolicy(sessionID)
 		if err := s.verifier.VerifyAndConsume(capability.Expectation{
@@ -82,7 +126,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	client := &adapter.Client{
 		ProviderName:   def.Name,
 		BaseURL:        def.BaseURL,
-		APIKey:         key,
+		APIKey:         apiKey,
 		AuthOptional:   def.AuthOptional,
 		Headers:        s.providers.ResolveHeaders(def.ID),
 		ThinkingFormat: def.ThinkingFormat,
@@ -157,7 +201,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		})
 	}
 	blocksBytes, _ := marshalNoEscapeHTML(blocks)
-	return okResp(id, map[string]any{
+	res := map[string]any{
 		"finishReason": finish,
 		"blocksJson":   string(blocksBytes),
 		"toolCalls":    toolCalls,
@@ -167,5 +211,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 			"cacheWriteTokens": 0,
 			"outputTokens":     outTok,
 		},
-	})
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
 }

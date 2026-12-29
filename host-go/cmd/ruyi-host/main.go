@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/httpapi"
 	"ruyi.local/host/jobs"
+	"ruyi.local/host/lsp"
 	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
@@ -32,6 +34,44 @@ func defaultStatePath(explicit, fallback string, rel ...string) string {
 		return filepath.Join(parts...)
 	}
 	return fallback
+}
+
+type hostRuntimeConfig struct {
+	EnablePatch bool
+	LSPServers  []lsp.ServerConfig
+}
+
+func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
+	var cfg hostRuntimeConfig
+	for _, p := range paths {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var doc struct {
+			EnablePatch *bool `json:"enablePatch"`
+			LSP         []struct {
+				Command    []string `json:"command"`
+				Extensions []string `json:"extensions"`
+			} `json:"lsp"`
+		}
+		if json.Unmarshal(raw, &doc) != nil {
+			continue
+		}
+		if doc.EnablePatch != nil {
+			cfg.EnablePatch = *doc.EnablePatch
+		}
+		for _, srv := range doc.LSP {
+			if len(srv.Command) == 0 || srv.Command[0] == "" {
+				continue
+			}
+			cfg.LSPServers = append(cfg.LSPServers, lsp.ServerConfig{
+				Command:    srv.Command,
+				Extensions: srv.Extensions,
+			})
+		}
+	}
+	return cfg
 }
 
 func main() {
@@ -100,11 +140,18 @@ func main() {
 	mcpMgr := mcpclient.NewManager()
 	mcpMgr.StartBackground()
 	defer mcpMgr.Close()
+	rtCfg := loadHostRuntimeConfig(configPaths)
+	var lspMgr *lsp.Manager
+	if len(rtCfg.LSPServers) > 0 {
+		lspMgr = lsp.NewManager(rtCfg.LSPServers)
+	}
+	patchEnabled := *enablePatch || rtCfg.EnablePatch
 	var sessions *ehabi.SessionManager
 	if *kernelBin != "" {
 		sessions = ehabi.NewSessionManager(store, reg, snaps, *kernelBin, reg.DefaultModel())
 		sessions.Jobs = jobMgr
-		sessions.PatchEnabled = *enablePatch
+		sessions.LSP = lspMgr
+		sessions.PatchEnabled = patchEnabled
 		sessions.MCP = mcpMgr
 	}
 	handler := httpapi.New(httpapi.Options{

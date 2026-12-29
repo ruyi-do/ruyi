@@ -76,7 +76,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
   - **安全与三模式**：路径收口、Seatbelt/`bwrap` 沙箱与 env 清洗、fail-closed 审批与规则持久化；`DryRun` 零 OS/网络副作用、`Replay` 篡改必报 `REPLAY_MISMATCH`。
   - **工作流与可观测**：Shadow-Git 步前后快照及 stage/commit/cancel/redo；后台 PTY 任务（4/会话上限、16 MiB 输出上限、TERM→KILL）；39 条 HTTP+SSE 路由、`/metrics` 与 `/export`（JSONL/JSON/OTLP）。
 - **验证入口**：`cd host-go && go test -race -count=1 ./...`、`go vet ./...`、三平台 `CGO_ENABLED=0` 交叉编译。
-- **已知缺口**：MCP 具体 stdio/Streamable-HTTP 传输未接入 CLI；声明式 `ExtensionRegistry`/skills/subagents/附件校验尚未从历史规格迁入 `host-go/`；10 万文件 Shadow-Git 基准待补。
+- **已知缺口**：声明式 `ExtensionRegistry`/subagents/附件校验尚未从历史规格迁入 `host-go/`；10 万文件 Shadow-Git 基准与 `host-go` 多会话 RSS 实测待补。
 
 ### 2.3 共享契约与验证套件（`protocol/` & `tests/`）
 

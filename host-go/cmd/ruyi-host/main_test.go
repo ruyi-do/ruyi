@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -88,5 +89,27 @@ func TestRuyiHostBinarySmoke(t *testing.T) {
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("expected clean exit on SIGTERM, got %v", err)
+	}
+}
+
+func TestLoadHostRuntimeConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	content := `{
+		"enablePatch": true,
+		"lsp": [
+			{"command": ["gopls"], "extensions": [".go"]},
+			{"command": []}
+		]
+	}`
+	if err := os.WriteFile(cfgPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadHostRuntimeConfig([]string{filepath.Join(dir, "missing.json"), cfgPath})
+	if !cfg.EnablePatch {
+		t.Fatal("expected EnablePatch=true")
+	}
+	if len(cfg.LSPServers) != 1 || cfg.LSPServers[0].Command[0] != "gopls" {
+		t.Fatalf("expected 1 valid LSP server (gopls), got %+v", cfg.LSPServers)
 	}
 }
