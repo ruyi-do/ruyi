@@ -108,6 +108,12 @@ func TestShadowGitDiffUnifiedAndValidation(t *testing.T) {
 	if _, _, err := sg.DiffUnified("ses_diff", root, "--help", oid2, 1024); err == nil {
 		t.Fatal("expected invalid oid error")
 	}
+	if _, err := sg.DiffPaths("ses_diff", root, "--help", oid2); err == nil {
+		t.Fatal("expected invalid oid error in DiffPaths")
+	}
+	if _, _, err := sg.RestorePaths("ses_diff", root, "--help", []string{"hello.txt"}); err == nil {
+		t.Fatal("expected invalid oid error in RestorePaths")
+	}
 
 	// Verify UTF-8 multi-byte diff truncation never splits a rune.
 	_ = os.WriteFile(filepath.Join(root, "cjk.txt"), []byte(strings.Repeat("你好世界", 20)+"\n"), 0o644)

@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -10,10 +11,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
-const DefaultMaxFileBytes int64 = 5 * 1024 * 1024
+const (
+	DefaultMaxFileBytes int64 = 5 * 1024 * 1024
+	defaultGitTimeout         = 30 * time.Second
+)
 
 var ErrPathDenied = errors.New("PATH_DENIED")
 
@@ -53,7 +58,9 @@ func (s *ShadowGit) repoDir(sessionID, worktree string) string {
 }
 
 func (s *ShadowGit) gitCmd(repoDir, worktree string, args []string, stdin []byte, withIndex bool) ([]byte, error) {
-	cmd := exec.Command(s.GitBinary, append([]string{"--git-dir", repoDir}, args...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), defaultGitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.GitBinary, append([]string{"--git-dir", repoDir}, args...)...)
 	cmd.Dir = worktree
 	env := []string{
 		"PATH=" + os.Getenv("PATH"),
@@ -176,6 +183,9 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 
 // DiffPaths returns paths that differ between two shadow commits.
 func (s *ShadowGit) DiffPaths(sessionID, worktree, fromOid, toOid string) ([]string, error) {
+	if !isValidOid(fromOid) || !isValidOid(toOid) {
+		return nil, fmt.Errorf("invalid snapshot oid")
+	}
 	realRoot, err := filepath.EvalSymlinks(worktree)
 	if err != nil {
 		return nil, err
@@ -265,6 +275,9 @@ func confinedAncestor(realRoot, target string) error {
 // RestorePaths restores only requested paths safely (dangling symlink delete,
 // ancestor realpath check before MkdirAll/delete, dir replacement).
 func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []string) (restored, deleted []string, err error) {
+	if !isValidOid(repoOid) {
+		return nil, nil, fmt.Errorf("invalid snapshot oid")
+	}
 	realRoot, err := filepath.EvalSymlinks(worktree)
 	if err != nil {
 		return nil, nil, err
