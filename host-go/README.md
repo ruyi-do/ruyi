@@ -1,6 +1,6 @@
 # host-go
 
-**Sole production Go 1.26 host runtime** (`8,900+` non-test LOC across `14` packages, `85` `-race` test functions, `CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `linux/amd64`, and `linux/arm64`). Uses only the Go standard library plus pure-Go **`modernc.org/sqlite v1.64.0`** for durable, trigger-enforced append-only SQLite storage.
+**Sole production Go 1.26 host runtime** (`8,900+` non-test LOC across `14` packages, `87` `-race` test functions, `CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `linux/amd64`, and `linux/arm64`). Uses only the Go standard library plus pure-Go **`modernc.org/sqlite v1.64.0`** for durable, trigger-enforced append-only SQLite storage.
 
 > Legacy TS `host/` has been retired to Git tag `archive/ts-host` ([ADR 0003](../docs/adr/0003-dual-host-and-unified-go-cli.md)).
 

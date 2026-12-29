@@ -16,6 +16,6 @@
 
 - `protocol/**/*.json`：语言无关 catalog / 规则向量 / EHABI schema / DeepSeek profile，由 `tests/go/contract_test.go` 与 `kernel/*_tests.blood` 消费；`policyDigest` 为宿主 revision，`requestHash` 为内核请求字节哈希（ADR 0007）。
 - `kernel/*_tests.blood`（41 项）：`make kernel-test`（`cd kernel && blood check . && blood test .`）。
-- `host-go/**/*_test.go`（14 包，85 个 `Test` 函数 `-race`，含策略 revision 单调性、零 TS Blood `serve` 多轮投影/控制输入 E2E）：`cd host-go && go test -race -count=1 ./...`。
+- `host-go/**/*_test.go`（14 包，87 个 `Test` 函数 `-race`，含策略 revision 单调性、零 TS Blood `serve` 多轮投影/控制输入 E2E）：`cd host-go && go test -race -count=1 ./...`。
 - `clients/desktop/`（Flutter 桌面端，唯一官方客户端）：`cd clients/desktop && flutter analyze && flutter test`。
 - 一键记分卡：`make goals` / `make goals-full`（Go 实现见 [`tests/go/cmd/ruyi-goals`](./go/cmd/ruyi-goals/main.go)）。
