@@ -37,6 +37,12 @@ jobs:
             tests/go/go.sum
             host-go/go.sum
 
+      - name: Install Linux sandbox dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Run Go contract, invariant, architecture, and principle tests
         run: cd tests/go && go test -count=1 ./...
 

@@ -774,7 +774,17 @@ func TestEhabiShellExecBackgroundTimeoutAndNewFilePatch(t *testing.T) {
 		"params": map[string]any{"command": cmdText, "background": true, "timeoutMs": 150, "token": json.RawMessage(tok)},
 	})
 	resp := srv.Handle(ctx, req)
-	jobID := resp.Result.(map[string]any)["jobId"].(string)
+	rm := resp.Result.(map[string]any)
+	if okVal, _ := rm["ok"].(bool); !okVal {
+		if errMap, ok := rm["error"].(map[string]string); ok && errMap["code"] == "SANDBOX_UNAVAILABLE" {
+			t.Skipf("sandbox unavailable on this runner: %s", errMap["message"])
+		}
+		t.Fatalf("background shell.exec failed: %+v", rm)
+	}
+	jobID, ok := rm["jobId"].(string)
+	if !ok || jobID == "" {
+		t.Fatalf("missing jobId in shell.exec response: %+v", rm)
+	}
 
 	deadline := time.Now().Add(3 * time.Second)
 	status := ""

@@ -98,6 +98,7 @@ jobs:
           path: |
             .probe-out/G1-macos-arm64.md
             .probe-out/raw/
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -164,5 +165,6 @@ jobs:
           path: |
             .dist/*.dmg
             .dist/*.sha256
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
