@@ -29,3 +29,8 @@
 ## Commit Attribution
 - 使用 Conventional Commits（如 `feat(desktop): ...`、`fix(host-go): ...`、`docs: ...`）。
 - 仓库许可 `MITNC-1.0`，参考 [EVOLUTION.md](EVOLUTION.md)：AI 提交不得附加 `Co-Authored-By`（尤其 Claude）trailer。
+
+## Release & CI
+- `release.yml` 使用 `runs-on: macos-latest`（避免拥堵的 `macos-15`；`macos-14` 已退役）；`macos-ci.yml` 不监听 `v*.*.*` 标签，避免重复排队。
+- `scripts/package-macos-desktop.sh` 在未配置公证 Secrets 时自动跳过公证并继续打包发布（仅当显式设置 `REQUIRE_NOTARIZATION=1` 时强制要求）。
+- 发版需同步更新 `VERSION`、`docs/README.md`、`docs/index.html`、`docs/user-guide.md`、`host-go/adapter/adapter.go`、`host-go/ehabi/server.go`、`host-go/httpapi/server.go`，然后打 `vX.Y.Z` 标签推送 `origin main vX.Y.Z`。
