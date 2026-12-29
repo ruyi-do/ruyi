@@ -6,7 +6,7 @@ REPO_ROOT="${PROJECT_DIR}/../../.."
 DEST_BIN="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/bin"
 mkdir -p "$DEST_BIN"
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:$PATH"
+export PATH="$HOME/.blood/bin:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:$PATH"
 
 HOST_SRC="$REPO_ROOT/.probe-out/ruyi-host"
 HOST_DST="$DEST_BIN/ruyi-host"
@@ -22,6 +22,19 @@ fi
 
 KERNEL_SRC="$REPO_ROOT/.probe-out/ruyi_kernel"
 KERNEL_DST="$DEST_BIN/ruyi_kernel"
+BLOOD_BIN="${BLOOD_BIN:-blood}"
+if command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ -d "$REPO_ROOT/kernel" ]; then
+  NEED_KERNEL_BUILD=0
+  if [ ! -x "$KERNEL_SRC" ]; then
+    NEED_KERNEL_BUILD=1
+  elif [ -n "$(find "$REPO_ROOT/kernel" -maxdepth 2 -name '*.blood' -newer "$KERNEL_SRC" -print -quit 2>/dev/null)" ]; then
+    NEED_KERNEL_BUILD=1
+  fi
+  if [ "$NEED_KERNEL_BUILD" -eq 1 ]; then
+    mkdir -p "$REPO_ROOT/.probe-out"
+    (cd "$REPO_ROOT/kernel" && "$BLOOD_BIN" build . -o "$KERNEL_SRC")
+  fi
+fi
 if [ -x "$KERNEL_SRC" ]; then
   cp -f "$KERNEL_SRC" "$KERNEL_DST"
   chmod 755 "$KERNEL_DST"
