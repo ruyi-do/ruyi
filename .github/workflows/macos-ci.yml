@@ -95,7 +95,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: g1-macos-arm64
-          path: .probe-out/G1-macos-arm64.md
+          path: |
+            .probe-out/G1-macos-arm64.md
+            .probe-out/raw/
+          if-no-files-found: warn
           retention-days: 14
 
   desktop-macos:
@@ -115,7 +118,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: '1.26'
-          cache-dependency-path: host-go/go.mod
+          cache-dependency-path: host-go/go.sum
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -147,7 +150,12 @@ jobs:
           flutter test
 
       - name: Build Release macOS app and DMG
-        run: bash scripts/package-macos-desktop.sh "${{ github.ref_name }}"
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            bash scripts/package-macos-desktop.sh "${{ github.ref_name }}"
+          else
+            bash scripts/package-macos-desktop.sh
+          fi
 
       - name: Upload desktop DMG artifact
         uses: actions/upload-artifact@v7

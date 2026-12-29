@@ -40,6 +40,9 @@ jobs:
       - name: Run Go contract, invariant, architecture, and principle tests
         run: cd tests/go && go test -count=1 ./...
 
+      - name: Run local eval oracle suite (24 tasks)
+        run: cd tests/go && go run ./cmd/ruyi-eval
+
   go-host:
     name: Go Host (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -58,7 +61,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: '1.26'
-          cache-dependency-path: host-go/go.mod
+          cache-dependency-path: host-go/go.sum
 
       - name: Install Linux sandbox dependencies
         run: |
