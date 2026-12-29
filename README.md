@@ -7,7 +7,7 @@
 A **DeepSeek-native, effect-driven** coding agent runtime with a native **Flutter macOS desktop workbench** as its sole first-party client. All session facts live in an **append-only SQLite event log**; a deterministic kernel emits effect intents over the EHABI protocol, and a single production Go host (`host-go/`) handles controlled execution, permission arbitration, snapshot revert, crash recovery, and OS sandboxing. `clients/desktop/` is a stateless HTTP + SSE workbench that manages the host/kernel lifecycle and renders sessions, approvals, diffs, reverts, jobs, and metrics.
 
 - **Kernel (Blood `0.0.25`)**: deterministic `AgentLoop`, policy engine, context compaction, anti-loop guards, and log-derived state projection (4,496 LOC, 43 tests).
-- **Host (Go `1.26`, `host-go/` — sole host)**: **21/21 EHABI v1** (incl. `log.read`), **41 HTTP routes**, pure-Go SQLite `EventStore` with persisted `surfaceOp` metadata, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (8,894 LOC, 87 `-race` test functions).
+- **Host (Go `1.26`, `host-go/` — sole host)**: **21/21 EHABI v1** (incl. `log.read`), **41 HTTP routes**, pure-Go SQLite `EventStore` with persisted `surfaceOp` metadata, `Real/DryRun/Replay` modes, idempotent `RecoverSession`, GC/Revert, and OS sandboxing (8,894 LOC, 95 `-race` test functions).
 - **Desktop client (Flutter `3.50` / Dart `3.14`, `clients/desktop/`)**: macOS-first native workbench (Feature Clean Architecture + `flutter_bloc` + `get_it`) with no local session database; manages or attaches to `ruyi-host`, lets users pick workspaces, runs sessions, approves permissions, reviews Shadow-Git diffs/undo/redo, watches PTY jobs, and edits provider credentials.
 - **Shared contracts (`protocol/`)**: language-neutral JSON — event catalog, permission/effect vectors, EHABI method schemas, and DeepSeek profile — enforced by Go contract tests and Blood kernel tests. `policyDigest` is a host-owned revision token and `requestHash` is a kernel-owned hash over deterministic request bytes (ADR 0007).
 
@@ -45,7 +45,7 @@ The desktop app appears as the sole client: configure provider keys in the Provi
 | Layer | Directory | Language / Runtime | Non-test size | Build / Test |
 | :--- | :--- | :--- | ---: | :--- |
 | **Deterministic kernel** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 LOC | `make kernel-test` (41 tests) |
-| **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 9,123 LOC / 14 pkgs | `go test -race ./...` (87 tests, zero-TS E2E) |
+| **Go native host (sole)** | [`host-go/`](./host-go) | Go `1.26` (`CGO_ENABLED=0`) + `modernc.org/sqlite v1.64.0` | 9,123 LOC / 14 pkgs | `go test -race ./...` (95 tests, zero-TS E2E) |
 | **Desktop workbench (sole client)** | [`clients/desktop/`](./clients/desktop) | Flutter `3.50` / Dart `3.14` | `lib/` + `macos/` | `flutter analyze && flutter test` |
 | **Shared contracts** | [`protocol/`](./protocol) | Language-neutral JSON (catalog, rules, EHABI schema, profile) | — | Go contract tests · `cd tests/go && go test ./...` |
 | **Contract, invariant & architecture tests** | [`tests/go/`](./tests/go) | Go `1.26` (Go module `ruyi.local/tests`) | — | `go test ./...` (contract 4 + invariant 7 + architecture 8 + principles 5) |

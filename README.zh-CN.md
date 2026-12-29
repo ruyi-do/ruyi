@@ -7,7 +7,7 @@
 一个 **DeepSeek 原生、效应驱动（effect-driven）** 的编码 Agent 运行时，以一个原生 **Flutter macOS 桌面工作台**作为唯一的官方客户端。所有会话事实保存在**追加式 SQLite 事件日志**中；确定性内核经 EHABI 协议发出效应意图，唯一的 Go 生产宿主（`host-go/`）负责受控执行、权限裁决、快照回滚、崩溃恢复与 OS 沙箱。`clients/desktop/` 是无状态 HTTP + SSE 工作台，负责托管/附着宿主并渲染会话、审批、Diff、Revert、后台任务与指标。
 
 - **内核（Blood `0.0.25`）**：确定性 `AgentLoop`、策略引擎、上下文压缩、反死循环保护与日志投影（4,496 行，43 项测试）。
-- **宿主（Go `1.26`，`host-go/` — 唯一宿主）**：**EHABI v1 21/21**（含 `log.read`）、**41 个 HTTP 路由**、持久化 `surfaceOp` 元数据的纯 Go SQLite `EventStore`、`Real/DryRun/Replay` 三模式、幂等 `RecoverSession`、GC/Revert 与 OS 沙箱（8,894 行，87 个 `-race` 测试函数）。
+- **宿主（Go `1.26`，`host-go/` — 唯一宿主）**：**EHABI v1 21/21**（含 `log.read`）、**41 个 HTTP 路由**、持久化 `surfaceOp` 元数据的纯 Go SQLite `EventStore`、`Real/DryRun/Replay` 三模式、幂等 `RecoverSession`、GC/Revert 与 OS 沙箱（8,894 行，95 个 `-race` 测试函数）。
 - **桌面客户端（Flutter `3.50` / Dart `3.14`，`clients/desktop/`）**：macOS 优先的原生工作台（Feature Clean Architecture + `flutter_bloc` + `get_it`，零本地会话数据库）；托管或附着 `ruyi-host`，选择工作区、运行会话、审批/提问、审查 Shadow-Git Diff 与 Undo/Redo、查看 PTY 后台任务并管理 Provider 凭证。
 - **共享契约（`protocol/`）**：语言无关 JSON — 事件目录、权限/效应向量、EHABI 方法 schema 与 DeepSeek profile；由 Go 契约测试与 Blood 内核测试强制执行。`policyDigest` 为宿主拥有的策略 revision，`requestHash` 为内核拥有的确定性请求字节哈希（ADR 0007）。
 
@@ -45,7 +45,7 @@ bash scripts/package-macos-desktop.sh 0.3.0
 | 层 | 目录 | 语言 / 运行时 | 非测试规模 | 构建 / 测试 |
 | :--- | :--- | :--- | ---: | :--- |
 | **确定性内核** | [`kernel/`](./kernel) | Blood `0.0.25` | 4,496 行 | `make kernel-test`（41 项） |
-| **Go 原生宿主（唯一）** | [`host-go/`](./host-go) | Go `1.26`（`CGO_ENABLED=0`）+ `modernc.org/sqlite v1.64.0` | 9,123 行 / 14 包 | `go test -race ./...`（87 项，含零 TS E2E） |
+| **Go 原生宿主（唯一）** | [`host-go/`](./host-go) | Go `1.26`（`CGO_ENABLED=0`）+ `modernc.org/sqlite v1.64.0` | 9,123 行 / 14 包 | `go test -race ./...`（95 项，含零 TS E2E） |
 | **桌面工作台（唯一客户端）** | [`clients/desktop/`](./clients/desktop) | Flutter `3.50` / Dart `3.14` | `lib/` + `macos/` | `flutter analyze && flutter test` |
 | **共享契约** | [`protocol/`](./protocol) | 语言无关 JSON（目录 / 规则 / EHABI schema / profile） | — | Go 契约测试 · `cd tests/go && go test ./...` |
 | **契约、不变量与架构测试** | [`tests/go/`](./tests/go) | Go `1.26`（Go module `ruyi.local/tests`） | — | `go test ./...`（契约 4 + 不变量 7 + 架构 8 + 原则 5） |
