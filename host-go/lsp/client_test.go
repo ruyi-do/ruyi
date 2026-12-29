@@ -1,0 +1,121 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestHelperLSPServer(t *testing.T) {
+	if os.Getenv("RUYI_LSP_HELPER") != "1" {
+		return
+	}
+	dec := &FrameDecoder{}
+	buf := make([]byte, 8192)
+	for {
+		n, err := os.Stdin.Read(buf)
+		if n > 0 {
+			msgs, dErr := dec.Push(buf[:n])
+			if dErr != nil {
+				os.Exit(2)
+			}
+			for _, raw := range msgs {
+				var req struct {
+					ID     *int            `json:"id"`
+					Method string          `json:"method"`
+					Params json.RawMessage `json:"params"`
+				}
+				if json.Unmarshal(raw, &req) != nil {
+					continue
+				}
+				if req.Method == "exit" {
+					os.Exit(0)
+				}
+				if req.ID == nil {
+					continue
+				}
+				var resp map[string]any
+				switch req.Method {
+				case "initialize":
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{"capabilities": map[string]any{}}}
+				case "textDocument/hover":
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{"contents": "hover-ok"}}
+				case "textDocument/documentSymbol":
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": []map[string]any{{"name": "Main"}}}
+				case "textDocument/references":
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": []map[string]any{{"uri": "file:///a.go"}}}
+				case "shutdown":
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": nil}
+				default:
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "error": map[string]any{"code": -32601, "message": "method not found"}}
+				}
+				frame, _ := EncodeFrame(resp)
+				_, _ = os.Stdout.Write(frame)
+			}
+		}
+		if err != nil {
+			if err == io.EOF {
+				os.Exit(0)
+			}
+			os.Exit(3)
+		}
+	}
+}
+
+func TestManagerHelpersAndQuery(t *testing.T) {
+	var nilMgr *Manager
+	if nilMgr.HasServers() {
+		t.Fatal("nil Manager must report HasServers=false")
+	}
+	if _, err := nilMgr.Query(context.Background(), nil, QueryParams{Op: "hover", Path: "a.go"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable, got %v", err)
+	}
+	if got := languageIDFor("main.go"); got != "go" {
+		t.Fatalf("unexpected languageId for .go: %q", got)
+	}
+	if got := languageIDFor("a.tsx"); got != "typescriptreact" {
+		t.Fatalf("unexpected languageId for .tsx: %q", got)
+	}
+	if got := languageIDFor("README.md"); got != "plaintext" {
+		t.Fatalf("unexpected languageId for .md: %q", got)
+	}
+	if got := fileURI("/tmp/foo/bar.go"); !strings.HasPrefix(got, "file:///tmp/foo/bar.go") {
+		t.Fatalf("unexpected fileURI: %q", got)
+	}
+
+	root := t.TempDir()
+	sample := filepath.Join(root, "sample.go")
+	if err := os.WriteFile(sample, []byte("package main\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatalf("write sample failed: %v", err)
+	}
+
+	t.Setenv("RUYI_LSP_HELPER", "1")
+	mgr := NewManager([]ServerConfig{{
+		Command:    []string{os.Args[0], "-test.run=^TestHelperLSPServer$"},
+		Extensions: []string{".go"},
+	}})
+	if !mgr.HasServers() {
+		t.Fatal("expected HasServers=true")
+	}
+	if _, err := mgr.Query(context.Background(), []string{root}, QueryParams{Op: "unknownOp", Path: sample}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("expected ErrUnsupported, got %v", err)
+	}
+	if _, err := mgr.Query(context.Background(), []string{root}, QueryParams{Op: "hover", Path: filepath.Join(root, "note.txt")}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable for .txt, got %v", err)
+	}
+
+	for _, op := range []string{"hover", "documentSymbol", "references"} {
+		res, err := mgr.Query(context.Background(), []string{root}, QueryParams{Op: op, Path: sample, Line: 1, Character: 5, IncludeDeclaration: true})
+		if err != nil {
+			t.Fatalf("Query(%s) failed: %v", op, err)
+		}
+		if len(res) == 0 || string(res) == "null" {
+			t.Fatalf("Query(%s) returned empty result: %s", op, string(res))
+		}
+	}
+}

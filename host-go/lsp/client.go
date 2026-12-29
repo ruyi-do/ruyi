@@ -200,9 +200,11 @@ func (m *Manager) Query(ctx context.Context, roots []string, q QueryParams) (jso
 	if _, err := readResp(1); err != nil {
 		return nil, err
 	}
-	_ = send(map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}})
+	if err := send(map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}}); err != nil {
+		return nil, fmt.Errorf("send initialized: %w", err)
+	}
 	uri := fileURI(q.Path)
-	_ = send(map[string]any{
+	if err := send(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "textDocument/didOpen",
 		"params": map[string]any{
@@ -213,7 +215,9 @@ func (m *Manager) Query(ctx context.Context, roots []string, q QueryParams) (jso
 				"text":       string(src),
 			},
 		},
-	})
+	}); err != nil {
+		return nil, fmt.Errorf("send didOpen: %w", err)
+	}
 
 	reqParams := map[string]any{
 		"textDocument": map[string]any{"uri": uri},
