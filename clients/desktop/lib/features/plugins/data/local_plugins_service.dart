@@ -160,25 +160,94 @@ class LocalPluginsService {
     if (endIdx < 0) {
       return (name: '', description: '');
     }
-    final header = normalized.substring(4, endIdx);
+    final lines = normalized.substring(4, endIdx).split('\n');
     var name = '';
     var desc = '';
-    for (final line in header.split('\n')) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('name:')) {
-        name = _stripYamlQuotes(trimmed.substring(5).trim());
-      } else if (trimmed.startsWith('description:')) {
-        desc = _stripYamlQuotes(trimmed.substring(12).trim());
+
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (line.isEmpty || line.startsWith(' ') || line.startsWith('\t')) {
+        continue;
+      }
+      final colonIdx = line.indexOf(':');
+      if (colonIdx <= 0) continue;
+      final key = line.substring(0, colonIdx).trim();
+      final rawVal = line.substring(colonIdx + 1).trim();
+
+      if (key != 'name' && key != 'description') continue;
+
+      String parsedValue;
+      if (_isYamlBlockIndicator(rawVal)) {
+        final folded = rawVal.startsWith('>');
+        final blockLines = <String>[];
+        var j = i + 1;
+        while (j < lines.length) {
+          final next = lines[j];
+          if (next.trim().isEmpty) {
+            blockLines.add('');
+            j++;
+            continue;
+          }
+          if (next.startsWith(' ') || next.startsWith('\t')) {
+            blockLines.add(next.trim());
+            j++;
+            continue;
+          }
+          break;
+        }
+        i = j - 1;
+        while (blockLines.isNotEmpty && blockLines.last.isEmpty) {
+          blockLines.removeLast();
+        }
+        if (folded) {
+          final paragraphs = <String>[];
+          final current = <String>[];
+          for (final b in blockLines) {
+            if (b.isEmpty) {
+              if (current.isNotEmpty) {
+                paragraphs.add(current.join(' '));
+                current.clear();
+              }
+            } else {
+              current.add(b);
+            }
+          }
+          if (current.isNotEmpty) paragraphs.add(current.join(' '));
+          parsedValue = paragraphs.join('\n\n');
+        } else {
+          parsedValue = blockLines.join('\n');
+        }
+      } else {
+        parsedValue = _stripYamlQuotes(rawVal);
+      }
+
+      if (key == 'name') {
+        name = parsedValue;
+      } else {
+        desc = parsedValue;
       }
     }
     return (name: name, description: desc);
   }
 
+  static bool _isYamlBlockIndicator(String value) {
+    return RegExp(r'^[>|][+-]?$').hasMatch(value);
+  }
+
   static String _stripYamlQuotes(String value) {
     if (value.length >= 2) {
-      if ((value.startsWith('"') && value.endsWith('"')) ||
-          (value.startsWith("'") && value.endsWith("'"))) {
-        return value.substring(1, value.length - 1).trim();
+      if (value.startsWith('"') && value.endsWith('"')) {
+        return value
+            .substring(1, value.length - 1)
+            .replaceAll(r'\"', '"')
+            .replaceAll(r'\\', '\\')
+            .trim();
+      }
+      if (value.startsWith("'") && value.endsWith("'")) {
+        return value
+            .substring(1, value.length - 1)
+            .replaceAll("''", "'")
+            .trim();
       }
     }
     return value;

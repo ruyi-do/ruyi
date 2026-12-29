@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
@@ -230,9 +231,9 @@ class _SettingsSidebar extends StatelessWidget {
                     child: _NavItem(
                       palette: palette,
                       icon: switch (section) {
-                        _SettingsSection.general => Icons.tune_outlined,
-                        _SettingsSection.keys => Icons.hub_outlined,
-                        _SettingsSection.updates => Icons.system_update_outlined,
+                        _SettingsSection.general => HugeIcons.strokeRoundedSlidersHorizontal,
+                        _SettingsSection.keys => HugeIcons.strokeRoundedPlug01,
+                        _SettingsSection.updates => HugeIcons.strokeRoundedSystemUpdate01,
                       },
                       label: switch (section) {
                         _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
@@ -285,7 +286,7 @@ class _NavItem extends StatelessWidget {
   });
 
   final RuyiPalette palette;
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -304,8 +305,8 @@ class _NavItem extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             children: [
-              Icon(
-                icon,
+              HugeIcon(
+                icon: icon,
                 size: 16,
                 color: selected ? palette.textPrimary : palette.textSecondary,
               ),
@@ -382,7 +383,11 @@ class _SettingsHeader extends StatelessWidget {
           ),
           IconButton(
             onPressed: onClose,
-            icon: Icon(Icons.close, size: 18, color: palette.textSecondary),
+            icon: HugeIcon(
+              icon: HugeIcons.strokeRoundedCancel01,
+              size: 18,
+              color: palette.textSecondary,
+            ),
             visualDensity: VisualDensity.compact,
             splashRadius: 16,
           ),
@@ -505,9 +510,9 @@ class _GeneralPane extends StatelessWidget {
                 palette: palette,
                 value: state.themeMode,
                 items: [
-                  (ThemeMode.system, Icons.brightness_auto_outlined, l10n.themeSystem),
-                  (ThemeMode.light, Icons.light_mode_outlined, l10n.themeLight),
-                  (ThemeMode.dark, Icons.dark_mode_outlined, l10n.themeDark),
+                  (ThemeMode.system, HugeIcons.strokeRoundedComputer, l10n.themeSystem),
+                  (ThemeMode.light, HugeIcons.strokeRoundedSun01, l10n.themeLight),
+                  (ThemeMode.dark, HugeIcons.strokeRoundedMoon02, l10n.themeDark),
                 ],
                 onChanged: cubit.setThemeMode,
               ),
@@ -533,8 +538,8 @@ class _GeneralPane extends StatelessWidget {
                 palette: palette,
                 value: state.updateChannel,
                 items: [
-                  ('stable', Icons.verified_outlined, tr(context, en: 'Stable', zh: '稳定版')),
-                  ('preview', Icons.science_outlined, tr(context, en: 'Preview', zh: '预览版')),
+                  ('stable', HugeIcons.strokeRoundedCheckmarkBadge01, tr(context, en: 'Stable', zh: '稳定版')),
+                  ('preview', HugeIcons.strokeRoundedTestTube01, tr(context, en: 'Preview', zh: '预览版')),
                 ],
                 onChanged: cubit.setUpdateChannel,
               ),
@@ -780,7 +785,7 @@ class _CompactSegments<T> extends StatelessWidget {
 
   final RuyiPalette palette;
   final T value;
-  final List<(T, IconData?, String)> items;
+  final List<(T, List<List<dynamic>>?, String)> items;
   final ValueChanged<T> onChanged;
 
   @override
@@ -819,7 +824,7 @@ class _SegmentButton extends StatelessWidget {
   });
 
   final RuyiPalette palette;
-  final IconData? icon;
+  final List<List<dynamic>>? icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -846,8 +851,8 @@ class _SegmentButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null) ...[
-                Icon(
-                  icon,
+                HugeIcon(
+                  icon: icon!,
                   size: 13.5,
                   color: selected ? palette.textPrimary : palette.textSecondary,
                 ),
@@ -900,7 +905,7 @@ class _KeysPane extends StatelessWidget {
           children: [
             _ProviderSummaryRow(
               palette: palette,
-              icon: Icons.auto_awesome_outlined,
+              icon: HugeIcons.strokeRoundedSparkles,
               color: palette.accent,
               title: l10n.providerDeepSeekTitle,
               subtitle: deepseek?.baseUrl.isNotEmpty == true
@@ -913,7 +918,7 @@ class _KeysPane extends StatelessWidget {
             ),
             _ProviderSummaryRow(
               palette: palette,
-              icon: Icons.hub_outlined,
+              icon: HugeIcons.strokeRoundedPlug01,
               color: palette.success,
               title: l10n.providerMagpieTitle,
               subtitle: magpie?.baseUrl.isNotEmpty == true
@@ -931,7 +936,11 @@ class _KeysPane extends StatelessWidget {
           alignment: Alignment.centerRight,
           child: FilledButton.icon(
             onPressed: onConfigure,
-            icon: const Icon(Icons.key_outlined, size: 15),
+            icon: const HugeIcon(
+              icon: HugeIcons.strokeRoundedKey01,
+              size: 15,
+              color: Colors.white,
+            ),
             label: Text(
               l10n.configureKey,
               style: const TextStyle(fontSize: 12),
@@ -955,7 +964,7 @@ class _ProviderSummaryRow extends StatelessWidget {
   });
 
   final RuyiPalette palette;
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final Color color;
   final String title;
   final String subtitle;
@@ -976,7 +985,9 @@ class _ProviderSummaryRow extends StatelessWidget {
               color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(7),
             ),
-            child: Icon(icon, size: 15, color: color),
+            child: Center(
+              child: HugeIcon(icon: icon, size: 15, color: color),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1063,7 +1074,11 @@ class _UpdatesPane extends StatelessWidget {
                         includePrerelease:
                             context.read<SettingsCubit>().state.updateChannel == 'preview',
                       ),
-                      icon: const Icon(Icons.refresh, size: 14),
+                      icon: HugeIcon(
+                        icon: HugeIcons.strokeRoundedRefresh,
+                        size: 14,
+                        color: palette.textSecondary,
+                      ),
                       label: Text(
                         state.status == UpdateStatus.error
                             ? l10n.retryCheck
@@ -1100,8 +1115,8 @@ class _UpdatesPane extends StatelessWidget {
                     else if (state.status == UpdateStatus.upToDate)
                       Row(
                         children: [
-                          Icon(
-                            Icons.check_circle_outline,
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedCheckmarkCircle02,
                             size: 15,
                             color: palette.success,
                           ),
@@ -1149,7 +1164,11 @@ class _UpdatesPane extends StatelessWidget {
                             onPressed: state.availableUpdate!.hasDmgAsset
                                 ? cubit.downloadUpdate
                                 : cubit.openReleasePage,
-                            icon: const Icon(Icons.download_outlined, size: 15),
+                            icon: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedDownload04,
+                              size: 15,
+                              color: Colors.white,
+                            ),
                             label: Text(
                               state.availableUpdate!.hasDmgAsset
                                   ? l10n.downloadAndUpdate
@@ -1204,7 +1223,11 @@ class _UpdatesPane extends StatelessWidget {
                         children: [
                           FilledButton.icon(
                             onPressed: cubit.installDownloadedUpdate,
-                            icon: const Icon(Icons.restart_alt, size: 15),
+                            icon: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedRotateLeft01,
+                              size: 15,
+                              color: Colors.white,
+                            ),
                             label: Text(
                               l10n.restartAndInstall,
                               style: const TextStyle(fontSize: 12),

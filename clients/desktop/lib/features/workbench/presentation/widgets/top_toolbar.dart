@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_state.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -24,10 +25,12 @@ class TopToolbar extends StatelessWidget {
     required this.onOpenAuth,
     required this.onOpenHost,
     this.sidebarWidth = 288,
+    this.pluginsOpen = false,
   });
 
   final bool sidebarOpen;
   final double sidebarWidth;
+  final bool pluginsOpen;
   final bool canGoBack;
   final bool canGoForward;
   final VoidCallback onToggleSidebar;
@@ -52,11 +55,13 @@ class TopToolbar extends StatelessWidget {
               const Duration(milliseconds: 220),
             ),
             curve: Curves.easeOutCubic,
-            width: sidebarOpen ? sidebarWidth : 128,
+            width: pluginsOpen ? sidebarWidth : (sidebarOpen ? sidebarWidth : 128),
             height: double.infinity,
             padding: const EdgeInsets.only(left: 88, right: 8),
             color: palette.bgSidebar,
-            child: Row(
+            child: pluginsOpen
+                ? const SizedBox.shrink()
+                : Row(
               children: [
                 _HeaderIconBtn(
                   tooltip: sidebarOpen ? l10n.hideSidebar : l10n.showSidebar,
@@ -85,11 +90,23 @@ class TopToolbar extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: BlocBuilder<WorkbenchBloc, WorkbenchState>(
+                    child: pluginsOpen
+                        ? Text(
+                            l10n.pluginsTitle,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              letterSpacing: -0.1,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textPrimary,
+                            ),
+                          )
+                        : BlocBuilder<WorkbenchBloc, WorkbenchState>(
                       buildWhen: (prev, next) =>
                           prev.activeSessionId != next.activeSessionId ||
                           prev.sessions != next.sessions ||
-                          prev.turnRunning != next.turnRunning,
+                          prev.turnRunning != next.turnRunning ||
+                          prev.showAuditCards != next.showAuditCards,
                       builder: (context, wbState) {
                         SessionEntity? activeSession;
                         if (wbState.activeSessionId != null) {
@@ -239,6 +256,12 @@ class TopToolbar extends StatelessWidget {
                                           archived: !isArchived,
                                         ),
                                       );
+                                    case 'audit':
+                                      wb.add(
+                                        WorkbenchAuditVisibilityChanged(
+                                          !wbState.showAuditCards,
+                                        ),
+                                      );
                                     case 'reveal':
                                       await MacosBridge.revealInFinder(wsPath);
                                     case 'export':
@@ -282,6 +305,14 @@ class TopToolbar extends StatelessWidget {
                                   PopupMenuItem(
                                     value: 'export_otel',
                                     child: Text(l10n.exportOtlp),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'audit',
+                                    child: Text(
+                                      wbState.showAuditCards
+                                          ? tr(context, en: 'Hide audit trail', zh: '隐藏审计轨迹')
+                                          : tr(context, en: 'Show audit trail', zh: '显示审计轨迹'),
+                                    ),
                                   ),
                                   PopupMenuItem(value: 'reveal', child: Text(l10n.revealInFinder)),
                                 ],
@@ -352,7 +383,8 @@ class TopToolbar extends StatelessWidget {
                     },
                   ),
                   const SizedBox(width: 6),
-                  BlocSelector<WorkbenchBloc, WorkbenchState, ({bool open, int tab})>(
+                  if (!pluginsOpen)
+                    BlocSelector<WorkbenchBloc, WorkbenchState, ({bool open, int tab})>(
                     selector: (s) => (open: s.inspectorOpen, tab: s.inspectorTab),
                     builder: (context, inspector) {
                       final bloc = context.read<WorkbenchBloc>();

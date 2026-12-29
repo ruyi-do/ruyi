@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
@@ -238,7 +239,11 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                       ),
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
-                        icon: Icon(Icons.close, size: 18, color: palette.textSecondary),
+                        icon: HugeIcon(
+                          icon: HugeIcons.strokeRoundedCancel01,
+                          size: 18,
+                          color: palette.textSecondary,
+                        ),
                         visualDensity: VisualDensity.compact,
                         splashRadius: 16,
                       ),
@@ -267,7 +272,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               child: _NoticeBanner(
                                 color: palette.error,
                                 bgColor: palette.error.withValues(alpha: 0.08),
-                                icon: Icons.error_outline,
+                                icon: HugeIcons.strokeRoundedAlertCircle,
                                 text: state.errorMessage!,
                               ),
                             ),
@@ -277,7 +282,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               child: _NoticeBanner(
                                 color: palette.warning,
                                 bgColor: palette.warningBg,
-                                icon: Icons.cloud_off_outlined,
+                                icon: HugeIcons.strokeRoundedCloudOff,
                                 text: l10n.hostOfflineKeysNotice,
                               ),
                             ),
@@ -285,7 +290,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                           // DeepSeek card
                           _ProviderCard(
                             palette: palette,
-                            icon: Icons.auto_awesome_outlined,
+                            icon: HugeIcons.strokeRoundedSparkles,
                             accentColor: palette.accent,
                             title: l10n.providerDeepSeekTitle,
                             endpoint: deepseek?.baseUrl.isNotEmpty == true
@@ -322,7 +327,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                           // Magpie card
                           _ProviderCard(
                             palette: palette,
-                            icon: Icons.hub_outlined,
+                            icon: HugeIcons.strokeRoundedPlug01,
                             accentColor: palette.success,
                             title: l10n.providerMagpieTitle,
                             endpoint: magpie?.baseUrl.isNotEmpty == true
@@ -362,7 +367,11 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                                 height: 13,
                                                 child: CircularProgressIndicator(strokeWidth: 1.8),
                                               )
-                                            : const Icon(Icons.sync_rounded, size: 15),
+                                            : HugeIcon(
+                                                icon: HugeIcons.strokeRoundedRefresh,
+                                                size: 14,
+                                                color: palette.textSecondary,
+                                              ),
                                         label: Text(
                                           _syncing ? l10n.syncingModels : l10n.syncModels,
                                           style: const TextStyle(fontSize: 12),
@@ -377,10 +386,10 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                       ),
                                       if (_syncMessage != null) ...[
                                         const SizedBox(width: 10),
-                                        Icon(
-                                          _syncOk
-                                              ? Icons.check_circle_outline
-                                              : Icons.info_outline,
+                                        HugeIcon(
+                                          icon: _syncOk
+                                              ? HugeIcons.strokeRoundedCheckmarkCircle02
+                                              : HugeIcons.strokeRoundedInformationCircle,
                                           size: 14,
                                           color: _syncOk ? palette.success : palette.warning,
                                         ),
@@ -481,7 +490,7 @@ class _ProviderCard extends StatelessWidget {
   });
 
   final RuyiPalette palette;
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final Color accentColor;
   final String title;
   final String endpoint;
@@ -522,7 +531,9 @@ class _ProviderCard extends StatelessWidget {
                   color: accentColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(icon, size: 16, color: accentColor),
+                child: Center(
+                  child: HugeIcon(icon: icon, size: 16, color: accentColor),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -628,7 +639,11 @@ class _ProviderCard extends StatelessWidget {
                   if (controller.text.isNotEmpty)
                     IconButton(
                       tooltip: l10n.clearAction,
-                      icon: const Icon(Icons.clear, size: 15),
+                      icon: HugeIcon(
+                        icon: HugeIcons.strokeRoundedCancel01,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
                       onPressed: () {
                         controller.clear();
                         onChanged();
@@ -636,9 +651,12 @@ class _ProviderCard extends StatelessWidget {
                     ),
                   IconButton(
                     tooltip: revealed ? l10n.hideKey : l10n.showKey,
-                    icon: Icon(
-                      revealed ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    icon: HugeIcon(
+                      icon: revealed
+                          ? HugeIcons.strokeRoundedViewOff
+                          : HugeIcons.strokeRoundedView,
                       size: 16,
+                      color: palette.textSecondary,
                     ),
                     onPressed: onToggleReveal,
                   ),
@@ -658,7 +676,11 @@ class _ProviderCard extends StatelessWidget {
                           height: 12,
                           child: CircularProgressIndicator(strokeWidth: 1.6),
                         )
-                      : const Icon(Icons.wifi_tethering_outlined, size: 14),
+                      : HugeIcon(
+                          icon: HugeIcons.strokeRoundedWifi01,
+                          size: 14,
+                          color: palette.textSecondary,
+                        ),
                   label: Text(
                     tr(context, en: 'Test connection', zh: '测试连接'),
                     style: const TextStyle(fontSize: 12),
@@ -670,8 +692,10 @@ class _ProviderCard extends StatelessWidget {
                 ),
                 if (testResult != null) ...[
                   const SizedBox(width: 8),
-                  Icon(
-                    testResult!.ok ? Icons.check_circle_outline : Icons.error_outline,
+                  HugeIcon(
+                    icon: testResult!.ok
+                        ? HugeIcons.strokeRoundedCheckmarkCircle02
+                        : HugeIcons.strokeRoundedAlertCircle,
                     size: 14,
                     color: testResult!.ok ? palette.success : palette.error,
                   ),
@@ -711,7 +735,7 @@ class _NoticeBanner extends StatelessWidget {
 
   final Color color;
   final Color bgColor;
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final String text;
 
   @override
@@ -725,7 +749,7 @@ class _NoticeBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 15, color: color),
+          HugeIcon(icon: icon, size: 15, color: color),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

@@ -161,8 +161,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Container(
                             color: palette.accentSoft,
-                            child: Icon(
-                              Icons.auto_awesome,
+                            child: HugeIcon(
+                              icon: HugeIcons.strokeRoundedSparkles,
                               color: palette.accent,
                               size: 26,
                             ),
@@ -211,8 +211,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    Icons.folder_outlined,
+                                  HugeIcon(
+                                    icon: HugeIcons.strokeRoundedFolder01,
                                     size: 13.5,
                                     color: palette.textSecondary,
                                   ),
@@ -242,7 +242,11 @@ class _TimelinePaneState extends State<TimelinePane> {
                                   ),
                                 )
                             : null,
-                        icon: const Icon(Icons.add, size: 16),
+                        icon: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedAdd01,
+                          size: 16,
+                          color: Colors.white,
+                        ),
                         label: Text(l10n.createSession),
                       ),
                       const SizedBox(height: 16),
@@ -414,8 +418,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    Icons.difference_outlined,
+                                  HugeIcon(
+                                    icon: HugeIcons.strokeRoundedFileDiff,
                                     size: 13,
                                     color: palette.textSecondary,
                                   ),
@@ -472,8 +476,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    Icons.arrow_downward,
+                                  HugeIcon(
+                                    icon: HugeIcons.strokeRoundedArrowDown02,
                                     size: 13,
                                     color: palette.textSecondary,
                                   ),
@@ -560,7 +564,7 @@ class _CardItemState extends State<_CardItem> {
                         bottomRight: Radius.circular(6),
                       ),
                     ),
-                    child: _FormattedBody(
+                    child: FormattedMarkdownBody(
                       body: card.body,
                       parseFences: true,
                     ),
@@ -573,14 +577,14 @@ class _CardItemState extends State<_CardItem> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _MiniAction(
-                          icon: Icons.copy,
+                          icon: HugeIcons.strokeRoundedCopy01,
                           label: l10n.copy,
                           onTap: () => _copyWithToast(context, card.rawPrompt ?? card.body),
                         ),
                         const SizedBox(width: 4),
                         if (card.seq > 0)
                           _MiniAction(
-                            icon: Icons.call_split,
+                            icon: HugeIcons.strokeRoundedGitBranch,
                             label: tr(context, en: 'Fork here', zh: '从此分叉'),
                             onTap: () => context
                                 .read<WorkbenchBloc>()
@@ -588,7 +592,7 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         const SizedBox(width: 4),
                         _MiniAction(
-                          icon: Icons.replay,
+                          icon: HugeIcons.strokeRoundedUndo,
                           label: tr(context, en: 'Retry', zh: '重试'),
                           onTap: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchRetryPrompt(card.rawPrompt ?? card.body),
@@ -877,8 +881,8 @@ class _CardItemState extends State<_CardItem> {
                                   minHeight: 20,
                                 ),
                                 tooltip: l10n.copy,
-                                icon: Icon(
-                                  Icons.copy,
+                                icon: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedCopy01,
                                   size: 12.5,
                                   color: palette.textMuted,
                                 ),
@@ -920,8 +924,8 @@ class _CardItemState extends State<_CardItem> {
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                             tooltip: l10n.copy,
-                            icon: Icon(
-                              Icons.copy,
+                            icon: HugeIcon(
+                              icon: HugeIcons.strokeRoundedCopy01,
                               size: 13,
                               color: palette.textMuted,
                             ),
@@ -965,12 +969,12 @@ class _CardItemState extends State<_CardItem> {
           ),
           child: Row(
             children: [
-              Icon(
-                allowed
-                    ? Icons.check_circle_outline
+              HugeIcon(
+                icon: allowed
+                    ? HugeIcons.strokeRoundedCheckmarkCircle02
                     : rejected
-                        ? Icons.block
-                        : Icons.cancel_outlined,
+                        ? HugeIcons.strokeRoundedUnavailable
+                        : HugeIcons.strokeRoundedCancelCircle,
                 size: 13.5,
                 color: statusColor,
               ),
@@ -1033,8 +1037,10 @@ class _CardItemState extends State<_CardItem> {
           children: [
                       Row(
                         children: [
-                          Icon(
-                            isError ? Icons.error_outline : Icons.shield_outlined,
+                          HugeIcon(
+                            icon: isError
+                                ? HugeIcons.strokeRoundedAlertCircle
+                                : HugeIcons.strokeRoundedShield01,
                             size: 14,
                             color: accentColor,
                           ),
@@ -1079,8 +1085,8 @@ class _CardItemState extends State<_CardItem> {
                               borderRadius: BorderRadius.circular(4),
                               child: Padding(
                                 padding: const EdgeInsets.all(2),
-                                child: Icon(
-                                  Icons.copy,
+                                child: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedCopy01,
                                   size: 12.5,
                                   color: accentColor.withValues(alpha: 0.75),
                                 ),
@@ -1105,7 +1111,7 @@ class _CardItemState extends State<_CardItem> {
                       if (isError && (card.rawPrompt ?? '').trim().isNotEmpty) ...[
                         const SizedBox(height: 4),
                         _MiniAction(
-                          icon: Icons.replay,
+                          icon: HugeIcons.strokeRoundedUndo,
                           label: tr(context, en: 'Retry last prompt', zh: '重试上一条提示词'),
                           onTap: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchRetryPrompt(card.rawPrompt!),
@@ -1138,7 +1144,7 @@ class _CardItemState extends State<_CardItem> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.checklist, size: 14, color: palette.accent),
+                  HugeIcon(icon: HugeIcons.strokeRoundedCheckList, size: 14, color: palette.accent),
                   const SizedBox(width: 6),
                   Text(
                     card.title.isNotEmpty && card.title != 'plan'
@@ -1161,8 +1167,8 @@ class _CardItemState extends State<_CardItem> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Icon(
-                          Icons.radio_button_unchecked,
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedCircle,
                           size: 11,
                           color: palette.textMuted,
                         ),
@@ -1205,8 +1211,8 @@ class _CardItemState extends State<_CardItem> {
                 children: [
                   Row(
                     children: [
-                      Icon(
-                        Icons.verified_outlined,
+                      HugeIcon(
+                        icon: HugeIcons.strokeRoundedCheckmarkBadge01,
                         size: 12.5,
                         color: isErr
                             ? palette.error
@@ -1267,7 +1273,7 @@ class _CardItemState extends State<_CardItem> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _FormattedBody(body: card.body, parseFences: true),
+            FormattedMarkdownBody(body: card.body, parseFences: true),
             const SizedBox(height: 4),
             AnimatedOpacity(
               duration: RuyiMotion.effective(context, RuyiMotion.instant),
@@ -1276,14 +1282,14 @@ class _CardItemState extends State<_CardItem> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _MiniAction(
-                    icon: Icons.copy,
+                    icon: HugeIcons.strokeRoundedCopy01,
                     label: l10n.copy,
                     onTap: () => _copyWithToast(context, card.body),
                   ),
                   if ((card.rawPrompt ?? '').trim().isNotEmpty) ...[
                     const SizedBox(width: 6),
                     _MiniAction(
-                      icon: Icons.replay,
+                      icon: HugeIcons.strokeRoundedUndo,
                       label: tr(context, en: 'Retry', zh: '重试'),
                       onTap: () => context
                           .read<WorkbenchBloc>()
@@ -1293,7 +1299,7 @@ class _CardItemState extends State<_CardItem> {
                   if (card.endSeq != null && card.endSeq! >= 0) ...[
                     const SizedBox(width: 6),
                     _MiniAction(
-                      icon: Icons.call_split,
+                      icon: HugeIcons.strokeRoundedGitBranch,
                       label: tr(context, en: 'Fork here', zh: '从此分叉'),
                       onTap: () => context
                           .read<WorkbenchBloc>()
@@ -1372,15 +1378,15 @@ class _StreamingCard extends StatelessWidget {
                 ],
               ),
             ),
-          if (text.isNotEmpty) _FormattedBody(body: text, parseFences: true),
+          if (text.isNotEmpty) FormattedMarkdownBody(body: text, parseFences: true),
         ],
       ),
     );
   }
 }
 
-class _FormattedBody extends StatelessWidget {
-  const _FormattedBody({required this.body, required this.parseFences});
+class FormattedMarkdownBody extends StatelessWidget {
+  const FormattedMarkdownBody({super.key, required this.body, required this.parseFences});
 
   final String body;
   final bool parseFences;
@@ -1697,8 +1703,10 @@ class _MarkdownProse extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 3, right: 6),
-              child: Icon(
-                checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+              child: HugeIcon(
+                icon: checked
+                    ? HugeIcons.strokeRoundedCheckmarkSquare02
+                    : HugeIcons.strokeRoundedSquare,
                 size: 14.5,
                 color: checked ? palette.success : palette.textMuted,
               ),
@@ -1934,7 +1942,7 @@ class _MiniAction extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final String label;
   final VoidCallback onTap;
 
@@ -1953,7 +1961,7 @@ class _MiniAction extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 12, color: palette.textMuted),
+              HugeIcon(icon: icon, size: 12, color: palette.textMuted),
               const SizedBox(width: 4),
               Text(
                 label,
@@ -2012,8 +2020,10 @@ class _CopyCodeButtonState extends State<_CopyCodeButton> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                _copied ? Icons.check_rounded : Icons.copy_rounded,
+              HugeIcon(
+                icon: _copied
+                    ? HugeIcons.strokeRoundedTick02
+                    : HugeIcons.strokeRoundedCopy01,
                 size: 12,
                 color: _copied ? palette.success : palette.textSecondary,
               ),

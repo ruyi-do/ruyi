@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
@@ -108,9 +109,12 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                   tooltip: _obscureToken
                       ? tr(context, en: 'Show token', zh: '显示令牌')
                       : tr(context, en: 'Hide token', zh: '隐藏令牌'),
-                  icon: Icon(
-                    _obscureToken ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  icon: HugeIcon(
+                    icon: _obscureToken
+                        ? HugeIcons.strokeRoundedView
+                        : HugeIcons.strokeRoundedViewOff,
                     size: 16,
+                    color: context.palette.textSecondary,
                   ),
                   onPressed: () => setState(() => _obscureToken = !_obscureToken),
                 ),

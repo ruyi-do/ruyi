@@ -162,8 +162,8 @@ class _OverviewInspector extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Icon(
-                        Icons.auto_awesome,
+                      HugeIcon(
+                        icon: HugeIcons.strokeRoundedSparkles,
                         size: 14,
                         color: palette.accent,
                       ),
@@ -328,10 +328,10 @@ class _OverviewInspector extends StatelessWidget {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              step.isDone
-                                  ? Icons.check_circle_outline
-                                  : Icons.radio_button_unchecked,
+                            HugeIcon(
+                              icon: step.isDone
+                                  ? HugeIcons.strokeRoundedCheckmarkCircle02
+                                  : HugeIcons.strokeRoundedCircle,
                               size: 12,
                               color: step.isDone ? palette.success : palette.textMuted,
                             ),
@@ -362,7 +362,7 @@ class _OverviewInspector extends StatelessWidget {
               child: Column(
                 children: [
                   _EnvRow(
-                    icon: Icons.difference_outlined,
+                    icon: HugeIcons.strokeRoundedFileDiff,
                     label: diff != null
                         ? '+$totalAdded  -$totalRemoved (${diff.paths.length} files)'
                         : l10n.snapshotsCount(state.snapshots.length),
@@ -378,19 +378,19 @@ class _OverviewInspector extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   _EnvRow(
-                    icon: Icons.computer_outlined,
+                    icon: HugeIcons.strokeRoundedComputer,
                     label: hostState.endpoint == null
                         ? l10n.disconnected
                         : (hostState.endpoint!.managed ? l10n.localLabel : l10n.remoteLabel),
                   ),
                   const SizedBox(height: 6),
                   _EnvRow(
-                    icon: Icons.folder_outlined,
+                    icon: HugeIcons.strokeRoundedFolder01,
                     label: wsName,
                     trailing: InkWell(
-                      onTap: () => MacosBridge.revealInFinder(hostState.workspaceRoot),
-                      child: Icon(
-                        Icons.open_in_new,
+                      onTap: () => MacosBridge.revealInFinder(wsPath),
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedLinkSquare02,
                         size: 13,
                         color: palette.textMuted,
                       ),
@@ -525,8 +525,8 @@ class _OverviewInspector extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(vertical: 3),
                               child: Row(
                                 children: [
-                                  Icon(
-                                    Icons.description_outlined,
+                                  HugeIcon(
+                                    icon: HugeIcons.strokeRoundedFile02,
                                     size: 13,
                                     color: palette.blue,
                                   ),
@@ -729,7 +729,7 @@ class _EnvRow extends StatelessWidget {
     this.trailing,
   });
 
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final String label;
   final Widget? trailing;
 
@@ -738,7 +738,7 @@ class _EnvRow extends StatelessWidget {
     final palette = context.palette;
     return Row(
       children: [
-        Icon(icon, size: 14, color: palette.textMuted),
+        HugeIcon(icon: icon, size: 14, color: palette.textMuted),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -942,29 +942,70 @@ class _DiffInspectorState extends State<_DiffInspector> {
           children: [
             if (state.lastPreSnapId != null || state.stagedRevertSeq != null) ...[
               Padding(
-                padding: const EdgeInsets.all(8),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: Row(
                   children: [
                     if (state.stagedRevertSeq == null && state.lastPreSnapId != null)
-                      FilledButton.tonal(
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 28),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          side: BorderSide(color: palette.borderHairline),
+                          foregroundColor: palette.textPrimary,
+                          backgroundColor: palette.bgSubtle,
+                          textStyle: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                        ),
                         onPressed: () => context.read<WorkbenchBloc>().add(
                               WorkbenchStageRevertRequested(
                                 snapshotId: state.lastPreSnapId,
                                 targetSeq: state.lastPreSnapSeq,
                               ),
                             ),
-                        child: Text(l10n.stageUndo),
+                        icon: HugeIcon(
+                          icon: HugeIcons.strokeRoundedUndo,
+                          size: 13,
+                          color: palette.textSecondary,
+                        ),
+                        label: Text(l10n.stageUndo),
                       ),
                     if (state.stagedRevertSeq != null) ...[
                       FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 28),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          textStyle: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                        ),
                         onPressed: () => context
                             .read<WorkbenchBloc>()
                             .add(const WorkbenchCommitRevertRequested()),
                         child: Text(l10n.commitRevert),
                       ),
+                      const SizedBox(width: 8),
                       OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 28),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          side: BorderSide(color: palette.borderHairline),
+                          textStyle: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                        ),
                         onPressed: () => context
                             .read<WorkbenchBloc>()
                             .add(const WorkbenchCancelRevertRequested()),
@@ -978,7 +1019,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
             ],
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 children: [
                   Text(
                     tr(context, en: 'Diff scope', zh: 'Diff 范围'),
@@ -989,53 +1030,65 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SegmentedButton<String>(
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      segments: [
-                        ButtonSegment(
-                          value: 'turn',
-                          label: Text(
-                            tr(context, en: 'This turn', zh: '本轮'),
-                            style: const TextStyle(fontSize: 10.5),
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: palette.bgSubtle,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        for (final opt in [
+                          ('turn', tr(context, en: 'This turn', zh: '本轮')),
+                          ('session', tr(context, en: 'Session', zh: '本会话')),
+                          ('worktree', tr(context, en: 'Uncommitted', zh: '未提交')),
+                        ])
+                          Expanded(
+                            child: InkWell(
+                              onTap: () {
+                                setState(() => _selectedFile = null);
+                                context
+                                    .read<WorkbenchBloc>()
+                                    .add(WorkbenchDiffScopeChanged(scope: opt.$1));
+                              },
+                              borderRadius: BorderRadius.circular(6),
+                              child: AnimatedContainer(
+                                duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                                padding: const EdgeInsets.symmetric(vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: state.diffScope == opt.$1
+                                      ? palette.bgCanvas
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(6),
+                                  boxShadow: state.diffScope == opt.$1
+                                      ? context.tokens.elevationLow
+                                      : null,
+                                ),
+                                child: Text(
+                                  opt.$2,
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: state.diffScope == opt.$1
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: state.diffScope == opt.$1
+                                        ? palette.textPrimary
+                                        : palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        ButtonSegment(
-                          value: 'session',
-                          label: Text(
-                            tr(context, en: 'Session', zh: '本会话'),
-                            style: const TextStyle(fontSize: 10.5),
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: 'worktree',
-                          label: Text(
-                            tr(context, en: 'Uncommitted', zh: '未提交'),
-                            style: const TextStyle(fontSize: 10.5),
-                          ),
-                        ),
                       ],
-                      selected: <String>{state.diffScope},
-                      onSelectionChanged: (sel) {
-                        if (sel.isNotEmpty) {
-                          setState(() => _selectedFile = null);
-                          context
-                              .read<WorkbenchBloc>()
-                              .add(WorkbenchDiffScopeChanged(scope: sel.first));
-                        }
-                      },
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 14),
                   Text(
                     l10n.snapshotsSection,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       color: palette.textPrimary,
                     ),
@@ -1050,7 +1103,8 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     ListTile(
                       key: ValueKey(snap.snapshotId),
                       dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      visualDensity: const VisualDensity(vertical: -2),
+                      contentPadding: EdgeInsets.zero,
                       title: Text(
                         't${snap.turn} · s${snap.step} (${snap.phase})',
                         style: TextStyle(
@@ -1067,10 +1121,15 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         style: TextStyle(
                           fontSize: 11,
                           fontFamily: 'Menlo',
-                          color: palette.textSecondary,
+                          color: palette.textMuted,
                         ),
                       ),
                       trailing: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         onPressed: () => context.read<WorkbenchBloc>().add(
                               WorkbenchSnapshotDiffRequested(
                                 fromSnapshotId: snap.snapshotId,
@@ -1130,7 +1189,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.warning_amber_rounded, size: 13, color: palette.warning),
+                            HugeIcon(icon: HugeIcons.strokeRoundedAlert02, size: 13, color: palette.warning),
                             const SizedBox(width: 5),
                             Expanded(
                               child: Text(
@@ -1595,7 +1654,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                             visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                             padding: EdgeInsets.zero,
-                            icon: Icon(Icons.add_comment_outlined, size: 12.5, color: palette.textMuted),
+                            icon: HugeIcon(icon: HugeIcons.strokeRoundedCommentAdd01, size: 12.5, color: palette.textMuted),
                             onPressed: () => widget.onSendComment?.call(comment),
                           ),
                           IconButton(
@@ -1603,7 +1662,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                             visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                             padding: EdgeInsets.zero,
-                            icon: Icon(Icons.delete_outline, size: 12.5, color: palette.textMuted),
+                            icon: HugeIcon(icon: HugeIcons.strokeRoundedDelete02, size: 12.5, color: palette.textMuted),
                             onPressed: () => widget.onDeleteComment?.call(comment),
                           ),
                         ],
@@ -1816,7 +1875,7 @@ class _DiffLineRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(4),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Icon(Icons.add_comment_outlined, size: 12, color: palette.textMuted),
+                child: HugeIcon(icon: HugeIcons.strokeRoundedCommentAdd01, size: 12, color: palette.textMuted),
               ),
             ),
           if (onRevert != null)
@@ -1825,7 +1884,7 @@ class _DiffLineRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(4),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Icon(Icons.restore, size: 12, color: palette.warning),
+                child: HugeIcon(icon: HugeIcons.strokeRoundedUndo, size: 12, color: palette.warning),
               ),
             ),
         ],
@@ -1973,7 +2032,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                         const Spacer(),
                         IconButton(
                           tooltip: l10n.copy,
-                          icon: const Icon(Icons.copy, size: 14),
+                          icon: HugeIcon(icon: HugeIcons.strokeRoundedCopy01, size: 14, color: palette.textSecondary),
                           onPressed: () {
                             Clipboard.setData(
                               ClipboardData(text: state.activeJobOutput!.content),
@@ -1988,7 +2047,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                         if (activeId != null)
                           IconButton(
                             tooltip: l10n.refreshOutput,
-                            icon: const Icon(Icons.refresh, size: 15),
+                            icon: HugeIcon(icon: HugeIcons.strokeRoundedRefresh, size: 15, color: palette.textSecondary),
                             onPressed: () => context
                                 .read<WorkbenchBloc>()
                                 .add(WorkbenchJobOutputRequested(activeId)),

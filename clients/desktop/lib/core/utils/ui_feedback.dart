@@ -1,3 +1,4 @@
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/ruyi_theme.dart';
@@ -50,12 +51,12 @@ class RuyiToast {
         SnackBar(
           content: Row(
             children: [
-              Icon(
-                switch (kind) {
-                  RuyiToastKind.success => Icons.check_circle_outline,
-                  RuyiToastKind.info => Icons.info_outline,
-                  RuyiToastKind.warning => Icons.warning_amber_rounded,
-                  RuyiToastKind.error => Icons.error_outline,
+              HugeIcon(
+                icon: switch (kind) {
+                  RuyiToastKind.success => HugeIcons.strokeRoundedCheckmarkCircle02,
+                  RuyiToastKind.info => HugeIcons.strokeRoundedInformationCircle,
+                  RuyiToastKind.warning => HugeIcons.strokeRoundedAlert02,
+                  RuyiToastKind.error => HugeIcons.strokeRoundedAlertCircle,
                 },
                 size: 16,
                 color: fg,

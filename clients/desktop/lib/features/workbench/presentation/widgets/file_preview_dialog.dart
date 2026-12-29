@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -161,7 +162,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
               child: Row(
                 children: [
-                  Icon(Icons.description_outlined, size: 16, color: palette.accent),
+                  HugeIcon(icon: HugeIcons.strokeRoundedFile02, size: 16, color: palette.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Tooltip(
@@ -184,7 +185,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   ),
                   IconButton(
                     tooltip: l10n.copy,
-                    icon: Icon(Icons.copy, size: 15, color: palette.textMuted),
+                    icon: HugeIcon(icon: HugeIcons.strokeRoundedCopy01, size: 15, color: palette.textMuted),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(
                         text: _text ?? widget.relativePath,
@@ -198,12 +199,12 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   ),
                   IconButton(
                     tooltip: l10n.openInEditor,
-                    icon: Icon(Icons.open_in_new, size: 15, color: palette.textMuted),
+                    icon: HugeIcon(icon: HugeIcons.strokeRoundedLinkSquare02, size: 15, color: palette.textMuted),
                     onPressed: () => MacosBridge.openInEditor(widget.fullPath),
                   ),
                   IconButton(
                     tooltip: l10n.revealInFinder,
-                    icon: Icon(Icons.folder_open_outlined, size: 15, color: palette.textMuted),
+                    icon: HugeIcon(icon: HugeIcons.strokeRoundedFolder02, size: 15, color: palette.textMuted),
                     onPressed: () => MacosBridge.revealInFinder(widget.fullPath),
                   ),
                   Container(
@@ -214,7 +215,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   ),
                   IconButton(
                     tooltip: l10n.close,
-                    icon: Icon(Icons.close, size: 16, color: palette.textMuted),
+                    icon: HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 16, color: palette.textMuted),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -231,7 +232,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.error_outline, size: 28, color: palette.error),
+                                    HugeIcon(icon: HugeIcons.strokeRoundedAlertCircle, size: 28, color: palette.error),
                                     const SizedBox(height: 10),
                                     Text(
                                       _error!,
@@ -243,7 +244,11 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                       OutlinedButton.icon(
                                         onPressed: () =>
                                             MacosBridge.revealInFinder(widget.fullPath),
-                                        icon: const Icon(Icons.folder_open_outlined, size: 15),
+                                        icon: HugeIcon(
+                                          icon: HugeIcons.strokeRoundedFolder02,
+                                          size: 15,
+                                          color: palette.textPrimary,
+                                        ),
                                         label: Text(l10n.revealInFinder),
                                       ),
                                     ],
@@ -278,10 +283,12 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                           borderRadius: BorderRadius.circular(14),
                                           border: Border.all(color: palette.borderHairline),
                                         ),
-                                        child: Icon(
-                                          Icons.picture_as_pdf_outlined,
-                                          size: 26,
-                                          color: palette.textMuted,
+                                        child: Center(
+                                          child: HugeIcon(
+                                            icon: HugeIcons.strokeRoundedPdf02,
+                                            size: 26,
+                                            color: palette.textMuted,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(height: 12),
@@ -296,7 +303,11 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                       const SizedBox(height: 10),
                                       FilledButton.icon(
                                         onPressed: () => MacosBridge.openExternalUrl(widget.fullPath),
-                                        icon: const Icon(Icons.open_in_new, size: 15),
+                                        icon: const HugeIcon(
+                                          icon: HugeIcons.strokeRoundedLinkSquare02,
+                                          size: 15,
+                                          color: Colors.white,
+                                        ),
                                         label: Text(l10n.openInEditor),
                                       ),
                                     ],

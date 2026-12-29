@@ -54,8 +54,8 @@ class IconRail extends StatelessWidget {
             children: [
               const SizedBox(height: 8),
               Container(
-                width: 36,
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                width: 40,
+                padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   color: palette.bgCanvas,
                   borderRadius: BorderRadius.circular(20),
@@ -70,14 +70,18 @@ class IconRail extends StatelessWidget {
                       icon: HugeIcons.strokeRoundedBubbleChat,
                       active: !pluginsActive && sidebarOpen,
                       onTap: onToggleSidebar,
+                      verticalPadding: 0,
                     ),
-                    if (onOpenPlugins != null)
+                    if (onOpenPlugins != null) ...[
+                      const SizedBox(height: 4),
                       _RailButton(
                         tooltip: l10n.pluginsTitle,
                         icon: HugeIcons.strokeRoundedPuzzle,
                         active: pluginsActive,
                         onTap: onOpenPlugins!,
+                        verticalPadding: 0,
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -187,6 +191,7 @@ class _RailButton extends StatelessWidget {
     this.active = false,
     this.showDot = false,
     this.dotColor = RuyiColors.warning,
+    this.verticalPadding = 3,
   });
 
   final String tooltip;
@@ -195,16 +200,21 @@ class _RailButton extends StatelessWidget {
   final bool active;
   final bool showDot;
   final Color dotColor;
+  final double verticalPadding;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: EdgeInsets.symmetric(vertical: verticalPadding),
       child: Tooltip(
         message: tooltip,
+        preferBelow: false,
+        verticalOffset: 22,
+        waitDuration: const Duration(milliseconds: 350),
         child: SizedBox(
-          width: 36,
+          width: 32,
+          height: 32,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -218,8 +228,8 @@ class _RailButton extends StatelessWidget {
                   AnimatedContainer(
                     duration: RuyiMotion.effective(context, RuyiMotion.instant),
                     curve: RuyiMotion.curve,
-                    width: 30,
-                    height: 30,
+                    width: 32,
+                    height: 32,
                     decoration: BoxDecoration(
                       color: active ? palette.bgSubtle : Colors.transparent,
                       shape: BoxShape.circle,
@@ -227,7 +237,7 @@ class _RailButton extends StatelessWidget {
                     child: Center(
                       child: HugeIcon(
                         icon: icon,
-                        size: 18,
+                        size: 17,
                         color: active ? palette.textPrimary : palette.textSecondary,
                       ),
                     ),

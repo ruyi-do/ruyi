@@ -488,8 +488,9 @@ class _SidebarActionRow extends StatelessWidget {
                 Text(
                   shortcut!,
                   style: TextStyle(
-                    fontSize: 10.5,
-                    fontFamily: 'Menlo',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.4,
                     color: palette.textMuted.withValues(alpha: 0.8),
                   ),
                 ),
@@ -623,12 +624,15 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                           child: InkWell(
                             onTap: widget.onRevealWorkspace,
                             borderRadius: BorderRadius.circular(4),
-                            child: Padding(
-                              padding: const EdgeInsets.all(2),
-                              child: HugeIcon(
-                                icon: HugeIcons.strokeRoundedFolder02,
-                                size: 13.5,
-                                color: palette.textMuted,
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: Center(
+                                child: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedFolder02,
+                                  size: 13.5,
+                                  color: palette.textMuted,
+                                ),
                               ),
                             ),
                           ),
@@ -642,12 +646,15 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                             child: InkWell(
                               onTap: widget.onCreateInWorkspace,
                               borderRadius: BorderRadius.circular(4),
-                              child: Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedAdd01,
-                                  size: 14,
-                                  color: _hovered ? palette.textPrimary : palette.textMuted,
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: Center(
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedAdd01,
+                                    size: 14,
+                                    color: _hovered ? palette.textPrimary : palette.textMuted,
+                                  ),
                                 ),
                               ),
                             ),
@@ -768,9 +775,7 @@ class _SessionRowState extends State<_SessionRow> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
-          color: widget.active
-              ? palette.bgCanvas
-              : (_hovered ? palette.bgHover.withValues(alpha: 0.65) : Colors.transparent),
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(8),
           child: InkWell(
             onTap: widget.onTap,
@@ -780,22 +785,15 @@ class _SessionRowState extends State<_SessionRow> {
               duration: RuyiMotion.effective(context, RuyiMotion.instant),
               curve: RuyiMotion.curve,
               decoration: BoxDecoration(
-                color: widget.active ? palette.bgSubtle : Colors.transparent,
+                color: widget.active
+                    ? palette.bgSubtle
+                    : (_hovered
+                        ? palette.bgHover.withValues(alpha: 0.65)
+                        : Colors.transparent),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(7),
-                child: Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        widget.active ? 10 : 8,
-                        6,
-                        8,
-                        6,
-                      ),
-                      child: Row(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
                 children: [
                   if (widget.running)
                     const Padding(
@@ -830,8 +828,8 @@ class _SessionRowState extends State<_SessionRow> {
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: Container(
-                        width: 7,
-                        height: 7,
+                        width: 6,
+                        height: 6,
                         decoration: BoxDecoration(
                           color: palette.error,
                           shape: BoxShape.circle,
@@ -874,10 +872,10 @@ class _SessionRowState extends State<_SessionRow> {
                           maxLines: 1,
                           style: TextStyle(
                             fontSize: 12.5,
-                            fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                            fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
                             color: isArchived
                                 ? palette.textMuted
-                                : palette.textPrimary,
+                                : (widget.active ? palette.textPrimary : palette.textSecondary),
                           ),
                         ),
                         if (session.mode != 'real')
@@ -910,7 +908,8 @@ class _SessionRowState extends State<_SessionRow> {
                   const SizedBox(width: 4),
                   if (showMenu)
                     SizedBox(
-                      width: 24,
+                      width: 20,
+                      height: 20,
                       child: Align(
                         alignment: Alignment.centerRight,
                         child: PopupMenuButton<String>(
@@ -993,10 +992,6 @@ class _SessionRowState extends State<_SessionRow> {
                       ),
                     ),
                 ],
-              ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ),

@@ -186,42 +186,42 @@ class _ComposerBarState extends State<ComposerBar> {
         insert: '/plan',
         label: '/plan',
         description: tr(trCtx, en: 'Switch preset to plan mode', zh: '切换到计划模式'),
-        icon: Icons.checklist,
+        icon: HugeIcons.strokeRoundedCheckList,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/build',
         label: '/build',
         description: tr(trCtx, en: 'Switch preset to build mode', zh: '切换到构建模式'),
-        icon: Icons.build_outlined,
+        icon: HugeIcons.strokeRoundedWrench01,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/compact',
         label: '/compact',
         description: tr(trCtx, en: 'Compact conversation context', zh: '压缩会话上下文'),
-        icon: Icons.compress_outlined,
+        icon: HugeIcons.strokeRoundedArrowShrink02,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/dry-run',
         label: '/dry-run',
         description: tr(trCtx, en: 'Create a dry-run session', zh: '创建预演会话'),
-        icon: Icons.science_outlined,
+        icon: HugeIcons.strokeRoundedTestTube01,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/replay',
         label: '/replay',
         description: tr(trCtx, en: 'Create a replay session', zh: '创建回放会话'),
-        icon: Icons.replay_circle_filled_outlined,
+        icon: HugeIcons.strokeRoundedRepeat,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/new',
         label: '/new',
         description: tr(trCtx, en: 'Create a new session', zh: '新建会话'),
-        icon: Icons.add,
+        icon: HugeIcons.strokeRoundedAdd01,
         submitNow: true,
       ),
       for (final sk in state.skills)
@@ -232,7 +232,7 @@ class _ComposerBarState extends State<ComposerBar> {
             description: sk.description.isNotEmpty
                 ? sk.description
                 : tr(trCtx, en: 'Skill', zh: '技能'),
-            icon: Icons.auto_awesome_outlined,
+            icon: HugeIcons.strokeRoundedSparkles,
             submitNow: false,
           ),
     ];
@@ -526,7 +526,7 @@ class _ComposerBarState extends State<ComposerBar> {
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.warning_amber_rounded, size: 14, color: palette.warning),
+                            HugeIcon(icon: HugeIcons.strokeRoundedAlert02, size: 14, color: palette.warning),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -551,7 +551,7 @@ class _ComposerBarState extends State<ComposerBar> {
                     _SuggestionPanel(
                       items: _fileSuggestions
                           .map((f) => (
-                                icon: Icons.description_outlined,
+                                icon: HugeIcons.strokeRoundedFile02,
                                 label: f.path,
                                 description: f.name,
                               ))
@@ -601,8 +601,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                     Chip(
                                       visualDensity: VisualDensity.compact,
                                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                      avatar: Icon(
-                                        Icons.attach_file,
+                                      avatar: HugeIcon(
+                                        icon: HugeIcons.strokeRoundedAttachment01,
                                         size: 13,
                                         color: palette.textSecondary,
                                       ),
@@ -814,8 +814,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                     ),
                                                   ),
                                                 ),
-                                                Icon(
-                                                  Icons.keyboard_arrow_down,
+                                                HugeIcon(
+                                                  icon: HugeIcons.strokeRoundedArrowDown01,
                                                   size: 14,
                                                   color: palette.textMuted,
                                                 ),
@@ -868,8 +868,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   ),
                                                 ),
                                                 const SizedBox(width: 2),
-                                                Icon(
-                                                  Icons.keyboard_arrow_down,
+                                                HugeIcon(
+                                                  icon: HugeIcons.strokeRoundedArrowDown01,
                                                   size: 14,
                                                   color: palette.textMuted,
                                                 ),
@@ -955,8 +955,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   ),
                                                 ),
                                                 const SizedBox(width: 2),
-                                                Icon(
-                                                  Icons.keyboard_arrow_down,
+                                                HugeIcon(
+                                                  icon: HugeIcons.strokeRoundedArrowDown01,
                                                   size: 14,
                                                   color: palette.accent.withValues(alpha: 0.7),
                                                 ),
@@ -1257,7 +1257,7 @@ class _SuggestionItem {
   final String insert;
   final String label;
   final String description;
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final bool submitNow;
 }
 
@@ -1271,7 +1271,7 @@ class _SuggestionPanel extends StatelessWidget {
     this.emptyLabel,
   });
 
-  final List<({IconData icon, String label, String description})> items;
+  final List<({List<List<dynamic>> icon, String label, String description})> items;
   final int selectedIndex;
   final ValueChanged<int> onTap;
   final ValueChanged<int>? onHover;
@@ -1329,7 +1329,7 @@ class _SuggestionPanel extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                         child: Row(
                           children: [
-                            Icon(item.icon, size: 14, color: palette.textSecondary),
+                            HugeIcon(icon: item.icon, size: 14, color: palette.textSecondary),
                             const SizedBox(width: 8),
                             Text(
                               item.label,
@@ -1572,8 +1572,10 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                         ),
                       ),
                       const SizedBox(width: 2),
-                      Icon(
-                        _open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                      HugeIcon(
+                        icon: _open
+                            ? HugeIcons.strokeRoundedArrowUp01
+                            : HugeIcons.strokeRoundedArrowDown01,
                         size: 14,
                         color: palette.textMuted,
                       ),
@@ -1672,8 +1674,8 @@ class _ModelOptionRow extends StatelessWidget {
                           ],
                           if (model.reasoning) ...[
                             const SizedBox(width: 4),
-                            Icon(
-                              Icons.psychology_outlined,
+                            HugeIcon(
+                              icon: HugeIcons.strokeRoundedBrain02,
                               size: 12.5,
                               color: palette.textMuted,
                             ),
@@ -1687,7 +1689,7 @@ class _ModelOptionRow extends StatelessWidget {
                 SizedBox(
                   width: 16,
                   child: selected
-                      ? Icon(Icons.check, size: 15, color: palette.accent)
+                      ? HugeIcon(icon: HugeIcons.strokeRoundedTick02, size: 15, color: palette.accent)
                       : null,
                 ),
               ],
