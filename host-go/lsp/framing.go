@@ -40,11 +40,13 @@ type FrameDecoder struct {
 	buf []byte
 }
 
+var headerSep = []byte("\r\n\r\n")
+
 func (d *FrameDecoder) Push(chunk []byte) ([]json.RawMessage, error) {
 	d.buf = append(d.buf, chunk...)
 	var out []json.RawMessage
 	for {
-		headerEnd := bytes.Index(d.buf, []byte("\r\n\r\n"))
+		headerEnd := bytes.Index(d.buf, headerSep)
 		if headerEnd < 0 {
 			if len(d.buf) > MaxHeaderBytes {
 				d.buf = nil
@@ -52,13 +54,12 @@ func (d *FrameDecoder) Push(chunk []byte) ([]json.RawMessage, error) {
 			}
 			break
 		}
-		headerText := string(d.buf[:headerEnd])
-		m := contentLengthRe.FindStringSubmatch(headerText)
+		m := contentLengthRe.FindSubmatch(d.buf[:headerEnd])
 		if len(m) < 2 {
 			d.buf = nil
 			return out, ErrMissingContentLength
 		}
-		length, err := strconv.Atoi(m[1])
+		length, err := strconv.Atoi(string(m[1]))
 		if err != nil || length < 0 || length > MaxFrameBytes {
 			d.buf = nil
 			return out, ErrInvalidContentLength

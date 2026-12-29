@@ -70,3 +70,35 @@ func TestFrameDecoderErrorPathsAndReclaim(t *testing.T) {
 		t.Fatalf("expected drained buffer to release backing array, cap=%d", cap(dec.buf))
 	}
 }
+
+func TestFrameDecoderEdgeCases(t *testing.T) {
+	dec := &FrameDecoder{}
+	// Zero-length body fails JSON validation cleanly.
+	if _, err := dec.Push([]byte("Content-Length: 0\r\n\r\n")); !errors.Is(err, ErrInvalidJSON) {
+		t.Fatalf("expected ErrInvalidJSON on empty body, got %v", err)
+	}
+	// Negative length rejected.
+	if _, err := dec.Push([]byte("Content-Length: -4\r\n\r\n")); !errors.Is(err, ErrMissingContentLength) {
+		t.Fatalf("expected ErrMissingContentLength on negative length, got %v", err)
+	}
+}
+
+func BenchmarkFrameDecoder(b *testing.B) {
+	frame, err := EncodeFrame(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]string{"contents": "fn main()"}})
+	if err != nil {
+		b.Fatal(err)
+	}
+	var batch []byte
+	for i := 0; i < 32; i++ {
+		batch = append(batch, frame...)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	dec := &FrameDecoder{}
+	for i := 0; i < b.N; i++ {
+		msgs, err := dec.Push(batch)
+		if err != nil || len(msgs) != 32 {
+			b.Fatalf("unexpected decode: n=%d err=%v", len(msgs), err)
+		}
+	}
+}
