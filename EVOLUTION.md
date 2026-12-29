@@ -29,6 +29,7 @@
 _(No open items from prior baseline; active 50-round roadmap in progress: EventStore, ShadowGit, Adapter, Framing, Capability, Workspace, Executil, Jobs, Provider, EHABI, HTTPAPI, Desktop, Kernel, Bench.)_
 
 ## Done
+- `[EV-201]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-21
 - `[EV-200]` `host-go/adapter/adapter.go`, `host-go/adapter/adapter_test.go` | `go test -race ./adapter && go vet` PASS | round-20
 - `[EV-199]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-19
 - `[EV-198]` `host-go/snapshot/shadow_git.go`, `host-go/snapshot/shadow_git_test.go` | `go test -race ./snapshot && go vet` PASS | round-18

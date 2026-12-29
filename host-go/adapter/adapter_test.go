@@ -271,3 +271,22 @@ func TestDefaultHTTPClientIsPooled(t *testing.T) {
 		t.Fatalf("unexpected transport tuning: %+v", tr)
 	}
 }
+
+func TestStreamSkipsNoOpEmptyChunks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x"}
+	count := 0
+	if err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) { count++ }); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("expected 2 callbacks (text + done), got %d", count)
+	}
+}

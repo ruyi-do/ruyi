@@ -307,19 +307,21 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	assembler := NewToolCallAssembler()
 	emittedDone := false
+	dataPrefix := []byte("data:")
+	doneToken := []byte("[DONE]")
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if !bytes.HasPrefix(line, dataPrefix) {
 			continue
 		}
-		raw := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if raw == "" {
+		raw := bytes.TrimSpace(line[len(dataPrefix):])
+		if len(raw) == 0 {
 			continue
 		}
-		if raw == "[DONE]" {
+		if bytes.Equal(raw, doneToken) {
 			emittedDone = true
 			onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
 			return nil
@@ -351,15 +353,19 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 				} `json:"prompt_tokens_details"`
 			} `json:"usage"`
 		}
-		if err := json.Unmarshal([]byte(raw), &evt); err != nil {
+		if err := json.Unmarshal(raw, &evt); err != nil {
 			continue
 		}
 		var chunk StreamChunk
+		hasData := false
 		if len(evt.Choices) > 0 {
 			delta := evt.Choices[0].Delta
 			chunk.Text = delta.Content
 			chunk.Reasoning = delta.ReasoningContent
 			chunk.FinishReason = evt.Choices[0].FinishReason
+			if chunk.Text != "" || chunk.Reasoning != "" || chunk.FinishReason != "" {
+				hasData = true
+			}
 			if len(delta.ToolCalls) > 0 {
 				deltas := make([]ToolCallDelta, 0, len(delta.ToolCalls))
 				for _, tc := range delta.ToolCalls {
@@ -372,6 +378,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 				}
 				assembler.Push(deltas)
 				chunk.ToolDeltas = deltas
+				hasData = true
 			}
 		}
 		if evt.Usage != nil {
@@ -387,8 +394,13 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 			case evt.Usage.CachedTokens > 0:
 				chunk.CacheRead = evt.Usage.CachedTokens
 			}
+			if chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 {
+				hasData = true
+			}
 		}
-		onChunk(chunk)
+		if hasData {
+			onChunk(chunk)
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		return err
