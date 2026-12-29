@@ -103,24 +103,29 @@ class IconRail extends StatelessWidget {
               const Spacer(),
               if (pendingCount > 0)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: Tooltip(
                     message: l10n.pendingInteractionsTooltip(pendingCount),
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: palette.warningBg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: palette.warningBorder),
-                      ),
-                      child: Center(
-                        child: Text(
-                          '$pendingCount',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: palette.warning,
+                    child: InkWell(
+                      onTap: () => onSelectInspectorTab(0),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: palette.warningBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: palette.warningBorder),
+                        ),
+                        child: Center(
+                          child: Text(
+                            '$pendingCount',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              color: palette.warning,
+                            ),
                           ),
                         ),
                       ),
@@ -223,21 +228,22 @@ class _RailButton extends StatelessWidget {
             alignment: Alignment.center,
             clipBehavior: Clip.none,
             children: [
-              if (active)
-                Positioned(
-                  left: 0,
-                  child: Container(
-                    width: 2.5,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      borderRadius: const BorderRadius.only(
-                        topRight: Radius.circular(2),
-                        bottomRight: Radius.circular(2),
-                      ),
+              Positioned(
+                left: 0,
+                child: AnimatedContainer(
+                  duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                  curve: RuyiMotion.curve,
+                  width: active ? 2.5 : 0,
+                  height: active ? 18 : 6,
+                  decoration: BoxDecoration(
+                    color: active ? palette.accent : Colors.transparent,
+                    borderRadius: const BorderRadius.only(
+                      topRight: Radius.circular(2),
+                      bottomRight: Radius.circular(2),
                     ),
                   ),
                 ),
+              ),
               Material(
                 color: Colors.transparent,
                 child: InkWell(

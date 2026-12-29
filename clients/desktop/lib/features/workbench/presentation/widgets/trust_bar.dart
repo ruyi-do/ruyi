@@ -139,6 +139,7 @@ class TurnTrustBar extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                         color: palette.textSecondary,
                       ),
                     ),

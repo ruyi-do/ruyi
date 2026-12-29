@@ -159,12 +159,12 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
 
         // Group sessions by workspace root while preserving active workspace.
         final grouped = <String, List<SessionEntity>>{};
-        if (workspaceRoot.isNotEmpty && query.isEmpty) {
-          grouped[workspaceRoot] = <SessionEntity>[];
-        }
         for (final s in visibleSessions) {
           final root = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : workspaceRoot;
           grouped.putIfAbsent(root, () => <SessionEntity>[]).add(s);
+        }
+        if (workspaceRoot.isNotEmpty && query.isEmpty && grouped.isEmpty) {
+          grouped[workspaceRoot] = <SessionEntity>[];
         }
         // Pinned sessions first, then most recently updated.
         for (final list in grouped.values) {
@@ -201,6 +201,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           icon: Icons.add,
                           label: l10n.newSession,
                           enabled: state.connected,
+                          primary: true,
+                          shortcut: '⌘N',
                           onTap: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
                               ),
@@ -213,6 +215,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               color: state.connected ? palette.textSecondary : palette.textMuted,
                             ),
                             padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                             onSelected: (mode) => context.read<WorkbenchBloc>().add(
                                   WorkbenchCreateSessionRequested(
                                     workspaceRoot: workspaceRoot,
@@ -225,9 +228,11 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                             ],
                           ),
                         ),
+                        const SizedBox(height: 2),
                         _SidebarActionRow(
                           icon: Icons.create_new_folder_outlined,
                           label: l10n.openWorkspace,
+                          shortcut: '⌘O',
                           onTap: () async {
                             final picked = await MacosBridge.pickDirectory(
                               initialPath: workspaceRoot,
@@ -240,6 +245,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         _SidebarActionRow(
                           icon: Icons.search,
                           label: _searching ? l10n.hideSearch : l10n.search,
+                          shortcut: _searching ? 'esc' : null,
                           onTap: () {
                             if (_searching) {
                               _closeSearch();
@@ -265,6 +271,15 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           style: TextStyle(fontSize: 12, color: palette.textPrimary),
                           decoration: InputDecoration(
                             hintText: l10n.filterSessionsHint,
+                            prefixIcon: Icon(
+                              Icons.search,
+                              size: 14,
+                              color: palette.textMuted,
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 28,
+                              minHeight: 28,
+                            ),
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -417,6 +432,8 @@ class _SidebarActionRow extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.enabled = true,
+    this.primary = false,
+    this.shortcut,
     this.trailing,
   });
 
@@ -424,37 +441,64 @@ class _SidebarActionRow extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final bool enabled;
+  final bool primary;
+  final String? shortcut;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return InkWell(
-      onTap: enabled ? onTap : null,
+    return Material(
+      color: primary ? palette.bgCanvas : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: enabled ? palette.textPrimary : palette.textMuted,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: enabled ? palette.textPrimary : palette.textMuted,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: primary ? palette.bgHover.withValues(alpha: 0.6) : palette.bgHover,
+        child: Container(
+          decoration: primary
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: palette.borderHairline),
+                  boxShadow: context.tokens.elevationLow,
+                )
+              : null,
+          padding: EdgeInsets.symmetric(horizontal: 8, vertical: primary ? 5.5 : 5),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 15.5,
+                color: !enabled
+                    ? palette.textMuted
+                    : primary
+                        ? palette.accent
+                        : palette.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
+                    color: enabled ? palette.textPrimary : palette.textMuted,
+                  ),
                 ),
               ),
-            ),
-            ?trailing,
-          ],
+              if (shortcut != null && trailing == null)
+                Text(
+                  shortcut!,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'Menlo',
+                    color: palette.textMuted.withValues(alpha: 0.8),
+                  ),
+                ),
+              ?trailing,
+            ],
+          ),
         ),
       ),
     );
@@ -593,15 +637,22 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                           ),
                         ),
                       if (widget.connected)
-                        InkWell(
-                          onTap: widget.onCreateInWorkspace,
-                          borderRadius: BorderRadius.circular(4),
-                          child: Padding(
-                            padding: const EdgeInsets.all(2),
-                            child: Icon(
-                              Icons.add,
-                              size: 14,
-                              color: palette.textMuted,
+                        AnimatedOpacity(
+                          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                          opacity: _hovered ? 1.0 : 0.45,
+                          child: Tooltip(
+                            message: l10n.newSession,
+                            child: InkWell(
+                              onTap: widget.onCreateInWorkspace,
+                              borderRadius: BorderRadius.circular(4),
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: Icon(
+                                  Icons.add,
+                                  size: 14,
+                                  color: _hovered ? palette.textPrimary : palette.textMuted,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -734,7 +785,7 @@ class _SessionRowState extends State<_SessionRow> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
                 border: widget.active
-                    ? Border.all(color: palette.borderHairline)
+                    ? Border.all(color: palette.borderHairline.withValues(alpha: 0.9))
                     : null,
                 boxShadow: widget.active ? context.tokens.elevationLow : null,
               ),
@@ -864,7 +915,8 @@ class _SessionRowState extends State<_SessionRow> {
                               child: Text(
                                 session.mode.toUpperCase(),
                                 style: TextStyle(
-                                  fontSize: 8.5,
+                                  fontSize: 9.5,
+                                  letterSpacing: 0.25,
                                   fontWeight: FontWeight.w600,
                                   color: palette.warning,
                                 ),

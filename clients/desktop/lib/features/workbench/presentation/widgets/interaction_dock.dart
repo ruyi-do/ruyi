@@ -36,23 +36,37 @@ class InteractionDock extends StatelessWidget {
               child: Container(
                 width: double.infinity,
                 constraints: BoxConstraints(maxHeight: maxHeight),
-                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: palette.warningBg,
+                  color: palette.bgCanvas,
                   borderRadius: RuyiRadius.radiusLg,
-                  border: Border.all(color: palette.warningBorder),
+                  border: Border.all(
+                    color: palette.warningBorder.withValues(alpha: 0.75),
+                  ),
                   boxShadow: context.tokens.elevationMid,
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (state.pendingApprovals.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.warningBg,
+                            border: Border(
+                              bottom: BorderSide(
+                                color: palette.warningBorder.withValues(alpha: 0.4),
+                              ),
+                            ),
+                          ),
                           child: Row(
                             children: [
-                              Icon(Icons.shield_outlined, size: 14, color: palette.warning),
+                              Icon(Icons.shield_outlined, size: 13.5, color: palette.warning),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
@@ -64,44 +78,39 @@ class InteractionDock extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w600,
                                     color: palette.warning,
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1.5,
+                              Text(
+                                tr(
+                                  context,
+                                  en: '⌘⏎ allow · ⌘⌫ deny',
+                                  zh: '⌘⏎ 允许 · ⌘⌫ 拒绝',
                                 ),
-                                decoration: BoxDecoration(
-                                  color: palette.bgCanvas.withValues(alpha: 0.75),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(
-                                    color: palette.warningBorder.withValues(alpha: 0.55),
-                                  ),
-                                ),
-                                child: Text(
-                                  tr(
-                                    context,
-                                    en: '⌘⏎ allow · ⌘⌫ deny',
-                                    zh: '⌘⏎ 允许 · ⌘⌫ 拒绝',
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontFamily: 'Menlo',
-                                    color: palette.textSecondary,
-                                  ),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontFamily: 'Menlo',
+                                  color: palette.textMuted,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      for (final a in state.pendingApprovals)
-                        _ApprovalCard(key: ValueKey(a.approvalId), approval: a),
-                      for (final q in state.pendingQuestions)
-                        _QuestionPromptRow(key: ValueKey(q.questionId), question: q),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final a in state.pendingApprovals)
+                              _ApprovalCard(key: ValueKey(a.approvalId), approval: a),
+                            for (final q in state.pendingQuestions)
+                              _QuestionPromptRow(key: ValueKey(q.questionId), question: q),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -155,136 +164,139 @@ class _ApprovalCardState extends State<_ApprovalCard> {
     final l10n = context.l10n;
     final a = widget.approval;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: palette.bgCanvas,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: palette.warningBorder.withValues(alpha: 0.7)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.gpp_maybe_outlined, size: 14.5, color: palette.warning),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  l10n.approvalRequired(a.toolName, a.action),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: palette.warningBg,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: palette.warningBorder.withValues(alpha: 0.7)),
+                ),
+                child: Text(
+                  tr(context, en: 'Risk: write/exec', zh: '风险：写入/执行'),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: palette.warning,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: palette.bgSubtle,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: palette.borderHairline),
+            ),
+            child: Text(
+              a.resource,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontFamily: 'Menlo',
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+          if (a.reason != null && a.reason!.trim().isNotEmpty) ...[
+            const SizedBox(height: 5),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.gpp_maybe_outlined, size: 15, color: palette.warning),
-                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsets.only(top: 1.5),
+                  child: Icon(Icons.info_outline, size: 12, color: palette.textMuted),
+                ),
+                const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    l10n.approvalRequired(a.toolName, a.action),
+                    '${tr(context, en: 'Reason', zh: '原因')}: ${a.reason!.trim()}',
                     style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textPrimary,
+                      fontSize: 11.5,
+                      height: 1.35,
+                      color: palette.textSecondary,
                     ),
                   ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: palette.warningBg,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: palette.warningBorder),
-                  ),
-                  child: Text(
-                    tr(context, en: 'Risk: write/exec', zh: '风险：写入/执行'),
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: palette.warning,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: palette.bgSubtle,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: palette.borderHairline),
-              ),
-              child: Text(
-                a.resource,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontFamily: 'Menlo',
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
-            if (a.reason != null && a.reason!.trim().isNotEmpty) ...[
-              const SizedBox(height: 5),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: Icon(Icons.info_outline, size: 12.5, color: palette.textMuted),
-                  ),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      '${tr(context, en: 'Reason', zh: '原因')}: ${a.reason!.trim()}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.4,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (a.suggestedRule != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                l10n.saveRuleLabel(
-                  a.suggestedRule!.action,
-                  a.suggestedRule!.resource,
-                ),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: palette.textSecondary,
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                Semantics(
-                  button: true,
-                  label: l10n.allowOnce,
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : () => _respond('allow'),
-                    icon: _busy
-                        ? const SizedBox(
-                            width: 11,
-                            height: 11,
-                            child: CircularProgressIndicator(strokeWidth: 1.6),
-                          )
-                        : const Icon(Icons.check, size: 14),
-                    label: Text(l10n.allowOnce),
-                  ),
-                ),
-                if (a.suggestedRule != null)
-                  OutlinedButton(
-                    onPressed: _busy ? null : () => _respond('allow', saveRule: true),
-                    child: Text(l10n.allowAlways),
-                  ),
-                TextButton(
-                  onPressed: _busy ? null : () => _respond('deny'),
-                  child: Text(l10n.reject),
                 ),
               ],
             ),
           ],
-        ),
+          if (a.suggestedRule != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              l10n.saveRuleLabel(
+                a.suggestedRule!.action,
+                a.suggestedRule!.resource,
+              ),
+              style: TextStyle(
+                fontSize: 11,
+                color: palette.textSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: 7),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Semantics(
+                button: true,
+                label: l10n.allowOnce,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  ),
+                  onPressed: _busy ? null : () => _respond('allow'),
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 11,
+                          height: 11,
+                          child: CircularProgressIndicator(strokeWidth: 1.6),
+                        )
+                      : const Icon(Icons.check, size: 14),
+                  label: Text(l10n.allowOnce),
+                ),
+              ),
+              if (a.suggestedRule != null)
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _busy ? null : () => _respond('allow', saveRule: true),
+                  child: Text(l10n.allowAlways),
+                ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: palette.error,
+                ),
+                onPressed: _busy ? null : () => _respond('deny'),
+                child: Text(l10n.reject),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

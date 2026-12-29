@@ -27,7 +27,6 @@ class RuyiTextStyles {
         height: 28 / 20,
         letterSpacing: -0.35,
         fontWeight: FontWeight.w600,
-        color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
       );
 
@@ -36,7 +35,6 @@ class RuyiTextStyles {
         height: 20 / 14,
         letterSpacing: -0.1,
         fontWeight: FontWeight.w600,
-        color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
       );
 
@@ -45,7 +43,6 @@ class RuyiTextStyles {
         height: 24 / 16,
         letterSpacing: -0.2,
         fontWeight: FontWeight.w600,
-        color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
       );
 
@@ -53,7 +50,6 @@ class RuyiTextStyles {
         fontSize: 13.5,
         height: 22 / 13.5,
         fontWeight: FontWeight.w400,
-        color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
       );
 
@@ -61,7 +57,6 @@ class RuyiTextStyles {
         fontSize: 12.5,
         height: 19 / 12.5,
         fontWeight: FontWeight.w400,
-        color: Color(0xFF111827),
         fontFamilyFallback: sansFallback,
       );
 
@@ -69,7 +64,6 @@ class RuyiTextStyles {
         fontSize: 11.5,
         height: 16 / 11.5,
         fontWeight: FontWeight.w400,
-        color: Color(0xFF5F6B7A),
         fontFamilyFallback: sansFallback,
       );
 
@@ -77,7 +71,6 @@ class RuyiTextStyles {
         fontSize: 12,
         height: 16 / 12,
         fontWeight: FontWeight.w600,
-        color: Color(0xFF4B5563),
         fontFamilyFallback: sansFallback,
       );
 
@@ -85,7 +78,6 @@ class RuyiTextStyles {
         fontSize: 12,
         height: 19 / 12,
         fontWeight: FontWeight.w400,
-        color: Color(0xFF111827),
         fontFamily: 'Menlo',
         fontFamilyFallback: monoFallback,
       );
@@ -188,23 +180,38 @@ class RuyiTokens extends ThemeExtension<RuyiTokens> {
       overlayColor: overlayColor,
       elevationLow: <BoxShadow>[
         BoxShadow(
-          color: overlayColor.withValues(alpha: 0.05),
-          blurRadius: 4,
+          color: overlayColor.withValues(alpha: 0.045),
+          blurRadius: 3,
           offset: const Offset(0, 1),
+        ),
+        BoxShadow(
+          color: overlayColor.withValues(alpha: 0.025),
+          blurRadius: 1,
+          offset: const Offset(0, 0),
         ),
       ],
       elevationMid: <BoxShadow>[
         BoxShadow(
           color: overlayColor.withValues(alpha: 0.08),
-          blurRadius: 14,
+          blurRadius: 16,
           offset: const Offset(0, 4),
+        ),
+        BoxShadow(
+          color: overlayColor.withValues(alpha: 0.03),
+          blurRadius: 3,
+          offset: const Offset(0, 1),
         ),
       ],
       elevationHigh: <BoxShadow>[
         BoxShadow(
           color: overlayColor.withValues(alpha: 0.14),
-          blurRadius: 28,
-          offset: const Offset(0, 10),
+          blurRadius: 32,
+          offset: const Offset(0, 12),
+        ),
+        BoxShadow(
+          color: overlayColor.withValues(alpha: 0.05),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
         ),
       ],
       reduceMotion: reduceMotion,

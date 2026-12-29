@@ -51,7 +51,8 @@ class InspectorPane extends StatelessWidget {
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     color: palette.bgSubtle,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: palette.borderHairline),
                   ),
                   child: Row(
                     children: [
@@ -706,9 +707,10 @@ class _MiniMetric extends StatelessWidget {
         Text(
           value,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 12.5,
             fontWeight: FontWeight.w600,
             fontFamily: 'Menlo',
+            fontFeatures: const [FontFeature.tabularFigures()],
             color: palette.textPrimary,
           ),
         ),
@@ -1054,7 +1056,11 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         ),
                       ),
                       subtitle: Text(
-                        snap.snapshotId,
+                        snap.snapshotId.length > 12
+                            ? snap.snapshotId.substring(0, 12)
+                            : snap.snapshotId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11,
                           fontFamily: 'Menlo',

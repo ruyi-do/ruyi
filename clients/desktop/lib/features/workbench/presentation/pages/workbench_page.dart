@@ -755,7 +755,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
           body: Column(
             children: [
               TopToolbar(
-                sidebarWidth: _sidebarOpen ? 48 + _sidebarWidth : 176,
+                sidebarWidth: _sidebarOpen ? 48 + _sidebarWidth : 124,
                 sidebarOpen: _sidebarOpen,
                 canGoBack: _historyIndex > 0,
                 canGoForward: _historyIndex + 1 < _history.length,
@@ -1078,10 +1078,10 @@ class _ModeBanner extends StatelessWidget {
         final kernelMissing = !state.kernelAvailable;
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3.5),
           decoration: BoxDecoration(
-            color: palette.bgRail,
-            border: Border(bottom: BorderSide(color: palette.borderHairline)),
+            color: palette.bgSidebar.withValues(alpha: 0.5),
+            border: Border(bottom: BorderSide(color: palette.borderHairline.withValues(alpha: 0.7))),
           ),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -1947,43 +1947,66 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         ));
       }
       final selected = i == _active;
-      rows.add(InkWell(
-        onTap: () => _run(item),
-        onHover: (_) => setState(() => _active = i),
-        child: Container(
+      rows.add(Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        child: Material(
           color: selected ? palette.bgSubtle : Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            children: [
-              Icon(item.icon, size: 16, color: palette.textSecondary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  item.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: palette.textPrimary,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: () => _run(item),
+            onHover: (_) => setState(() => _active = i),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
+              child: Row(
+                children: [
+                  Icon(
+                    item.icon,
+                    size: 16,
+                    color: selected ? palette.accent : palette.textSecondary,
                   ),
-                ),
-              ),
-              if (item.hint.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 180),
-                  child: Text(
-                    item.hint,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontFamily: 'Menlo',
-                      color: palette.textMuted,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: palette.textPrimary,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ],
+                  if (item.hint.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? palette.bgCanvas.withValues(alpha: 0.75)
+                              : palette.bgSubtle.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: palette.borderHairline.withValues(alpha: 0.8),
+                          ),
+                        ),
+                        child: Text(
+                          item.hint,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontFamily: 'Menlo',
+                            color: palette.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ));
@@ -1992,13 +2015,22 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     return Dialog(
       backgroundColor: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
-      child: SizedBox(
-        width: 560,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: palette.borderHairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        width: 580,
         height: 460,
+        decoration: BoxDecoration(
+          color: palette.bgCanvas,
+          boxShadow: context.tokens.elevationHigh,
+        ),
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               child: Focus(
                 onKeyEvent: (_, event) => _handleKey(wbState, event),
                 child: TextField(
@@ -2006,12 +2038,17 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                   focusNode: _focus,
                   autofocus: true,
                   onChanged: _onQueryChanged,
+                  style: TextStyle(fontSize: 13.5, color: palette.textPrimary),
                   decoration: InputDecoration(
                     hintText: l10n.commandPaletteHint,
-                    prefixIcon: const Icon(Icons.search, size: 18),
+                    prefixIcon: Icon(Icons.search, size: 18, color: palette.textMuted),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
                     isDense: true,
                     suffixIcon: Padding(
-                      padding: const EdgeInsets.only(right: 10),
+                      padding: const EdgeInsets.only(right: 6),
                       child: Text(
                         '↑↓ · ⏎ · esc',
                         style: TextStyle(
@@ -2035,7 +2072,10 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                         style: TextStyle(fontSize: 12.5, color: palette.textMuted),
                       ),
                     )
-                  : ListView(children: rows),
+                  : ListView(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      children: rows,
+                    ),
             ),
           ],
         ),

@@ -10,22 +10,22 @@ class RuyiColors {
   const RuyiColors._();
 
   static const Color bgCanvas = Color(0xFFFFFFFF);
-  static const Color bgSidebar = Color(0xFFF5F6F8);
-  static const Color bgRail = Color(0xFFF0F1F4);
-  static const Color bgSubtle = Color(0xFFEBEDF1);
-  static const Color bgHover = Color(0xFFE4E7EC);
-  static const Color bgUserBubble = Color(0xFFF0F2F5);
-  static const Color bgCode = Color(0xFFF6F7F9);
+  static const Color bgSidebar = Color(0xFFF6F7F9);
+  static const Color bgRail = Color(0xFFEFF1F4);
+  static const Color bgSubtle = Color(0xFFECEFF3);
+  static const Color bgHover = Color(0xFFE3E7ED);
+  static const Color bgUserBubble = Color(0xFFF2F4F7);
+  static const Color bgCode = Color(0xFFF6F8FA);
   static const Color bgDiffAdded = Color(0xFFE6F6EC);
   static const Color bgDiffRemoved = Color(0xFFFDECEC);
   static const Color bgDiffHunk = Color(0xFFEBF3FE);
 
-  static const Color borderHairline = Color(0xFFE5E7EB);
-  static const Color borderStrong = Color(0xFFD1D5DB);
+  static const Color borderHairline = Color(0xFFE8EAEE);
+  static const Color borderStrong = Color(0xFFD0D5DD);
 
-  static const Color textPrimary = Color(0xFF111827);
-  static const Color textSecondary = Color(0xFF4B5563);
-  static const Color textMuted = Color(0xFF5F6B7A);
+  static const Color textPrimary = Color(0xFF101828);
+  static const Color textSecondary = Color(0xFF475467);
+  static const Color textMuted = Color(0xFF667085);
 
   static const Color accent = Color(0xFF285943);
   static const Color accentSoft = Color(0xFFE8F1EC);
@@ -137,23 +137,23 @@ class RuyiPalette extends ThemeExtension<RuyiPalette> {
   );
 
   static const RuyiPalette dark = RuyiPalette(
-    bgCanvas: Color(0xFF111316),
-    bgSidebar: Color(0xFF17191E),
-    bgRail: Color(0xFF131519),
-    bgSubtle: Color(0xFF21242B),
-    bgHover: Color(0xFF282C35),
-    bgUserBubble: Color(0xFF232730),
-    bgCode: Color(0xFF181A20),
+    bgCanvas: Color(0xFF161920),
+    bgSidebar: Color(0xFF12151B),
+    bgRail: Color(0xFF0E1015),
+    bgSubtle: Color(0xFF1F242E),
+    bgHover: Color(0xFF262C38),
+    bgUserBubble: Color(0xFF222733),
+    bgCode: Color(0xFF12151B),
     bgDiffAdded: Color(0xFF132A1E),
     bgDiffRemoved: Color(0xFF2D171B),
     bgDiffHunk: Color(0xFF17253B),
-    borderHairline: Color(0xFF23262E),
-    borderStrong: Color(0xFF323742),
-    textPrimary: Color(0xFFF3F4F6),
-    textSecondary: Color(0xFFB4BAC6),
-    textMuted: Color(0xFF7B8291),
-    accent: Color(0xFF3E8E68),
-    accentSoft: Color(0xFF182C22),
+    borderHairline: Color(0xFF252A34),
+    borderStrong: Color(0xFF343B48),
+    textPrimary: Color(0xFFF2F4F7),
+    textSecondary: Color(0xFFBCC3D0),
+    textMuted: Color(0xFF868E9D),
+    accent: Color(0xFF3E9B6E),
+    accentSoft: Color(0xFF172B21),
     blue: Color(0xFF60A5FA),
     success: Color(0xFF22C55E),
     warning: Color(0xFFFBBF24),
@@ -533,6 +533,9 @@ ThemeData _buildTheme(
     popupMenuTheme: PopupMenuThemeData(
       color: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shadowColor: const Color(0xFF000000).withValues(alpha: isDark ? 0.45 : 0.14),
+      menuPadding: const EdgeInsets.symmetric(vertical: 4),
       textStyle: RuyiTextStyles.bodySmall.copyWith(color: palette.textPrimary),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
@@ -617,17 +620,22 @@ ThemeData _buildTheme(
       mainAxisMargin: 4,
     ),
     tooltipTheme: TooltipThemeData(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF1F2430),
+        color: isDark ? const Color(0xFF242936) : const Color(0xFF181D26),
         borderRadius: RuyiRadius.radiusSm,
-        border: Border.all(color: const Color(0xFF353B48)),
+        border: Border.all(
+          color: isDark ? const Color(0xFF3A4152) : const Color(0xFF2A3140),
+        ),
+        boxShadow: tokens.elevationMid,
       ),
       textStyle: const TextStyle(
         color: Color(0xFFF9FAFB),
         fontSize: 11.5,
-        height: 16 / 11.5,
+        height: 15 / 11.5,
+        fontWeight: FontWeight.w500,
       ),
-      waitDuration: const Duration(milliseconds: 450),
+      waitDuration: const Duration(milliseconds: 420),
       showDuration: const Duration(seconds: 2),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -666,13 +674,19 @@ ThemeData _buildTheme(
       style: ButtonStyle(
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) return palette.bgSubtle;
+          if (states.contains(WidgetState.hovered)) {
+            return Color.lerp(palette.accent, Colors.white, isDark ? 0.12 : 0.08);
+          }
+          if (states.contains(WidgetState.pressed)) {
+            return Color.lerp(palette.accent, Colors.black, 0.10);
+          }
           return palette.accent;
         }),
         foregroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) return palette.textMuted;
           return onAccent;
         }),
-        overlayColor: WidgetStatePropertyAll(onAccent.withValues(alpha: 0.10)),
+        overlayColor: WidgetStatePropertyAll(onAccent.withValues(alpha: 0.08)),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         elevation: const WidgetStatePropertyAll(0),
         padding: const WidgetStatePropertyAll(
@@ -687,19 +701,41 @@ ThemeData _buildTheme(
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: palette.textPrimary,
-        backgroundColor: Colors.transparent,
-        side: BorderSide(color: palette.borderStrong),
-        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
+      style: ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll(palette.textPrimary),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered)) return palette.bgHover.withValues(alpha: 0.6);
+          return Colors.transparent;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered)) return BorderSide(color: palette.textMuted.withValues(alpha: 0.6));
+          return BorderSide(color: palette.borderStrong);
+        }),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: palette.textSecondary,
-        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
+      style: ButtonStyle(
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return palette.textMuted;
+          if (states.contains(WidgetState.hovered)) return palette.textPrimary;
+          return palette.textSecondary;
+        }),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered)) return palette.bgHover.withValues(alpha: 0.55);
+          return Colors.transparent;
+        }),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(RuyiRadius.md)),
+        ),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(

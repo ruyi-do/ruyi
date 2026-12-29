@@ -270,8 +270,8 @@ class _TimelinePaneState extends State<TimelinePane> {
             : _diffParser.parseSections(diff.diff);
         final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
         final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
-        final hasDiffSummary = diff != null && diff.paths.isNotEmpty;
         final visibleCards = state.visibleCards;
+        final hasDiffSummary = diff != null && diff.paths.isNotEmpty;
         final showJump = !_pinnedToBottom && visibleCards.isNotEmpty;
 
         final hasStreaming =
@@ -356,109 +356,108 @@ class _TimelinePaneState extends State<TimelinePane> {
                   ),
               if (hasDiffSummary || showJump)
                 Positioned(
-                  left: 0,
-                  right: 0,
+                  right: 20,
                   bottom: 10,
-                  child: Center(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: palette.bgCanvas,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: palette.borderHairline),
-                        boxShadow: context.tokens.elevationMid,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (hasDiffSummary)
-                            InkWell(
-                              onTap: widget.onOpenDiffTab,
-                              borderRadius: BorderRadius.circular(20),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.difference_outlined,
-                                      size: 13,
-                                      color: palette.textSecondary,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: palette.bgCanvas,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: palette.borderHairline),
+                      boxShadow: context.tokens.elevationHigh,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hasDiffSummary)
+                          InkWell(
+                            onTap: widget.onOpenDiffTab,
+                            borderRadius: BorderRadius.circular(20),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 5,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.difference_outlined,
+                                    size: 13,
+                                    color: palette.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    l10n.filesChangedCount(diff.paths.length),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: palette.textPrimary,
+                                      fontWeight: FontWeight.w500,
                                     ),
+                                  ),
+                                  if (totalAdded > 0 || totalRemoved > 0) ...[
                                     const SizedBox(width: 6),
                                     Text(
-                                      l10n.filesChangedCount(diff.paths.length),
+                                      '+$totalAdded',
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                        color: palette.diffAddedText,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '-$totalRemoved',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                        color: palette.diffRemovedText,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (hasDiffSummary && showJump)
+                          Container(
+                            width: 1,
+                            height: 15,
+                            color: palette.borderHairline,
+                          ),
+                        if (showJump)
+                          InkWell(
+                            onTap: _scrollToBottom,
+                            borderRadius: BorderRadius.circular(20),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.arrow_downward,
+                                    size: 13,
+                                    color: palette.textSecondary,
+                                  ),
+                                  if (!hasDiffSummary) ...[
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      l10n.jumpToLatest,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
                                         color: palette.textPrimary,
-                                        fontWeight: FontWeight.w500,
                                       ),
                                     ),
-                                    if (totalAdded > 0 || totalRemoved > 0) ...[
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        '+$totalAdded',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: palette.diffAddedText,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '-$totalRemoved',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: palette.diffRemovedText,
-                                        ),
-                                      ),
-                                    ],
                                   ],
-                                ),
+                                ],
                               ),
                             ),
-                          if (hasDiffSummary && showJump)
-                            Container(
-                              width: 1,
-                              height: 16,
-                              color: palette.borderHairline,
-                            ),
-                          if (showJump)
-                            InkWell(
-                              onTap: _scrollToBottom,
-                              borderRadius: BorderRadius.circular(20),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.arrow_downward,
-                                      size: 13,
-                                      color: palette.textSecondary,
-                                    ),
-                                    if (!hasDiffSummary) ...[
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        l10n.jumpToLatest,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: palette.textPrimary,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -483,6 +482,7 @@ class _CardItem extends StatefulWidget {
 
 class _CardItemState extends State<_CardItem> {
   late bool _expanded;
+  bool _hovered = false;
 
   @override
   void initState() {
@@ -500,63 +500,71 @@ class _CardItemState extends State<_CardItem> {
 
     // 1. User message: right-aligned soft pill bubble (Qoder style).
     if (card.kind == TimelineCardKind.user) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: palette.bgUserBubble,
-                    border: Border.all(
-                      color: palette.borderHairline.withValues(alpha: 0.8),
-                    ),
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(14),
-                      topRight: Radius.circular(14),
-                      bottomLeft: Radius.circular(14),
-                      bottomRight: Radius.circular(4),
-                    ),
-                  ),
-                  child: _FormattedBody(
-                    body: card.body,
-                    parseFences: true,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _MiniAction(
-                      icon: Icons.copy,
-                      label: l10n.copy,
-                      onTap: () => _copyWithToast(context, card.rawPrompt ?? card.body),
-                    ),
-                    const SizedBox(width: 4),
-                    if (card.seq > 0)
-                      _MiniAction(
-                        icon: Icons.call_split,
-                        label: tr(context, en: 'Fork here', zh: '从此分叉'),
-                        onTap: () => context
-                            .read<WorkbenchBloc>()
-                            .add(WorkbenchForkAtSeq(card.seq - 1)),
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: palette.bgUserBubble,
+                      border: Border.all(
+                        color: palette.borderHairline.withValues(alpha: 0.85),
                       ),
-                    const SizedBox(width: 4),
-                    _MiniAction(
-                      icon: Icons.replay,
-                      label: tr(context, en: 'Retry', zh: '重试'),
-                      onTap: () => context.read<WorkbenchBloc>().add(
-                            WorkbenchRetryPrompt(card.rawPrompt ?? card.body),
-                          ),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(16),
+                        topRight: Radius.circular(16),
+                        bottomLeft: Radius.circular(16),
+                        bottomRight: Radius.circular(6),
+                      ),
                     ),
-                  ],
-                ),
-              ],
+                    child: _FormattedBody(
+                      body: card.body,
+                      parseFences: true,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  AnimatedOpacity(
+                    duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                    opacity: _hovered ? 1.0 : 0.0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _MiniAction(
+                          icon: Icons.copy,
+                          label: l10n.copy,
+                          onTap: () => _copyWithToast(context, card.rawPrompt ?? card.body),
+                        ),
+                        const SizedBox(width: 4),
+                        if (card.seq > 0)
+                          _MiniAction(
+                            icon: Icons.call_split,
+                            label: tr(context, en: 'Fork here', zh: '从此分叉'),
+                            onTap: () => context
+                                .read<WorkbenchBloc>()
+                                .add(WorkbenchForkAtSeq(card.seq - 1)),
+                          ),
+                        const SizedBox(width: 4),
+                        _MiniAction(
+                          icon: Icons.replay,
+                          label: tr(context, en: 'Retry', zh: '重试'),
+                          onTap: () => context.read<WorkbenchBloc>().add(
+                                WorkbenchRetryPrompt(card.rawPrompt ?? card.body),
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1142,44 +1150,52 @@ class _CardItemState extends State<_CardItem> {
     }
 
     // 5. Assistant prose directly on canvas.
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _FormattedBody(body: card.body, parseFences: true),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _MiniAction(
-                icon: Icons.copy,
-                label: l10n.copy,
-                onTap: () => _copyWithToast(context, card.body),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _FormattedBody(body: card.body, parseFences: true),
+            const SizedBox(height: 4),
+            AnimatedOpacity(
+              duration: RuyiMotion.effective(context, RuyiMotion.instant),
+              opacity: _hovered ? 1.0 : 0.0,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _MiniAction(
+                    icon: Icons.copy,
+                    label: l10n.copy,
+                    onTap: () => _copyWithToast(context, card.body),
+                  ),
+                  if ((card.rawPrompt ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    _MiniAction(
+                      icon: Icons.replay,
+                      label: tr(context, en: 'Retry', zh: '重试'),
+                      onTap: () => context
+                          .read<WorkbenchBloc>()
+                          .add(WorkbenchRetryPrompt(card.rawPrompt!)),
+                    ),
+                  ],
+                  if (card.endSeq != null && card.endSeq! >= 0) ...[
+                    const SizedBox(width: 6),
+                    _MiniAction(
+                      icon: Icons.call_split,
+                      label: tr(context, en: 'Fork here', zh: '从此分叉'),
+                      onTap: () => context
+                          .read<WorkbenchBloc>()
+                          .add(WorkbenchForkAtSeq(card.endSeq!)),
+                    ),
+                  ],
+                ],
               ),
-              if ((card.rawPrompt ?? '').trim().isNotEmpty) ...[
-                const SizedBox(width: 6),
-                _MiniAction(
-                  icon: Icons.replay,
-                  label: tr(context, en: 'Retry', zh: '重试'),
-                  onTap: () => context
-                      .read<WorkbenchBloc>()
-                      .add(WorkbenchRetryPrompt(card.rawPrompt!)),
-                ),
-              ],
-              if (card.endSeq != null && card.endSeq! >= 0) ...[
-                const SizedBox(width: 6),
-                _MiniAction(
-                  icon: Icons.call_split,
-                  label: tr(context, en: 'Fork here', zh: '从此分叉'),
-                  onTap: () => context
-                      .read<WorkbenchBloc>()
-                      .add(WorkbenchForkAtSeq(card.endSeq!)),
-                ),
-              ],
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1315,14 +1331,14 @@ class _FormattedBody extends StatelessWidget {
                     ),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(12),
                     child: Text.rich(
                       _highlightCode(
                         seg.text,
                         palette: palette,
                         baseStyle: TextStyle(
                           fontSize: 12,
-                          height: 1.45,
+                          height: 1.55,
                           fontFamily: 'Menlo',
                           color: palette.textPrimary,
                         ),
@@ -1721,11 +1737,11 @@ class _MarkdownProse extends StatelessWidget {
         ));
       } else if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
         spans.add(TextSpan(
-          text: ' ${tok.substring(1, tok.length - 1)} ',
+          text: tok.substring(1, tok.length - 1),
           style: TextStyle(
             fontFamily: 'Menlo',
             fontSize: 12,
-            backgroundColor: palette.bgCode,
+            backgroundColor: palette.bgSubtle,
             color: palette.textPrimary,
           ),
         ));

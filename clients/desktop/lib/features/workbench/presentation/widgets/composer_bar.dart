@@ -561,7 +561,7 @@ class _ComposerBarState extends State<ComposerBar> {
                       border: Border.all(
                         color: _hasFocus
                             ? palette.accent.withValues(alpha: 0.6)
-                            : palette.borderStrong,
+                            : palette.borderStrong.withValues(alpha: 0.7),
                         width: _hasFocus ? 1.2 : 1.0,
                       ),
                       boxShadow: _hasFocus
@@ -950,13 +950,14 @@ class _ComposerBarState extends State<ComposerBar> {
                                     onTap: () => context
                                         .read<WorkbenchBloc>()
                                         .add(const WorkbenchInterruptRequested()),
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(10),
                                     child: Container(
                                       width: 30,
                                       height: 30,
                                       decoration: BoxDecoration(
                                         color: palette.error,
-                                        borderRadius: BorderRadius.circular(8),
+                                        borderRadius: BorderRadius.circular(10),
+                                        boxShadow: context.tokens.elevationLow,
                                       ),
                                       child: const Icon(
                                         Icons.stop_rounded,
@@ -972,7 +973,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                 message: sendBlockedReason,
                                 child: InkWell(
                                   onTap: canSend ? _submitWithAttachments : null,
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(10),
                                   child: AnimatedContainer(
                                     duration: RuyiMotion.effective(context, RuyiMotion.instant),
                                     curve: RuyiMotion.curve,
@@ -980,7 +981,10 @@ class _ComposerBarState extends State<ComposerBar> {
                                     height: 30,
                                     decoration: BoxDecoration(
                                       color: canSend ? palette.accent : palette.bgSubtle,
-                                      borderRadius: BorderRadius.circular(9),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: canSend
+                                          ? null
+                                          : Border.all(color: palette.borderHairline),
                                       boxShadow: canSend ? context.tokens.elevationLow : null,
                                     ),
                                     child: Icon(
@@ -1094,6 +1098,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                           maxLines: 1,
                                           style: TextStyle(
                                             fontSize: 11,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
                                             color: palette.textSecondary,
                                           ),
                                         ),
@@ -1116,6 +1121,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                           maxLines: 1,
                                           style: TextStyle(
                                             fontSize: 11,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
                                             color: palette.textSecondary,
                                           ),
                                         ),
@@ -1145,6 +1151,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                         style: TextStyle(
                                           fontSize: 11,
                                           color: palette.textSecondary,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
                                           fontFamily: 'Menlo',
                                         ),
                                       ),
@@ -1241,9 +1248,14 @@ class _SuggestionPanel extends StatelessWidget {
                     return InkWell(
                       onTap: () => onTap(index),
                       onHover: (_) => onHover?.call(index),
+                      borderRadius: BorderRadius.circular(6),
                       child: Container(
-                        color: selected ? palette.bgSubtle : Colors.transparent,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: selected ? palette.bgSubtle : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                         child: Row(
                           children: [
                             Icon(item.icon, size: 14, color: palette.textSecondary),

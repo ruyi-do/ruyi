@@ -48,7 +48,7 @@ class TopToolbar extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: sidebarOpen ? sidebarWidth : 176,
+            width: sidebarOpen ? sidebarWidth : 124,
             height: double.infinity,
             padding: const EdgeInsets.only(left: 74, right: 8),
             decoration: BoxDecoration(
@@ -175,15 +175,17 @@ class TopToolbar extends StatelessWidget {
                               const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1.5,
+                                  horizontal: 7,
+                                  vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: palette.bgSubtle,
-                                  borderRadius: BorderRadius.circular(5),
+                                  color: wbState.gitStatus!.dirty
+                                      ? palette.warningBg
+                                      : palette.bgSubtle,
+                                  borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
                                     color: wbState.gitStatus!.dirty
-                                        ? palette.warningBorder
+                                        ? palette.warningBorder.withValues(alpha: 0.7)
                                         : palette.borderHairline,
                                   ),
                                 ),
@@ -192,24 +194,44 @@ class TopToolbar extends StatelessWidget {
                                   children: [
                                     Icon(
                                       Icons.call_split,
-                                      size: 11,
+                                      size: 11.5,
                                       color: wbState.gitStatus!.dirty
                                           ? palette.warning
                                           : palette.textMuted,
                                     ),
-                                    const SizedBox(width: 3),
+                                    const SizedBox(width: 4),
                                     Text(
-                                      wbState.gitStatus!.dirty
-                                          ? '${wbState.gitStatus!.branch} *${wbState.gitStatus!.changedCount}'
-                                          : wbState.gitStatus!.branch,
+                                      wbState.gitStatus!.branch,
                                       style: TextStyle(
-                                        fontSize: 10,
+                                        fontSize: 11,
                                         fontFamily: 'Menlo',
                                         color: wbState.gitStatus!.dirty
                                             ? palette.warning
                                             : palette.textSecondary,
                                       ),
                                     ),
+                                    if (wbState.gitStatus!.dirty) ...[
+                                      const SizedBox(width: 4),
+                                      Container(
+                                        width: 5,
+                                        height: 5,
+                                        decoration: BoxDecoration(
+                                          color: palette.warning,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        '${wbState.gitStatus!.changedCount}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontFamily: 'Menlo',
+                                          fontWeight: FontWeight.w600,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                          color: palette.warning,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -217,16 +239,19 @@ class TopToolbar extends StatelessWidget {
                             if (activeSession != null && activeSession.mode != 'real') ...[
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: palette.warningBg,
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: palette.warningBorder),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: palette.warningBorder.withValues(alpha: 0.8),
+                                  ),
                                 ),
                                 child: Text(
                                   activeSession.mode.toUpperCase(),
                                   style: TextStyle(
-                                    fontSize: 9.5,
+                                    fontSize: 10,
+                                    letterSpacing: 0.35,
                                     fontWeight: FontWeight.w700,
                                     color: palette.warning,
                                   ),
