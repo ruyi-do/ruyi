@@ -95,6 +95,21 @@ export interface EhabiPolicyState {
   savedRules: EhabiSavedRule[];
 }
 
+/** `log.read` result: persisted events with surface metadata for kernel-side projection reload. */
+export interface EhabiLogEvent {
+  seq: number;
+  time: number;
+  type: string;
+  data: unknown;
+  ignorable?: true;
+  surfaceOp?: JsonValue;
+  sourceEventSeqs?: number[];
+}
+
+export interface EhabiLogReadResult {
+  events: EhabiLogEvent[];
+}
+
 /** Host-to-kernel notifications and stream frames (methods start with "$/"). */
 export const EHABI_NOTIFICATIONS = {
   stream: '$/stream',
