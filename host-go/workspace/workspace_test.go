@@ -97,3 +97,17 @@ func TestSHA256AndResolvePathEdgeCases(t *testing.T) {
 		t.Fatalf("expected root itself allowed, got %q err=%v", resolved, err)
 	}
 }
+
+func BenchmarkResolvePath(b *testing.B) {
+	root, _ := filepath.EvalSymlinks(b.TempDir())
+	target := filepath.Join(root, "pkg", "sub", "file.go")
+	_ = AtomicWrite(target, []byte("package sub\n"), 0o644)
+	roots := []string{root}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := ResolvePath(roots, "pkg/sub/file.go", false); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
