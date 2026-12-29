@@ -43,4 +43,56 @@ func TestBlobStorePutGetDedupQuotaDelete(t *testing.T) {
 	if err != nil || !deleted || s.Has(rec1.Hash) {
 		t.Fatalf("Delete failed: deleted=%v err=%v", deleted, err)
 	}
+	if deleted, err := s.Delete(rec1.Hash); err != nil || deleted {
+		t.Fatalf("deleting missing blob should return false,nil; got deleted=%v err=%v", deleted, err)
+	}
+	if deleted, err := s.Delete("../bad"); err != nil || deleted {
+		t.Fatalf("deleting invalid hash should return false,nil; got deleted=%v err=%v", deleted, err)
+	}
+	if s.Has("../bad") {
+		t.Fatal("Has should return false for invalid hash")
+	}
+}
+
+func TestBlobStoreCollectGarbage(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+
+	keep, err := s.Put([]byte("keep-me"), "out")
+	if err != nil {
+		t.Fatalf("Put keep failed: %v", err)
+	}
+	drop, err := s.Put([]byte("drop-me-now"), "out")
+	if err != nil {
+		t.Fatalf("Put drop failed: %v", err)
+	}
+
+	refs := map[string]bool{keep.Hash: true}
+	dry, err := s.CollectGarbage(refs, true)
+	if err != nil {
+		t.Fatalf("dry-run GC failed: %v", err)
+	}
+	if dry.Scanned != 2 || dry.Kept != 1 || len(dry.Deleted) != 1 || dry.Deleted[0] != drop.Hash || dry.ReclaimedBytes != drop.Size || !dry.DryRun {
+		t.Fatalf("unexpected dry-run report: %+v", dry)
+	}
+	if !s.Has(drop.Hash) {
+		t.Fatal("dry-run GC must not delete files")
+	}
+
+	realReport, err := s.CollectGarbage(refs, false)
+	if err != nil {
+		t.Fatalf("real GC failed: %v", err)
+	}
+	if realReport.Scanned != 2 || realReport.Kept != 1 || len(realReport.Deleted) != 1 || realReport.Deleted[0] != drop.Hash || realReport.ReclaimedBytes != drop.Size || realReport.DryRun {
+		t.Fatalf("unexpected real report: %+v", realReport)
+	}
+	if s.Has(drop.Hash) || !s.Has(keep.Hash) {
+		t.Fatalf("GC left wrong blobs: keep=%v drop=%v", s.Has(keep.Hash), s.Has(drop.Hash))
+	}
+
+	missing := New(dir + "/does-not-exist")
+	files, err := missing.ListFiles()
+	if err != nil || len(files) != 0 {
+		t.Fatalf("ListFiles on missing dir failed: files=%v err=%v", files, err)
+	}
 }

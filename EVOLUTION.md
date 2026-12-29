@@ -25,13 +25,13 @@
 - Never attach Claude `Co-Authored-By` trailers (repo license `MITNC-1.0`); do not add new third-party dependencies.
 
 ## Open
-- `[EV-142]` `[L2]` `host-go/blob/blob.go` | `CollectGarbage` ignores `Delete` errors and still reports failed deletions in `Deleted`/`ReclaimedBytes` | Propagate delete errors without misreporting reclaimed bytes + add unit tests | 高
 - `[EV-143]` `[L2]` `host-go/lsp/client.go` | `initialized`/`didOpen` send errors silently dropped; 22.5% test coverage | Return send errors on required notifications + add unit tests (mock stdio LSP script) | 高
 - `[EV-144]` `[L2]` `host-go/framing/framing.go` | `NdjsonDecoder.Push` slices `d.buf` without reclaiming backing array when drained/compacted | Reclaim empty buffer + add boundary tests (`Finish`, empty lines, max frame, backing array) | 中
 - `[EV-145]` `[L3]` `host-go/eventstore/store.go` | 43.8% test coverage | Add targeted deterministic tests for uncovered branches | 高
 - `[EV-146]` `[L2]` `host-go/lsp/framing.go` | `FrameDecoder.Push` slices `d.buf` without reclaiming drained buffer; missing error-path tests | Reclaim buffer + add tests for header too large, invalid length, invalid JSON | 中
 
 ## Done
+- `[EV-142]` `host-go/blob/{blob.go,blob_test.go}` | `go test -race -cover ./blob` + `go vet` PASS | round-2
 - `[EV-141]` `docs/audit/remaining-deliverables.md`, `docs/desktop-roadmap.md` | `tests/go` PASS | round-1
 - `[EV-140]` single-writer identities (ADR 0007) | removed `host-go/canonical` + canonical vectors; host `policyDigest` = `pol.v2:<session>:<seq>` revision; kernel `requestHash` = `req.v2|` deterministic bytes; `headerId` reuse; Go 4 contract + host-go 74 + Blood 41 PASS | ADR 0007
 - `[EV-139]` TypeScript contract/test layer retired (ADR 0006) | removed TS/Node/pnpm files, probe/node, .mjs scripts; added Go `tests/go` (spec/invariants/architecture/principles/eval/goals/probe-tool), `Makefile`, `VERSION`; CI/release Node-free; eval 24/24; P0 8/8 | ADR 0006

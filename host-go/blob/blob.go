@@ -180,13 +180,22 @@ func (s *Store) CollectGarbage(referenced map[string]bool, dryRun bool) (GCRepor
 			report.Kept++
 			continue
 		}
-		info, sErr := os.Stat(s.PathFor(hash))
-		if sErr == nil {
-			report.ReclaimedBytes += info.Size()
+		var size int64
+		if info, sErr := os.Stat(s.PathFor(hash)); sErr == nil {
+			size = info.Size()
 		}
-		report.Deleted = append(report.Deleted, hash)
-		if !dryRun {
-			_, _ = s.Delete(hash)
+		if dryRun {
+			report.ReclaimedBytes += size
+			report.Deleted = append(report.Deleted, hash)
+			continue
+		}
+		deleted, err := s.Delete(hash)
+		if err != nil {
+			return report, fmt.Errorf("delete blob %s: %w", hash, err)
+		}
+		if deleted {
+			report.ReclaimedBytes += size
+			report.Deleted = append(report.Deleted, hash)
 		}
 	}
 	return report, nil
