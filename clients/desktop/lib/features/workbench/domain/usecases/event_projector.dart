@@ -80,15 +80,20 @@ class EventProjector {
     final added = <TimelineCard>[];
     final merged = List<TimelineCard>.from(existingCards);
     final callIndex = <String, int>{};
+    final runningToolIndices = <int>{};
     final effectCardIndex = <String, int>{};
     final approvalCardIndex = <String, int>{};
     for (var i = 0; i < merged.length; i++) {
-      final cid = merged[i].callId;
+      final card = merged[i];
+      if (card.kind == TimelineCardKind.tool && card.toolStatus == 'running') {
+        runningToolIndices.add(i);
+      }
+      final cid = card.callId;
       if (cid != null && cid.isNotEmpty) {
-        if (merged[i].kind == TimelineCardKind.tool) callIndex[cid] = i;
-        if (merged[i].kind == TimelineCardKind.approval) approvalCardIndex[cid] = i;
-        if (merged[i].kind == TimelineCardKind.audit &&
-            merged[i].title != 'fs/observed') {
+        if (card.kind == TimelineCardKind.tool) callIndex[cid] = i;
+        if (card.kind == TimelineCardKind.approval) approvalCardIndex[cid] = i;
+        if (card.kind == TimelineCardKind.audit &&
+            card.title != 'fs/observed') {
           effectCardIndex[cid] = i;
         }
       }
@@ -116,6 +121,9 @@ class EventProjector {
       added.add(card);
       final idx = merged.length;
       merged.add(card);
+      if (card.kind == TimelineCardKind.tool && card.toolStatus == 'running') {
+        runningToolIndices.add(idx);
+      }
       final cid = card.callId;
       if (cid != null && cid.isNotEmpty && card.kind == TimelineCardKind.tool) {
         callIndex[cid] = idx;
@@ -191,9 +199,8 @@ class EventProjector {
           final reason = (data['reason'] as String?) ??
               (isAbort ? 'interrupted' : 'completed');
           // Tools that never produced a result must never be reported as ok.
-          for (var i = 0; i < merged.length; i++) {
-            if (merged[i].kind == TimelineCardKind.tool &&
-                merged[i].toolStatus == 'running') {
+          if (runningToolIndices.isNotEmpty) {
+            for (final i in runningToolIndices) {
               final prev = merged[i];
               merged[i] = prev.copyWith(
                 toolStatus: 'interrupted',
@@ -201,6 +208,7 @@ class EventProjector {
                     'Tool call interrupted before a result was received.',
               );
             }
+            runningToolIndices.clear();
           }
           final prevTrust = trustFor(endedTurn);
           final startMs = turnStartTimes[endedTurn];
@@ -509,6 +517,7 @@ class EventProjector {
               durationMs: durMs,
               endSeq: ev.seq,
             );
+            runningToolIndices.remove(existingIdx);
           } else {
             appendCard(TimelineCard(
               seq: ev.seq,
