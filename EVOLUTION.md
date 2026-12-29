@@ -30,6 +30,7 @@
 - `[EV-215b]` `[L2]` `host-go/cmd/ruyi-host/main.go` (protected at cold start) | Call `if lspMgr != nil { defer lspMgr.Close() }` on graceful host shutdown | Warm LSP child processes exit cleanly on SIGTERM | 中
 
 ## Done
+- `[EV-228]` `scripts/bench-perf.sh` | Go-native microbenchmark suite (`mcpclient`, `lsp`, `eventstore`, `snapshot`, `adapter`, `framing`, `workspace`) PASS | round-48
 - `[EV-227]` `kernel/compaction.blood`, `kernel/compaction_tests.blood` | `blood check . && blood test .` (44/44) PASS | round-47
 - `[EV-226]` `host-go/httpapi/mcp_status.go` | `go test -race ./httpapi && go vet` + `TestArchitectureGuards` PASS | round-46
 - `[EV-225]` `clients/desktop/lib/core/network/ruyi_api_client.dart` | `flutter analyze` clean + `workbench_wave1_test` 13/13 PASS (-94 lines dup) | round-45
