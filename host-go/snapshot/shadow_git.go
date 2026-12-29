@@ -414,12 +414,27 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 			if ent.mode == "100755" {
 				perm = 0o755
 			}
-			tmp := target + ".ruyi-restore-tmp"
-			if err := os.WriteFile(tmp, blobData, perm); err != nil {
+			tmpFile, err := os.CreateTemp(filepath.Dir(target), ".ruyi-restore-*")
+			if err != nil {
 				return restored, deleted, err
 			}
-			if err := os.Rename(tmp, target); err != nil {
-				_ = os.Remove(tmp)
+			tmpName := tmpFile.Name()
+			if err := tmpFile.Chmod(perm); err != nil {
+				_ = tmpFile.Close()
+				_ = os.Remove(tmpName)
+				return restored, deleted, err
+			}
+			if _, err := tmpFile.Write(blobData); err != nil {
+				_ = tmpFile.Close()
+				_ = os.Remove(tmpName)
+				return restored, deleted, err
+			}
+			if err := tmpFile.Close(); err != nil {
+				_ = os.Remove(tmpName)
+				return restored, deleted, err
+			}
+			if err := os.Rename(tmpName, target); err != nil {
+				_ = os.Remove(tmpName)
 				return restored, deleted, err
 			}
 		}

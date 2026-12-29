@@ -182,6 +182,24 @@ func TestShadowGitBatchedRestoreManyFiles(t *testing.T) {
 	if _, err := os.Lstat(extra); !os.IsNotExist(err) {
 		t.Fatal("expected extra.txt deleted")
 	}
+
+	// Verify executable mode preservation and immunity to pre-placed predictable temp symlink.
+	script := filepath.Join(root, "run.sh")
+	_ = os.WriteFile(script, []byte("#!/bin/sh\necho ok\n"), 0o755)
+	oidExec, err := sg.CreateSnapshot("ses_batch", root, "exec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(script, []byte("broken"), 0o644)
+	poison := script + ".ruyi-restore-tmp"
+	_ = os.Symlink(filepath.Join(t.TempDir(), "victim"), poison)
+	if _, _, err := sg.RestorePaths("ses_batch", root, oidExec, []string{"run.sh"}); err != nil {
+		t.Fatalf("RestorePaths run.sh failed: %v", err)
+	}
+	info, err := os.Stat(script)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("expected 0755 preserved, got mode=%v err=%v", info.Mode().Perm(), err)
+	}
 }
 
 func BenchmarkShadowGitRestore40Files(b *testing.B) {
