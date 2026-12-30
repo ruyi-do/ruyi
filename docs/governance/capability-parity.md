@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：61.8%**（68.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：63.6%**（70.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -10,7 +10,7 @@
 | 分类 | 权重 | 得分 | 覆盖率 |
 | :--- | ---: | ---: | ---: |
 | 任务循环与规划 | 15 | 9.0 | 60.0% |
-| 委派、并行与后台作业 | 12 | 3.0 | 25.0% |
+| 委派、并行与后台作业 | 12 | 5.0 | 41.7% |
 | 工具面与执行 | 15 | 10.0 | 66.7% |
 | 扩展与自动化 | 10 | 4.0 | 40.0% |
 | 上下文与记忆 | 10 | 6.5 | 65.0% |
@@ -34,7 +34,7 @@
 | `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 缺失 | 无子代理运行时与并行写隔离 |
 | `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 缺失 | 无 agent team/跨会话通信 |
 | `jobs.notice` | 后台作业完成通知与输出句柄 | 2 | 已实现 | host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource |
-| `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 缺失 | 模型工具表无 job_output/job_input/job_kill |
+| `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 已实现 | kernel/runtime.blood job_output/job_input/job_kill tools; host-go/ehabi/job_control.go shell.exec op=job_*; live_kernel_job_test.go |
 | `parallel.read` | 只读工具并发批处理 | 1 | 已实现 | kernel/effects.blood is_parallel_read_call |
 | `tools.fs` | 文件读取、写入、编辑、patch 与新鲜度校验 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/ehabi/patch.go STALE_READ |
 | `tools.search` | 目录列举、glob 与 grep 检索 | 1 | 已实现 | host-go/ehabi/search.go |

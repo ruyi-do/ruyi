@@ -159,8 +159,8 @@
       "category": "delegate",
       "name": "模型侧作业轮询、stdin 输入与终止工具",
       "weight": 2,
-      "status": "missing",
-      "evidence": "模型工具表无 job_output/job_input/job_kill"
+      "status": "implemented",
+      "evidence": "kernel/runtime.blood job_output/job_input/job_kill tools; host-go/ehabi/job_control.go shell.exec op=job_*; live_kernel_job_test.go"
     },
     {
       "id": "parallel.read",
