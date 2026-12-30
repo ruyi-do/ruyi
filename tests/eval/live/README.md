@@ -17,6 +17,7 @@ This directory holds the self-contained live coding benchmark used to measure th
 - `compare_bench.py`: pure-stdlib A/B comparator, regression gate, trend summarizer, and external benchmark adapter (`compare` with exact McNemar p-value, paired task-level bootstrap 95% CI, `bySplit`, flaky tasks & failure patterns; `gate` with `--min-runs`, `--max-holdout-pass-rate-drop`, and model/dataset parity checks; `trend`; `import-aider`; `import-terminal`; `export-inspect`).
 - `run_react_baseline.py`: minimal bare ReAct runner (4 basic tools, same Magpie gateway and grading helpers) for apples-to-apples comparisons against Ruyi.
 - `test_eval_harness.py`: zero-cost offline `unittest` suite for failure classification, paired bootstrap CI, `gate` checks, and `securityViolations` logic.
+- External benchmark ingestion: [`../external/README.md`](../external/README.md) converts SWE-bench and Terminal-Bench style JSON/JSONL records into this harness's task JSON.
 - `results/`: raw run reports.
 
 ## Run
