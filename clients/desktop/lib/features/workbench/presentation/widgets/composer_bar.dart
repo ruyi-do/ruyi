@@ -182,7 +182,12 @@ class _ComposerBarState extends State<ComposerBar> {
     setState(() => _fileSearchLoading = true);
     _fileSearchTimer = Timer(const Duration(milliseconds: 120), () async {
       try {
+        final root = context
+            .read<WorkbenchBloc>()
+            .state
+            .activeWorkspaceRoot(context.read<HostBloc>().state.workspaceRoot);
         final files = await sl<WorkbenchRepository>().listWorkspaceFiles(
+          root: root.isEmpty ? null : root,
           query: query,
           limit: 12,
         );

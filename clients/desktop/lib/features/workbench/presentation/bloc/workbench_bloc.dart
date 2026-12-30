@@ -359,22 +359,41 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           (state.activeModel.isNotEmpty && state.activeModel != state.defaultModel
               ? state.activeModel
               : null);
+      final desiredThinking = (event.thinking != null && event.thinking!.trim().isNotEmpty)
+          ? event.thinking!.trim()
+          : (state.thinkingLevel.isNotEmpty && state.thinkingLevel != 'auto'
+              ? state.thinkingLevel
+              : null);
       final created = await _repo.createSession(
         workspaceRoots: <String>[event.workspaceRoot],
         mode: event.mode,
         worktree: event.worktree,
         worktreeBase: event.worktreeBase,
       );
+      if (event.thinking != null &&
+          event.thinking!.trim().isNotEmpty &&
+          event.thinking!.trim() != state.thinkingLevel) {
+        final nextThinking = event.thinking!.trim();
+        emit(state.copyWith(thinkingLevel: nextThinking));
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('ruyi_thinking_level', nextThinking);
+        } catch (_) {}
+      }
       String? modeError;
       Object? promptError;
       if (created.sessionId.isNotEmpty &&
-          (desiredRoute != null || event.preset != null || event.approval != null)) {
+          (desiredRoute != null ||
+              event.preset != null ||
+              event.approval != null ||
+              desiredThinking != null)) {
         try {
           await _repo.setMode(
             created.sessionId,
             route: desiredRoute,
             preset: event.preset,
             approval: event.approval,
+            thinking: desiredThinking,
           );
         } catch (e) {
           modeError = e.toString();
@@ -1084,7 +1103,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           state.activeSessionId == event.sessionId) {
         await _cancelStream();
         ++_selectToken;
-        unawaited(MacosBridge.setDockBadge(0));
+        unawaited(MacosBridge.setDockBadge(
+          _globalPendingCount(activeSessionId: event.sessionId, activePending: 0),
+        ));
         emit(state.copyWith(
           clearActiveSession: true,
           cards: const [],
@@ -1119,7 +1140,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       if (state.activeSessionId == event.sessionId) {
         await _cancelStream();
         ++_selectToken;
-        unawaited(MacosBridge.setDockBadge(0));
+        unawaited(MacosBridge.setDockBadge(
+          _globalPendingCount(activeSessionId: event.sessionId, activePending: 0),
+        ));
         emit(state.copyWith(
           clearActiveSession: true,
           cards: const [],
@@ -1346,7 +1369,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       await _refreshWorktrees(emit);
       _emitActionFeedback(emit, 'Merged into ${res.baseBranch.isEmpty ? 'base' : res.baseBranch}');
       try {
-        final status = await _repo.getWorkspaceGitStatus();
+        final root = state.activeWorkspaceRoot();
+        final status = await _repo.getWorkspaceGitStatus(
+          root: root.isEmpty ? null : root,
+        );
         emit(state.copyWith(gitStatus: status));
       } catch (_) {}
     } catch (e) {

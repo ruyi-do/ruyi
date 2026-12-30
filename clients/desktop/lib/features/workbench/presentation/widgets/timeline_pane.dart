@@ -455,7 +455,9 @@ class _TimelinePaneState extends State<TimelinePane> {
                       clipBehavior: Clip.antiAlias,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        crossAxisAlignment: _diffSummaryExpanded
+                            ? CrossAxisAlignment.stretch
+                            : CrossAxisAlignment.end,
                         children: [
                           Row(
                             mainAxisSize: _diffSummaryExpanded

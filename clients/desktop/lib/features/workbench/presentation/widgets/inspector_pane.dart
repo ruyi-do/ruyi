@@ -55,6 +55,7 @@ class _InspectorPaneState extends State<InspectorPane> {
   int _nextId = 2;
   late List<_InspectorOpenTab> _tabs;
   late int _activeTabId;
+  final Set<int> _mountedKinds = <int>{};
 
   @override
   void initState() {
@@ -62,6 +63,7 @@ class _InspectorPaneState extends State<InspectorPane> {
     final initialKind = widget.selectedTab.clamp(0, 4);
     _tabs = [_InspectorOpenTab(id: 1, kind: initialKind)];
     _activeTabId = 1;
+    _mountedKinds.add(initialKind);
   }
 
   @override
@@ -224,23 +226,34 @@ class _InspectorPaneState extends State<InspectorPane> {
               ),
               Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
               Expanded(
-                child: IndexedStack(
-                  index: activeKind,
-                  children: [
-                    SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(vertical: RuyiSpace.sm),
-                      child: SessionOverviewContent(
-                        showHeader: false,
-                        onSelectTab: _openFromLauncher,
-                      ),
-                    ),
-                    const _DiffInspector(),
-                    InspectorTerminalTab(
-                      jobsBuilder: (_) => const _JobsInspector(),
-                    ),
-                    const _FilesInspector(),
-                    const InspectorPreviewTab(),
-                  ],
+                child: Builder(
+                  builder: (_) {
+                    _mountedKinds.add(activeKind);
+                    return IndexedStack(
+                      index: activeKind,
+                      children: [
+                        SingleChildScrollView(
+                          padding: const EdgeInsets.symmetric(vertical: RuyiSpace.sm),
+                          child: SessionOverviewContent(
+                            showHeader: false,
+                            onSelectTab: _openFromLauncher,
+                          ),
+                        ),
+                        const _DiffInspector(),
+                        if (_mountedKinds.contains(2))
+                          InspectorTerminalTab(
+                            jobsBuilder: (_) => const _JobsInspector(),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        const _FilesInspector(),
+                        if (_mountedKinds.contains(4))
+                          const InspectorPreviewTab()
+                        else
+                          const SizedBox.shrink(),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
@@ -621,7 +634,8 @@ class _DiffInspectorState extends State<_DiffInspector> {
         if (state.activeSessionId != null) {
           _scheduleCommentsLoad(state.activeSessionId!);
         }
-        final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
+        final hostWorkspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
+        final workspaceRoot = state.activeWorkspaceRoot(hostWorkspaceRoot);
         final activeWorktree = state.activeSessionId == null
             ? null
             : state.worktrees[state.activeSessionId];

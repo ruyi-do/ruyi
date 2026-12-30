@@ -226,17 +226,17 @@ void main() {
       (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);
     final h = await _pumpWorkbench(tester, repo);
-    expect(find.text('Overview'), findsOneWidget);
-    expect(find.byKey(const ValueKey('inspector_tab_0')), findsOneWidget);
-    expect(find.byKey(const ValueKey('inspector_tab_1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('inspector_tab_2')), findsOneWidget);
-    expect(find.byKey(const ValueKey('inspector_tab_3')), findsOneWidget);
-    expect(find.byKey(const ValueKey('inspector_tab_4')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('inspector_tab_1')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Diff'), findsWidgets);
-    expect(find.text('Snapshot history (0)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('show_session_panel_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('overview_entry_diff')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview_entry_files')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview_entry_terminal')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview_entry_browser')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));
+    await tester.pumpAndSettle();
+    expect(find.text('Review'), findsWidgets);
+    expect(find.text('Snapshot history'), findsOneWidget);
     expect(find.text('Commit changes'), findsOneWidget);
     await _tearDownHarness(tester, h);
   });

@@ -145,6 +145,28 @@ class WorkbenchState extends Equatable {
         .toList(growable: false);
   }
 
+  /// Resolves the effective workspace root for the active session, preferring
+  /// its active worktree path, then its first workspace root, and finally
+  /// [fallback] (typically `HostBloc.state.workspaceRoot`).
+  String activeWorkspaceRoot([String fallback = '']) {
+    final sid = activeSessionId;
+    if (sid != null && sid.isNotEmpty) {
+      final wt = worktrees[sid];
+      if (wt != null && wt.exists && wt.path.isNotEmpty) {
+        return wt.path;
+      }
+      for (final s in sessions) {
+        if (s.sessionId == sid) {
+          if (s.workspaceRoots.isNotEmpty && s.workspaceRoots.first.isNotEmpty) {
+            return s.workspaceRoots.first;
+          }
+          break;
+        }
+      }
+    }
+    return fallback;
+  }
+
   /// Returns an unconfigured provider only when the active provider is missing
   /// credentials AND no other usable provider (such as a connected Magpie
   /// endpoint with models) is available.

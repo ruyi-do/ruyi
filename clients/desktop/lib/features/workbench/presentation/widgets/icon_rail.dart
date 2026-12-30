@@ -16,8 +16,7 @@ class IconRail extends StatelessWidget {
     required this.inspectorTab,
     required this.onToggleSidebar,
     required this.onSelectInspectorTab,
-    required this.onOpenAuth,
-    required this.onOpenHost,
+    this.onFocusPending,
     this.pluginsActive = false,
     this.onOpenPlugins,
     this.onOpenSettings,
@@ -27,8 +26,7 @@ class IconRail extends StatelessWidget {
   final int inspectorTab;
   final VoidCallback onToggleSidebar;
   final ValueChanged<int> onSelectInspectorTab;
-  final VoidCallback onOpenAuth;
-  final VoidCallback onOpenHost;
+  final VoidCallback? onFocusPending;
   final bool pluginsActive;
   final VoidCallback? onOpenPlugins;
   final VoidCallback? onOpenSettings;
@@ -41,10 +39,19 @@ class IconRail extends StatelessWidget {
       buildWhen: (p, n) =>
           p.pendingApprovals != n.pendingApprovals ||
           p.pendingQuestions != n.pendingQuestions ||
+          p.sessionSummaries != n.sessionSummaries ||
+          p.activeSessionId != n.activeSessionId ||
           p.providers != n.providers ||
           p.activeModel != n.activeModel,
       builder: (context, state) {
-        final pendingCount = state.pendingApprovals.length + state.pendingQuestions.length;
+        final activePending = state.pendingApprovals.length + state.pendingQuestions.length;
+        var backgroundPending = 0;
+        for (final entry in state.sessionSummaries.entries) {
+          if (entry.key != state.activeSessionId) {
+            backgroundPending += entry.value.pendingCount;
+          }
+        }
+        final pendingCount = activePending + backgroundPending;
         final hasUnconfiguredProvider = state.blockingUnconfiguredProvider != null;
 
         return Container(
@@ -92,7 +99,7 @@ class IconRail extends StatelessWidget {
                   child: Tooltip(
                     message: l10n.pendingInteractionsTooltip(pendingCount),
                     child: InkWell(
-                      onTap: () => onSelectInspectorTab(0),
+                      onTap: onFocusPending ?? () => onSelectInspectorTab(0),
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
                         width: 26,

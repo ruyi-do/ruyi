@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -268,8 +269,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     wbBloc.add(const WorkbenchInspectorTabSelected(1));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
 
     expect(find.text('Commit changes'), findsOneWidget);
     await tester.tap(find.text('Commit changes'));
@@ -342,9 +342,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     wbBloc.add(const WorkbenchInspectorTabSelected(3));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
 
     expect(find.text('Files'), findsOneWidget);
     expect(find.text('lib'), findsOneWidget);
@@ -352,6 +350,11 @@ void main() {
     expect(repo.listFilesCalls, isNotEmpty);
     expect(repo.listFilesCalls.last.root, tmpDir.path);
 
+    final hover = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await hover.addPointer(location: Offset.zero);
+    addTearDown(hover.removePointer);
+    await hover.moveTo(tester.getCenter(find.text('main.dart')));
+    await tester.pump();
     await tester.tap(find.text('@'));
     await tester.pump(const Duration(milliseconds: 50));
     expect(wbBloc.state.drafts['ses_files'] ?? '', contains('@lib/main.dart'));

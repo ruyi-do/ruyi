@@ -315,6 +315,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       model: req.model,
       preset: req.preset,
       approval: req.approval,
+      thinking: req.thinking,
       initialPrompt: req.initialPrompt,
       worktree: req.worktree,
     ));
@@ -622,6 +623,27 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     });
   }
 
+  void _focusPendingInteraction() {
+    if (_pluginsOpen) {
+      setState(() => _pluginsOpen = false);
+    }
+    final wb = context.read<WorkbenchBloc>();
+    final s = wb.state;
+    if (s.pendingApprovals.isNotEmpty || s.pendingQuestions.isNotEmpty) {
+      // Current session already has pending interactions visible in InteractionDock.
+      if (s.inspectorOpen) {
+        wb.add(const WorkbenchInspectorToggled());
+      }
+      return;
+    }
+    for (final entry in s.sessionSummaries.entries) {
+      if (entry.key != s.activeSessionId && entry.value.pendingCount > 0) {
+        wb.add(WorkbenchSelectSessionRequested(entry.key));
+        return;
+      }
+    }
+  }
+
   Future<void> _openHostDialog() async {
     final hostBloc = context.read<HostBloc>();
     await showDialog<void>(
@@ -873,8 +895,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                         setState(() => _pluginsOpen = false);
                         _openInspectorTab(idx);
                       },
-                      onOpenAuth: _openAuthDialog,
-                      onOpenHost: _openHostDialog,
+                      onFocusPending: _focusPendingInteraction,
                       onOpenPlugins: _openPluginsView,
                       onOpenSettings: _openSettingsDialog,
                     ),
@@ -1368,6 +1389,7 @@ class _NewSessionRequest {
     this.model,
     this.preset,
     this.approval,
+    this.thinking,
     this.initialPrompt,
     this.worktree = false,
   });
@@ -1377,6 +1399,7 @@ class _NewSessionRequest {
   final String? model;
   final String? preset;
   final String? approval;
+  final String? thinking;
   final String? initialPrompt;
   final bool worktree;
 }
@@ -1484,6 +1507,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       model: _model,
       preset: _preset,
       approval: _approval,
+      thinking: _thinking,
       initialPrompt: prompt.isEmpty ? null : prompt,
       worktree: _worktree,
     ));
@@ -1846,9 +1870,6 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                             onChanged: (v) {
                               if (v != null) {
                                 setState(() => _thinking = v);
-                                context
-                                    .read<WorkbenchBloc>()
-                                    .add(WorkbenchThinkingLevelChanged(v));
                               }
                             },
                           ),
@@ -1992,7 +2013,13 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     _fileTimer = Timer(const Duration(milliseconds: 120), () async {
       final seq = ++_fileSeq;
       try {
-        final res = await sl<WorkbenchRepository>().listWorkspaceFiles(query: q, limit: 8);
+        final root = widget.wbBloc.state
+            .activeWorkspaceRoot(widget.hostBloc.state.workspaceRoot);
+        final res = await sl<WorkbenchRepository>().listWorkspaceFiles(
+          root: root.isEmpty ? null : root,
+          query: q,
+          limit: 8,
+        );
         if (!mounted || seq != _fileSeq) return;
         setState(() => _files = res);
       } catch (_) {}
@@ -2068,6 +2095,20 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         hint: '⌘3',
         icon: HugeIcons.strokeRoundedComputerTerminal01,
         run: () => widget.onOpenInspectorTab(2),
+      ),
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
+        label: tr(context, en: 'Open Files', zh: '打开文件'),
+        hint: '⌘4',
+        icon: HugeIcons.strokeRoundedFile02,
+        run: () => widget.onOpenInspectorTab(3),
+      ),
+      _PaletteEntry(
+        section: tr(context, en: 'Actions', zh: '操作'),
+        label: tr(context, en: 'Open Browser', zh: '打开浏览器'),
+        hint: '⌘5',
+        icon: HugeIcons.strokeRoundedGlobe02,
+        run: () => widget.onOpenInspectorTab(4),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),

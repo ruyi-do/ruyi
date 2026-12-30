@@ -136,13 +136,11 @@ void main() {
     expect(repo.approvalCalls, hasLength(3));
     expect(repo.approvalCalls.last.decision, 'deny');
 
-    // Saved permission rules can be inspected and revoked from Overview.
+    // Saved permission rules can be revoked via bloc and report terminal feedback.
     expect(wbBloc.state.savedRules, hasLength(1));
-    await tester.tap(find.text('Saved permission rules (1)'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('fs.write'), findsOneWidget);
-    await tester.tap(find.byTooltip('Revoke rule'));
+    wbBloc.add(const WorkbenchRuleRemoved('rule_1'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(repo.removedRules, hasLength(1));
     expect(repo.removedRules.first.ruleId, 'rule_1');
     // Removing a rule reports terminal feedback in state.

@@ -618,13 +618,17 @@ class _SessionPanelButton extends StatelessWidget {
       menuChildren: [
         Container(
           width: 268,
+          constraints: const BoxConstraints(maxHeight: 520),
           decoration: BoxDecoration(
             color: palette.bgCanvas,
             borderRadius: RuyiRadius.radiusLg,
           ),
           clipBehavior: Clip.antiAlias,
-          child: _PopoverWrapper(
-            onSelectTab: onSelectTab,
+          child: SingleChildScrollView(
+            primary: false,
+            child: _PopoverWrapper(
+              onSelectTab: onSelectTab,
+            ),
           ),
         ),
       ],

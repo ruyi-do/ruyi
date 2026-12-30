@@ -445,13 +445,12 @@ void main() {
 
     final before = tester.getSize(find.byType(SessionsSidebar)).width;
     await tester.pumpAndSettle();
-    await tester.drag(
-      find.bySemanticsLabel(RegExp('Resize sidebar')).first,
+    await tester.timedDrag(
+      find.byTooltip('Resize sidebar'),
       const Offset(60, 0),
-      warnIfMissed: false,
+      const Duration(milliseconds: 200),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
     final after = tester.getSize(find.byType(SessionsSidebar)).width;
     expect(after, greaterThan(before));
     semantics.dispose();

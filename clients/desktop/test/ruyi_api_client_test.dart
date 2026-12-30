@@ -281,17 +281,17 @@ void main() {
       bloc.add(const WorkbenchErrorCleared());
     },
     expect: () => [
-      const WorkbenchState(connected: true, activeSessionId: 'ses_1', inspectorOpen: false),
+      const WorkbenchState(connected: true, activeSessionId: 'ses_1', inspectorOpen: true),
       const WorkbenchState(
         connected: true,
         activeSessionId: 'ses_1',
-        inspectorOpen: false,
+        inspectorOpen: true,
         errorMessage: 'SSE stream error: network lost',
       ),
       const WorkbenchState(
         connected: true,
         activeSessionId: 'ses_1',
-        inspectorOpen: false,
+        inspectorOpen: true,
         errorMessage: null,
       ),
     ],

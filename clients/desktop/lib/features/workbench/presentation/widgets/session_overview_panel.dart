@@ -42,23 +42,39 @@ class SessionOverviewContent extends StatefulWidget {
 
 class _SessionOverviewContentState extends State<SessionOverviewContent> {
   static const _parser = UnifiedDiffParser();
+  static const Duration _mcpCacheTtl = Duration(seconds: 15);
+  static List<McpServerStatusEntity>? _cachedMcpServers;
+  static DateTime? _cachedMcpAt;
+
   List<McpServerStatusEntity> _mcpServers = const [];
   bool _mcpLoaded = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadMcpServers());
+    final cached = _cachedMcpServers;
+    final cachedAt = _cachedMcpAt;
+    if (cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _mcpCacheTtl) {
+      _mcpServers = cached;
+      _mcpLoaded = true;
+    } else {
+      unawaited(_loadMcpServers());
+    }
   }
 
   Future<void> _loadMcpServers() async {
     try {
       final result = await sl<WorkbenchRepository>().listMcpServers();
+      final filtered = result.servers
+          .where((s) => s.enabled || s.status == 'connected' || s.error.isNotEmpty)
+          .toList(growable: false);
+      _cachedMcpServers = filtered;
+      _cachedMcpAt = DateTime.now();
       if (!mounted) return;
       setState(() {
-        _mcpServers = result.servers
-            .where((s) => s.enabled || s.status == 'connected' || s.error.isNotEmpty)
-            .toList(growable: false);
+        _mcpServers = filtered;
         _mcpLoaded = true;
       });
     } catch (_) {
@@ -567,14 +583,25 @@ class _ContextUsageSection extends StatelessWidget {
     final contextTokens = (metrics?.contextTokens ?? 0) > 0
         ? metrics!.contextTokens
         : (metrics?.inputTokens ?? 0);
-    final cacheTokens = (metrics?.cacheReadTokens ?? 0).clamp(0, contextLimit);
-    final outputTokens = (metrics?.outputTokens ?? 0).clamp(0, contextLimit);
-    final inputOnly = ((metrics?.inputTokens ?? 0) - cacheTokens).clamp(0, contextLimit);
+    final cacheTokens = metrics?.cacheReadTokens ?? 0;
+    final outputTokens = metrics?.outputTokens ?? 0;
+    final inputOnly = ((metrics?.inputTokens ?? 0) - cacheTokens).clamp(0, 1 << 30);
     final totalForBar = contextLimit <= 0 ? 1 : contextLimit;
-    final cacheFlex = (cacheTokens / totalForBar * 1000).round().clamp(0, 1000);
-    final inputFlex = (inputOnly / totalForBar * 1000).round().clamp(0, 1000);
-    final outFlex = (outputTokens / totalForBar * 1000).round().clamp(0, 1000);
-    final remFlex = (1000 - cacheFlex - inputFlex - outFlex).clamp(0, 1000);
+    final usedFlex = (contextTokens / totalForBar * 1000).round().clamp(0, 1000);
+    final remFlex = (1000 - usedFlex).clamp(0, 1000);
+    final cumulativeSum = cacheTokens + inputOnly + outputTokens;
+    int cacheFlex = 0;
+    int inputFlex = 0;
+    int outFlex = 0;
+    if (usedFlex > 0) {
+      if (cumulativeSum > 0) {
+        cacheFlex = (usedFlex * cacheTokens / cumulativeSum).round().clamp(0, usedFlex);
+        inputFlex = (usedFlex * inputOnly / cumulativeSum).round().clamp(0, usedFlex - cacheFlex);
+        outFlex = (usedFlex - cacheFlex - inputFlex).clamp(0, usedFlex);
+      } else {
+        inputFlex = usedFlex;
+      }
+    }
     final pct = ((contextTokens / totalForBar) * 100).clamp(0.0, 100.0);
 
     final turnKeys = state.trustByTurn.keys.toList()..sort();
@@ -857,14 +884,16 @@ void _showContextBreakdownDialog(
   required int inputOnly,
   required int outputTokens,
 }) {
-  final remaining = (contextLimit - cacheTokens - inputOnly - outputTokens).clamp(0, contextLimit);
+  final remaining = (contextLimit - contextTokens).clamp(0, contextLimit);
+  final cumulativeTotal = cacheTokens + inputOnly + outputTokens;
   final metrics = state.metrics;
   showDialog<void>(
     context: context,
     builder: (ctx) {
       final palette = ctx.palette;
-      final denom = contextLimit <= 0 ? 1 : contextLimit;
-      Widget row(Color color, String label, int tokens) {
+      final windowDenom = contextLimit <= 0 ? 1 : contextLimit;
+      final cumDenom = cumulativeTotal <= 0 ? 1 : cumulativeTotal;
+      Widget row(Color color, String label, int tokens, {required int denom}) {
         final share = (tokens / denom * 100).clamp(0.0, 100.0);
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
@@ -916,6 +945,14 @@ void _showContextBreakdownDialog(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
+                tr(ctx, en: 'Current window', zh: '当前窗口'),
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textMuted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
                 '${ComposerBar.formatCompactTokens(contextTokens)} / ${ComposerBar.formatCompactTokens(contextLimit)} tokens',
                 style: RuyiTextStyles.mono.copyWith(
                   fontWeight: FontWeight.w600,
@@ -923,11 +960,33 @@ void _showContextBreakdownDialog(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(height: 12),
-              row(palette.accent, tr(ctx, en: 'Cache read', zh: '缓存读取'), cacheTokens),
-              row(palette.blue, tr(ctx, en: 'Fresh input', zh: '新增输入'), inputOnly),
-              row(palette.success, tr(ctx, en: 'Model output', zh: '模型输出'), outputTokens),
-              row(palette.bgHover, tr(ctx, en: 'Remaining window', zh: '剩余窗口'), remaining),
+              const SizedBox(height: 6),
+              row(
+                palette.accent,
+                tr(ctx, en: 'Used in window', zh: '当前窗口已用'),
+                contextTokens,
+                denom: windowDenom,
+              ),
+              row(
+                palette.bgHover,
+                tr(ctx, en: 'Remaining window', zh: '剩余窗口'),
+                remaining,
+                denom: windowDenom,
+              ),
+              const SizedBox(height: 10),
+              Divider(height: 1, color: palette.borderHairline),
+              const SizedBox(height: 10),
+              Text(
+                tr(ctx, en: 'Session cumulative', zh: '会话累计'),
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textMuted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              row(palette.accent, tr(ctx, en: 'Cache read', zh: '缓存读取'), cacheTokens, denom: cumDenom),
+              row(palette.blue, tr(ctx, en: 'Fresh input', zh: '新增输入'), inputOnly, denom: cumDenom),
+              row(palette.success, tr(ctx, en: 'Model output', zh: '模型输出'), outputTokens, denom: cumDenom),
               if (metrics != null) ...[
                 const SizedBox(height: 8),
                 Divider(height: 1, color: palette.borderHairline),
