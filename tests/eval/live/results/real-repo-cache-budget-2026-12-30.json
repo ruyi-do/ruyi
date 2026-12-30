@@ -1,0 +1,463 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "34125026c1a6104be28709d60c5b90f16c1c7722",
+    "runsPerTask": 1,
+    "tasks": 4,
+    "totalRuns": 4,
+    "passedRuns": 4,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.5101,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 68856,
+      "p95": 109251,
+      "max": 109251
+    },
+    "tokens": {
+      "input": 1084887,
+      "uncachedInput": 83159,
+      "cacheRead": 1001728,
+      "output": 26606
+    },
+    "cacheHitRate": 0.9233,
+    "costUsd": 0.031443,
+    "costPerSolvedTask": 0.007861,
+    "costBreakdown": {
+      "uncachedUsd": 0.012474,
+      "cacheReadUsd": 0.003005,
+      "outputUsd": 0.015964,
+      "uncachedShare": 0.3967,
+      "cacheReadShare": 0.0956,
+      "outputShare": 0.5077
+    },
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 4
+    },
+    "coldStarts": 0,
+    "compactions": 0,
+    "spillCount": 0,
+    "approvalsDenied": 0,
+    "loopTripped": 0,
+    "totalSteps": 62,
+    "toolCalls": 82,
+    "callsPerStep": 1.323,
+    "latencyBreakdown": {
+      "totalMs": 311307,
+      "llmMs": 237073,
+      "hostOverheadMs": 74234,
+      "hostOverheadShare": 0.2385,
+      "shellExecMs": 58842,
+      "ruyiOverheadMs": 15392,
+      "ruyiOverheadShare": 0.0494
+    },
+    "outputPerSolvedTask": 6651.5,
+    "uncachedPerSolvedTask": 20789.8,
+    "toolErrors": 10,
+    "toolErrorRate": 0.122,
+    "diffChurnTotalLines": 299,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "real-repo-go": {
+        "runs": 4,
+        "passes": 4,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "dev": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "holdout": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "rr-jobs-evict-01": {
+        "split": "dev",
+        "category": "real-repo-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "rr-adapter-wire-01": {
+        "split": "dev",
+        "category": "real-repo-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "rr-ehabi-write-obs-01": {
+        "split": "holdout",
+        "category": "real-repo-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "rr-executil-seatbelt-01": {
+        "split": "holdout",
+        "category": "real-repo-go",
+        "runs": 1,
+        "passes": 1
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "rr-jobs-evict-01",
+      "split": "dev",
+      "category": "real-repo-go",
+      "title": "Evict old exited background jobs beyond retention cap",
+      "run": 1,
+      "sessionId": "live_rr_jobs_evict_01_r1_61160_63973",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \truyi.local/host/jobs\t1.166s",
+      "durationMs": 47778,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 38656,
+          "hitRate": 0.7737389911929544,
+          "inputTokens": 49960
+        },
+        "contextTokens": 9247,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 139,
+        "llmDurationMs": 41404,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_rr_jobs_evict_01_r1_61160_63973",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 41404,
+          "tps": 113.27407979905323
+        },
+        "tokens": {
+          "cacheRead": 38656,
+          "context": 9247,
+          "input": 49960,
+          "output": 4690,
+          "total": 54650
+        },
+        "toolResults": 9,
+        "tps": 113.27407979905323,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 9,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 49960,
+        "output": 4690,
+        "cacheRead": 38656,
+        "uncached": 11304
+      },
+      "cacheHitRate": 0.7737389911929544,
+      "costUsd": 0.004625568,
+      "completedTurns": 1,
+      "shellExecMs": 3545,
+      "costBreakdown": {
+        "uncachedUsd": 0.0016956,
+        "cacheReadUsd": 0.000115968,
+        "outputUsd": 0.0028139999999999997
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 139
+      }
+    },
+    {
+      "taskId": "rr-adapter-wire-01",
+      "split": "dev",
+      "category": "real-repo-go",
+      "title": "Normalize Ruyi message blocks for OpenAI wire format",
+      "run": 1,
+      "sessionId": "live_rr_adapter_wire_01_r1_61160_63973",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \truyi.local/host/adapter\t1.182s",
+      "durationMs": 109251,
+      "approvals": 13,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 13,
+        "approvalsDecided": 13,
+        "cache": {
+          "cacheReadTokens": 425472,
+          "hitRate": 0.9484651909315857,
+          "inputTokens": 448590
+        },
+        "contextTokens": 31796,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 4,
+        "eventCount": 388,
+        "llmDurationMs": 94972,
+        "quality": {
+          "steps": 20,
+          "turns": 1
+        },
+        "sessionId": "live_rr_adapter_wire_01_r1_61160_63973",
+        "steps": 20,
+        "throughput": {
+          "llmDurationMs": 94972,
+          "tps": 123.62591079476057
+        },
+        "tokens": {
+          "cacheRead": 425472,
+          "context": 31796,
+          "input": 448590,
+          "output": 11741,
+          "total": 460331
+        },
+        "toolResults": 26,
+        "tps": 123.62591079476057,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 26,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 448590,
+        "output": 11741,
+        "cacheRead": 425472,
+        "uncached": 23118
+      },
+      "cacheHitRate": 0.9484651909315857,
+      "costUsd": 0.011788716,
+      "completedTurns": 1,
+      "shellExecMs": 9944,
+      "costBreakdown": {
+        "uncachedUsd": 0.0034676999999999998,
+        "cacheReadUsd": 0.001276416,
+        "outputUsd": 0.0070446
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 84
+      }
+    },
+    {
+      "taskId": "rr-ehabi-write-obs-01",
+      "split": "holdout",
+      "category": "real-repo-go",
+      "title": "Refresh fs/observed after fs.write so chained fs.edit succeeds",
+      "run": 1,
+      "sessionId": "live_rr_ehabi_write_obs_01_r1_61160_11911",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \truyi.local/host/ehabi\t1.367s",
+      "durationMs": 85422,
+      "approvals": 9,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 9,
+        "approvalsDecided": 9,
+        "cache": {
+          "cacheReadTokens": 313600,
+          "hitRate": 0.9084536010799474,
+          "inputTokens": 345202
+        },
+        "contextTokens": 32612,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 291,
+        "llmDurationMs": 39534,
+        "quality": {
+          "steps": 16,
+          "turns": 1
+        },
+        "sessionId": "live_rr_ehabi_write_obs_01_r1_61160_11911",
+        "steps": 16,
+        "throughput": {
+          "llmDurationMs": 39534,
+          "tps": 72.97516062123742
+        },
+        "tokens": {
+          "cacheRead": 313600,
+          "context": 32612,
+          "input": 345202,
+          "output": 2885,
+          "total": 348087
+        },
+        "toolResults": 17,
+        "tps": 72.97516062123742,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 17,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 345202,
+        "output": 2885,
+        "cacheRead": 313600,
+        "uncached": 31602
+      },
+      "cacheHitRate": 0.9084536010799474,
+      "costUsd": 0.0074121,
+      "completedTurns": 1,
+      "shellExecMs": 41033,
+      "costBreakdown": {
+        "uncachedUsd": 0.004740299999999999,
+        "cacheReadUsd": 0.0009408,
+        "outputUsd": 0.001731
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 39
+      }
+    },
+    {
+      "taskId": "rr-executil-seatbelt-01",
+      "split": "holdout",
+      "category": "real-repo-go",
+      "title": "Canonicalize macOS Seatbelt writable paths and TMPDIR",
+      "run": 1,
+      "sessionId": "live_rr_executil_seatbelt_01_r1_61160_73397",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \truyi.local/host/executil\t1.168s",
+      "durationMs": 68856,
+      "approvals": 9,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 9,
+        "approvalsDecided": 9,
+        "cache": {
+          "cacheReadTokens": 224000,
+          "hitRate": 0.9289402202085968,
+          "inputTokens": 241135
+        },
+        "contextTokens": 20376,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 5,
+        "eventCount": 387,
+        "llmDurationMs": 61163,
+        "quality": {
+          "steps": 19,
+          "turns": 1
+        },
+        "sessionId": "live_rr_executil_seatbelt_01_r1_61160_73397",
+        "steps": 19,
+        "throughput": {
+          "llmDurationMs": 61163,
+          "tps": 119.18970619492177
+        },
+        "tokens": {
+          "cacheRead": 224000,
+          "context": 20376,
+          "input": 241135,
+          "output": 7290,
+          "total": 248425
+        },
+        "toolResults": 30,
+        "tps": 119.18970619492177,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 30,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 241135,
+        "output": 7290,
+        "cacheRead": 224000,
+        "uncached": 17135
+      },
+      "cacheHitRate": 0.9289402202085968,
+      "costUsd": 0.00761625,
+      "completedTurns": 1,
+      "shellExecMs": 4320,
+      "costBreakdown": {
+        "uncachedUsd": 0.00257025,
+        "cacheReadUsd": 0.000672,
+        "outputUsd": 0.004373999999999999
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 37
+      }
+    }
+  ]
+}

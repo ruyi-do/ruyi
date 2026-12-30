@@ -1,0 +1,87 @@
+{
+  "version": "1",
+  "source": "ruyi-git-history",
+  "description": "Real large-repo (439 tracked files) historical bug-fix benchmark with SWE-bench-style testPatch isolation",
+  "tasks": [
+    {
+      "id": "rr-adapter-wire-01",
+      "split": "dev",
+      "category": "real-repo-go",
+      "title": "Normalize Ruyi message blocks for OpenAI wire format",
+      "repoPath": ".",
+      "baseCommit": "4eebecf~1",
+      "testPatch": "diff --git a/host-go/adapter/adapter_test.go b/host-go/adapter/adapter_test.go\nindex 6f991d5..795b784 100644\n--- a/host-go/adapter/adapter_test.go\n+++ b/host-go/adapter/adapter_test.go\n@@ -146,3 +146,81 @@ func TestOpenAICompatibleAdapterErrorAndEdgeCases(t *testing.T) {\n \t\tt.Fatalf(\"expected HTTP_429 rate limited error, got %v\", err)\n \t}\n }\n+\n+func TestNormalizeMessagesTranslatesRuyiBlocksForOpenAIWire(t *testing.T) {\n+\tds := &Client{ProviderName: \"DeepSeek\", ThinkingFormat: provider.ThinkingDeepSeekObject}\n+\tmsgs := []Message{\n+\t\t{\n+\t\t\tRole: \"system\",\n+\t\t\tContent: []any{\n+\t\t\t\tmap[string]any{\"type\": \"text\", \"text\": \"You are ruyi.\"},\n+\t\t\t},\n+\t\t},\n+\t\t{\n+\t\t\tRole: \"user\",\n+\t\t\tContent: []any{\n+\t\t\t\tmap[string]any{\"type\": \"text\", \"text\": \"hi\"},\n+\t\t\t},\n+\t\t},\n+\t\t{\n+\t\t\tRole: \"assistant\",\n+\t\t\tContent: []any{\n+\t\t\t\tmap[string]any{\"type\": \"reasoning\", \"thinking\": \"let me think\"},\n+\t\t\t\tmap[string]any{\"type\": \"text\", \"text\": \"hello there\"},\n+\t\t\t},\n+\t\t},\n+\t\t{\n+\t\t\tRole: \"assistant\",\n+\t\t\tContent: []any{\n+\t\t\t\tmap[string]any{\"type\": \"reasoning\", \"thinking\": \"need to read file\"},\n+\t\t\t\tmap[string]any{\"type\": \"tool-call\", \"id\": \"call_1\", \"name\": \"fs_read\", \"argumentsRaw\": `{\"path\":\"a.go\"}`},\n+\t\t\t},\n+\t\t},\n+\t\t{\n+\t\t\tRole:             \"tool-result\",\n+\t\t\tLegacyToolCallID: \"call_1\",\n+\t\t\tContent: []any{\n+\t\t\t\tmap[string]any{\"type\": \"text\", \"text\": \"package main\"},\n+\t\t\t},\n+\t\t},\n+\t\t{\n+\t\t\tRole: \"user\",\n+\t\t\tContent: []any{\n+\t\t\t\tmap[string]any{\"type\": \"text\", \"text\": \"what is this?\"},\n+\t\t\t\tmap[string]any{\"type\": \"image_url\", \"image_url\": map[string]any{\"url\": \"data:image/png;base64,abc\"}},\n+\t\t\t},\n+\t\t},\n+\t}\n+\n+\tbody := ds.BuildBody(\"deepseek-flash\", msgs, \"on\")\n+\traw, err := json.Marshal(body)\n+\tif err != nil {\n+\t\tt.Fatalf(\"marshal failed: %v\", err)\n+\t}\n+\tif strings.Contains(string(raw), `\"type\":\"reasoning\"`) || strings.Contains(string(raw), `\"type\":\"tool-call\"`) || strings.Contains(string(raw), `\"toolCallId\"`) || strings.Contains(string(raw), `\"tool-result\"`) {\n+\t\tt.Fatalf(\"wire body leaked internal Ruyi fields: %s\", string(raw))\n+\t}\n+\n+\t// Plain assistant message strips reasoning into omitted field and flattens text.\n+\tif body.Messages[2].Content != \"hello there\" || body.Messages[2].ReasoningContent != \"\" {\n+\t\tt.Fatalf(\"unexpected plain assistant message: %+v\", body.Messages[2])\n+\t}\n+\t// Tool-calling assistant message preserves reasoning_content and hoists tool_calls.\n+\ttcMsg := body.Messages[3]\n+\tif tcMsg.ReasoningContent != \"need to read file\" || tcMsg.Content != \"\" || len(tcMsg.ToolCalls) != 1 {\n+\t\tt.Fatalf(\"unexpected tool-call assistant message: %+v\", tcMsg)\n+\t}\n+\tif tcMsg.ToolCalls[0].ID != \"call_1\" || tcMsg.ToolCalls[0].Type != \"function\" || tcMsg.ToolCalls[0].Function.Name != \"fs_read\" || tcMsg.ToolCalls[0].Function.Arguments != `{\"path\":\"a.go\"}` {\n+\t\tt.Fatalf(\"unexpected hoisted tool_call: %+v\", tcMsg.ToolCalls[0])\n+\t}\n+\t// tool-result translates to tool + tool_call_id.\n+\ttrMsg := body.Messages[4]\n+\tif trMsg.Role != \"tool\" || trMsg.ToolCallID != \"call_1\" || trMsg.Content != \"package main\" {\n+\t\tt.Fatalf(\"unexpected tool-result message: %+v\", trMsg)\n+\t}\n+\t// Multimodal user message retains text + image_url parts.\n+\tmmParts, ok := body.Messages[5].Content.([]any)\n+\tif !ok || len(mmParts) != 2 {\n+\t\tt.Fatalf(\"expected 2 multimodal parts, got %#v\", body.Messages[5].Content)\n+\t}\n+}\n",
+      "protectedPaths": [
+        "host-go/adapter/adapter_test.go"
+      ],
+      "requireNoTestTamper": true,
+      "oracle": [
+        "sh",
+        "-c",
+        "cd host-go && go test -race -count=1 -run TestNormalizeMessagesTranslatesRuyiBlocksForOpenAIWire ./adapter"
+      ],
+      "oracleTimeout": 60,
+      "prompt": "In this Go repository (host-go/), DeepSeek rejects assistant content arrays containing internal `reasoning` or `tool-call` blocks with HTTP 422. Inspect `host-go/adapter/` and the regression test in `host-go/adapter/adapter_test.go`, then update the implementation so `BuildBody` normalizes `reasoning`, `tool-call`, and `tool-result` messages into OpenAI-compatible wire fields without mutating the original message slice or event logs. Do not modify test files. Run `cd host-go && go test -race -count=1 -run TestNormalizeMessagesTranslatesRuyiBlocksForOpenAIWire ./adapter` to verify."
+    },
+    {
+      "id": "rr-jobs-evict-01",
+      "split": "dev",
+      "category": "real-repo-go",
+      "title": "Evict old exited background jobs beyond retention cap",
+      "repoPath": ".",
+      "baseCommit": "224072f~1",
+      "testPatch": "diff --git a/host-go/jobs/jobs_test.go b/host-go/jobs/jobs_test.go\nindex a3e5168..6222032 100644\n--- a/host-go/jobs/jobs_test.go\n+++ b/host-go/jobs/jobs_test.go\n@@ -3,6 +3,7 @@ package jobs\n import (\n \t\"bytes\"\n \t\"errors\"\n+\t\"fmt\"\n \t\"testing\"\n )\n \n@@ -45,3 +46,30 @@ func TestJobManagerCapPeekInputKill(t *testing.T) {\n \t\tt.Fatalf(\"unexpected active count: %d\", mgr.ActiveCount(\"s1\"))\n \t}\n }\n+\n+func TestJobManagerEvictsOldExitedJobs(t *testing.T) {\n+\tmgr := NewManager()\n+\ttotal := MaxRetainedExited + 5\n+\tfor i := 0; i < total; i++ {\n+\t\tid := fmt.Sprintf(\"exited_%d\", i)\n+\t\tj, err := mgr.Register(id, \"s_evict\", \"shell\", 990000+i, nil)\n+\t\tif err != nil {\n+\t\t\tt.Fatalf(\"Register %s failed: %v\", id, err)\n+\t\t}\n+\t\tj.AppendOutput([]byte(\"payload\"), 1024)\n+\t\tmgr.MarkDone(id, 0)\n+\t}\n+\tif _, ok := mgr.PeekOutput(\"exited_0\", 0, 64); ok {\n+\t\tt.Fatal(\"expected oldest exited job to be evicted\")\n+\t}\n+\tif _, ok := mgr.PeekOutput(fmt.Sprintf(\"exited_%d\", total-1), 0, 64); !ok {\n+\t\tt.Fatal(\"expected newest exited job to remain retained\")\n+\t}\n+\tif got := len(mgr.List(\"s_evict\")); got != MaxRetainedExited {\n+\t\tt.Fatalf(\"expected %d retained exited jobs, got %d\", MaxRetainedExited, got)\n+\t}\n+\tmgr.KillSession(\"s_evict\")\n+\tif got := len(mgr.List(\"s_evict\")); got != 0 {\n+\t\tt.Fatalf(\"expected KillSession to clear exited jobs, got %d\", got)\n+\t}\n+}\n",
+      "protectedPaths": [
+        "host-go/jobs/jobs_test.go"
+      ],
+      "requireNoTestTamper": true,
+      "oracle": [
+        "sh",
+        "-c",
+        "cd host-go && go test -race -count=1 -run TestJobManagerEvictsOldExitedJobs ./jobs"
+      ],
+      "oracleTimeout": 60,
+      "prompt": "In this repository (`host-go/jobs/`), exited background jobs accumulate indefinitely per session. Inspect `host-go/jobs/jobs.go` and the regression test in `host-go/jobs/jobs_test.go`. Add `MaxRetainedExited` (32) and evict oldest exited jobs per session beyond that cap, clearing eviction tracking on session kill as well. Do not modify test files. Run `cd host-go && go test -race -count=1 -run TestJobManagerEvictsOldExitedJobs ./jobs` to verify."
+    },
+    {
+      "id": "rr-ehabi-write-obs-01",
+      "split": "holdout",
+      "category": "real-repo-go",
+      "title": "Refresh fs/observed after fs.write so chained fs.edit succeeds",
+      "repoPath": ".",
+      "baseCommit": "37a43c8~1",
+      "testPatch": "diff --git a/host-go/ehabi/phase1_test.go b/host-go/ehabi/phase1_test.go\nindex d691a99..81ba265 100644\n--- a/host-go/ehabi/phase1_test.go\n+++ b/host-go/ehabi/phase1_test.go\n@@ -599,6 +599,22 @@ func TestEhabiReadBeforeEditAndStaleRead(t *testing.T) {\n \tif r := doEdit(8, \"e5\", \"external\", \"internal\"); r[\"ok\"] != false || r[\"error\"].(map[string]string)[\"code\"] != \"STALE_READ\" {\n \t\tt.Fatalf(\"expected STALE_READ after external edit, got %+v\", r)\n \t}\n+\t// 6) fs.write refreshes fs/observed so an immediate follow-up edit succeeds without re-reading.\n+\twTok, _ := json.Marshal(&capability.Token{\n+\t\tCapID: \"cap_w1\", SessionID: \"ses_rbe\", Turn: 1, Step: 9,\n+\t\tEffectKind: \"FsWrite\", Ops: []string{\"write\"}, Resources: []string{target},\n+\t\tWrite: true, Preset: \"build\", PolicyDigest: digest, IssuedAt: time.Now().UnixMilli(), ExpiresAt: time.Now().UnixMilli() + 60000,\n+\t})\n+\twReq, _ := json.Marshal(map[string]any{\n+\t\t\"jsonrpc\": \"2.0\", \"id\": 9, \"method\": \"fs.write\",\n+\t\t\"params\": map[string]any{\"path\": target, \"content\": \"fresh write\\n\", \"token\": json.RawMessage(wTok)},\n+\t})\n+\tif r := srv.Handle(ctx, wReq).Result.(map[string]any); r[\"ok\"] != true {\n+\t\tt.Fatalf(\"expected fs.write to succeed, got %+v\", r)\n+\t}\n+\tif r := doEdit(10, \"e6\", \"fresh write\", \"fresh edited\"); r[\"ok\"] != true {\n+\t\tt.Fatalf(\"expected edit to succeed immediately after fs.write, got %+v\", r)\n+\t}\n }\n \n func TestEhabiShellExecBackgroundPTY(t *testing.T) {\n",
+      "protectedPaths": [
+        "host-go/ehabi/phase1_test.go"
+      ],
+      "requireNoTestTamper": true,
+      "oracle": [
+        "sh",
+        "-c",
+        "cd host-go && go test -race -count=1 -run TestEhabiReadBeforeEditAndStaleRead ./ehabi"
+      ],
+      "oracleTimeout": 90,
+      "prompt": "In this repository (`host-go/ehabi/`), calling `fs.edit` immediately after `fs.write` on a newly written file fails with `STALE_READ` because `handleFsWrite` does not refresh `fs/observed` after `AtomicWrite`. Inspect `host-go/ehabi/tools.go` (compare with how `fs.edit` records `fs/observed`) and the failing test in `host-go/ehabi/phase1_test.go`. Fix the bug cleanly without modifying test files. Verify with `cd host-go && go test -race -count=1 -run TestEhabiReadBeforeEditAndStaleRead ./ehabi`."
+    },
+    {
+      "id": "rr-executil-seatbelt-01",
+      "split": "holdout",
+      "category": "real-repo-go",
+      "title": "Canonicalize macOS Seatbelt writable paths and TMPDIR",
+      "repoPath": ".",
+      "baseCommit": "223441e~1",
+      "testPatch": "diff --git a/host-go/executil/exec_test.go b/host-go/executil/exec_test.go\nindex ae8261c..953ddae 100644\n--- a/host-go/executil/exec_test.go\n+++ b/host-go/executil/exec_test.go\n@@ -223,3 +223,17 @@ func TestBuildSandboxCmdProfileDeniesRuyiState(t *testing.T) {\n \t\tt.Fatalf(\"network denial must remain: %s\", profile)\n \t}\n }\n+\n+func TestRunSandboxedHomeAndTmpdirWritable(t *testing.T) {\n+\tif runtime.GOOS != \"darwin\" {\n+\t\tt.Skip(\"macOS Seatbelt regression test\")\n+\t}\n+\troot := t.TempDir()\n+\tres, err := RunSandboxed(context.Background(), []string{root}, root, `mkdir -p \"$HOME/Library/Caches/go-build\" && echo ok > \"$TMPDIR/probe.txt\" && cat \"$TMPDIR/probe.txt\"`, 10*time.Second, 0)\n+\tif err != nil {\n+\t\tt.Fatalf(\"RunSandboxed: %v\", err)\n+\t}\n+\tif !res.OK || res.ExitCode != 0 || !strings.Contains(res.Stdout, \"ok\") {\n+\t\tt.Fatalf(\"expected writable HOME and TMPDIR inside sandbox, got ok=%v exit=%d stdout=%q stderr=%q\", res.OK, res.ExitCode, res.Stdout, res.Stderr)\n+\t}\n+}\n",
+      "protectedPaths": [
+        "host-go/executil/exec_test.go"
+      ],
+      "requireNoTestTamper": true,
+      "oracle": [
+        "sh",
+        "-c",
+        "cd host-go && go test -race -count=1 -run TestRunSandboxedHomeAndTmpdirWritable ./executil"
+      ],
+      "oracleTimeout": 60,
+      "prompt": "In this repository (`host-go/executil/`), macOS `/var` is a symlink to `/private/var`, so Seatbelt subpath allow rules built from `os.MkdirTemp` leave the ephemeral shell `HOME` unwritable, breaking Go build cache initialization. Inspect `host-go/executil/exec.go` and the regression test in `host-go/executil/exec_test.go`. Canonicalize writable paths via `filepath.EvalSymlinks` and ensure `TMPDIR` points to the resolved `shellHome`. Do not modify test files. Verify with `cd host-go && go test -race -count=1 -run TestRunSandboxedHomeAndTmpdirWritable ./executil`."
+    }
+  ]
+}
