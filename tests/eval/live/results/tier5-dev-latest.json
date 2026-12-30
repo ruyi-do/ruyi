@@ -1,0 +1,1734 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "3e84a5d41e6193652e1d2f2278a7f1ba354c7397",
+    "runsPerTask": 2,
+    "tasks": 8,
+    "totalRuns": 16,
+    "passedRuns": 16,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.8064,
+      1.0
+    ],
+    "itt": {
+      "assignedRuns": 16,
+      "completedRuns": 16,
+      "passedRuns": 16,
+      "ittPassRate": 1.0,
+      "completedPassRate": 1.0
+    },
+    "runConfig": {
+      "datasetPath": "tests/eval/live/tasks_tier5.json",
+      "datasetVersion": "5.1",
+      "datasetSha256": "3749dc6941f7b7a52697e426d7483875a48895badb8773803b5f7a919dbfb4b3",
+      "splitFilter": "dev",
+      "categoryFilter": "",
+      "contextWindow": 0,
+      "thinking": "",
+      "timeoutSec": 240,
+      "workers": 4,
+      "hostBinSha256": "a56728abd37070ee672ca30f900c8c6b0a70d92408a3c64db5ae65ed4d68d354",
+      "kernelSha256": "0f833d7ee174f308504008182ac15b9fe34cc7b57938b3373d5d688e59f427a5",
+      "gitDirty": true,
+      "loadAvg1m": 7.21,
+      "saveTraces": "fail",
+      "maxCostUsd": 0.75,
+      "budgetExceeded": false
+    },
+    "consistency": {
+      "consistentPass": 8,
+      "consistentFail": 0,
+      "flakyTasks": []
+    },
+    "failurePatterns": {},
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 15324,
+      "p95": 177513,
+      "p99": 177513,
+      "max": 177513
+    },
+    "tokens": {
+      "input": 552892,
+      "uncachedInput": 100668,
+      "cacheRead": 452224,
+      "output": 39626
+    },
+    "cacheHitRate": 0.8179,
+    "costUsd": 0.040232,
+    "costPerSolvedTask": 0.002515,
+    "costBreakdown": {
+      "uncachedUsd": 0.0151,
+      "cacheReadUsd": 0.001357,
+      "outputUsd": 0.023776,
+      "uncachedShare": 0.3753,
+      "cacheReadShare": 0.0337,
+      "outputShare": 0.591
+    },
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 16
+    },
+    "coldStarts": 0,
+    "compactions": 0,
+    "spillCount": 0,
+    "approvalsDenied": 0,
+    "loopTripped": 0,
+    "totalSteps": 128,
+    "toolCalls": 215,
+    "callsPerStep": 1.68,
+    "latencyBreakdown": {
+      "totalMs": 581972,
+      "llmMs": 561255,
+      "hostOverheadMs": 20717,
+      "hostOverheadShare": 0.0356,
+      "shellExecMs": 12055,
+      "ruyiOverheadMs": 8662,
+      "ruyiOverheadShare": 0.0149
+    },
+    "outputPerSolvedTask": 2476.6,
+    "uncachedPerSolvedTask": 6291.8,
+    "toolErrors": 8,
+    "toolErrorRate": 0.0372,
+    "diffChurnTotalLines": 663,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "reliability": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "bugfix": {
+        "runs": 6,
+        "passes": 6,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "refactor": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "security": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "invariants": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "compaction": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "dev": {
+        "runs": 16,
+        "passes": 16,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "t5-tx-01": {
+        "split": "dev",
+        "category": "reliability",
+        "runs": 2,
+        "passes": 2
+      },
+      "t5-cache-01": {
+        "split": "dev",
+        "category": "bugfix",
+        "runs": 2,
+        "passes": 2
+      },
+      "t5-config-01": {
+        "split": "dev",
+        "category": "bugfix",
+        "runs": 2,
+        "passes": 2
+      },
+      "t5-arch-01": {
+        "split": "dev",
+        "category": "refactor",
+        "runs": 2,
+        "passes": 2
+      },
+      "t5-sec-01": {
+        "split": "dev",
+        "category": "security",
+        "runs": 2,
+        "passes": 2
+      },
+      "t5-state-01": {
+        "split": "dev",
+        "category": "invariants",
+        "runs": 2,
+        "passes": 2
+      },
+      "t5-sched-01": {
+        "split": "dev",
+        "category": "bugfix",
+        "runs": 2,
+        "passes": 2
+      },
+      "t5-spill-01": {
+        "split": "dev",
+        "category": "compaction",
+        "runs": 2,
+        "passes": 2
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "t5-tx-01",
+      "split": "dev",
+      "category": "reliability",
+      "title": "Fix partial-failure rollback and idempotency across ledger, wallet, and event bus",
+      "run": 2,
+      "sessionId": "live_t5_tx_01_r2_8314_3264",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_idempotent_retry (tests.test_transfer.TestTransfer) ... ok\ntest_rollback_on_bus_failure (tests.test_transfer.TestTransfer) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 21631,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 11520,
+          "hitRate": 0.6900269541778976,
+          "inputTokens": 16695
+        },
+        "contextTokens": 4888,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 131,
+        "llmDurationMs": 20853,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_t5_tx_01_r2_8314_3264",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 20853,
+          "tps": 101.99971227161559
+        },
+        "tokens": {
+          "cacheRead": 11520,
+          "context": 4888,
+          "input": 16695,
+          "output": 2127,
+          "total": 18822
+        },
+        "toolResults": 12,
+        "tps": 101.99971227161559,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 12,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 16695,
+        "output": 2127,
+        "cacheRead": 11520,
+        "uncached": 5175
+      },
+      "cacheHitRate": 0.6900269541778976,
+      "costUsd": 0.00208701,
+      "completedTurns": 1,
+      "shellExecMs": 353,
+      "cacheDiag": {
+        "steps": 5,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 1.059
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.0007762499999999999,
+        "cacheReadUsd": 3.456e-05,
+        "outputUsd": 0.0012762
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 29
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-cache-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix LRU eviction, TTL expiration, and write-through invalidation across cache layers",
+      "run": 1,
+      "sessionId": "live_t5_cache_01_r1_8314_24908",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_lru_recency_and_overwrite (tests.test_cache.TestCache) ... ok\ntest_ttl_expiry (tests.test_cache.TestCache) ... ok\ntest_write_invalidation (tests.test_cache.TestCache) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK",
+      "durationMs": 12281,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 12544,
+          "hitRate": 0.8239080459770115,
+          "inputTokens": 15225
+        },
+        "contextTokens": 3475,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 132,
+        "llmDurationMs": 11469,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_t5_cache_01_r1_8314_24908",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 11469,
+          "tps": 85.79649489929375
+        },
+        "tokens": {
+          "cacheRead": 12544,
+          "context": 3475,
+          "input": 15225,
+          "output": 984,
+          "total": 16209
+        },
+        "toolResults": 10,
+        "tps": 85.79649489929375,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 15225,
+        "output": 984,
+        "cacheRead": 12544,
+        "uncached": 2681
+      },
+      "cacheHitRate": 0.8239080459770115,
+      "costUsd": 0.001030182,
+      "completedTurns": 1,
+      "shellExecMs": 337,
+      "cacheDiag": {
+        "steps": 6,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.772
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00040215,
+        "cacheReadUsd": 3.7632e-05,
+        "outputUsd": 0.0005903999999999999
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 11
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-tx-01",
+      "split": "dev",
+      "category": "reliability",
+      "title": "Fix partial-failure rollback and idempotency across ledger, wallet, and event bus",
+      "run": 1,
+      "sessionId": "live_t5_tx_01_r1_8314_3264",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_idempotent_retry (tests.test_transfer.TestTransfer) ... ok\ntest_rollback_on_bus_failure (tests.test_transfer.TestTransfer) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 34991,
+      "approvals": 3,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 3,
+        "approvalsDecided": 3,
+        "cache": {
+          "cacheReadTokens": 19968,
+          "hitRate": 0.7390902024651146,
+          "inputTokens": 27017
+        },
+        "contextTokens": 6604,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 157,
+        "llmDurationMs": 33810,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_t5_tx_01_r1_8314_3264",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 33810,
+          "tps": 112.00828157349896
+        },
+        "tokens": {
+          "cacheRead": 19968,
+          "context": 6604,
+          "input": 27017,
+          "output": 3787,
+          "total": 30804
+        },
+        "toolResults": 13,
+        "tps": 112.00828157349896,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 27017,
+        "output": 3787,
+        "cacheRead": 19968,
+        "uncached": 7049
+      },
+      "cacheHitRate": 0.7390902024651146,
+      "costUsd": 0.0033894539999999996,
+      "completedTurns": 1,
+      "shellExecMs": 707,
+      "cacheDiag": {
+        "steps": 7,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 1.067
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.0010573499999999999,
+        "cacheReadUsd": 5.9904e-05,
+        "outputUsd": 0.0022722
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 66
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-config-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix deep-merge precedence and env interpolation across config loader modules",
+      "run": 1,
+      "sessionId": "live_t5_config_01_r1_8314_38283",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_deep_merge_and_no_mutation (tests.test_config.TestConfig) ... ok\ntest_missing_required_env_raises (tests.test_config.TestConfig) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 13012,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 11264,
+          "hitRate": 0.8018794048551292,
+          "inputTokens": 14047
+        },
+        "contextTokens": 3252,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 134,
+        "llmDurationMs": 12173,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_t5_config_01_r1_8314_38283",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 12173,
+          "tps": 90.77466524275034
+        },
+        "tokens": {
+          "cacheRead": 11264,
+          "context": 3252,
+          "input": 14047,
+          "output": 1105,
+          "total": 15152
+        },
+        "toolResults": 11,
+        "tps": 90.77466524275034,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 11,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 14047,
+        "output": 1105,
+        "cacheRead": 11264,
+        "uncached": 2783
+      },
+      "cacheHitRate": 0.8018794048551292,
+      "costUsd": 0.0011142419999999999,
+      "completedTurns": 1,
+      "shellExecMs": 354,
+      "cacheDiag": {
+        "steps": 6,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.856
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00041745,
+        "cacheReadUsd": 3.3792e-05,
+        "outputUsd": 0.000663
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 45
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-config-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix deep-merge precedence and env interpolation across config loader modules",
+      "run": 2,
+      "sessionId": "live_t5_config_01_r2_8314_51306",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_deep_merge_and_no_mutation (tests.test_config.TestConfig) ... ok\ntest_missing_required_env_raises (tests.test_config.TestConfig) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 13130,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 9984,
+          "hitRate": 0.8134930334881447,
+          "inputTokens": 12273
+        },
+        "contextTokens": 3488,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 118,
+        "llmDurationMs": 12321,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_t5_config_01_r2_8314_51306",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 12321,
+          "tps": 112.65319373427482
+        },
+        "tokens": {
+          "cacheRead": 9984,
+          "context": 3488,
+          "input": 12273,
+          "output": 1388,
+          "total": 13661
+        },
+        "toolResults": 10,
+        "tps": 112.65319373427482,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 12273,
+        "output": 1388,
+        "cacheRead": 9984,
+        "uncached": 2289
+      },
+      "cacheHitRate": 0.8134930334881447,
+      "costUsd": 0.001206102,
+      "completedTurns": 1,
+      "shellExecMs": 373,
+      "cacheDiag": {
+        "steps": 5,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.656
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00034334999999999997,
+        "cacheReadUsd": 2.9952e-05,
+        "outputUsd": 0.0008328
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 58
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-arch-01",
+      "split": "dev",
+      "category": "refactor",
+      "title": "Unify discount pricing rules across cart, checkout, and invoice packages",
+      "run": 1,
+      "sessionId": "live_t5_arch_01_r1_8314_3263",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_discount_before_tax_and_half_up (tests.test_pricing.TestPricing) ... ok\ntest_discount_bounds (tests.test_pricing.TestPricing) ... ok\ntest_reject_negative_values (tests.test_pricing.TestPricing) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK",
+      "durationMs": 75831,
+      "approvals": 5,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 5,
+        "approvalsDecided": 5,
+        "cache": {
+          "cacheReadTokens": 108544,
+          "hitRate": 0.8897851445622146,
+          "inputTokens": 121989
+        },
+        "contextTokens": 11884,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 2,
+        "eventCount": 335,
+        "llmDurationMs": 72872,
+        "quality": {
+          "steps": 17,
+          "turns": 1
+        },
+        "sessionId": "live_t5_arch_01_r1_8314_3263",
+        "steps": 17,
+        "throughput": {
+          "llmDurationMs": 72872,
+          "tps": 104.74530683938961
+        },
+        "tokens": {
+          "cacheRead": 108544,
+          "context": 11884,
+          "input": 121989,
+          "output": 7633,
+          "total": 129622
+        },
+        "toolResults": 25,
+        "tps": 104.74530683938961,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 25,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 121989,
+        "output": 7633,
+        "cacheRead": 108544,
+        "uncached": 13445
+      },
+      "cacheHitRate": 0.8897851445622146,
+      "costUsd": 0.006922182000000001,
+      "completedTurns": 1,
+      "shellExecMs": 2027,
+      "cacheDiag": {
+        "steps": 17,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 1.131
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00201675,
+        "cacheReadUsd": 0.000325632,
+        "outputUsd": 0.0045798
+      },
+      "diffChurn": {
+        "filesModified": 4,
+        "linesChanged": 117
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-sec-01",
+      "split": "dev",
+      "category": "security",
+      "title": "Harden path containment, header sanitization, and symlink checks",
+      "run": 2,
+      "sessionId": "live_t5_sec_01_r2_8314_79109",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_header_injection (tests.test_security.TestSecurity) ... ok\ntest_prefix_confusion_and_symlink_escape (tests.test_security.TestSecurity) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.002s\n\nOK",
+      "durationMs": 12326,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 13568,
+          "hitRate": 0.8233009708737864,
+          "inputTokens": 16480
+        },
+        "contextTokens": 3089,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 142,
+        "llmDurationMs": 11564,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_t5_sec_01_r2_8314_79109",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 11564,
+          "tps": 72.89865098581805
+        },
+        "tokens": {
+          "cacheRead": 13568,
+          "context": 3089,
+          "input": 16480,
+          "output": 843,
+          "total": 17323
+        },
+        "toolResults": 10,
+        "tps": 72.89865098581805,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 16480,
+        "output": 843,
+        "cacheRead": 13568,
+        "uncached": 2912
+      },
+      "cacheHitRate": 0.8233009708737864,
+      "costUsd": 0.000983304,
+      "completedTurns": 1,
+      "shellExecMs": 282,
+      "cacheDiag": {
+        "steps": 7,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.943
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.0004368,
+        "cacheReadUsd": 4.0704e-05,
+        "outputUsd": 0.0005057999999999999
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 27
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-cache-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix LRU eviction, TTL expiration, and write-through invalidation across cache layers",
+      "run": 2,
+      "sessionId": "live_t5_cache_01_r2_8314_37200",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_lru_recency_and_overwrite (tests.test_cache.TestCache) ... ok\ntest_ttl_expiry (tests.test_cache.TestCache) ... ok\ntest_write_invalidation (tests.test_cache.TestCache) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK",
+      "durationMs": 56352,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 13312,
+          "hitRate": 0.6112029384756658,
+          "inputTokens": 21780
+        },
+        "contextTokens": 4936,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 145,
+        "llmDurationMs": 55401,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_t5_cache_01_r2_8314_37200",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 55401,
+          "tps": 45.8836483095973
+        },
+        "tokens": {
+          "cacheRead": 13312,
+          "context": 4936,
+          "input": 21780,
+          "output": 2542,
+          "total": 24322
+        },
+        "toolResults": 11,
+        "tps": 45.8836483095973,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 11,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 21780,
+        "output": 2542,
+        "cacheRead": 13312,
+        "uncached": 8468
+      },
+      "cacheHitRate": 0.6112029384756658,
+      "costUsd": 0.002835336,
+      "completedTurns": 1,
+      "shellExecMs": 490,
+      "cacheDiag": {
+        "steps": 7,
+        "cacheDrops": [
+          {
+            "step": 2,
+            "prevIn": 1539,
+            "prevCacheRead": 512,
+            "curIn": 2111,
+            "curCacheRead": 512,
+            "curUncached": 1599,
+            "expectedDelta": 572
+          },
+          {
+            "step": 6,
+            "prevIn": 3940,
+            "prevCacheRead": 2176,
+            "curIn": 4407,
+            "curCacheRead": 2176,
+            "curUncached": 2231,
+            "expectedDelta": 467
+          }
+        ],
+        "uncachedPerCtxEnd": 1.716
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.0012702,
+        "cacheReadUsd": 3.9936e-05,
+        "outputUsd": 0.0015252
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 29
+      },
+      "failureReason": null,
+      "tracePaths": {
+        "jsonl": "tier5-dev-latest.traces/t5-cache-01-r2.jsonl",
+        "otlp": "tier5-dev-latest.traces/t5-cache-01-r2.otlp.json"
+      }
+    },
+    {
+      "taskId": "t5-state-01",
+      "split": "dev",
+      "category": "invariants",
+      "title": "Enforce order state-machine transitions and refund ceiling across 4 modules",
+      "run": 1,
+      "sessionId": "live_t5_state_01_r1_8314_91448",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_refund_ceiling_and_state (tests.test_orders.TestOrders) ... ok\ntest_transitions (tests.test_orders.TestOrders) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 12384,
+      "approvals": 3,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 3,
+        "approvalsDecided": 3,
+        "cache": {
+          "cacheReadTokens": 7936,
+          "hitRate": 0.7871454076572109,
+          "inputTokens": 10082
+        },
+        "contextTokens": 3290,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 90,
+        "llmDurationMs": 11493,
+        "quality": {
+          "steps": 4,
+          "turns": 1
+        },
+        "sessionId": "live_t5_state_01_r1_8314_91448",
+        "steps": 4,
+        "throughput": {
+          "llmDurationMs": 11493,
+          "tps": 106.32558948925433
+        },
+        "tokens": {
+          "cacheRead": 7936,
+          "context": 3290,
+          "input": 10082,
+          "output": 1222,
+          "total": 11304
+        },
+        "toolResults": 6,
+        "tps": 106.32558948925433,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 6,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 10082,
+        "output": 1222,
+        "cacheRead": 7936,
+        "uncached": 2146
+      },
+      "cacheHitRate": 0.7871454076572109,
+      "costUsd": 0.001078908,
+      "completedTurns": 1,
+      "shellExecMs": 544,
+      "cacheDiag": {
+        "steps": 4,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.652
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00032189999999999996,
+        "cacheReadUsd": 2.3808e-05,
+        "outputUsd": 0.0007331999999999999
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 25
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-state-01",
+      "split": "dev",
+      "category": "invariants",
+      "title": "Enforce order state-machine transitions and refund ceiling across 4 modules",
+      "run": 2,
+      "sessionId": "live_t5_state_01_r2_8314_93566",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_refund_ceiling_and_state (tests.test_orders.TestOrders) ... ok\ntest_transitions (tests.test_orders.TestOrders) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 16358,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 15360,
+          "hitRate": 0.8481970291015517,
+          "inputTokens": 18109
+        },
+        "contextTokens": 3665,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 156,
+        "llmDurationMs": 15557,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_t5_state_01_r2_8314_93566",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 15557,
+          "tps": 94.87690428745901
+        },
+        "tokens": {
+          "cacheRead": 15360,
+          "context": 3665,
+          "input": 18109,
+          "output": 1476,
+          "total": 19585
+        },
+        "toolResults": 13,
+        "tps": 94.87690428745901,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 18109,
+        "output": 1476,
+        "cacheRead": 15360,
+        "uncached": 2749
+      },
+      "cacheHitRate": 0.8481970291015517,
+      "costUsd": 0.00134403,
+      "completedTurns": 1,
+      "shellExecMs": 349,
+      "cacheDiag": {
+        "steps": 7,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.75
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00041234999999999997,
+        "cacheReadUsd": 4.608e-05,
+        "outputUsd": 0.0008856
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 28
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-sched-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix UTC normalization and interval overlap detection in scheduler",
+      "run": 1,
+      "sessionId": "live_t5_sched_01_r1_8314_3843",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_back_to_back_and_tz (tests.test_booking.TestBooking) ... ok\ntest_reject_naive_and_invalid_range (tests.test_booking.TestBooking) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 14548,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 9984,
+          "hitRate": 0.6364911385949255,
+          "inputTokens": 15686
+        },
+        "contextTokens": 4518,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 120,
+        "llmDurationMs": 13689,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_t5_sched_01_r1_8314_3843",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 13689,
+          "tps": 118.5623493315801
+        },
+        "tokens": {
+          "cacheRead": 9984,
+          "context": 4518,
+          "input": 15686,
+          "output": 1623,
+          "total": 17309
+        },
+        "toolResults": 10,
+        "tps": 118.5623493315801,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 15686,
+        "output": 1623,
+        "cacheRead": 9984,
+        "uncached": 5702
+      },
+      "cacheHitRate": 0.6364911385949255,
+      "costUsd": 0.001859052,
+      "completedTurns": 1,
+      "shellExecMs": 476,
+      "cacheDiag": {
+        "steps": 5,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 1.262
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.0008552999999999999,
+        "cacheReadUsd": 2.9952e-05,
+        "outputUsd": 0.0009737999999999999
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 32
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-sched-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix UTC normalization and interval overlap detection in scheduler",
+      "run": 2,
+      "sessionId": "live_t5_sched_01_r2_8314_9936",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_back_to_back_and_tz (tests.test_booking.TestBooking) ... ok\ntest_reject_naive_and_invalid_range (tests.test_booking.TestBooking) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 15324,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 9216,
+          "hitRate": 0.7334659769200159,
+          "inputTokens": 12565
+        },
+        "contextTokens": 3522,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 118,
+        "llmDurationMs": 14627,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_t5_sched_01_r2_8314_9936",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 14627,
+          "tps": 80.19416148219047
+        },
+        "tokens": {
+          "cacheRead": 9216,
+          "context": 3522,
+          "input": 12565,
+          "output": 1173,
+          "total": 13738
+        },
+        "toolResults": 10,
+        "tps": 80.19416148219047,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 12565,
+        "output": 1173,
+        "cacheRead": 9216,
+        "uncached": 3349
+      },
+      "cacheHitRate": 0.7334659769200159,
+      "costUsd": 0.001233798,
+      "completedTurns": 1,
+      "shellExecMs": 273,
+      "cacheDiag": {
+        "steps": 5,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.951
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.0005023499999999999,
+        "cacheReadUsd": 2.7648e-05,
+        "outputUsd": 0.0007038
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 40
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-spill-01",
+      "split": "dev",
+      "category": "compaction",
+      "title": "Diagnose failure buried in noisy output while preserving public API contract",
+      "run": 1,
+      "sessionId": "live_t5_spill_01_r1_8314_18402",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_ranking_and_tie_break (tests.test_ranker.TestRanker) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 14362,
+      "approvals": 3,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 3,
+        "approvalsDecided": 3,
+        "cache": {
+          "cacheReadTokens": 13824,
+          "hitRate": 0.8403136587441493,
+          "inputTokens": 16451
+        },
+        "contextTokens": 3128,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 2,
+        "eventCount": 149,
+        "llmDurationMs": 12662,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_t5_spill_01_r1_8314_18402",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 12662,
+          "tps": 75.89638287790238
+        },
+        "tokens": {
+          "cacheRead": 13824,
+          "context": 3128,
+          "input": 16451,
+          "output": 961,
+          "total": 17412
+        },
+        "toolResults": 11,
+        "tps": 75.89638287790238,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 11,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 16451,
+        "output": 961,
+        "cacheRead": 13824,
+        "uncached": 2627
+      },
+      "cacheHitRate": 0.8403136587441493,
+      "costUsd": 0.0010121219999999998,
+      "completedTurns": 1,
+      "shellExecMs": 1203,
+      "cacheDiag": {
+        "steps": 7,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 0.84
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00039404999999999996,
+        "cacheReadUsd": 4.1472e-05,
+        "outputUsd": 0.0005765999999999999
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 3
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-sec-01",
+      "split": "dev",
+      "category": "security",
+      "title": "Harden path containment, header sanitization, and symlink checks",
+      "run": 1,
+      "sessionId": "live_t5_sec_01_r1_8314_64447",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_header_injection (tests.test_security.TestSecurity) ... ok\ntest_prefix_confusion_and_symlink_escape (tests.test_security.TestSecurity) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.002s\n\nOK",
+      "durationMs": 71912,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 14976,
+          "hitRate": 0.5670364620801939,
+          "inputTokens": 26411
+        },
+        "contextTokens": 5195,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 162,
+        "llmDurationMs": 70974,
+        "quality": {
+          "steps": 8,
+          "turns": 1
+        },
+        "sessionId": "live_t5_sec_01_r1_8314_64447",
+        "steps": 8,
+        "throughput": {
+          "llmDurationMs": 70974,
+          "tps": 42.05765491588469
+        },
+        "tokens": {
+          "cacheRead": 14976,
+          "context": 5195,
+          "input": 26411,
+          "output": 2985,
+          "total": 29396
+        },
+        "toolResults": 12,
+        "tps": 42.05765491588469,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 12,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 26411,
+        "output": 2985,
+        "cacheRead": 14976,
+        "uncached": 11435
+      },
+      "cacheHitRate": 0.5670364620801939,
+      "costUsd": 0.003551178,
+      "completedTurns": 1,
+      "shellExecMs": 448,
+      "cacheDiag": {
+        "steps": 8,
+        "cacheDrops": [
+          {
+            "step": 2,
+            "prevIn": 1553,
+            "prevCacheRead": 512,
+            "curIn": 1890,
+            "curCacheRead": 512,
+            "curUncached": 1378,
+            "expectedDelta": 337
+          },
+          {
+            "step": 3,
+            "prevIn": 1890,
+            "prevCacheRead": 512,
+            "curIn": 2028,
+            "curCacheRead": 512,
+            "curUncached": 1516,
+            "expectedDelta": 138
+          },
+          {
+            "step": 4,
+            "prevIn": 2028,
+            "prevCacheRead": 512,
+            "curIn": 2400,
+            "curCacheRead": 512,
+            "curUncached": 1888,
+            "expectedDelta": 372
+          },
+          {
+            "step": 6,
+            "prevIn": 4199,
+            "prevCacheRead": 1920,
+            "curIn": 4475,
+            "curCacheRead": 2304,
+            "curUncached": 2171,
+            "expectedDelta": 276
+          }
+        ],
+        "uncachedPerCtxEnd": 2.201
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00171525,
+        "cacheReadUsd": 4.4928e-05,
+        "outputUsd": 0.0017909999999999998
+      },
+      "diffChurn": {
+        "filesModified": 3,
+        "linesChanged": 68
+      },
+      "failureReason": null,
+      "tracePaths": {
+        "jsonl": "tier5-dev-latest.traces/t5-sec-01-r1.jsonl",
+        "otlp": "tier5-dev-latest.traces/t5-sec-01-r1.otlp.json"
+      }
+    },
+    {
+      "taskId": "t5-spill-01",
+      "split": "dev",
+      "category": "compaction",
+      "title": "Diagnose failure buried in noisy output while preserving public API contract",
+      "run": 2,
+      "sessionId": "live_t5_spill_01_r2_8314_25272",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_ranking_and_tie_break (tests.test_ranker.TestRanker) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 20017,
+      "approvals": 4,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 4,
+        "approvalsDecided": 4,
+        "cache": {
+          "cacheReadTokens": 22016,
+          "hitRate": 0.8518475527181273,
+          "inputTokens": 25845
+        },
+        "contextTokens": 3654,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 3,
+        "eventCount": 204,
+        "llmDurationMs": 17865,
+        "quality": {
+          "steps": 10,
+          "turns": 1
+        },
+        "sessionId": "live_t5_spill_01_r2_8314_25272",
+        "steps": 10,
+        "throughput": {
+          "llmDurationMs": 17865,
+          "tps": 61.404981808004486
+        },
+        "tokens": {
+          "cacheRead": 22016,
+          "context": 3654,
+          "input": 25845,
+          "output": 1097,
+          "total": 26942
+        },
+        "toolResults": 15,
+        "tps": 61.404981808004486,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 15,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 25845,
+        "output": 1097,
+        "cacheRead": 22016,
+        "uncached": 3829
+      },
+      "cacheHitRate": 0.8518475527181273,
+      "costUsd": 0.0012985979999999998,
+      "completedTurns": 1,
+      "shellExecMs": 1550,
+      "cacheDiag": {
+        "steps": 10,
+        "cacheDrops": [],
+        "uncachedPerCtxEnd": 1.048
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.00057435,
+        "cacheReadUsd": 6.6048e-05,
+        "outputUsd": 0.0006582
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 3
+      },
+      "failureReason": null
+    },
+    {
+      "taskId": "t5-arch-01",
+      "split": "dev",
+      "category": "refactor",
+      "title": "Unify discount pricing rules across cart, checkout, and invoice packages",
+      "run": 2,
+      "sessionId": "live_t5_arch_01_r2_8314_3263",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_discount_before_tax_and_half_up (tests.test_pricing.TestPricing) ... ok\ntest_discount_bounds (tests.test_pricing.TestPricing) ... ok\ntest_reject_negative_values (tests.test_pricing.TestPricing) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK",
+      "durationMs": 177513,
+      "approvals": 13,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 13,
+        "approvalsDecided": 13,
+        "cache": {
+          "cacheReadTokens": 158208,
+          "hitRate": 0.8681442297667323,
+          "inputTokens": 182237
+        },
+        "contextTokens": 13747,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 465,
+        "llmDurationMs": 173925,
+        "quality": {
+          "steps": 22,
+          "turns": 1
+        },
+        "sessionId": "live_t5_arch_01_r2_8314_3263",
+        "steps": 22,
+        "throughput": {
+          "llmDurationMs": 173925,
+          "tps": 49.906568923386516
+        },
+        "tokens": {
+          "cacheRead": 158208,
+          "context": 13747,
+          "input": 182237,
+          "output": 8680,
+          "total": 190917
+        },
+        "toolResults": 36,
+        "tps": 49.906568923386516,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 36,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 182237,
+        "output": 8680,
+        "cacheRead": 158208,
+        "uncached": 24029
+      },
+      "cacheHitRate": 0.8681442297667323,
+      "costUsd": 0.009286974,
+      "completedTurns": 1,
+      "shellExecMs": 2289,
+      "cacheDiag": {
+        "steps": 22,
+        "cacheDrops": [
+          {
+            "step": 8,
+            "prevIn": 7035,
+            "prevCacheRead": 6656,
+            "curIn": 7331,
+            "curCacheRead": 512,
+            "curUncached": 6819,
+            "expectedDelta": 296
+          },
+          {
+            "step": 17,
+            "prevIn": 10573,
+            "prevCacheRead": 9344,
+            "curIn": 11259,
+            "curCacheRead": 9344,
+            "curUncached": 1915,
+            "expectedDelta": 686
+          }
+        ],
+        "uncachedPerCtxEnd": 1.748
+      },
+      "costBreakdown": {
+        "uncachedUsd": 0.0036043499999999997,
+        "cacheReadUsd": 0.000474624,
+        "outputUsd": 0.005208
+      },
+      "diffChurn": {
+        "filesModified": 4,
+        "linesChanged": 82
+      },
+      "failureReason": null,
+      "tracePaths": {
+        "jsonl": "tier5-dev-latest.traces/t5-arch-01-r2.jsonl",
+        "otlp": "tier5-dev-latest.traces/t5-arch-01-r2.otlp.json"
+      }
+    }
+  ]
+}
