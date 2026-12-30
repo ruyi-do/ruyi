@@ -40,11 +40,13 @@ class InspectorPane extends StatefulWidget {
     super.key,
     required this.selectedTab,
     required this.onSelectTab,
+    this.onClose,
     this.width = 330,
   });
 
   final int selectedTab;
   final ValueChanged<int> onSelectTab;
+  final VoidCallback? onClose;
   final double width;
 
   @override
@@ -113,7 +115,11 @@ class _InspectorPaneState extends State<InspectorPane> {
 
   void _closeTab(_InspectorOpenTab tab) {
     if (_tabs.length <= 1) {
-      context.read<WorkbenchBloc>().add(const WorkbenchInspectorToggled());
+      if (widget.onClose != null) {
+        widget.onClose!();
+      } else {
+        context.read<WorkbenchBloc>().add(const WorkbenchInspectorToggled());
+      }
       return;
     }
     final idx = _tabs.indexWhere((t) => t.id == tab.id);

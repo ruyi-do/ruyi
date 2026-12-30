@@ -18,20 +18,36 @@ const _friendlyByCode = <String, String>{
   'NOT_FOUND': 'The requested resource no longer exists.',
 };
 
+const _friendlyByCodeZh = <String, String>{
+  'UNAUTHORIZED': 'API Key 被拒绝，请打开 Provider Keys 检查。',
+  'KERNEL_UNAVAILABLE': 'Ruyi 内核未运行，请启动内核或检查宿主连接。',
+  'SESSION_READ_ONLY': '当前会话为只读模式（dry-run/replay），请切换到 real 会话后再修改。',
+  'NOTHING_TO_COMMIT': '当前没有可提交的变更。',
+  'NOTHING_TO_MERGE': '该工作树相对基线分支没有新的提交。',
+  'WORKTREE_DIRTY': '合并或移除前，请先提交或暂存工作树中的改动。',
+  'MAIN_WORKTREE_DIRTY': '合并前，请先提交或暂存主仓库中的改动。',
+  'NOT_ON_BASE_BRANCH': '合并前，请在主仓库切换到基线分支。',
+  'MERGE_CONFLICT': '合并将与基线分支冲突，请先在 git 中解决冲突。',
+  'PATH_DENIED': '该路径位于工作区之外或属于敏感目录。',
+  'NOT_A_GIT_REPO': '当前工作区不是 Git 仓库。',
+  'INVALID_MESSAGE': '提交信息为空或过长。',
+  'NOT_FOUND': '请求的资源已不存在。',
+};
+
 /// Maps raw API exceptions and error strings to short, human-readable copy.
-String humanizeError(Object error) {
+String humanizeError(Object error, {bool zh = false}) {
   if (error is RuyiApiException) {
-    return _fromStatusAndBody(error.statusCode, error.body);
+    return _fromStatusAndBody(error.statusCode, error.body, zh: zh);
   }
   final raw = error.toString().trim();
   final m = RegExp(r'^RuyiApiException\((\d+)[^)]*\):\s*(.*)$', dotAll: true).firstMatch(raw);
   if (m != null) {
-    return _fromStatusAndBody(int.tryParse(m.group(1)!) ?? 0, m.group(2)!);
+    return _fromStatusAndBody(int.tryParse(m.group(1)!) ?? 0, m.group(2)!, zh: zh);
   }
   return raw;
 }
 
-String _fromStatusAndBody(int status, String body) {
+String _fromStatusAndBody(int status, String body, {bool zh = false}) {
   String? code;
   String? message;
   try {
@@ -59,28 +75,33 @@ String _fromStatusAndBody(int status, String body) {
           : status == 503
               ? 'KERNEL_UNAVAILABLE'
               : 'HTTP_$status');
-  final friendly = _friendlyByCode[key];
+  final table = zh ? _friendlyByCodeZh : _friendlyByCode;
+  final friendly = table[key];
   if (friendly != null) {
     return message != null && message.isNotEmpty ? '$friendly ($message)' : friendly;
   }
   if (message != null && message.isNotEmpty) return message;
   final trimmed = body.trim();
-  return trimmed.isNotEmpty ? trimmed : 'Request failed (HTTP $status)';
+  return trimmed.isNotEmpty
+      ? trimmed
+      : (zh ? '请求失败（HTTP $status）' : 'Request failed (HTTP $status)');
 }
 
 /// Short suggested next action for a structured error code (UI hint only).
-String? errorRecoveryHint(String? code) {
+String? errorRecoveryHint(String? code, {bool zh = false}) {
   switch (code) {
     case 'UNAUTHORIZED':
-      return 'Open Provider Keys';
+      return zh ? '打开 Provider Keys' : 'Open Provider Keys';
     case 'KERNEL_UNAVAILABLE':
-      return 'Retry host health check';
+      return zh ? '重试宿主健康检查' : 'Retry host health check';
     case 'MERGE_CONFLICT':
     case 'MAIN_WORKTREE_DIRTY':
     case 'NOT_ON_BASE_BRANCH':
-      return 'Commit in the main repository or resolve git state, then retry';
+      return zh
+          ? '先在主仓库提交或解决 git 状态后重试'
+          : 'Commit in the main repository or resolve git state, then retry';
     case 'WORKTREE_DIRTY':
-      return 'Commit changes in the worktree first';
+      return zh ? '先提交工作树中的改动' : 'Commit changes in the worktree first';
   }
   return null;
 }

@@ -1039,6 +1039,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                 width: effectiveInspectorWidth,
                                                 selectedTab: inspector.tab,
                                                 onSelectTab: _openInspectorTab,
+                                                onClose: _toggleInspector,
                                               ),
                                               Positioned(
                                                 left: -3,
@@ -1168,8 +1169,9 @@ class _ErrorBanner extends StatelessWidget {
     if (wbError == null || wbError.startsWith('SSE stream error:')) {
       return const SizedBox.shrink();
     }
-    final message = humanizeError(wbError);
-    final hint = errorRecoveryHint(wbErrorCode);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final message = humanizeError(wbError, zh: isZh);
+    final hint = errorRecoveryHint(wbErrorCode, zh: isZh);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(

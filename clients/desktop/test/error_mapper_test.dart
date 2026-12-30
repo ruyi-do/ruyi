@@ -27,4 +27,15 @@ void main() {
     expect(humanizeError(Exception('plain failure')), 'Exception: plain failure');
     expect(humanizeError('just a message'), 'just a message');
   });
+
+  test('humanizeError and errorRecoveryHint support zh locale', () {
+    const err = RuyiApiException(
+      401,
+      '/sessions/ses/prompt',
+      '{"error":{"code":"UNAUTHORIZED"}}',
+    );
+    expect(humanizeError(err, zh: true), contains('API Key 被拒绝'));
+    expect(errorRecoveryHint('UNAUTHORIZED', zh: true), '打开 Provider Keys');
+    expect(errorRecoveryHint('WORKTREE_DIRTY', zh: true), '先提交工作树中的改动');
+  });
 }
