@@ -127,8 +127,8 @@
       "category": "delegate",
       "name": "只读子代理与上下文隔离委派",
       "weight": 3,
-      "status": "missing",
-      "evidence": "host-go/extensions/preview.go RuntimeEnabled=false；无 subagent 工具"
+      "status": "implemented",
+      "evidence": "kernel/runtime.blood subagent tool + run_subagent 只读子循环; live_kernel_subagent_test.go；子工具仅 read/list_dir/glob/grep/skill"
     },
     {
       "id": "delegate.writer",
