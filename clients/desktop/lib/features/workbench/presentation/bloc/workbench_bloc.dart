@@ -1312,7 +1312,6 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       final out = await _repo.getJobOutput(sid, event.jobId);
       if (state.activeSessionId != sid) return;
       emit(state.copyWith(activeJobId: event.jobId, activeJobOutput: out));
-      _syncJobPollTimer(sid, event.jobId);
       _subscribeJobStream(sid, event.jobId, offset: out.nextOffset);
     } catch (e) {
       if (state.activeSessionId == sid) {
@@ -1346,7 +1345,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           }
         },
         onError: (_) {
-          // Older host without job SSE: keep the polling fallback alive.
+          // Older host without job SSE: fall back to polling.
+          if (!isClosed &&
+              state.activeSessionId == sessionId &&
+              state.activeJobId == jobId) {
+            _syncJobPollTimer(sessionId, jobId);
+          }
         },
         onDone: () {
           if (_jobStreamJobId == jobId) {
@@ -1358,6 +1362,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     } catch (_) {
       _jobStreamSub = null;
       _jobStreamJobId = null;
+      _syncJobPollTimer(sessionId, jobId);
     }
   }
 
@@ -1399,13 +1404,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchJobStreamEnded event,
     Emitter<WorkbenchState> emit,
   ) {
-    _jobPollTimer?.cancel();
-    _jobPollTimer = null;
-    _jobPollSessionId = null;
-    _jobPollJobId = null;
-    _jobStreamSub?.cancel();
-    _jobStreamSub = null;
-    _jobStreamJobId = null;
+    if (_jobPollJobId == event.jobId) {
+      _jobPollTimer?.cancel();
+      _jobPollTimer = null;
+      _jobPollSessionId = null;
+      _jobPollJobId = null;
+    }
     if (_jobStreamJobId == event.jobId) {
       _jobStreamSub?.cancel();
       _jobStreamSub = null;
