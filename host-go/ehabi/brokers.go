@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -217,6 +218,8 @@ func (s *Server) Close() {
 		cancels = append(cancels, c)
 		delete(s.activeCtx, id)
 	}
+	shellHome := s.shellHome
+	s.shellHome = ""
 	s.mu.Unlock()
 
 	for _, c := range cancels {
@@ -224,6 +227,9 @@ func (s *Server) Close() {
 	}
 	if s.jobs != nil && sid != "" {
 		s.jobs.KillSession(sid)
+	}
+	if shellHome != "" {
+		_ = os.RemoveAll(shellHome)
 	}
 	for _, a := range approvals {
 		if s.store != nil && sid != "" {

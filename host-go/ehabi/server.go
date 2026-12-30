@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -83,6 +84,24 @@ type Server struct {
 	pendingQuestions  map[string]*pendingQuestion
 	resolvedQuestions map[string]bool
 	policyCache       policyFoldCache
+	shellHome         string
+}
+
+// sessionShellHome returns a lazily created ephemeral HOME/TMPDIR scoped to
+// this server session so build caches stay warm across tool calls while
+// remaining isolated from real host state and other sessions.
+func (s *Server) sessionShellHome() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shellHome != "" {
+		return s.shellHome, nil
+	}
+	dir, err := os.MkdirTemp("", "ruyi-go-session-home-*")
+	if err != nil {
+		return "", err
+	}
+	s.shellHome = dir
+	return dir, nil
 }
 
 func NewServer(opts Options) *Server {

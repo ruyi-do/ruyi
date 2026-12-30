@@ -283,18 +283,27 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 func RunSandboxed(ctx context.Context, roots []string, workdir, command string, timeout time.Duration, maxOutput int) (ShellResult, error) {
+	shellHome, err := os.MkdirTemp("", "ruyi-go-shell-home-*")
+	if err != nil {
+		return ShellResult{}, err
+	}
+	defer os.RemoveAll(shellHome)
+	return RunSandboxedWithHome(ctx, roots, workdir, command, shellHome, timeout, maxOutput)
+}
+
+// RunSandboxedWithHome runs a sandboxed shell command using a caller-managed
+// ephemeral HOME/TMPDIR directory so build caches (e.g. GOCACHE) can be reused
+// safely within a single session without leaking across sessions or host state.
+func RunSandboxedWithHome(ctx context.Context, roots []string, workdir, command, shellHome string, timeout time.Duration, maxOutput int) (ShellResult, error) {
 	if timeout <= 0 {
 		timeout = time.Duration(DefaultTimeoutMs) * time.Millisecond
 	}
 	if maxOutput <= 0 {
 		maxOutput = DefaultMaxOutput
 	}
-	shellHome, err := os.MkdirTemp("", "ruyi-go-shell-home-*")
-	if err != nil {
-		return ShellResult{}, err
+	if shellHome == "" {
+		return RunSandboxed(ctx, roots, workdir, command, timeout, maxOutput)
 	}
-	defer os.RemoveAll(shellHome)
-
 	tCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd, err := BuildSandboxCmd(tCtx, roots, workdir, command, shellHome)

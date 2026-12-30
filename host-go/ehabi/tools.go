@@ -525,7 +525,14 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 	if timeout <= 0 {
 		timeout = 120 * time.Second
 	}
-	res, err := executil.RunSandboxed(callCtx, s.roots, workdir, p.Command, timeout, executil.DefaultMaxOutput)
+	shellHome, err := s.sessionShellHome()
+	if err != nil {
+		return okResp(id, map[string]any{
+			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
+			"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
+		})
+	}
+	res, err := executil.RunSandboxedWithHome(callCtx, s.roots, workdir, p.Command, shellHome, timeout, executil.DefaultMaxOutput)
 	if err != nil {
 		return okResp(id, map[string]any{
 			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
