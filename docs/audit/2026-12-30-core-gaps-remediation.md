@@ -12,7 +12,7 @@
 | `GAP-04` | P0 | `host-go/httpapi` / `clients/desktop` | 移除桌面端直调 `git apply --reverse`，改为宿主受控接口 | 无 | 已完成 |
 | `GAP-05` | P0 | `host-go` | 补齐 `lspMgr.Close()` 优雅关闭与 `SKILL.md` `CreateTemp` 原子写入 | 无 | 已完成 |
 | `GAP-06` | P1 | `kernel` / `host-go` | 系统提示词注入项目规则（`AGENTS.md`）、环境信息与 Skill 目录 | 无 | 已完成 |
-| `GAP-07` | P1 | `kernel` / `host-go` | 补齐原生只读检索工具（`glob` / `grep` / `list_dir`）与受控联网方案 | `GAP-01` | 已完成（检索工具；`webfetch` 未启用） |
+| `GAP-07` | P1 | `kernel` / `host-go` | 补齐原生只读检索工具（`glob` / `grep` / `list_dir`）与受控联网方案 | `GAP-01` | 已完成（检索工具；`webfetch` 已于迭代 51 落地，默认关闭） |
 | `GAP-08` | P1 | `kernel` | 将并行工具调度从“全批次均为 `read`”升级为混合批次只读并发 | 无 | 已完成 |
 | `GAP-09` | P1 | `host-go` / `kernel` / `clients/desktop` | 打通多模态附件链路（`prompt` 请求 → 事件日志 → LLM `image_url`） | 无 | 已完成 |
 | `GAP-10` | P1 | `host-go` / `clients/desktop` | 支持按会话隔离的 Git Worktree 生命周期与分支展示 | `GAP-04` | 已完成 |
@@ -239,7 +239,7 @@
 - **GAP-04**：新增 `POST /sessions/{id}/diff/revert-hunk`（`snapshot.RevertHunk`：`safeRelPath` + 敏感目录/符号链接/traversal 拒绝，`git apply --reverse`，DryRun/Replay 仅 `--check` 不写盘），追加新事件 `revert/hunk`（`protocol/events/catalog.json` 同步）；`inspector_pane.dart` 删除 `Process.start('git', ...)` 改走 `WorkbenchBloc` → `RuyiApiClient`；workbench 内已无 git 的 `Process.start/run`。
 - **GAP-05**：`main.go` 注册 `defer lspMgr.Close()`（SIGTERM 后向 LSP 子进程发送 shutdown/exit 并回收）；`mcp_status.go` 的 `skillPath + ".tmp"` 改为 `writeSkillFileAtomic`（同目录 `os.CreateTemp` + `Chmod(0600)` + `Write` + `Close` + `Rename`，失败清理）；补并发写入与 SIGTERM 端到端测试。
 - **GAP-06**：`ehabi.initialize` 返回 `systemContext`（8 KiB 上限：workspaceRoot、OS/ARCH、`AGENTS.md`/`CLAUDE.md` ≤4 KiB 且拒绝 symlink、enabled Skill 的 name+description ≤2 KiB，无时间戳）；内核在会话首回合写入含该上下文的 `system/message`，后续回合与前缀缓存稳定；`protocol/ehabi/methods.json` 与契约测试同步。未新增显式规则重载控制（重建需新会话）。
-- **GAP-07**：新增只读 `list_dir`/`glob`/`grep` 工具（`workspace/search.go` 实现，遵守 `.gitignore` 与字节/条数上限，跳过 `.git`/`.ssh` 等敏感目录与 symlink 逃逸；经 `fs.read` 多路复用 `op` 分派，`effects.blood` 归为并行只读工具并接入混合批次）。`webfetch`/联网工具本次未启用（无 NetFetch 工具落地，保留只读离线检索）。
+- **GAP-07**：新增只读 `list_dir`/`glob`/`grep` 工具（`workspace/search.go` 实现，遵守 `.gitignore` 与字节/条数上限，跳过 `.git`/`.ssh` 等敏感目录与 symlink 逃逸；经 `fs.read` 多路复用 `op` 分派，`effects.blood` 归为并行只读工具并接入混合批次）。`webfetch` 已于迭代 51 落地：NetFetch 效应、一次性 token、审批与 savedRule、SSRF 防护、DryRun/Replay 与 Blob spill，默认通过 `enableWebfetch` / `--enable-webfetch` 关闭。
 - **GAP-08**：`runtime.blood` 用 `parallel_run_end` 规划连续只读段并发执行、写/变更/交互工具严格串行边界，保持 `I9` 与 `callId` 顺序，L1 触发项单独返回 `LOOP_TRIPPED` 不拖垮同批；新增 4 个 planner 单测与真内核混合批次 e2e。
 - **GAP-09**：`POST /sessions/{id}/prompt` 接受 `attachments`（经 `extensions.ValidateAttachment` 校验 MIME/大小/路径，二进制入 `BlobStore`，事件日志只存 `blobHash` 轻引用）；`user/message` 内容块携带 `image_url`/`file` 引用，内核投影保留；`ehabi.llm` 发送前按 `blobHash` 解析为 `data:` URL（不支持视觉的模型降级说明）；桌面端 composer 支持选择/粘贴图片并提交真实载荷、时间线渲染缩略图；删会话时 blob 清理已覆盖。
 - **GAP-10**：`snapshot/worktree.go` 封装 `git worktree add/list/remove`（受控目录 `~/.ruyi/worktrees/<sessionId>`，基线校验与异常回滚）；`POST /sessions` 支持 `worktree`/`worktreeBase`，新增 `GET /worktrees`、`GET /sessions/{id}/worktree`、`POST /sessions/{id}/worktree/remove`；归档/删除会话可 `cleanupWorktree`，有未提交变更时拒绝；桌面端新建会话弹窗支持 Worktree 模式，侧栏/顶栏显示分支徽标与 dirty 状态；两会话隔离与各自 Shadow-Git 独立已测试。

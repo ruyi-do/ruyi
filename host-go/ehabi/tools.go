@@ -37,8 +37,14 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		Op string `json:"op"`
 	}
 	_ = json.Unmarshal(rawParams, &opProbe)
-	if opProbe.Op != "" && opProbe.Op != "read" {
+	switch opProbe.Op {
+	case "list_dir", "glob", "grep":
 		return s.handleFsSearch(id, rawParams, sessionID, key)
+	case "webfetch":
+		return s.handleWebFetch(id, rawParams, sessionID, key)
+	case "", "read":
+	default:
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "INVALID_ARGS", "message": "unsupported fs.read op: " + opProbe.Op}})
 	}
 	var p struct {
 		Path   string            `json:"path"`

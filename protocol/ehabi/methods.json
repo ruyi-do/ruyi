@@ -20,7 +20,7 @@
   "methods": {
     "ehabi.initialize": {
       "params": { "protocolVersion": "string", "kernelVersion": "string", "sessionId": "SessionId", "capabilities": "string[]" },
-      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?", "lspEnabled": "boolean?", "systemContext": "string?" }
+      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "webfetchEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?", "lspEnabled": "boolean?", "systemContext": "string?" }
     },
     "log.append": {
       "params": { "sessionId": "SessionId", "events": "EventInput[]" },
@@ -41,8 +41,8 @@
       "result": { "finishReason": "stop|tool_calls|length|error|aborted", "blocks": "ContentBlock[]", "usage": "TokenUsage?", "failure": "LlmFailure?" }
     },
     "fs.read": {
-      "params": { "path": "string", "token": "CapabilityToken", "callId": "CallId?", "offset": "number?", "limit": "number?", "op": "read|list_dir|glob|grep?", "pattern": "string?", "glob": "string?", "depth": "number?", "caseSensitive": "boolean?", "maxResults": "number?" },
-      "result": { "ok": "boolean", "path": "string?", "content": "string?", "size": "number?", "error": "EhabiOpError?", "truncated": "boolean?" }
+      "params": { "path": "string?", "token": "CapabilityToken", "callId": "CallId?", "offset": "number?", "limit": "number?", "op": "read|list_dir|glob|grep|webfetch?", "url": "string?", "pattern": "string?", "glob": "string?", "depth": "number?", "caseSensitive": "boolean?", "maxResults": "number?" },
+      "result": { "ok": "boolean", "path": "string?", "url": "string?", "status": "number?", "contentType": "string?", "content": "string?", "size": "number?", "error": "EhabiOpError?", "truncated": "boolean?", "spilled": "boolean?", "blobHash": "string?", "simulated": "boolean?" }
     },
     "fs.write": {
       "params": { "path": "string", "content": "string", "token": "CapabilityToken" },

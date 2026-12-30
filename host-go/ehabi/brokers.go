@@ -153,6 +153,12 @@ func validateSavedRule(rule SavedRule, requestedAction string, suggested *SavedR
 		}
 		return nil
 	}
+	if action == "webfetch" {
+		if err := validateWebFetchSavedRule(resource); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidRule, err)
+		}
+		return nil
+	}
 	if resource == "*" || resource == "**" {
 		return fmt.Errorf("%w: bare wildcard savedRule rejected", ErrInvalidRule)
 	}

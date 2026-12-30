@@ -78,3 +78,36 @@ test "is_parallel_read_call requires per-tool decoded arguments" {
     assert !is_parallel_read_call("list_dir", "not json")
     assert !is_parallel_read_call("edit", "{\"path\":\"a\"}")
 }
+
+test "canonical_webfetch_url mirrors host canonicalization" {
+    assert canonical_webfetch_url("HTTP://Example.COM:80") == .Some("http://example.com/")
+    assert canonical_webfetch_url("https://Example.com:443/a?b=1#frag") == .Some("https://example.com/a?b=1")
+    assert canonical_webfetch_url("http://example.com:8080/x/../y%20z") == .Some("http://example.com:8080/x/../y%20z")
+    assert canonical_webfetch_url("https://example.com/path?q=a%2Fb") == .Some("https://example.com/path?q=a%2Fb")
+    assert canonical_webfetch_url("http://[2001:4860:4860::8888]:80/test") == .Some("http://[2001:4860:4860::8888]/test")
+    assert canonical_webfetch_url("") == .None
+    assert canonical_webfetch_url("example.com") == .None
+    assert canonical_webfetch_url("ftp://example.com/") == .None
+    assert canonical_webfetch_url("file:///etc/passwd") == .None
+    assert canonical_webfetch_url("http://user:pass@example.com/") == .None
+    assert canonical_webfetch_url("http://example.com./") == .None
+    assert canonical_webfetch_url("http://[fe80::1%25eth0]/") == .None
+    assert canonical_webfetch_url("http://example.com/a b") == .None
+}
+
+test "webfetch saved rules match by origin prefix and suggestions are normalized" {
+    let rules = Vec.new<LocalRule>()
+    rules.push(LocalRule { action: "webfetch", resource: "https://example.com/*" })
+    assert web_allowed(rules, "https://example.com/page")
+    assert web_allowed(rules, "https://example.com/")
+    assert !web_allowed(rules, "https://example.com.evil.test/page")
+    assert !web_allowed(rules, "http://example.com/page")
+    let other = Vec.new<LocalRule>()
+    other.push(LocalRule { action: "shell", resource: "https://example.com/*" })
+    assert !web_allowed(other, "https://example.com/page")
+    assert webfetch_origin("https://example.com/a?b=1") == .Some("https://example.com")
+    assert canonical_webfetch_url("https://example.com:443/a?b=1") == .Some("https://example.com/a?b=1")
+    assert webfetch_suggestion("https://example.com/a?b=1") == .Some("{\"action\":\"webfetch\",\"resource\":\"https://example.com/*\"}")
+    assert webfetch_suggestion("http://example.com:8080/a") == .Some("{\"action\":\"webfetch\",\"resource\":\"http://example.com:8080/*\"}")
+    assert !is_parallel_read_call("webfetch", "{\"url\":\"https://example.com/\"}")
+}

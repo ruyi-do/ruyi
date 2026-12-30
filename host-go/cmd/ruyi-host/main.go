@@ -38,8 +38,9 @@ func defaultStatePath(explicit, fallback string, rel ...string) string {
 }
 
 type hostRuntimeConfig struct {
-	EnablePatch bool
-	LSPServers  []lsp.ServerConfig
+	EnablePatch    bool
+	EnableWebfetch bool
+	LSPServers     []lsp.ServerConfig
 }
 
 func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
@@ -50,8 +51,9 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 			continue
 		}
 		var doc struct {
-			EnablePatch *bool `json:"enablePatch"`
-			LSP         []struct {
+			EnablePatch    *bool `json:"enablePatch"`
+			EnableWebfetch *bool `json:"enableWebfetch"`
+			LSP            []struct {
 				Command    []string `json:"command"`
 				Extensions []string `json:"extensions"`
 			} `json:"lsp"`
@@ -61,6 +63,9 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 		}
 		if doc.EnablePatch != nil {
 			cfg.EnablePatch = *doc.EnablePatch
+		}
+		if doc.EnableWebfetch != nil {
+			cfg.EnableWebfetch = *doc.EnableWebfetch
 		}
 		for _, srv := range doc.LSP {
 			if len(srv.Command) == 0 || srv.Command[0] == "" {
@@ -86,6 +91,7 @@ func main() {
 	workspaceRoot := flag.String("workspace", "", "Default workspace root (default: cwd)")
 	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
 	enablePatch := flag.Bool("enable-patch", false, "Enable fs.patch EHABI tool")
+	enableWebfetch := flag.Bool("enable-webfetch", false, "Enable webfetch network tool (approval required)")
 	autoRestoreRecovery := flag.Bool("auto-restore-on-recovery", false, "Automatically restore conflicted FsWrite files from pre-step shadow-git snapshots on crash recovery")
 	watchParentStdin := flag.Bool("watch-parent-stdin", false, "Shut down cleanly when stdin reaches EOF (for desktop sidecar supervision)")
 	flag.Parse()
@@ -155,6 +161,7 @@ func main() {
 		defer lspMgr.Close()
 	}
 	patchEnabled := *enablePatch || rtCfg.EnablePatch
+	webfetchEnabled := *enableWebfetch || rtCfg.EnableWebfetch
 	var sessions *ehabi.SessionManager
 	if *kernelBin != "" {
 		sessions = ehabi.NewSessionManager(store, reg, snaps, *kernelBin, reg.DefaultModel())
@@ -162,6 +169,7 @@ func main() {
 		sessions.Jobs = jobMgr
 		sessions.LSP = lspMgr
 		sessions.PatchEnabled = patchEnabled
+		sessions.WebfetchEnabled = webfetchEnabled
 		sessions.AutoRestoreSnapshots = *autoRestoreRecovery
 		sessions.MCP = mcpMgr
 	}

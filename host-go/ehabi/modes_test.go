@@ -229,3 +229,26 @@ func TestModesIsolateLlmCompactQuestionSnapshotAndClock(t *testing.T) {
 		t.Fatalf("dry-run/replay must make 0 remote LLM requests, got %d", hits.Load())
 	}
 }
+
+func TestReplayClockNowDistinguishesRepeatedCalls(t *testing.T) {
+	ctx := context.Background()
+	fixtures := NewFixtureStore()
+	dry := NewServer(Options{Mode: ModeDryRun, Fixtures: fixtures})
+	dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_clock"}}`))
+	first := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":7,"method":"clock.now","params":{}}`)).Result.(map[string]any)
+	time.Sleep(5 * time.Millisecond)
+	second := dry.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":8,"method":"clock.now","params":{}}`)).Result.(map[string]any)
+	firstMs := first["nowMs"].(int64)
+	secondMs := second["nowMs"].(int64)
+	if secondMs <= firstMs {
+		t.Fatalf("expected distinct timestamps, got %d and %d", firstMs, secondMs)
+	}
+
+	rep := NewServer(Options{Mode: ModeReplay, Fixtures: fixtures})
+	rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_clock_rep"}}`))
+	gotFirst := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":7,"method":"clock.now","params":{}}`)).Result.(map[string]any)
+	gotSecond := rep.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":8,"method":"clock.now","params":{}}`)).Result.(map[string]any)
+	if int64(gotFirst["nowMs"].(float64)) != firstMs || int64(gotSecond["nowMs"].(float64)) != secondMs {
+		t.Fatalf("replayed timestamps = %v, %v; want %d, %d", gotFirst, gotSecond, firstMs, secondMs)
+	}
+}

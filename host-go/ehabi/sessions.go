@@ -30,9 +30,12 @@ type SessionManager struct {
 	MCP                  McpClient
 	Fixtures             *FixtureStore
 	PatchEnabled         bool
+	WebfetchEnabled      bool
 	AutoRestoreSnapshots bool
 	KernelBinary         string
 	DefaultModel         string
+	webFetchResolver     webFetchResolver
+	webFetchDial         webFetchDialFunc
 
 	mu            sync.Mutex
 	sessions      map[string]*liveEntry
@@ -111,10 +114,13 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		Mode:                 mode,
 		Fixtures:             m.Fixtures,
 		PatchEnabled:         m.PatchEnabled,
+		WebfetchEnabled:      m.WebfetchEnabled,
 		AutoRestoreSnapshots: m.AutoRestoreSnapshots,
 		WorkspaceRoots:       roots,
 		OnStream:             m.EmitStream,
 	})
+	srv.webFetchResolver = m.webFetchResolver
+	srv.webFetchDial = m.webFetchDial
 	entry := &liveEntry{cancel: cancel, server: srv}
 	m.sessions[sessionID] = entry
 	m.mu.Unlock()

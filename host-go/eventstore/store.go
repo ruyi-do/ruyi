@@ -2,6 +2,7 @@ package eventstore
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -893,6 +894,7 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 	if kind == "" {
 		kind = "prompt"
 	}
+	explicitIdempotencyKey := idempotencyKey != ""
 	if idempotencyKey == "" {
 		idempotencyKey = randomID("idem")
 	}
@@ -932,7 +934,15 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq) + 1, 0) FROM event WHERE session_id = ?`, sessionID).Scan(&seq); err != nil {
 		return InputRecord{}, false, err
 	}
-	inputID := randomID("inp")
+	inputID := ""
+	if explicitIdempotencyKey {
+		// Derive a stable input id from (session, idempotency key) so Replay
+		// reproduces the model-visible user message source and request hash.
+		sum := sha256.Sum256([]byte(sessionID + "\x00" + idempotencyKey))
+		inputID = "inp_" + hex.EncodeToString(sum[:8])
+	} else {
+		inputID = randomID("inp")
+	}
 	now := time.Now().UnixMilli()
 	evPayload, err := json.Marshal(map[string]any{
 		"inputId":  inputID,

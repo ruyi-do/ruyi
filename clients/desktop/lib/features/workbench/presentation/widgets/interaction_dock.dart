@@ -177,14 +177,20 @@ class _ApprovalCardState extends State<_ApprovalCard> {
         actionLower.contains('edit') ||
         actionLower.contains('patch') ||
         actionLower.contains('create');
+    final isNetwork = actionLower.contains('webfetch') ||
+        actionLower.contains('fetch') ||
+        toolLower.contains('webfetch');
+    final isHighRisk = isExecOrDelete || isNetwork;
     final riskLabel = isExecOrDelete
         ? tr(context, en: 'Risk: exec/delete', zh: '风险：执行/删除')
-        : isWrite
-            ? tr(context, en: 'Risk: write', zh: '风险：写入')
-            : tr(context, en: 'Risk: review', zh: '需确认');
-    final riskColor = isExecOrDelete ? palette.error : palette.warning;
-    final riskBg = isExecOrDelete ? palette.errorBg : palette.warningBg;
-    final riskBorder = isExecOrDelete ? palette.errorBorder : palette.warningBorder;
+        : isNetwork
+            ? tr(context, en: 'Risk: network', zh: '风险：联网')
+            : isWrite
+                ? tr(context, en: 'Risk: write', zh: '风险：写入')
+                : tr(context, en: 'Risk: review', zh: '需确认');
+    final riskColor = isHighRisk ? palette.error : palette.warning;
+    final riskBg = isHighRisk ? palette.errorBg : palette.warningBg;
+    final riskBorder = isHighRisk ? palette.errorBorder : palette.warningBorder;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(
@@ -233,6 +239,8 @@ class _ApprovalCardState extends State<_ApprovalCard> {
             ),
             child: Text(
               a.resource,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11.5,
                 fontFamily: 'Menlo',
@@ -270,6 +278,8 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                 a.suggestedRule!.action,
                 a.suggestedRule!.resource,
               ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
                 color: palette.textSecondary,

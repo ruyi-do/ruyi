@@ -52,7 +52,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 ### 1.4 24 项基准评测与校准协议（§7.3）
 
 - **本地 Oracle 回归（`make eval`）**：[tasks.json](../../tests/eval/tasks.json) 定义 16 dev + 8 holdout 共 24 项任务，由 Go 运行器 [ruyi-eval](../../tests/go/cmd/ruyi-eval/main.go) 映射到确定性单测、不变量与集成测试，作为每次变更的快速回归门禁。
-- **在线 LLM 校准协议**：基线锁定在 [baseline.lock](../../tests/eval/baseline.lock)（`deepseek-flash` / `1-verified`），正式对比要求每任务每臂至少 5 次运行，报告通过率均值、95% CI、离差、分层 token/金额（缓存/未缓存/输出）、缓存命中率与 `startsSeriesByReason` 冷启动归因、无效步数、`loop/tripped` 与沙箱拦截次数。当前状态为 `g2-verified-awaiting-full-eval-calibration`。
+- **在线 LLM 校准协议**：本地 oracle 基线锁定在 [baseline.lock](../../tests/eval/baseline.lock)（`deepseek-flash` / `1-verified`），正式对比要求每任务每臂至少 5 次运行，报告通过率均值、95% CI、离差、分层 token/金额（缓存/未缓存/输出）、缓存命中率与 `startsSeriesByReason` 冷启动归因、无效步数、`loop/tripped` 与沙箱拦截次数。2026-12-30 已用 24 个自包含 live 任务完成首轮 24×5 校准（`magpie/opencode-go/deepseek-v4.1-flash`，120/120 通过，Wilson 95% [0.969, 1.0]），锁定于 [tests/eval/live/baseline.lock](../../tests/eval/live/baseline.lock)，报告见 [iteration-51-live-eval.md](../gates/iteration-51-live-eval.md)。任务难度偏低，仅作为小型单/双文件任务的闭环基线。
 
 ---
 
@@ -68,15 +68,15 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 - **验证入口**：`make kernel-test`、`make kernel-integration`、`bash probe/run-p0.sh`。
 - **已知缺口**：Linux P0 探针报告待从 CI 归档。
 
-### 2.2 唯一生产宿主（`host-go/` — Go `1.26`, 15 包）
+### 2.2 唯一生产宿主（`host-go/` — Go `1.26`, 17 包）
 
 - **成功标准**：
-  - **协议与架构**：21/21 EHABI v1 方法全实现（`A3`）；15 包 DAG 无环且零孤立包（`A2`, `A5`）；SQLite 8 表 2 触发器完整（`A4`）。
+  - **协议与架构**：21/21 EHABI v1 方法（20 个 RPC 方法加 `$/cancelRequest` 通知）全实现（`A3`）；17 包 DAG 无环且零孤立包（`A2`, `A5`）；SQLite 8 表 2 触发器完整（`A4`）。
   - **持久与恢复**：只追加事件写盘、幂等入队与晋升、SHA-256 Blob 去重与配额 GC、`RecoverSession` 幂等且重启不重派发副作用。
   - **安全与三模式**：路径收口、Seatbelt/`bwrap` 沙箱与 env 清洗、fail-closed 审批与规则持久化；`DryRun` 零 OS/网络副作用、`Replay` 篡改必报 `REPLAY_MISMATCH`。
-  - **工作流与可观测**：Shadow-Git 步前后快照及 stage/commit/cancel/redo；后台 PTY 任务（4/会话上限、16 MiB 输出上限、TERM→KILL）；39 条 HTTP+SSE 路由、`/metrics` 与 `/export`（JSONL/JSON/OTLP）。
+  - **工作流与可观测**：Shadow-Git 步前后快照及 stage/commit/cancel/redo；后台 PTY 任务（4/会话上限、16 MiB 输出上限、TERM→KILL）；67 条 HTTP+SSE 路由、`/metrics` 与 `/export`（JSONL/JSON/OTLP）。
 - **验证入口**：`cd host-go && go test -race -count=1 ./...`、`go vet ./...`、三平台 `CGO_ENABLED=0` 交叉编译。
-- **已知缺口**：10 万文件 Shadow-Git 基准与 `host-go` 多会话 RSS 实测待补。
+- **已知缺口**：10 万文件 Shadow-Git 基准与 `host-go` 多会话 RSS 实测待补；`webfetch` 已落地但默认关闭，需通过 `ruyi.json` 的 `enableWebfetch` 或 `--enable-webfetch` 启用。
 
 ### 2.3 共享契约与验证套件（`protocol/` & `tests/`）
 
@@ -85,7 +85,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
   - 事件目录、效应/权限向量、EHABI 方法 Schema（[methods.json](../../protocol/ehabi/methods.json)）与硬上限表（[spec.go](../../tests/go/spec/spec.go)）在 Go / Blood / Dart 端一致（TypeScript 层已按 ADR 0006 退役）；`policyDigest` 为宿主 `pol.v2:<session>:<lastPolicyEventSeq>` revision，`requestHash` 为内核 `req.v2|` 字节哈希（ADR 0007）。
   - 24 项本地 eval oracle 保持 100% 通过。
 - **验证入口**：`cd tests/go && go test -count=1 ./...`、`make eval`、`make contract-test`。
-- **已知缺口**：全量 24×5 在线 LLM 校准待专门 API 预算；`tasks.json` 中 `dev-16` 仍沿用旧标题，后续可同步桌面端口径；桌面 Dart DTO 尚未直接消费 `protocol/*.json` 黄金向量。
+- **已知缺口**：`tasks.json` 中 `dev-16` 仍沿用旧标题，后续可同步桌面端口径；桌面 Dart DTO 尚未直接消费 `protocol/*.json` 黄金向量；live 24×5 任务集偏简单，尚未构建大型仓库/多轮长程评测集。
 
 ### 2.4 桌面工作台（`clients/desktop/` — Flutter `3.50` / Dart `3.14`）
 

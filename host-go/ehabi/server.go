@@ -44,6 +44,7 @@ type Options struct {
 	Mode                 string
 	Fixtures             *FixtureStore
 	PatchEnabled         bool
+	WebfetchEnabled      bool
 	AutoRestoreSnapshots bool
 	WorkspaceRoots       []string
 	ContextWindow        int
@@ -62,12 +63,15 @@ type Server struct {
 	mode                 string
 	fixtures             *FixtureStore
 	patchEnabled         bool
+	webfetchEnabled      bool
+	webFetchResolver     webFetchResolver
+	webFetchDial         webFetchDialFunc
 	autoRestoreSnapshots bool
 	verifier             *capability.Verifier
-	roots         []string
-	contextWindow int
-	notify        NotifyFn
-	onStream      StreamDeltaFn
+	roots                []string
+	contextWindow        int
+	notify               NotifyFn
+	onStream             StreamDeltaFn
 
 	mu                sync.Mutex
 	initialized       bool
@@ -107,17 +111,18 @@ func NewServer(opts Options) *Server {
 		mode:                 NormalizeMode(opts.Mode),
 		fixtures:             opts.Fixtures,
 		patchEnabled:         opts.PatchEnabled,
+		webfetchEnabled:      opts.WebfetchEnabled,
 		autoRestoreSnapshots: opts.AutoRestoreSnapshots,
 		verifier:             capability.NewVerifier(),
-		roots:             roots,
-		contextWindow:     cw,
-		notify:            opts.Notify,
-		onStream:          opts.OnStream,
-		activeCtx:         map[string]context.CancelFunc{},
-		pendingApprovals:  map[string]*pendingApproval{},
-		resolvedApprovals: map[string]bool{},
-		pendingQuestions:  map[string]*pendingQuestion{},
-		resolvedQuestions: map[string]bool{},
+		roots:                roots,
+		contextWindow:        cw,
+		notify:               opts.Notify,
+		onStream:             opts.OnStream,
+		activeCtx:            map[string]context.CancelFunc{},
+		pendingApprovals:     map[string]*pendingApproval{},
+		resolvedApprovals:    map[string]bool{},
+		pendingQuestions:     map[string]*pendingQuestion{},
+		resolvedQuestions:    map[string]bool{},
 	}
 }
 
@@ -285,7 +290,10 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 	case "log.read":
 		resp = s.handleLogRead(req.ID, req.Params, sid)
 	case "clock.now":
-		key := effectFixtureKey("clock.now", req.Params)
+		// Include the request id so repeated clock.now calls in one session do
+		// not overwrite each other's fixture. Replay reproduces the same id
+		// sequence, so each recorded timestamp stays addressable.
+		key := effectFixtureKey("clock.now#"+string(req.ID), req.Params)
 		if s.mode == ModeReplay {
 			if rec, ok := s.fixtures.GetEffect(key); ok {
 				resp = okResp(req.ID, rec)
@@ -402,6 +410,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"route":           s.policyRoute(p.SessionID),
 		"contextWindow":   s.contextWindow,
 		"patchEnabled":    s.patchEnabled,
+		"webfetchEnabled": s.webfetchEnabled,
 		"lspEnabled":      s.lsp.HasServers(),
 		"systemContext":   BuildSystemContext(firstRoot(s.roots)),
 	}

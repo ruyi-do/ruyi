@@ -16,6 +16,7 @@
 
 - **桌面端 ↔ 宿主**：仅在回环地址 `127.0.0.1` 上通过 HTTP + SSE 通信，桌面端启动宿主时会随机生成 Bearer token；宿主默认启用 Origin CSRF 防护与常量时间 token 校验。
 - **宿主 ↔ 模型提供商**：只有在你发起会话请求时，宿主才会将当前投影后的对话上下文与工具定义发送给你所选的 `provider/model` 端点。
+- **宿主 ↔ 外部网页（webfetch，默认关闭）**：启用后，模型发起的 `webfetch` 会把目标 URL 发往对应站点。首次访问 origin 需用户审批；请求不发送 Cookie/Authorization，不跟随跨源重定向，并阻断私网、环回、link-local 与云元数据地址。抓取内容视为不可信外部数据进入会话，超过 50 KiB 时写入本地 BlobStore。
 - **导出与观测**：调用 `GET /sessions/{id}/export?format=jsonl|json|otlp` 或查看 `/metrics` 时，数据仅在本地返回，由你自行决定是否保存或分享。
 
 ## 执行隔离与硬边界

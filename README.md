@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.1-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.7.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
@@ -40,7 +40,7 @@ Ruyi stores all session facts in an **append-only SQLite event log**. A determin
 
 ### Option 1: Release DMG (macOS 15+ Apple Silicon)
 
-Download `Ruyi-0.5.1-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. If Gatekeeper blocks the first launch (ad-hoc signed):
+Download `Ruyi-0.7.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. If Gatekeeper blocks the first launch (ad-hoc signed):
 
 ```sh
 xattr -cr /Applications/Ruyi.app
@@ -59,7 +59,7 @@ make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 
 # 3. Package Ruyi.app + DMG (embeds ruyi-host and ruyi_kernel)
-cd ../.. && bash scripts/package-macos-desktop.sh 0.5.1
+cd ../.. && bash scripts/package-macos-desktop.sh 0.7.0
 ```
 
 Configure API keys in the **Provider Keys** dialog (saved to `~/.ruyi/auth.json` with mode `0600` and hot-reloaded), pick a workspace, and start a session.
@@ -99,7 +99,23 @@ make test                 # Go contract, invariant, architecture guard, and host
 make kernel-test          # Blood kernel tests
 make desktop-test         # Flutter analyze and tests
 make eval && make goals   # 24 local eval tasks and goal metrics
+make eval-live            # 24x5 live LLM calibration (requires local Magpie gateway)
 ```
+
+## Evaluation
+
+Latest verification on 2026-12-30 (commit `fab68b1`, version `0.7.0`):
+
+| Check | Result |
+| :--- | :--- |
+| Go contract / architecture guards | pass |
+| `host-go` 17 packages (`-race` + `go vet`) | pass |
+| Blood kernel check + tests | 53/53 pass |
+| Flutter desktop analyze + tests | 0 issues, 90/90 pass |
+| Local 24-task oracle eval (`make eval`) | 24/24 pass |
+| Live 24-task × 5-run LLM calibration (`make eval-live`, `magpie/opencode-go/deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, latency p50/p95 10.2s/17.0s |
+
+The live suite uses 16 dev and 8 holdout self-contained Python coding tasks; see the [live evaluation report](./docs/gates/iteration-51-live-eval.md) and [raw baseline](./tests/eval/live/results/baseline-2026-12-30.json). Controlled web fetch (`webfetch`, opt-in) passed real Magpie + public `example.com` smoke tests covering approval, saved-rule reuse, and a full Real → Replay session with zero network; evidence is in [iteration-51-webfetch.md](./docs/gates/iteration-51-webfetch.md).
 
 ## Documentation
 

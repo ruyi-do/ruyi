@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Live LLM evaluation runner for Ruyi.
+
+Drives a real ruyi-host + ruyi_kernel against a live model provider (default:
+local Magpie gateway), runs each task in a fresh workspace several times,
+auto-approves tool calls, restores pristine test files, runs the oracle, and
+writes a machine-readable report plus a summary to stdout.
+"""
+import argparse
+import concurrent.futures
+import json
+import math
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+class HostAPI:
+    def __init__(self, port):
+        self.base = f"http://127.0.0.1:{port}"
+
+    def req(self, method, path, body=None, timeout=15):
+        data = json.dumps(body).encode() if body is not None else None
+        r = urllib.request.Request(self.base + path, data=data, method=method, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
+            raw = resp.read().decode()
+            return json.loads(raw) if raw else None
+
+
+def wait_health(api, deadline_s=20):
+    end = time.time() + deadline_s
+    while time.time() < end:
+        try:
+            if api.req("GET", "/health", timeout=2).get("kernelAvailable"):
+                return True
+        except Exception:
+            pass
+        time.sleep(0.2)
+    return False
+
+
+def write_workspace(workspace, files):
+    for rel, content in files.items():
+        path = os.path.join(workspace, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+
+def restore_tests(workspace, files):
+    for rel, content in files.items():
+        if rel == "tests" or rel.startswith("tests/"):
+            path = os.path.join(workspace, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+
+
+def run_one(api, task, run_idx, args, pricing):
+    run_id = f"{task['id']}-r{run_idx}"
+    session_id = f"live_{task['id'].replace('-', '_')}_r{run_idx}_{os.getpid()}_{int(time.time() * 1000) % 100000}"
+    workspace = tempfile.mkdtemp(prefix=f"ruyi-live-{run_id}-")
+    write_workspace(workspace, task["files"])
+    record = {
+        "taskId": task["id"], "split": task["split"], "category": task["category"],
+        "title": task["title"], "run": run_idx, "sessionId": session_id,
+        "pass": False, "timeout": False, "error": None, "oracleExit": None,
+        "oracleOutput": "", "durationMs": 0, "approvals": 0, "questions": 0,
+        "metrics": {}, "loopTripped": 0, "seriesStarts": {}, "toolCalls": 0,
+        "webfetchCalls": 0, "tokens": {"input": 0, "output": 0, "cacheRead": 0, "uncached": 0},
+        "cacheHitRate": 0.0, "costUsd": 0.0,
+    }
+    started = time.time()
+    created = False
+    try:
+        api.req("POST", "/sessions", {"sessionId": session_id, "workspaceRoots": [workspace], "mode": "real"})
+        created = True
+        api.req("POST", f"/sessions/{session_id}/prompt", {
+            "text": task["prompt"], "delivery": "steer",
+            "idempotencyKey": f"{session_id}-prompt-1",
+        })
+        deadline = time.time() + args.timeout
+        done = False
+        while time.time() < deadline:
+            try:
+                approvals = api.req("GET", f"/sessions/{session_id}/approvals").get("approvals") or []
+            except Exception:
+                approvals = []
+            for a in approvals:
+                try:
+                    body = {"decision": "allow"}
+                    if a.get("suggestedRule"):
+                        body["savedRule"] = a["suggestedRule"]
+                    api.req("POST", f"/sessions/{session_id}/approvals/{a['approvalId']}/respond", body)
+                    record["approvals"] += 1
+                except Exception:
+                    pass
+            try:
+                questions = api.req("GET", f"/sessions/{session_id}/questions").get("questions") or []
+            except Exception:
+                questions = []
+            for q in questions:
+                try:
+                    api.req("POST", f"/sessions/{session_id}/questions/{q['questionId']}/answer", {"answer": "Proceed with the task."})
+                    record["questions"] += 1
+                except Exception:
+                    pass
+            try:
+                evs = api.req("GET", f"/sessions/{session_id}/events?afterSeq=-1")
+                items = evs.get("events") if isinstance(evs, dict) else evs
+            except Exception:
+                items = []
+            if items:
+                # a turn end after the prompt was admitted means this run finished
+                if any(ev.get("type") == "turn/end" for ev in items):
+                    done = True
+                    break
+            time.sleep(0.25)
+        record["timeout"] = not done
+        if not done:
+            record["error"] = f"turn timeout after {args.timeout}s"
+            try:
+                api.req("POST", f"/sessions/{session_id}/interrupt", {})
+            except Exception:
+                pass
+        # collect metrics and events
+        try:
+            record["metrics"] = api.req("GET", f"/sessions/{session_id}/metrics")
+        except Exception as e:
+            record["metrics"] = {"error": str(e)}
+        events = []
+        try:
+            evs = api.req("GET", f"/sessions/{session_id}/events?afterSeq=-1")
+            events = evs.get("events") if isinstance(evs, dict) else evs
+        except Exception:
+            events = []
+        for ev in events or []:
+            t = ev.get("type")
+            data = ev.get("data") or ev.get("payload") or {}
+            if t == "loop/tripped":
+                record["loopTripped"] += 1
+            elif t == "request/header":
+                reason = str(data.get("reason", ""))
+                if data.get("startsSeries", True):
+                    record["seriesStarts"][reason] = record["seriesStarts"].get(reason, 0) + 1
+            elif t == "tool/call":
+                record["toolCalls"] += 1
+                name = data.get("name") or (data.get("toolCall") or {}).get("name")
+                if name == "webfetch":
+                    record["webfetchCalls"] += 1
+        m = record["metrics"] or {}
+        tok = m.get("tokens") or {}
+        record["tokens"] = {
+            "input": int(tok.get("input", 0) or 0),
+            "output": int(tok.get("output", 0) or 0),
+            "cacheRead": int(tok.get("cacheRead", 0) or 0),
+            "uncached": max(0, int(tok.get("input", 0) or 0) - int(tok.get("cacheRead", 0) or 0)),
+        }
+        if record["tokens"]["input"] > 0:
+            record["cacheHitRate"] = record["tokens"]["cacheRead"] / record["tokens"]["input"]
+        if pricing:
+            record["costUsd"] = (
+                record["tokens"]["uncached"] * pricing.get("prompt", 0.0)
+                + record["tokens"]["cacheRead"] * pricing.get("cache_read", 0.0)
+                + record["tokens"]["output"] * pricing.get("completion", 0.0)
+            )
+        # restore pristine tests and run the oracle
+        restore_tests(workspace, task["files"])
+        oracle = task.get("oracle") or args.oracle
+        proc = subprocess.run(oracle, cwd=workspace, capture_output=True, text=True, timeout=30)
+        record["oracleExit"] = proc.returncode
+        out = (proc.stdout + "\n" + proc.stderr).strip()
+        record["oracleOutput"] = out[-1000:]
+        record["pass"] = proc.returncode == 0 and done
+    except Exception as e:
+        record["error"] = str(e)
+    finally:
+        record["durationMs"] = int((time.time() - started) * 1000)
+        if created:
+            try:
+                api.req("DELETE", f"/sessions/{session_id}", timeout=10)
+            except Exception:
+                pass
+        shutil.rmtree(workspace, ignore_errors=True)
+    return record
+
+
+def wilson_ci(k, n, z=1.96):
+    if n == 0:
+        return [0.0, 0.0]
+    p = k / n
+    denom = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt((p * (1 - p) + z * z / (4 * n)) / n) / denom
+    return [round(max(0.0, center - half), 4), round(min(1.0, center + half), 4)]
+
+
+def load_pricing(provider_url, model):
+    try:
+        url = provider_url.rstrip("/") + "/v1/models"
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            data = json.loads(resp.read().decode())
+        model_id = model.split("/", 1)[1] if "/" in model else model
+        for m in data.get("data", []):
+            if m.get("id") == model_id:
+                p = m.get("pricing") or {}
+                return {
+                    "prompt": float(p.get("prompt", 0) or 0),
+                    "completion": float(p.get("completion", 0) or 0),
+                    "cache_read": float(p.get("input_cache_read", 0) or 0),
+                }
+    except Exception:
+        pass
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tasks", default=os.path.join(ROOT, "tests", "eval", "live", "tasks.json"))
+    ap.add_argument("--host-bin", default="/tmp/ruyi-host")
+    ap.add_argument("--kernel", default=os.path.join(ROOT, ".probe-out", "ruyi_kernel"))
+    ap.add_argument("--model", default="magpie/opencode-go/deepseek-v4.1-flash")
+    ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--timeout", type=int, default=90)
+    ap.add_argument("--out", default="")
+    ap.add_argument("--tasks-filter", default="")
+    args = ap.parse_args()
+
+    with open(args.tasks, encoding="utf-8") as f:
+        dataset = json.load(f)
+    args.oracle = dataset.get("oracle", ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"])
+    tasks = dataset["tasks"]
+    if args.tasks_filter:
+        wanted = set(args.tasks_filter.split(","))
+        tasks = [t for t in tasks if t["id"] in wanted]
+
+    if not os.path.exists(args.host_bin):
+        print(f"host binary not found: {args.host_bin}", file=sys.stderr)
+        sys.exit(2)
+    if not os.path.exists(args.kernel):
+        print(f"kernel binary not found: {args.kernel}", file=sys.stderr)
+        sys.exit(2)
+
+    state = tempfile.mkdtemp(prefix="ruyi-live-eval-state-")
+    port = free_port()
+    log_path = os.path.join(state, "host.log")
+    logf = open(log_path, "w")
+    host = subprocess.Popen([
+        args.host_bin, "--host", "127.0.0.1", "--port", str(port), "--kernel", args.kernel,
+        "--workspace", state, "--db", os.path.join(state, "sessions.db"),
+        "--blobs", os.path.join(state, "blobs"), "--snapshots", os.path.join(state, "snapshots"),
+        "--model", args.model,
+    ], cwd=state, stdout=logf, stderr=subprocess.STDOUT)
+    api = HostAPI(port)
+    pricing = load_pricing("http://127.0.0.1:3425", args.model)
+    print(f"live eval: {len(tasks)} tasks x {args.runs} runs, model={args.model}, workers={args.workers}, pricing={'magpie' if pricing else 'unavailable'}", flush=True)
+    try:
+        if not wait_health(api):
+            print("host failed to become healthy; log tail:", open(log_path).read()[-2000:], file=sys.stderr)
+            sys.exit(1)
+        jobs = [(t, r) for t in tasks for r in range(1, args.runs + 1)]
+        records = []
+        lock = threading.Lock()
+        def work(item):
+            t, r = item
+            rec = run_one(api, t, r, args, pricing)
+            with lock:
+                records.append(rec)
+                passed = sum(1 for x in records if x["pass"])
+                print(f"[{len(records):3d}/{len(jobs)}] {rec['taskId']} r{rec['run']} pass={rec['pass']} {rec['durationMs']}ms approvals={rec['approvals']} err={rec['error']}", flush=True)
+            return rec
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+            list(pool.map(work, jobs))
+    finally:
+        host.terminate()
+        try:
+            host.wait(timeout=5)
+        except Exception:
+            host.kill()
+        logf.close()
+        shutil.rmtree(state, ignore_errors=True)
+
+    total = len(records)
+    passed = sum(1 for r in records if r["pass"])
+    per_task = {}
+    for r in records:
+        d = per_task.setdefault(r["taskId"], {"split": r["split"], "category": r["category"], "runs": 0, "passes": 0})
+        d["runs"] += 1
+        d["passes"] += 1 if r["pass"] else 0
+    task_rates = [v["passes"] / v["runs"] for v in per_task.values() if v["runs"]]
+    mean_rate = sum(task_rates) / len(task_rates) if task_rates else 0.0
+    var = sum((x - mean_rate) ** 2 for x in task_rates) / len(task_rates) if task_rates else 0.0
+    aggregate = {
+        "model": args.model,
+        "commit": os.popen("git -C " + ROOT + " rev-parse HEAD").read().strip(),
+        "runsPerTask": args.runs,
+        "tasks": len(tasks),
+        "totalRuns": total,
+        "passedRuns": passed,
+        "passRate": round(passed / total, 4) if total else 0.0,
+        "wilson95": wilson_ci(passed, total),
+        "taskPassRateMean": round(mean_rate, 4),
+        "taskPassRateStd": round(math.sqrt(var), 4),
+        "taskPassRateMin": round(min(task_rates), 4) if task_rates else 0.0,
+        "taskPassRateMax": round(max(task_rates), 4) if task_rates else 0.0,
+        "tokens": {
+            "input": sum(r["tokens"]["input"] for r in records),
+            "uncachedInput": sum(r["tokens"]["uncached"] for r in records),
+            "cacheRead": sum(r["tokens"]["cacheRead"] for r in records),
+            "output": sum(r["tokens"]["output"] for r in records),
+        },
+        "cacheHitRate": round(sum(r["tokens"]["cacheRead"] for r in records) / max(1, sum(r["tokens"]["input"] for r in records)), 4),
+        "costUsd": round(sum(r["costUsd"] for r in records), 6),
+        "pricing": pricing,
+        "seriesStarts": {},
+        "loopTripped": sum(r["loopTripped"] for r in records),
+        "invalidSteps": sum(max(0, int((r["metrics"] or {}).get("steps", 0) or 0) - int((r["metrics"] or {}).get("toolResults", 0) or 0) - int((r["metrics"] or {}).get("turns", 0) or 0)) for r in records),
+        "sandboxBlocked": 0,
+        "perTask": per_task,
+        "failures": [{"taskId": r["taskId"], "run": r["run"], "error": r["error"], "oracleExit": r["oracleExit"]} for r in records if not r["pass"]],
+    }
+    for r in records:
+        for k, v in (r.get("seriesStarts") or {}).items():
+            aggregate["seriesStarts"][k] = aggregate["seriesStarts"].get(k, 0) + v
+    report = {"aggregate": aggregate, "records": records}
+    out_path = args.out or os.path.join(ROOT, "tests", "eval", "live", "results", f"live-{int(time.time())}.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False, indent=2)
+    print(json.dumps(aggregate, ensure_ascii=False, indent=2))
+    print("report:", out_path)
+
+
+if __name__ == "__main__":
+    main()

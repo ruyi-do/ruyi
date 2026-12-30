@@ -1,0 +1,10 @@
+{
+  "dataset": "tests/eval/live/tasks.json",
+  "version": "0",
+  "model": "magpie/opencode-go/deepseek-v4.1-flash",
+  "provider": "magpie",
+  "commit": "fab68b1921a646a2a7e765feddc4c3aaf8a226d8",
+  "runsPerTask": 5,
+  "status": "calibrated-2026-12-30",
+  "report": "docs/gates/iteration-51-live-eval.md"
+}

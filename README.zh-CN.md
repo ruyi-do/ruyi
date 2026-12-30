@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.1-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.7.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
@@ -40,7 +40,7 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 
 ### 方式一：下载 DMG（macOS 15+ Apple Silicon）
 
-从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.5.1-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。首次打开若被 Gatekeeper 拦截（默认 ad-hoc 签名）：
+从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.7.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。首次打开若被 Gatekeeper 拦截（默认 ad-hoc 签名）：
 
 ```sh
 xattr -cr /Applications/Ruyi.app
@@ -59,7 +59,7 @@ make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 
 # 3. 打包 Ruyi.app + DMG（内嵌 ruyi-host 与 ruyi_kernel）
-cd ../.. && bash scripts/package-macos-desktop.sh 0.5.1
+cd ../.. && bash scripts/package-macos-desktop.sh 0.7.0
 ```
 
 在桌面端 **Provider Keys** 对话框配置 API Key（写入 `~/.ruyi/auth.json`，权限 `0600`，保存后热重载），选择工作区即可开始会话。
@@ -99,7 +99,23 @@ make test                 # Go 契约、不变量、架构守护与宿主测试
 make kernel-test          # Blood 内核测试
 make desktop-test         # Flutter analyze 与测试
 make eval && make goals   # 24 项本地评测与目标度量
+make eval-live            # 24x5 在线 LLM 校准（需要本机 Magpie 网关）
 ```
+
+## 评测结果
+
+2026-12-30 最新验证（commit `fab68b1`，版本 `0.7.0`）：
+
+| 检查项 | 结果 |
+| :--- | :--- |
+| Go 契约 / 架构守护 | 通过 |
+| `host-go` 17 个包（`-race` + `go vet`） | 通过 |
+| Blood 内核 check + test | 53/53 通过 |
+| Flutter 桌面端 analyze + test | 0 告警，90/90 通过 |
+| 本地 24 项 oracle 评测（`make eval`） | 24/24 通过 |
+| 在线 24 任务 × 5 次 LLM 校准（`make eval-live`，`magpie/opencode-go/deepseek-v4.1-flash`） | 120/120 通过，Wilson 95% [0.969, 1.0]，缓存命中 70.83%，估算成本 $0.116，延迟 p50/p95 10.2s/17.0s |
+
+在线评测集包含 16 个 dev 与 8 个 holdout 的自包含 Python 编码任务，详见 [在线评测报告](./docs/gates/iteration-51-live-eval.md) 与 [原始基线](./tests/eval/live/results/baseline-2026-12-30.json)。受控联网 `webfetch`（默认关闭）已通过真实 Magpie 模型抓取公网 `example.com` 的审批、savedRule 复用与零网络 Real → Replay 全链路验证，证据见 [iteration-51-webfetch.md](./docs/gates/iteration-51-webfetch.md)。
 
 ## 文档导航
 

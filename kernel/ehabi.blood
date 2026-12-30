@@ -29,6 +29,7 @@ pub struct InitializeResult {
     pub route: Option<str>
     pub contextWindow: Option<u64>
     pub patchEnabled: Option<bool>
+    pub webfetchEnabled: Option<bool>
     pub mcpTools: Option<Vec<McpToolJson>>
     pub lspEnabled: Option<bool>
     // Host-provided static context (workspace root, OS, AGENTS.md, skill index).
@@ -114,6 +115,13 @@ struct ReadResultJson {
     content: Option<str>
     size: Option<u64>
     error: Option<ReadErrorJson>
+    url: Option<str>
+    status: Option<u64>
+    contentType: Option<str>
+    truncated: Option<bool>
+    spilled: Option<bool>
+    blobHash: Option<str>
+    simulated: Option<bool>
 }
 
 @derive(std.Json)
@@ -637,6 +645,17 @@ pub fn fs_search_call(params_json: str, id: u64, mut pending: std.bytes.Bytes) -
     } else {
         .Some(response.result)
     }
+}
+
+/// Blocking webfetch call multiplexed over fs.read (op=webfetch).
+pub fn fs_webfetch_call(url: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    let escaped_url = json_escape(url)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    let params = "{\"op\":\"webfetch\",\"url\":\"${escaped_url}\",\"token\":${token_json}${call_suffix}}"
+    fs_search_call(params, id, mut pending)
 }
 
 /// Reads responses until every id in `ids` has been received, returning decoded

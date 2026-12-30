@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 16/16 pkgs (`-race` + `go vet`) passing; Blood 44/44 passing; Flutter desktop `flutter analyze` clean + 78/78 tests passing.
+- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 53/53 passing; Flutter desktop `flutter analyze` clean + 90/90 tests passing.
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -27,9 +27,12 @@
 - `host-go/httpapi` must not import `workspace` (guard `A2` transport boundary).
 
 ## Open
-- `[EV-215b]` `[L2]` `host-go/cmd/ruyi-host/main.go` (protected at cold start) | Call `if lspMgr != nil { defer lspMgr.Close() }` on graceful host shutdown | Warm LSP child processes exit cleanly on SIGTERM | 中
+- _None._
 
 ## Done
+- `[EV-231]` iteration 51 | controlled `webfetch` (NetFetch token, approval + savedRule, SSRF guard, HTML extraction, DryRun/Replay, Blob spill) + desktop network risk label + docs version guard; disabled by default via `enableWebfetch` / `--enable-webfetch`; real Magpie + public example.com smoke passed (single approval + savedRule reuse, see docs/gates/iteration-51-webfetch.md) | full regression PASS
+- `[EV-232]` iteration 51 | replay determinism fixes (request-id-scoped clock.now fixture key; deterministic inputId for explicit idempotency keys) + full Real→Replay webfetch session test (`TestRealBloodKernelWebFetchRecordReplay`) + live 24×5 eval runner (`tests/eval/live/`): 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, report docs/gates/iteration-51-live-eval.md | PASS
+- `[EV-215b]` `host-go/cmd/ruyi-host/main.go` | registered `defer lspMgr.Close()` so warm LSP children exit on SIGTERM (GAP-05) | docs aligned PR1
 - `[EV-230]` `EVOLUTION.md` | full-stack final gate (`ruyi-goals` 9/9, `host-go` 16/16 `-race` + `go vet`, Blood 44/44, Flutter analyze + 78/78, `ruyi-eval` 24/24) PASS | round-50
 - `[EV-229]` `docs/gates/perf.md` | `tests/go` PASS | round-49
 - `[EV-228]` `scripts/bench-perf.sh` | Go-native microbenchmark suite (`mcpclient`, `lsp`, `eventstore`, `snapshot`, `adapter`, `framing`, `workspace`) PASS | round-48
@@ -46,5 +49,5 @@
 - `RFC-101`: Full Web-IDE browser E2E automation harness (Web-IDE client retired per ADR 0005; out of scope).
 - `RFC-102`: 100k-file shadow-git snapshot perf benchmark (§7.2 remaining).
 - Known gap: §5.3 parallel tool-call batching remains sequential in `kernel/runtime.blood` (I9 safety holds; read-only concurrency and conflict-graph scheduling not implemented).
-- Known gap: MCP concrete transports, subagents/skills/attachments, and declarative extension registry are still `[~]` in `docs/audit/remaining-deliverables.md`.
+- Known gap: declarative extensions and subagents remain configuration-validation preview only; `webfetch` is disabled by default and needs `enableWebfetch` or `--enable-webfetch`; the live 24×5 calibration suite is small self-contained micro tasks, so large-repo / long-horizon coverage remains unmeasured.
 - Optional follow-up: migrate `tests/go` contract coverage into Dart DTO tests and validate `/openapi.json` in `clients/desktop/test/`; not required by ADR 0005/0007.

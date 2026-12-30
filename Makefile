@@ -2,7 +2,7 @@ SHELL := /bin/bash
 GO ?= go
 BLOOD_BIN ?= blood
 
-.PHONY: test verify host-test contract-test invariants-test kernel-test kernel-build kernel-integration eval goals goals-full desktop-test bench p0
+.PHONY: test verify host-test contract-test invariants-test kernel-test kernel-build kernel-integration eval eval-live goals goals-full desktop-test bench p0
 
 host-test:
 	cd host-go && $(GO) test -race -count=1 ./... && $(GO) vet ./...
@@ -24,6 +24,11 @@ kernel-integration: kernel-build
 
 eval:
 	cd tests/go && $(GO) run ./cmd/ruyi-eval
+
+eval-live:
+	cd host-go && $(GO) build -o /tmp/ruyi-host ./cmd/ruyi-host
+	$(MAKE) kernel-build
+	python3 tests/eval/live/run_live_eval.py
 
 goals:
 	cd tests/go && $(GO) run ./cmd/ruyi-goals
