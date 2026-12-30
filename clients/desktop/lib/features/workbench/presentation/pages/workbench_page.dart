@@ -60,6 +60,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   double _inspectorWidth = 330;
   bool _pluginsOpen = false;
   bool _pluginsMounted = false;
+  bool _timelineSearchOpen = false;
 
   @override
   void initState() {
@@ -332,7 +333,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final rows = <(String, String)>[
       ('⌘N', l10n.newSession),
       ('⌘K', l10n.commandPaletteMenu),
-      ('⌘F', tr(context, en: 'Command center / file search', zh: '命令中心 / 文件搜索')),
+      ('⌘F', tr(context, en: 'Search in conversation', zh: '会话内搜索')),
       ('⌘O', l10n.openWorkspace),
       ('⌘,', l10n.preferencesMenu),
       ('⇧⌘K', l10n.providerKeysMenu),
@@ -823,7 +824,13 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 _openInspectorTab(3),
             const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
                 _openInspectorTab(4),
-            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () => _openCommandPalette(),
+            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () {
+              if (activeSessionId != null) {
+                setState(() => _timelineSearchOpen = !_timelineSearchOpen);
+              } else {
+                _openCommandPalette();
+              }
+            },
             const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () {
               _openCommandPalette();
             },
@@ -995,6 +1002,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                 scrollController: _timelineScroll,
                                                 onOpenDiffTab: () => _openInspectorTab(1),
                                                 onQuickPrompt: _submitQuickPrompt,
+                                                searchOpen: _timelineSearchOpen,
+                                                onCloseSearch: () =>
+                                                    setState(() => _timelineSearchOpen = false),
                                               ),
                                             ),
                                             if (hasPending)

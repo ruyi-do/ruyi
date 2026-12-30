@@ -29,11 +29,15 @@ class TimelinePane extends StatefulWidget {
     required this.scrollController,
     this.onOpenDiffTab,
     this.onQuickPrompt,
+    this.searchOpen = false,
+    this.onCloseSearch,
   });
 
   final ScrollController scrollController;
   final VoidCallback? onOpenDiffTab;
   final ValueChanged<String>? onQuickPrompt;
+  final bool searchOpen;
+  final VoidCallback? onCloseSearch;
 
   @override
   State<TimelinePane> createState() => _TimelinePaneState();
@@ -41,6 +45,9 @@ class TimelinePane extends StatefulWidget {
 
 class _TimelinePaneState extends State<TimelinePane> {
   static const _diffParser = UnifiedDiffParser();
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  String _searchQuery = '';
   bool _pinnedToBottom = true;
   bool _diffSummaryExpanded = false;
   int _lastCardCount = 0;
@@ -49,11 +56,31 @@ class _TimelinePaneState extends State<TimelinePane> {
   void initState() {
     super.initState();
     widget.scrollController.addListener(_onScroll);
+    if (widget.searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TimelinePane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.searchOpen && !oldWidget.searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    } else if (!widget.searchOpen && oldWidget.searchOpen) {
+      _searchCtrl.clear();
+      _searchQuery = '';
+    }
   }
 
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -308,12 +335,24 @@ class _TimelinePaneState extends State<TimelinePane> {
             : _diffParser.parseSections(diff.diff);
         final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
         final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
-        final visibleCards = state.visibleCards;
+        final allVisibleCards = state.visibleCards;
+        final trimmedQuery = _searchQuery.trim().toLowerCase();
+        final filtering = widget.searchOpen && trimmedQuery.isNotEmpty;
+        final visibleCards = filtering
+            ? allVisibleCards
+                .where(
+                  (c) =>
+                      c.title.toLowerCase().contains(trimmedQuery) ||
+                      c.body.toLowerCase().contains(trimmedQuery),
+                )
+                .toList(growable: false)
+            : allVisibleCards;
         final hasDiffSummary = diff != null && diff.paths.isNotEmpty;
         final showJump = !_pinnedToBottom && visibleCards.isNotEmpty;
 
         final hasStreaming =
-            state.streamingText.isNotEmpty || state.streamingReasoning.isNotEmpty;
+            !filtering &&
+            (state.streamingText.isNotEmpty || state.streamingReasoning.isNotEmpty);
         return Container(
           color: palette.bgCanvas,
           child: LayoutBuilder(
@@ -322,20 +361,33 @@ class _TimelinePaneState extends State<TimelinePane> {
                 children: [
                   Builder(
                     builder: (context) {
+                      if (filtering && visibleCards.isEmpty) {
+                        return Center(
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'No messages match "$_searchQuery"',
+                              zh: '没有匹配“$_searchQuery”的消息',
+                            ),
+                            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                          ),
+                        );
+                      }
                       final grouped = _groupTimelineCards(visibleCards);
-                      final optimistic = (state.optimisticPrompt ?? '').trim();
+                      final optimistic = filtering ? '' : (state.optimisticPrompt ?? '').trim();
                       final showOptimistic = optimistic.isNotEmpty;
                       final hasRunningTool = visibleCards.any(
                         (c) => c.kind == TimelineCardKind.tool && c.toolStatus == 'running',
                       );
-                      final showWaiting = state.turnRunning && !hasStreaming && !hasRunningTool;
+                      final showWaiting =
+                          !filtering && state.turnRunning && !hasStreaming && !hasRunningTool;
                       final tailCount = (showOptimistic ? 1 : 0) +
                           (hasStreaming ? 1 : 0) +
                           (showWaiting ? 1 : 0);
                       return ListView.builder(
                         controller: widget.scrollController,
                         physics: const ClampingScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
+                        padding: EdgeInsets.fromLTRB(24, widget.searchOpen ? 56 : 16, 24, 52),
                         itemCount: grouped.length + tailCount,
                         itemBuilder: (context, index) {
                           Widget cardWidget;
@@ -432,6 +484,99 @@ class _TimelinePaneState extends State<TimelinePane> {
                       );
                     },
                   ),
+              if (widget.searchOpen)
+                Positioned(
+                  top: 10,
+                  right: 20,
+                  child: CallbackShortcuts(
+                    bindings: {
+                      const SingleActivator(LogicalKeyboardKey.escape): () {
+                        widget.onCloseSearch?.call();
+                      },
+                    },
+                    child: Material(
+                      color: palette.bgCanvas,
+                      elevation: 4,
+                      shadowColor: context.tokens.overlayColor.withValues(alpha: 0.14),
+                      borderRadius: RuyiRadius.radiusMd,
+                      child: Container(
+                        width: 300,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          borderRadius: RuyiRadius.radiusMd,
+                          border: Border.all(color: palette.borderHairline),
+                        ),
+                        child: Row(
+                          children: [
+                            HugeIcon(
+                              icon: HugeIcons.strokeRoundedSearch01,
+                              size: 14,
+                              color: palette.textMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: TextField(
+                                controller: _searchCtrl,
+                                focusNode: _searchFocus,
+                                style: RuyiTextStyles.caption.copyWith(color: palette.textPrimary),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  hintText: tr(
+                                    context,
+                                    en: 'Search in conversation…',
+                                    zh: '搜索当前会话…',
+                                  ),
+                                  hintStyle: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                                ),
+                                onChanged: (v) => setState(() => _searchQuery = v),
+                              ),
+                            ),
+                            if (filtering)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: Text(
+                                  '${visibleCards.length}',
+                                  style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                                ),
+                              ),
+                            if (_searchQuery.isNotEmpty)
+                              InkWell(
+                                borderRadius: RuyiRadius.radiusSm,
+                                onTap: () => setState(() {
+                                  _searchCtrl.clear();
+                                  _searchQuery = '';
+                                }),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(2),
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedCancel01,
+                                    size: 13,
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(width: 2),
+                            InkWell(
+                              borderRadius: RuyiRadius.radiusSm,
+                              onTap: () => widget.onCloseSearch?.call(),
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: Text(
+                                  'Esc',
+                                  style: RuyiTextStyles.caption.copyWith(
+                                    color: palette.textMuted,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (hasDiffSummary || showJump)
                 Positioned(
                   right: 20,

@@ -429,7 +429,7 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('Resize sidebar')), findsWidgets);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.meta);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
