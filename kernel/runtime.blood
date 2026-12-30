@@ -2694,17 +2694,26 @@ fn apply_control(session_id: str, control: str, input_id: str, mut pending: std.
         let events = log_read(read_id, mut pending)?
         let projection = project_log(events)
         let nodes = projection.nodes
-        let count = nodes.len()
+        let model_count: u64 = 0
+        for node in nodes {
+            if node.kind != "system" {
+                model_count = model_count + 1
+            }
+        }
         let start_idx: i64 = -1
         let end_idx: i64 = -1
-        let tail_keep: u64 = if count >= 5 { 2 } else { 0 }
+        let tail_keep: u64 = if model_count >= 5 { 2 } else { 0 }
         let index: u64 = 0
+        let model_index: u64 = 0
         for node in nodes {
-            if index >= 1 && index + tail_keep < count && (node.kind == "assistant" || node.kind == "tool") {
-                if start_idx < 0 {
-                    start_idx = index.to_i64()
+            if node.kind != "system" {
+                if model_index + tail_keep < model_count && (node.kind == "assistant" || node.kind == "tool") {
+                    if start_idx < 0 {
+                        start_idx = index.to_i64()
+                    }
+                    end_idx = index.to_i64()
                 }
-                end_idx = index.to_i64()
+                model_index = model_index + 1
             }
             index = index + 1
         }
