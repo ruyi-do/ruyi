@@ -119,7 +119,8 @@ void main() {
     expect(find.text('Configure Key'), findsOneWidget);
 
     // Overview view is active by default with Environment & Background Jobs sections.
-    expect(find.byTooltip('Overview'), findsOneWidget);
+    expect(find.byKey(const ValueKey('inspector_tab_0')), findsOneWidget);
+    expect(find.byTooltip('Overview'), findsNothing);
     expect(find.text('Environment'), findsOneWidget);
     expect(find.text('Background Jobs'), findsOneWidget);
     expect(find.text('Artifacts & Changes'), findsOneWidget);
@@ -127,10 +128,10 @@ void main() {
     // Active session workspace name 'ws' appears in sidebar, composer bar, and overview.
     expect(find.text('ws'), findsNWidgets(3));
 
-    // Only Overview icon sits beside the right-sidebar toggle; Policy is removed.
+    // Duplicate Overview button is removed from top toolbar; Policy is also absent.
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Approval Policy'), findsNothing);
-    expect(find.byTooltip('Overview'), findsOneWidget);
+    expect(find.byTooltip('Overview'), findsNothing);
     expect(find.byTooltip('Diff'), findsNothing);
     expect(find.byTooltip('Jobs'), findsNothing);
 

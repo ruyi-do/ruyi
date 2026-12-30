@@ -560,25 +560,11 @@ class TopToolbar extends StatelessWidget {
                     selector: (s) => (open: s.inspectorOpen, tab: s.inspectorTab),
                     builder: (context, inspector) {
                       final bloc = context.read<WorkbenchBloc>();
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _HeaderIconBtn(
-                            tooltip: l10n.overviewTab,
-                            icon: HugeIcons.strokeRoundedDashboardSquare01,
-                            active: inspector.open && inspector.tab == 0,
-                            onPressed: () => bloc.add(
-                              const WorkbenchInspectorTabSelected(0, toggleIfActive: true),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          _HeaderIconBtn(
-                            tooltip: l10n.toggleInspector,
-                            icon: HugeIcons.strokeRoundedPanelRight,
-                            active: inspector.open,
-                            onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
-                          ),
-                        ],
+                      return _HeaderIconBtn(
+                        tooltip: l10n.toggleInspector,
+                        icon: HugeIcons.strokeRoundedPanelRight,
+                        active: inspector.open,
+                        onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
                       );
                     },
                   ),

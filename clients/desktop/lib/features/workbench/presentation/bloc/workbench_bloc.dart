@@ -1596,7 +1596,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchInspectorTabSelected event,
     Emitter<WorkbenchState> emit,
   ) {
-    final tab = event.tab.clamp(0, 3);
+    final tab = event.tab.clamp(0, 4);
     if (event.toggleIfActive && state.inspectorOpen && state.inspectorTab == tab) {
       emit(state.copyWith(inspectorOpen: false));
       return;

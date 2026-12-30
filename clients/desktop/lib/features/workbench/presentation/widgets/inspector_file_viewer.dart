@@ -49,6 +49,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
   bool _editing = false;
   bool _saving = false;
   bool _truncated = false;
+  bool _dirty = false;
 
   String get _fullPath => p.isAbsolute(widget.relativePath)
       ? widget.relativePath
@@ -64,7 +65,16 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
   @override
   void initState() {
     super.initState();
+    _editCtrl.addListener(_onEditChanged);
     _load();
+  }
+
+  void _onEditChanged() {
+    if (!_editing) return;
+    final nextDirty = _editCtrl.text != (_text ?? '');
+    if (nextDirty != _dirty && mounted) {
+      setState(() => _dirty = nextDirty);
+    }
   }
 
   @override
@@ -73,12 +83,14 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
     if (oldWidget.relativePath != widget.relativePath ||
         oldWidget.workspaceRoot != widget.workspaceRoot) {
       _editing = false;
+      _dirty = false;
       _load();
     }
   }
 
   @override
   void dispose() {
+    _editCtrl.removeListener(_onEditChanged);
     _editCtrl.dispose();
     super.dispose();
   }
@@ -90,6 +102,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
       _text = null;
       _table = null;
       _truncated = false;
+      _dirty = false;
     });
     final file = File(_fullPath);
     if (!await file.exists()) {
@@ -172,6 +185,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
         _text = _editCtrl.text;
         _editing = false;
         _saving = false;
+        _dirty = false;
       });
       RuyiToast.show(
         context,
@@ -193,12 +207,15 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final canEdit = !_loading && _error == null && !_isImage && !_isTable && !_truncated;
+    final dirName = p.dirname(widget.relativePath);
+    final showParentDir = dirName.isNotEmpty && dirName != '.';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          color: palette.bgSidebar,
-          padding: const EdgeInsets.fromLTRB(4, 5, 4, 5),
+          color: palette.bgSidebar.withValues(alpha: 0.75),
+          padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
           child: Row(
             children: [
               IconButton(
@@ -213,17 +230,50 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                 ),
                 onPressed: _handleBack,
               ),
+              const SizedBox(width: 2),
               Expanded(
                 child: Tooltip(
                   message: widget.relativePath,
-                  child: Text(
-                    p.basename(widget.relativePath),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: RuyiTextStyles.mono.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: palette.textPrimary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              p.basename(widget.relativePath),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: RuyiTextStyles.mono.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (_editing && _dirty) ...[
+                            const SizedBox(width: 5),
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: palette.warning,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (showParentDir)
+                        Text(
+                          dirName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RuyiTextStyles.caption.copyWith(
+                            color: palette.textMuted,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -236,61 +286,88 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                   icon: HugeIcon(
                     icon: HugeIcons.strokeRoundedEdit02,
                     size: 13.5,
-                    color: palette.textMuted,
+                    color: palette.textSecondary,
                   ),
                   onPressed: () {
                     _editCtrl.text = _text ?? '';
-                    setState(() => _editing = true);
+                    setState(() {
+                      _editing = true;
+                      _dirty = false;
+                    });
                   },
                 ),
               if (_editing) ...[
                 TextButton(
                   style: TextButton.styleFrom(
                     minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  onPressed: _saving ? null : () => setState(() => _editing = false),
+                  onPressed: _saving
+                      ? null
+                      : () => setState(() {
+                            _editing = false;
+                            _dirty = false;
+                          }),
                   child: Text(context.l10n.cancel, style: RuyiTextStyles.caption),
                 ),
+                const SizedBox(width: 4),
                 FilledButton(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 24),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    textStyle: RuyiTextStyles.caption,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
                   ),
                   onPressed: _saving ? null : _save,
-                  child: Text(context.l10n.save),
+                  child: _saving
+                      ? SizedBox(
+                          width: 11,
+                          height: 11,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.5,
+                            color: Theme.of(context).colorScheme.onPrimary,
+                          ),
+                        )
+                      : Text(context.l10n.save),
                 ),
               ] else ...[
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () {
-                    context.read<WorkbenchBloc>().add(
-                          WorkbenchDraftAppended('@${widget.relativePath} '),
-                        );
-                    RuyiToast.show(
-                      context,
-                      tr(context, en: 'Reference added to composer', zh: '已把引用添加到输入框'),
-                      kind: RuyiToastKind.success,
-                    );
-                  },
-                  child: Text(
-                    tr(context, en: 'Add to chat', zh: '添加到对话'),
-                    style: RuyiTextStyles.caption.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: palette.accent,
+                const SizedBox(width: 2),
+                Material(
+                  color: palette.accentSoft,
+                  borderRadius: RuyiRadius.radiusSm,
+                  child: InkWell(
+                    borderRadius: RuyiRadius.radiusSm,
+                    onTap: () {
+                      context.read<WorkbenchBloc>().add(
+                            WorkbenchDraftAppended('@${widget.relativePath} '),
+                          );
+                      RuyiToast.show(
+                        context,
+                        tr(context, en: 'Reference added to composer', zh: '已把引用添加到输入框'),
+                        kind: RuyiToastKind.success,
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                      child: Text(
+                        tr(context, en: 'Add to chat', zh: '添加到对话'),
+                        style: RuyiTextStyles.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: palette.accent,
+                        ),
+                      ),
                     ),
                   ),
                 ),
                 PopupMenuButton<String>(
                   tooltip: tr(context, en: 'File actions', zh: '文件操作'),
                   padding: EdgeInsets.zero,
-                  iconSize: 15,
                   constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedMoreHorizontal,
+                    size: 14,
+                    color: palette.textSecondary,
+                  ),
                   itemBuilder: (_) => [
                     PopupMenuItem(
                       value: 'copy',
@@ -331,7 +408,34 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
             ],
           ),
         ),
-        const Divider(height: 1),
+        if (_truncated)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.md, vertical: 5),
+            color: palette.warningBg,
+            child: Row(
+              children: [
+                HugeIcon(
+                  icon: HugeIcons.strokeRoundedAlert02,
+                  size: 13,
+                  color: palette.warning,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    tr(
+                      context,
+                      en: 'Preview truncated at 200 KB (read-only)',
+                      zh: '仅预览前 200 KB 内容（只读）',
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.caption.copyWith(color: palette.warning),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
         Expanded(child: _buildBody(context)),
       ],
     );
@@ -340,45 +444,82 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
   Widget _buildBody(BuildContext context) {
     final palette = context.palette;
     if (_loading) {
-      return const Center(
-        child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+      return Center(
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2, color: palette.accent),
+        ),
       );
     }
     if (_error != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(_error!, style: RuyiTextStyles.caption.copyWith(color: palette.error)),
+          padding: const EdgeInsets.all(RuyiSpace.lg),
+          child: Container(
+            padding: const EdgeInsets.all(RuyiSpace.md),
+            decoration: BoxDecoration(
+              color: palette.errorBg,
+              borderRadius: RuyiRadius.radiusMd,
+              border: Border.all(color: palette.errorBorder.withValues(alpha: 0.65)),
+            ),
+            child: Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: RuyiTextStyles.caption.copyWith(color: palette.error),
+            ),
+          ),
         ),
       );
     }
     if (_editing) {
       return Padding(
-        padding: const EdgeInsets.all(8),
-        child: TextField(
-          controller: _editCtrl,
-          expands: true,
-          maxLines: null,
-          minLines: null,
-          textAlignVertical: TextAlignVertical.top,
-          style: RuyiTextStyles.mono.copyWith(
-            height: 1.45,
-            color: palette.textPrimary,
+        padding: const EdgeInsets.all(RuyiSpace.sm),
+        child: Container(
+          decoration: BoxDecoration(
+            color: palette.bgCode,
+            borderRadius: RuyiRadius.radiusMd,
+            border: Border.all(color: palette.borderStrong.withValues(alpha: 0.7)),
           ),
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            isDense: true,
-            contentPadding: EdgeInsets.all(8),
+          child: TextField(
+            controller: _editCtrl,
+            expands: true,
+            maxLines: null,
+            minLines: null,
+            textAlignVertical: TextAlignVertical.top,
+            style: RuyiTextStyles.mono.copyWith(
+              height: 1.5,
+              color: palette.textPrimary,
+            ),
+            decoration: const InputDecoration(
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              isDense: true,
+              contentPadding: EdgeInsets.all(RuyiSpace.md),
+            ),
           ),
         ),
       );
     }
     if (_isImage) {
-      return InteractiveViewer(
-        child: Center(
-          child: Image.file(
-            File(_fullPath),
-            fit: BoxFit.contain,
+      return Padding(
+        padding: const EdgeInsets.all(RuyiSpace.md),
+        child: Container(
+          decoration: BoxDecoration(
+            color: palette.bgSubtle.withValues(alpha: 0.45),
+            borderRadius: RuyiRadius.radiusMd,
+            border: Border.all(color: palette.borderHairline.withValues(alpha: 0.8)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InteractiveViewer(
+            child: Center(
+              child: Image.file(
+                File(_fullPath),
+                fit: BoxFit.contain,
+              ),
+            ),
           ),
         ),
       );
@@ -388,29 +529,42 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
         scrollDirection: Axis.vertical,
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.all(8),
-          child: Table(
-            defaultColumnWidth: const IntrinsicColumnWidth(),
-            border: TableBorder.all(color: palette.borderHairline),
-            children: [
-              for (var r = 0; r < _table!.length; r++)
-                TableRow(
-                  decoration: r == 0 ? BoxDecoration(color: palette.bgSubtle) : null,
-                  children: [
-                    for (final cell in _table![r])
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        child: Text(
-                          cell,
-                          style: RuyiTextStyles.mono.copyWith(
-                            fontWeight: r == 0 ? FontWeight.w600 : FontWeight.w400,
-                            color: palette.textPrimary,
+          padding: const EdgeInsets.all(RuyiSpace.md),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: RuyiRadius.radiusMd,
+              border: Border.all(color: palette.borderHairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              border: TableBorder.symmetric(
+                inside: BorderSide(color: palette.borderHairline.withValues(alpha: 0.7)),
+              ),
+              children: [
+                for (var r = 0; r < _table!.length; r++)
+                  TableRow(
+                    decoration: BoxDecoration(
+                      color: r == 0
+                          ? palette.bgSubtle
+                          : (r.isOdd ? palette.bgSidebar.withValues(alpha: 0.45) : palette.bgCanvas),
+                    ),
+                    children: [
+                      for (final cell in _table![r])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                          child: Text(
+                            cell,
+                            style: RuyiTextStyles.mono.copyWith(
+                              fontWeight: r == 0 ? FontWeight.w600 : FontWeight.w400,
+                              color: palette.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-            ],
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       );
@@ -418,13 +572,13 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
     final text = _text ?? '';
     if (_isMermaid) {
       return SingleChildScrollView(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(RuyiSpace.md),
         child: MermaidPreview(source: text),
       );
     }
     if (_isMarkdown) {
       return SingleChildScrollView(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(RuyiSpace.md),
         child: SelectionArea(
           child: FormattedMarkdownBody(
             body: text,
@@ -433,17 +587,20 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
         ),
       );
     }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(10),
+    return Container(
+      color: palette.bgCode.withValues(alpha: 0.5),
       child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SelectableText.rich(
-          highlightCode(
-            text,
-            palette: palette,
-            baseStyle: RuyiTextStyles.mono.copyWith(
-              height: 1.45,
-              color: palette.textPrimary,
+        padding: const EdgeInsets.all(RuyiSpace.md),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SelectableText.rich(
+            highlightCode(
+              text,
+              palette: palette,
+              baseStyle: RuyiTextStyles.mono.copyWith(
+                height: 1.5,
+                color: palette.textPrimary,
+              ),
             ),
           ),
         ),

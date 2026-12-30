@@ -131,81 +131,74 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final detected = _detectLocalUrls(context);
+    final hasUrl = _currentUrl != null && _currentUrl!.isNotEmpty;
+
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+        Container(
+          color: palette.bgSidebar.withValues(alpha: 0.65),
+          padding: const EdgeInsets.fromLTRB(RuyiSpace.sm, RuyiSpace.sm, RuyiSpace.sm, RuyiSpace.sm),
           child: Row(
             children: [
-              IconButton(
+              _NavIconButton(
                 tooltip: tr(context, en: 'Back', zh: '后退'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowLeft01,
-                  size: 14,
-                  color: palette.textSecondary,
-                ),
+                icon: HugeIcons.strokeRoundedArrowLeft01,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.goBack(),
               ),
-              IconButton(
+              _NavIconButton(
                 tooltip: tr(context, en: 'Forward', zh: '前进'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowRight01,
-                  size: 14,
-                  color: palette.textSecondary,
-                ),
+                icon: HugeIcons.strokeRoundedArrowRight01,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.goForward(),
               ),
-              IconButton(
+              _NavIconButton(
                 tooltip: tr(context, en: 'Reload', zh: '刷新'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: _loading
-                    ? SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 1.6, color: palette.accent),
-                      )
-                    : HugeIcon(
-                        icon: HugeIcons.strokeRoundedRefresh,
-                        size: 13.5,
-                        color: palette.textSecondary,
-                      ),
+                icon: HugeIcons.strokeRoundedRefresh,
+                loading: _loading,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.reload(),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: RuyiSpace.xs),
               Expanded(
-                child: TextField(
-                  controller: _urlCtrl,
-                  onSubmitted: _navigate,
-                  style: RuyiTextStyles.mono,
-                  decoration: InputDecoration(
-                    hintText: tr(context, en: 'http://localhost:3000', zh: 'http://localhost:3000'),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                child: SizedBox(
+                  height: 28,
+                  child: TextField(
+                    controller: _urlCtrl,
+                    onSubmitted: _navigate,
+                    style: RuyiTextStyles.mono.copyWith(color: palette.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: tr(context, en: 'http://localhost:3000', zh: 'http://localhost:3000'),
+                      hintStyle: RuyiTextStyles.mono.copyWith(color: palette.textMuted),
+                      isDense: true,
+                      filled: true,
+                      fillColor: palette.bgCanvas,
+                      prefixIcon: Padding(
+                        padding: const EdgeInsets.only(left: 8, right: 4),
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedGlobe02,
+                          size: 13,
+                          color: hasUrl ? palette.accent : palette.textMuted,
+                        ),
+                      ),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: RuyiRadius.radiusMd,
+                        borderSide: BorderSide(
+                          color: palette.borderHairline.withValues(alpha: 0.9),
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: RuyiRadius.radiusMd,
+                        borderSide: BorderSide(color: palette.accent, width: 1.25),
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
-              IconButton(
+              const SizedBox(width: RuyiSpace.xs),
+              _NavIconButton(
                 tooltip: tr(context, en: 'Open in external browser', zh: '在外部浏览器打开'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedLinkSquare02,
-                  size: 13.5,
-                  color: palette.textMuted,
-                ),
-                onPressed: (_currentUrl == null || _currentUrl!.isEmpty)
-                    ? null
-                    : () => MacosBridge.openUrl(_currentUrl!),
+                icon: HugeIcons.strokeRoundedLinkSquare02,
+                onPressed: !hasUrl ? null : () => MacosBridge.openUrl(_currentUrl!),
               ),
             ],
           ),
@@ -213,109 +206,294 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
         if (detected.isNotEmpty)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+            color: palette.bgSidebar.withValues(alpha: 0.35),
+            padding: const EdgeInsets.fromLTRB(RuyiSpace.md, 0, RuyiSpace.md, RuyiSpace.sm),
             child: Wrap(
               spacing: 6,
-              runSpacing: 4,
+              runSpacing: 6,
               children: [
                 for (final url in detected)
-                  ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text(
-                      url,
-                      style: RuyiTextStyles.mono,
-                    ),
-                    onPressed: () => _navigate(url),
+                  _UrlPill(
+                    label: url.replaceFirst(RegExp(r'^https?://'), ''),
+                    liveDot: true,
+                    onTap: () => _navigate(url),
                   ),
               ],
             ),
           ),
         if (_loadError != null)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            color: palette.warningBg,
-            child: Text(
-              _loadError!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: RuyiTextStyles.caption.copyWith(color: palette.error),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(RuyiSpace.sm, RuyiSpace.sm, RuyiSpace.sm, 0),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.sm, vertical: 6),
+              decoration: BoxDecoration(
+                color: palette.errorBg,
+                borderRadius: RuyiRadius.radiusMd,
+                border: Border.all(
+                  color: palette.errorBorder.withValues(alpha: 0.65),
+                ),
+              ),
+              child: Row(
+                children: [
+                  HugeIcon(
+                    icon: HugeIcons.strokeRoundedAlert02,
+                    size: 14,
+                    color: palette.error,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _loadError!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: RuyiTextStyles.caption.copyWith(color: palette.error),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: tr(context, en: 'Dismiss', zh: '关闭'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                    padding: EdgeInsets.zero,
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedCancel01,
+                      size: 12,
+                      color: palette.error,
+                    ),
+                    onPressed: () => setState(() => _loadError = null),
+                  ),
+                ],
+              ),
             ),
           ),
-        const Divider(height: 1),
+        Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
         Expanded(
           child: !_platformSupported
               ? Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      tr(
-                        context,
-                        en: 'Embedded WebView is available in the macOS desktop app.',
-                        zh: '内嵌 WebView 预览在 macOS 桌面端可用。',
+                    padding: const EdgeInsets.all(RuyiSpace.xl),
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      padding: const EdgeInsets.all(RuyiSpace.lg),
+                      decoration: BoxDecoration(
+                        color: palette.bgSubtle.withValues(alpha: 0.45),
+                        borderRadius: RuyiRadius.radiusLg,
+                        border: Border.all(
+                          color: palette.borderHairline.withValues(alpha: 0.8),
+                        ),
                       ),
-                      textAlign: TextAlign.center,
-                      style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedGlobe02,
+                            size: 22,
+                            color: palette.textMuted,
+                          ),
+                          const SizedBox(height: RuyiSpace.sm),
+                          Text(
+                            tr(
+                              context,
+                              en: 'Embedded WebView is available in the macOS desktop app.',
+                              zh: '内嵌 WebView 预览在 macOS 桌面端可用。',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 )
-              : (_currentUrl == null || _currentUrl!.isEmpty)
+              : !hasUrl
                   ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            HugeIcon(
-                              icon: HugeIcons.strokeRoundedGlobe02,
-                              size: 28,
-                              color: palette.textMuted,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(RuyiSpace.lg),
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 276),
+                          padding: const EdgeInsets.all(RuyiSpace.lg),
+                          decoration: BoxDecoration(
+                            color: palette.bgSubtle.withValues(alpha: 0.45),
+                            borderRadius: RuyiRadius.radiusLg,
+                            border: Border.all(
+                              color: palette.borderHairline.withValues(alpha: 0.85),
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              tr(
-                                context,
-                                en: 'Preview a live app or URL',
-                                zh: '实时预览本地服务或网页',
-                              ),
-                              style: RuyiTextStyles.section.copyWith(
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              tr(
-                                context,
-                                en: 'Enter a URL above or start a dev server in the Terminal tab.',
-                                zh: '在上方输入地址，或在「终端」中启动开发服务。',
-                              ),
-                              textAlign: TextAlign.center,
-                              style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                            ),
-                            const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 6,
-                              children: [
-                                for (final preset in ['http://localhost:3000', 'http://localhost:5173', 'http://localhost:8080'])
-                                  OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(0, 28),
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                                      side: BorderSide(color: palette.borderHairline),
-                                      textStyle: RuyiTextStyles.mono,
-                                    ),
-                                    onPressed: () => _navigate(preset),
-                                    child: Text(preset.replaceFirst('http://', '')),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: palette.accentSoft,
+                                  borderRadius: RuyiRadius.radiusMd,
+                                  border: Border.all(
+                                    color: palette.accent.withValues(alpha: 0.18),
                                   ),
-                              ],
-                            ),
-                          ],
+                                ),
+                                alignment: Alignment.center,
+                                child: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedGlobe02,
+                                  size: 20,
+                                  color: palette.accent,
+                                ),
+                              ),
+                              const SizedBox(height: RuyiSpace.md),
+                              Text(
+                                tr(
+                                  context,
+                                  en: 'Preview a live app or URL',
+                                  zh: '实时预览本地服务或网页',
+                                ),
+                                textAlign: TextAlign.center,
+                                style: RuyiTextStyles.title.copyWith(
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: RuyiSpace.xs),
+                              Text(
+                                tr(
+                                  context,
+                                  en: 'Enter a URL above or start a dev server in the Terminal tab.',
+                                  zh: '在上方输入地址，或在「终端」中启动开发服务。',
+                                ),
+                                textAlign: TextAlign.center,
+                                style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                              ),
+                              const SizedBox(height: RuyiSpace.md),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final preset in const [
+                                    'http://localhost:3000',
+                                    'http://localhost:5173',
+                                    'http://localhost:8080',
+                                  ])
+                                    _UrlPill(
+                                      label: preset.replaceFirst('http://', ''),
+                                      onTap: () => _navigate(preset),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     )
                   : WebViewWidget(controller: _webViewCtrl!),
         ),
       ],
+    );
+  }
+}
+
+class _NavIconButton extends StatelessWidget {
+  const _NavIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.loading = false,
+  });
+
+  final String tooltip;
+  final List<List<dynamic>> icon;
+  final VoidCallback? onPressed;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final disabled = onPressed == null;
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+      padding: EdgeInsets.zero,
+      icon: loading
+          ? SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(strokeWidth: 1.6, color: palette.accent),
+            )
+          : HugeIcon(
+              icon: icon,
+              size: 13.5,
+              color: disabled
+                  ? palette.textMuted.withValues(alpha: 0.45)
+                  : palette.textSecondary,
+            ),
+      onPressed: onPressed,
+    );
+  }
+}
+
+class _UrlPill extends StatefulWidget {
+  const _UrlPill({
+    required this.label,
+    required this.onTap,
+    this.liveDot = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool liveDot;
+
+  @override
+  State<_UrlPill> createState() => _UrlPillState();
+}
+
+class _UrlPillState extends State<_UrlPill> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+          curve: RuyiMotion.curve,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: _hovered ? palette.bgHover : palette.bgCanvas,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+              color: _hovered
+                  ? palette.borderStrong
+                  : palette.borderHairline.withValues(alpha: 0.9),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.liveDot) ...[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: palette.success,
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
+              Text(
+                widget.label,
+                style: RuyiTextStyles.mono.copyWith(
+                  color: _hovered ? palette.textPrimary : palette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

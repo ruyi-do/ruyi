@@ -34,27 +34,41 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final jobsCount = context.select<WorkbenchBloc, int>((b) => b.state.jobs.length);
+    final runningJobsCount = context.select<WorkbenchBloc, int>(
+      (b) => b.state.jobs.where((j) => j.status == 'running').length,
+    );
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+          padding: const EdgeInsets.fromLTRB(
+            RuyiSpace.md,
+            RuyiSpace.sm,
+            RuyiSpace.md,
+            RuyiSpace.sm,
+          ),
           child: Container(
-            padding: const EdgeInsets.all(2),
+            padding: const EdgeInsets.all(2.5),
             decoration: BoxDecoration(
               color: palette.bgSubtle,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: RuyiRadius.radiusMd,
+              border: Border.all(
+                color: palette.borderHairline.withValues(alpha: 0.7),
+              ),
             ),
             child: Row(
               children: [
                 _SubTabButton(
+                  icon: HugeIcons.strokeRoundedCommandLine,
                   label: tr(context, en: 'Shell', zh: '终端'),
                   selected: _mode == 0,
                   onTap: () => setState(() => _mode = 0),
                 ),
+                const SizedBox(width: 2),
                 _SubTabButton(
-                  label: jobsCount > 0
-                      ? tr(context, en: 'Jobs ($jobsCount)', zh: '任务 ($jobsCount)')
-                      : tr(context, en: 'Jobs', zh: '任务'),
+                  icon: HugeIcons.strokeRoundedCpu,
+                  label: tr(context, en: 'Jobs', zh: '任务'),
+                  badgeCount: jobsCount,
+                  badgeActive: runningJobsCount > 0,
                   selected: _mode == 1,
                   onTap: () => setState(() => _mode = 1),
                 ),
@@ -62,7 +76,7 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
             ),
           ),
         ),
-        const Divider(height: 1),
+        Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
         Expanded(
           child: IndexedStack(
             index: _mode.clamp(0, 1),
@@ -77,39 +91,99 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
   }
 }
 
-class _SubTabButton extends StatelessWidget {
+class _SubTabButton extends StatefulWidget {
   const _SubTabButton({
+    required this.icon,
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badgeCount = 0,
+    this.badgeActive = false,
   });
 
+  final List<List<dynamic>> icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final int badgeCount;
+  final bool badgeActive;
+
+  @override
+  State<_SubTabButton> createState() => _SubTabButtonState();
+}
+
+class _SubTabButtonState extends State<_SubTabButton> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final tokens = context.tokens;
+    final bg = widget.selected
+        ? palette.bgCanvas
+        : (_hovered ? palette.bgHover.withValues(alpha: 0.55) : Colors.transparent);
+    final fg = widget.selected ? palette.textPrimary : palette.textSecondary;
+
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? palette.bgCanvas : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-            boxShadow: selected ? context.tokens.elevationLow : null,
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: RuyiTextStyles.caption.copyWith(
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? palette.textPrimary : palette.textSecondary,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: RuyiMotion.effective(context, RuyiMotion.micro),
+            curve: RuyiMotion.curve,
+            padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.sm, vertical: 5),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: RuyiRadius.radiusSm,
+              boxShadow: widget.selected ? tokens.elevationLow : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HugeIcon(
+                  icon: widget.icon,
+                  size: 13,
+                  color: widget.selected ? palette.accent : palette.textMuted,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.caption.copyWith(
+                      fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                ),
+                if (widget.badgeCount > 0) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: widget.badgeActive
+                          ? palette.accentSoft
+                          : palette.bgHover.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      '${widget.badgeCount}',
+                      style: RuyiTextStyles.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: widget.badgeActive ? palette.accent : palette.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -134,6 +208,9 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
   int _connectGen = 0;
   bool _connecting = false;
   String? _error;
+  Timer? _resizeDebounce;
+  int _lastSentCols = 0;
+  int _lastSentRows = 0;
 
   @override
   void initState() {
@@ -149,19 +226,29 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
       );
     };
     _terminal.onResize = (width, height, pixelWidth, pixelHeight) {
-      final sid = _connectedSessionId;
-      final tid = _activeTerm?.terminalId;
-      if (sid == null || tid == null || tid.isEmpty) return;
-      unawaited(
-        sl<WorkbenchRepository>()
-            .resizeTerminal(sid, tid, cols: width, rows: height)
-            .catchError((_) {}),
-      );
+      if (width < 20 || height < 4) return;
+      if (width == _lastSentCols && height == _lastSentRows) return;
+      _resizeDebounce?.cancel();
+      _resizeDebounce = Timer(const Duration(milliseconds: 120), () {
+        if (!mounted) return;
+        final sid = _connectedSessionId;
+        final tid = _activeTerm?.terminalId;
+        if (sid == null || tid == null || tid.isEmpty) return;
+        if (width == _lastSentCols && height == _lastSentRows) return;
+        _lastSentCols = width;
+        _lastSentRows = height;
+        unawaited(
+          sl<WorkbenchRepository>()
+              .resizeTerminal(sid, tid, cols: width, rows: height)
+              .catchError((_) {}),
+        );
+      });
     };
   }
 
   @override
   void dispose() {
+    _resizeDebounce?.cancel();
     _streamSub?.cancel();
     _controller.dispose();
     super.dispose();
@@ -190,11 +277,15 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
     }
     try {
       final repo = sl<WorkbenchRepository>();
+      final initCols = _terminal.viewWidth >= 20 ? _terminal.viewWidth : 44;
+      final initRows = _terminal.viewHeight >= 4 ? _terminal.viewHeight : 24;
+      _lastSentCols = initCols;
+      _lastSentRows = initRows;
       final term = await repo.createOrReuseTerminal(
         sessionId,
         cwd: cwd.isEmpty ? null : cwd,
-        cols: _terminal.viewWidth > 0 ? _terminal.viewWidth : 80,
-        rows: _terminal.viewHeight > 0 ? _terminal.viewHeight : 24,
+        cols: initCols,
+        rows: initRows,
         forceNew: forceNew,
       );
       if (!mounted || gen != _connectGen) return;
@@ -295,9 +386,52 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
 
     if (sessionId == null) {
       return Center(
-        child: Text(
-          tr(context, en: 'Select a session to open a terminal', zh: '请先选择会话以打开终端'),
-          style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+        child: Padding(
+          padding: const EdgeInsets.all(RuyiSpace.xl),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 260),
+            padding: const EdgeInsets.all(RuyiSpace.lg),
+            decoration: BoxDecoration(
+              color: palette.bgSubtle.withValues(alpha: 0.45),
+              borderRadius: RuyiRadius.radiusLg,
+              border: Border.all(
+                color: palette.borderHairline.withValues(alpha: 0.8),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: palette.bgCanvas,
+                    borderRadius: RuyiRadius.radiusMd,
+                    border: Border.all(color: palette.borderHairline),
+                  ),
+                  alignment: Alignment.center,
+                  child: HugeIcon(
+                    icon: HugeIcons.strokeRoundedCommandLine,
+                    size: 18,
+                    color: palette.textMuted,
+                  ),
+                ),
+                const SizedBox(height: RuyiSpace.md),
+                Text(
+                  tr(context, en: 'No active session', zh: '暂无活动会话'),
+                  style: RuyiTextStyles.sectionHeader.copyWith(
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: RuyiSpace.xs),
+                Text(
+                  tr(context, en: 'Select a session to open an interactive shell.', zh: '请先选择会话以打开交互式终端。'),
+                  textAlign: TextAlign.center,
+                  style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -312,36 +446,72 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final theme = isDark ? TerminalThemes.defaultTheme : _lightTerminalTheme(palette);
+    final isRunning = _activeTerm?.running == true;
+    final statusColor = isRunning
+        ? palette.success
+        : (_connecting ? palette.warning : palette.textMuted);
 
     return Column(
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
-          color: palette.bgSidebar,
+          padding: const EdgeInsets.fromLTRB(RuyiSpace.md, 5, RuyiSpace.sm, 5),
+          color: palette.bgSidebar.withValues(alpha: 0.75),
           child: Row(
             children: [
               Container(
-                width: 7,
-                height: 7,
+                width: 12,
+                height: 12,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: _activeTerm?.running == true
-                      ? palette.success
-                      : (_connecting ? palette.warning : palette.textMuted),
+                  color: statusColor.withValues(alpha: 0.16),
+                ),
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: statusColor,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  _activeTerm != null
-                      ? '${_activeTerm!.shell.split('/').last} · ${_activeTerm!.cwd.split('/').last}'
-                      : (_connecting
-                          ? tr(context, en: 'Connecting shell…', zh: '正在连接终端…')
-                          : tr(context, en: 'Shell', zh: '终端')),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: RuyiTextStyles.mono.copyWith(
-                    color: palette.textSecondary,
+                child: Tooltip(
+                  message: _activeTerm?.cwd ?? cwd,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _activeTerm != null
+                              ? '${_activeTerm!.shell.split('/').last} · ${_activeTerm!.cwd.split('/').last}'
+                              : (_connecting
+                                  ? tr(context, en: 'Connecting shell…', zh: '正在连接终端…')
+                                  : tr(context, en: 'Shell', zh: '终端')),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RuyiTextStyles.mono.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (_activeTerm != null && !_activeTerm!.running) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: palette.bgSubtle,
+                            borderRadius: RuyiRadius.radiusXs,
+                          ),
+                          child: Text(
+                            tr(context, en: 'exited', zh: '已退出'),
+                            style: RuyiTextStyles.caption.copyWith(
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
@@ -353,7 +523,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                 icon: HugeIcon(
                   icon: HugeIcons.strokeRoundedEraser01,
                   size: 13.5,
-                  color: palette.textMuted,
+                  color: palette.textSecondary,
                 ),
                 onPressed: () {
                   _terminal.buffer.clear();
@@ -368,38 +538,60 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                 icon: HugeIcon(
                   icon: HugeIcons.strokeRoundedRefresh,
                   size: 13.5,
-                  color: palette.textMuted,
+                  color: palette.textSecondary,
                 ),
                 onPressed: () => unawaited(_restartShell(sessionId, cwd)),
               ),
             ],
           ),
         ),
-        const Divider(height: 1),
+        Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
         if (_error != null)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            color: palette.warningBg,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _error!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: RuyiTextStyles.caption.copyWith(color: palette.error),
-                  ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(RuyiSpace.sm, RuyiSpace.sm, RuyiSpace.sm, 0),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.sm, vertical: 6),
+              decoration: BoxDecoration(
+                color: palette.errorBg,
+                borderRadius: RuyiRadius.radiusMd,
+                border: Border.all(
+                  color: palette.errorBorder.withValues(alpha: 0.65),
                 ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              ),
+              child: Row(
+                children: [
+                  HugeIcon(
+                    icon: HugeIcons.strokeRoundedAlert02,
+                    size: 14,
+                    color: palette.error,
                   ),
-                  onPressed: () => _connect(sessionId, cwd: cwd, forceNew: true),
-                  child: Text(tr(context, en: 'Retry', zh: '重试'), style: RuyiTextStyles.caption),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _error!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: RuyiTextStyles.caption.copyWith(color: palette.error),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => _connect(sessionId, cwd: cwd, forceNew: true),
+                    child: Text(
+                      tr(context, en: 'Retry', zh: '重试'),
+                      style: RuyiTextStyles.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: palette.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         Expanded(
@@ -413,7 +605,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
               padding: const EdgeInsets.all(6),
               textStyle: const TerminalStyle(
                 fontFamily: 'Menlo',
-                fontSize: 12,
+                fontSize: 11,
                 height: 1.35,
               ),
             ),
