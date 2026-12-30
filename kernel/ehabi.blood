@@ -266,6 +266,23 @@ struct WriteResponse {
 }
 
 @derive(std.Json)
+pub struct MemoryResultJson {
+    pub ok: bool
+    pub action: Option<str>
+    pub content: Option<str>
+    pub size: Option<u64>
+    pub error: Option<ReadErrorJson>
+    pub simulated: Option<bool>
+}
+
+@derive(std.Json)
+struct MemoryResponse {
+    jsonrpc: str
+    id: u64
+    result: MemoryResultJson
+}
+
+@derive(std.Json)
 pub struct EditResultJson {
     pub ok: bool
     pub path: Option<str>
@@ -881,6 +898,28 @@ pub fn fs_write(path: str, content: str, token_json: str, id: u64, mut pending: 
     let params = "{\"path\":\"${escaped_path}\",\"content\":\"${escaped_content}\",\"token\":${token_json}}"
     let line = rpc_request("fs.write", params, id, mut pending)?
     let response: WriteResponse = decode_line<WriteResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+/// Builds fs.write params for the project-memory op (multiplexed over fs.write).
+pub fn fs_memory_params(action: str, content: str, token_json: str, call_id: Option<str>) -> str {
+    let escaped_action = json_escape(action)
+    let escaped_content = json_escape(content)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\"",
+        .None => ""
+    }
+    "{\"op\":\"memory\",\"action\":\"${escaped_action}\",\"content\":\"${escaped_content}\",\"token\":${token_json}${call_suffix}}"
+}
+
+/// Blocking project-memory update multiplexed over fs.write (op=memory).
+pub fn fs_memory_call(action: str, content: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<MemoryResultJson> needs { std.sys.Stdio } {
+    let line = rpc_request("fs.write", fs_memory_params(action, content, token_json, call_id), id, mut pending)?
+    let response: MemoryResponse = decode_line<MemoryResponse>(line)?
     if response.id != id {
         .None
     } else {
