@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：75.0%**（82.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：76.8%**（84.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -14,7 +14,7 @@
 | 工具面与执行 | 15 | 11.0 | 73.3% |
 | 扩展与自动化 | 10 | 6.0 | 60.0% |
 | 上下文与记忆 | 10 | 10.0 | 100.0% |
-| 模型与 provider | 10 | 7.0 | 70.0% |
+| 模型与 provider | 10 | 9.0 | 90.0% |
 | 权限与安全 | 10 | 9.0 | 90.0% |
 | 工作区与会话 | 8 | 6.5 | 81.2% |
 | 桌面体验与集成 | 10 | 5.5 | 55.0% |
@@ -63,8 +63,8 @@
 | `model.deepseek` | DeepSeek 协议、thinking 档位与视觉 | 2 | 已实现 | host-go/adapter; host-go/provider/registry.go |
 | `model.compat` | OpenAI 兼容 provider 与模型发现 | 2 | 已实现 | host-go/adapter /chat/completions; provider discovery |
 | `model.anthropic` | 原生 Anthropic Messages API | 1 | 已实现 | host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6 |
-| `model.responses` | 原生 OpenAI Responses API | 1 | 缺失 | adapter 仅 /chat/completions |
-| `model.gemini` | 原生 Gemini API | 1 | 缺失 | adapter 仅 /chat/completions |
+| `model.responses` | 原生 OpenAI Responses API | 1 | 已实现 | host-go/adapter/responses.go /responses streaming; custom provider protocol=responses; ehabi/protocol_llm_test.go |
+| `model.gemini` | 原生 Gemini API | 1 | 已实现 | host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go |
 | `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 | 部分 | ~/.ruyi/ruyi.json 手动配置；桌面只管理内置 key |
 | `model.routing` | 多模型路由、fallback 与限流退避 | 1 | 部分 | 会话可切 model；无路由 fallback，退避未实现 |
 | `model.errors` | 错误分类、SSE 空闲超时与空响应归一 | 1 | 已实现 | host-go/adapter/adapter.go StreamError; host-go/ehabi/llm.go |

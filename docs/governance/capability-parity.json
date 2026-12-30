@@ -391,16 +391,16 @@
       "category": "model",
       "name": "原生 OpenAI Responses API",
       "weight": 1,
-      "status": "missing",
-      "evidence": "adapter 仅 /chat/completions"
+      "status": "implemented",
+      "evidence": "host-go/adapter/responses.go /responses streaming; custom provider protocol=responses; ehabi/protocol_llm_test.go"
     },
     {
       "id": "model.gemini",
       "category": "model",
       "name": "原生 Gemini API",
       "weight": 1,
-      "status": "missing",
-      "evidence": "adapter 仅 /chat/completions"
+      "status": "implemented",
+      "evidence": "host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go"
     },
     {
       "id": "model.custom",
