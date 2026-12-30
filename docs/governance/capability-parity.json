@@ -303,8 +303,8 @@
       "category": "ext",
       "name": "对外 SDK、headless CLI 或集成 API 文档",
       "weight": 1,
-      "status": "missing",
-      "evidence": "仅本地 loopback HTTP API；无 SDK/headless CLI"
+      "status": "implemented",
+      "evidence": "docs/user/guide/api-integration.zh.md + GET /openapi.json; 会话/提示词/SSE/审批/作业/定时任务端点与 Python 示例"
     },
     {
       "id": "ctx.prompt",

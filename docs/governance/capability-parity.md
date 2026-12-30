@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：80.0%**（88.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：80.9%**（89.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -12,7 +12,7 @@
 | 任务循环与规划 | 15 | 11.0 | 73.3% |
 | 委派、并行与后台作业 | 12 | 8.0 | 66.7% |
 | 工具面与执行 | 15 | 11.0 | 73.3% |
-| 扩展与自动化 | 10 | 7.0 | 70.0% |
+| 扩展与自动化 | 10 | 8.0 | 80.0% |
 | 上下文与记忆 | 10 | 10.0 | 100.0% |
 | 模型与 provider | 10 | 9.0 | 90.0% |
 | 权限与安全 | 10 | 9.0 | 90.0% |
@@ -52,7 +52,7 @@
 | `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 已实现 | host-go/ehabi/hooks.go preTool/postTool 沙箱钩子; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md |
 | `ext.plugins` | 扩展/插件运行时与分发 | 2 | 缺失 | host-go/extensions/preview.go 仅配置校验预览 |
 | `ext.schedule` | 定时任务与自动化触发 | 1 | 已实现 | host-go/scheduler cron + JSON store; httpapi /schedules CRUD/run-now + StartScheduler; docs/user/features/scheduled-tasks.zh.md |
-| `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 缺失 | 仅本地 loopback HTTP API；无 SDK/headless CLI |
+| `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 已实现 | docs/user/guide/api-integration.zh.md + GET /openapi.json; 会话/提示词/SSE/审批/作业/定时任务端点与 Python 示例 |
 | `ctx.prompt` | 系统提示词与行为规范 | 2 | 已实现 | kernel/runtime.blood base_system_prompt 101 词 |
 | `ctx.agents` | AGENTS.md/CLAUDE.md 项目规则注入 | 2 | 已实现 | host-go/ehabi/systemcontext.go 16KiB 上限 |
 | `ctx.rules` | 分层/子目录 AGENTS.md 与路径级规则 | 1 | 已实现 | host-go/ehabi/systemcontext.go 分层规则 + rules.go 路径级 .ruyi/rules/*.md 匹配并附加到 fs.read 结果 |

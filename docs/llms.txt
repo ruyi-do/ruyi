@@ -13,6 +13,7 @@
 - [快速开始](./user/guide/quick-start.zh.md): 首次打开、配置密钥并完成第一个会话任务
 - [安装与运行](./user/guide/installation.zh.md): Release DMG（含 Gatekeeper 处理）、源码构建打包、附着外部宿主
 - [常见排障](./user/guide/troubleshooting.zh.md): 找不到宿主/内核、401 认证失败、审批不弹、Revert 未生效与本地验证命令
+- [宿主 HTTP API 集成指南](./user/guide/api-integration.zh.md): Bearer 鉴权、会话与提示词、SSE 事件流、审批/提问、管理与定时任务端点及最小 Python 示例
 
 ## Features
 
