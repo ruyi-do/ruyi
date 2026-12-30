@@ -705,6 +705,15 @@ fn job_kill_result_text(job_id: str, status: str, killed: bool) -> str {
     "job ${job_id}: status=${status} killed=${killed}"
 }
 
+/// Appends postTool hook feedback to a tool result's model-facing text. Empty
+/// or missing hook output leaves the text unchanged.
+fn append_hook_output(text: str, hook_output: Option<str>) -> str {
+    match hook_output {
+        .Some(value) => if value.len() > 0 { "${text}\n\n[hooks]\n${value}" } else { text }
+        .None => text
+    }
+}
+
 fn todo_status_valid(status: str) -> bool {
     status == "pending" || status == "in_progress" || status == "completed"
 }
@@ -2312,8 +2321,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                     next_id = next_id + 1
                                     let simulated = write.simulated ?? false
                                     let text = if simulated { "simulated write ${args.path} (${size}B)" } else { "wrote ${args.path} (${size}B)" }
-                                    let result_history = tool_result_history(call_id, text)
-                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                    let hook_text = append_hook_output(text, write.hookOutput)
+                                    let result_history = tool_result_history(call_id, hook_text)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, hook_text), next_id, mut pending)?
                                     next_id = next_id + 1
                                     entry_jsons.push(result_history.clone())
                                     entry_seqs.push(result_seq)
@@ -2410,8 +2420,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                     next_id = next_id + 1
                                     let simulated = edit.simulated ?? false
                                     let text = if simulated { "simulated edit ${args.path} (${replacements}x)" } else { "edited ${args.path} (${replacements}x)" }
-                                    let result_history = tool_result_history(call_id, text)
-                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                    let hook_text = append_hook_output(text, edit.hookOutput)
+                                    let result_history = tool_result_history(call_id, hook_text)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, hook_text), next_id, mut pending)?
                                     next_id = next_id + 1
                                     entry_jsons.push(result_history.clone())
                                     entry_seqs.push(result_seq)
@@ -2810,10 +2821,11 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                         let err_part = if shell.stderr.len() > 0 { "\nstderr:\n${shell.stderr}" } else { "" }
                                         "${hdr}${out_part}${err_part}"
                                     }
+                                        let hook_text = append_hook_output(text, shell.hookOutput)
                                         let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                                         next_id = next_id + 1
-                                        let result_history = tool_result_history(call_id, text)
-                                        let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                        let result_history = tool_result_history(call_id, hook_text)
+                                        let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, hook_text), next_id, mut pending)?
                                         next_id = next_id + 1
                                         entry_jsons.push(result_history.clone())
                                         entry_seqs.push(result_seq)
@@ -3087,8 +3099,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                         next_id = next_id + 1
                                         let simulated = pres.simulated ?? false
                                         let text = if simulated { "simulated patch (${count} file(s)); no files were modified" } else { "patched ${count} file(s)" }
-                                        let result_history = tool_result_history(call_id, text)
-                                        let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+                                        let hook_text = append_hook_output(text, pres.hookOutput)
+                                        let result_history = tool_result_history(call_id, hook_text)
+                                        let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, hook_text), next_id, mut pending)?
                                         next_id = next_id + 1
                                         entry_jsons.push(result_history.clone())
                                         entry_seqs.push(result_seq)

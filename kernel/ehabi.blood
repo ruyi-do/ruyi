@@ -256,6 +256,7 @@ pub struct WriteResultJson {
     pub contentHash: Option<str>
     pub error: Option<ReadErrorJson>
     pub simulated: Option<bool>
+    pub hookOutput: Option<str>
 }
 
 @derive(std.Json)
@@ -291,6 +292,7 @@ pub struct EditResultJson {
     pub replacements: Option<u64>
     pub error: Option<ReadErrorJson>
     pub simulated: Option<bool>
+    pub hookOutput: Option<str>
 }
 
 @derive(std.Json)
@@ -314,6 +316,7 @@ pub struct PatchResultJson {
     pub files: Option<Vec<PatchFileJson>>
     pub error: Option<ReadErrorJson>
     pub simulated: Option<bool>
+    pub hookOutput: Option<str>
 }
 
 @derive(std.Json)
@@ -378,6 +381,7 @@ pub struct ShellResultJson {
     pub error: Option<ReadErrorJson>
     pub simulated: Option<bool>
     pub jobId: Option<str>
+    pub hookOutput: Option<str>
 }
 
 @derive(std.Json)

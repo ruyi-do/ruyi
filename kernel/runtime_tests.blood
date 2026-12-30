@@ -495,3 +495,54 @@ test "subagent text block extraction reads only text blocks" {
     assert subagent_blocks_text("not json") == ""
     assert subagent_blocks_text("{\"type\":\"text\"}") == ""
 }
+
+test "append_hook_output appends postTool feedback after a separator" {
+    let base = "wrote a.txt (3B)"
+    let with_hooks = append_hook_output(base.clone(), .Some("formatted a.txt"))
+    assert with_hooks == "wrote a.txt (3B)\n\n[hooks]\nformatted a.txt"
+    assert append_hook_output(base.clone(), .None) == "wrote a.txt (3B)"
+    assert append_hook_output(base.clone(), .Some("")) == "wrote a.txt (3B)"
+}
+
+test "hook result structs decode optional hookOutput" {
+    let write_plain = match decode_args<WriteResultJson>("{\"ok\":true,\"path\":\"a.txt\",\"size\":3}") {
+        .Some(value) => value.hookOutput.is_none(),
+        .None => false
+    }
+    assert write_plain
+    let write_hooked = match decode_args<WriteResultJson>("{\"ok\":true,\"hookOutput\":\"post-write\"}") {
+        .Some(value) => value.hookOutput ?? "",
+        .None => "<decode-error>"
+    }
+    assert write_hooked == "post-write"
+    let edit_plain = match decode_args<EditResultJson>("{\"ok\":true}") {
+        .Some(value) => value.hookOutput.is_none(),
+        .None => false
+    }
+    assert edit_plain
+    let edit_hooked = match decode_args<EditResultJson>("{\"ok\":true,\"hookOutput\":\"post-edit\"}") {
+        .Some(value) => value.hookOutput ?? "",
+        .None => "<decode-error>"
+    }
+    assert edit_hooked == "post-edit"
+    let patch_plain = match decode_args<PatchResultJson>("{\"ok\":true}") {
+        .Some(value) => value.hookOutput.is_none(),
+        .None => false
+    }
+    assert patch_plain
+    let patch_hooked = match decode_args<PatchResultJson>("{\"ok\":true,\"hookOutput\":\"post-patch\"}") {
+        .Some(value) => value.hookOutput ?? "",
+        .None => "<decode-error>"
+    }
+    assert patch_hooked == "post-patch"
+    let shell_plain = match decode_args<ShellResultJson>("{\"ok\":true,\"exitCode\":0,\"timedOut\":false,\"stdout\":\"\",\"stderr\":\"\",\"truncated\":false}") {
+        .Some(value) => value.hookOutput.is_none(),
+        .None => false
+    }
+    assert shell_plain
+    let shell_hooked = match decode_args<ShellResultJson>("{\"ok\":true,\"exitCode\":0,\"timedOut\":false,\"stdout\":\"\",\"stderr\":\"\",\"truncated\":false,\"hookOutput\":\"post-shell\"}") {
+        .Some(value) => value.hookOutput ?? "",
+        .None => "<decode-error>"
+    }
+    assert shell_hooked == "post-shell"
+}
