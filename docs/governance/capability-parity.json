@@ -215,8 +215,8 @@
       "category": "tools",
       "name": "模型自动发现并调用 Skill",
       "weight": 2,
-      "status": "missing",
-      "evidence": "当前仅用户输入 /<skill> 触发，模型工具表无 skill 工具"
+      "status": "implemented",
+      "evidence": "kernel/runtime.blood skill tool; host-go/ehabi/skill.go fs.read op=skill; host-go/skills ReadBody"
     },
     {
       "id": "tools.websearch",
@@ -271,8 +271,8 @@
       "category": "ext",
       "name": "模型自动技能调用（Skill 工具）",
       "weight": 2,
-      "status": "missing",
-      "evidence": "无模型可调用的 skill 工具"
+      "status": "implemented",
+      "evidence": "kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go"
     },
     {
       "id": "ext.hooks",

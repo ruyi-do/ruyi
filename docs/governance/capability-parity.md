@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：58.2%**（64.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：61.8%**（68.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -11,8 +11,8 @@
 | :--- | ---: | ---: | ---: |
 | 任务循环与规划 | 15 | 9.0 | 60.0% |
 | 委派、并行与后台作业 | 12 | 3.0 | 25.0% |
-| 工具面与执行 | 15 | 8.0 | 53.3% |
-| 扩展与自动化 | 10 | 2.0 | 20.0% |
+| 工具面与执行 | 15 | 10.0 | 66.7% |
+| 扩展与自动化 | 10 | 4.0 | 40.0% |
 | 上下文与记忆 | 10 | 6.5 | 65.0% |
 | 模型与 provider | 10 | 6.0 | 60.0% |
 | 权限与安全 | 10 | 9.0 | 90.0% |
@@ -41,14 +41,14 @@
 | `tools.shell` | 沙箱 shell、PTY 与后台作业 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/jobs; host-go/executil |
 | `tools.lsp` | LSP 定义、引用、悬停、符号与诊断 | 1 | 部分 | host-go/lsp 已接入 lsp.query；默认关闭需 ruyi.json 配置 |
 | `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 部分 | host-go/mcpclient; MCP 保存规则已可用；无 resources/prompts |
-| `tools.skills` | 模型自动发现并调用 Skill | 2 | 缺失 | 当前仅用户输入 /<skill> 触发，模型工具表无 skill 工具 |
+| `tools.skills` | 模型自动发现并调用 Skill | 2 | 已实现 | kernel/runtime.blood skill tool; host-go/ehabi/skill.go fs.read op=skill; host-go/skills ReadBody |
 | `tools.websearch` | 内置 Web 搜索 | 1 | 缺失 | 无 web_search 工具 |
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
 | `tools.media` | 图片附件与多模态输入 | 1 | 已实现 | host-go/ehabi/attachments.go; provider vision |
 | `tools.browser` | 浏览器自动化与 computer use | 2 | 缺失 | 无浏览器/桌面控制工具 |
 | `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 缺失 | read 仅 UTF-8 文本，无 notebook/PDF 工具 |
 | `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
-| `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 缺失 | 无模型可调用的 skill 工具 |
+| `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |
 | `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 缺失 | 无用户 hook 系统 |
 | `ext.plugins` | 扩展/插件运行时与分发 | 2 | 缺失 | host-go/extensions/preview.go 仅配置校验预览 |
 | `ext.schedule` | 定时任务与自动化触发 | 1 | 缺失 | 无 cron/scheduled task |
