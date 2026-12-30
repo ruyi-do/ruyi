@@ -599,16 +599,16 @@
       "category": "ui",
       "name": "签名、公证、自动更新与分发",
       "weight": 1,
-      "status": "partial",
-      "evidence": "有 updater 与打包脚本；公证依赖 CI Secrets"
+      "status": "implemented",
+      "evidence": "clients/desktop/features/updater GitHub Release 更新检查/下载; 打包脚本与 CI 可选签名公证（配 Secrets 时启用）"
     },
     {
       "id": "ui.multi",
       "category": "ui",
       "name": "多窗口、项目分组与多任务视图",
       "weight": 1,
-      "status": "missing",
-      "evidence": "单窗口单焦点工作台"
+      "status": "partial",
+      "evidence": "侧栏按工作区分组、会话 pin/unread/drafts 与多会话摘要流；缺独立多窗口与项目级视图"
     },
     {
       "id": "ui.platform",
