@@ -25,6 +25,7 @@ import (
 	"ruyi.local/host/jobs"
 	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/scheduler"
 )
 
 // SnapshotService is the revert snapshot port used by the HTTP transport layer.
@@ -51,6 +52,7 @@ type Options struct {
 	Worktrees    WorktreeService
 	Git          GitService
 	MCP          *mcpclient.Manager
+	Schedules    *scheduler.Store
 	DefaultRoots []string
 }
 
@@ -67,8 +69,12 @@ type Server struct {
 	worktrees    WorktreeService
 	git          GitService
 	mcp          *mcpclient.Manager
+	schedules    *scheduler.Store
 	defaultRoots []string
 	mux          *http.ServeMux
+
+	schedMu sync.Mutex
+	fireMu  sync.Mutex
 
 	summaryCacheMu sync.Mutex
 	summaryCache   map[string]cachedSessionSummary
@@ -102,6 +108,7 @@ func New(opts Options) *Server {
 		worktrees:    opts.Worktrees,
 		git:          opts.Git,
 		mcp:          opts.MCP,
+		schedules:    opts.Schedules,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
 		summaryCache: map[string]cachedSessionSummary{},
@@ -187,6 +194,12 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /sessions/{id}/terminal/{tid}/resize", s.handleTerminalResize)
 	s.mux.HandleFunc("POST /sessions/{id}/terminal/{tid}/kill", s.handleTerminalKill)
 	s.mux.HandleFunc("GET /sessions/{id}/stream", s.handleStream)
+	s.mux.HandleFunc("GET /schedules", s.handleListSchedules)
+	s.mux.HandleFunc("POST /schedules", s.handleCreateSchedule)
+	s.mux.HandleFunc("PUT /schedules/{id}", s.handleUpdateSchedule)
+	s.mux.HandleFunc("PATCH /schedules/{id}", s.handleUpdateSchedule)
+	s.mux.HandleFunc("DELETE /schedules/{id}", s.handleDeleteSchedule)
+	s.mux.HandleFunc("POST /schedules/{id}/run-now", s.handleRunScheduleNow)
 	return s
 }
 
@@ -356,6 +369,9 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/terminal/{tid}/resize":          map[string]any{"post": map[string]string{"summary": "Resize interactive PTY terminal window"}},
 			"/sessions/{id}/terminal/{tid}/kill":            map[string]any{"post": map[string]string{"summary": "Kill interactive PTY terminal"}},
 			"/sessions/{id}/stream":                         map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
+			"/schedules":                                    map[string]any{"get": map[string]string{"summary": "List scheduled tasks"}, "post": map[string]string{"summary": "Create a scheduled task"}},
+			"/schedules/{id}":                               map[string]any{"put": map[string]string{"summary": "Update a scheduled task"}, "patch": map[string]string{"summary": "Update a scheduled task"}, "delete": map[string]string{"summary": "Delete a scheduled task"}},
+			"/schedules/{id}/run-now":                       map[string]any{"post": map[string]string{"summary": "Fire a scheduled task immediately"}},
 		},
 	})
 }

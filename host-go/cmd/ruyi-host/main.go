@@ -206,6 +206,9 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Start the persistent schedule loop; it stops when the host context is
+	// canceled during shutdown.
+	handler.StartScheduler(ctx)
 	if *watchParentStdin {
 		go func() {
 			buf := make([]byte, 64)
