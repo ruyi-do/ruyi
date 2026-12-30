@@ -47,6 +47,7 @@ type Options struct {
 	PatchEnabled         bool
 	WebfetchEnabled      bool
 	WebSearchEndpoint    string
+	VerifyCommand        string
 	AutoRestoreSnapshots bool
 	WorkspaceRoots       []string
 	ContextWindow        int
@@ -67,6 +68,9 @@ type Server struct {
 	patchEnabled         bool
 	webfetchEnabled      bool
 	webSearchEndpoint    string
+	verifyCommand        string
+	verifyTimeout        time.Duration
+	verifyMaxOutput      int
 	webFetchResolver     webFetchResolver
 	webFetchDial         webFetchDialFunc
 	autoRestoreSnapshots bool
@@ -177,6 +181,9 @@ func NewServer(opts Options) *Server {
 		patchEnabled:         opts.PatchEnabled,
 		webfetchEnabled:      opts.WebfetchEnabled,
 		webSearchEndpoint:    opts.WebSearchEndpoint,
+		verifyCommand:        strings.TrimSpace(opts.VerifyCommand),
+		verifyTimeout:        verifyDefaultTimeout,
+		verifyMaxOutput:      verifyDefaultMaxOutput,
 		autoRestoreSnapshots: opts.AutoRestoreSnapshots,
 		verifier:             capability.NewVerifier(),
 		roots:                roots,
@@ -477,6 +484,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"contextWindow":   s.contextWindow,
 		"patchEnabled":    s.patchEnabled,
 		"webfetchEnabled": s.webfetchEnabled,
+		"verifyEnabled":   s.verifyCommand != "",
 		"lspEnabled":      s.lsp.HasServers(),
 		"systemContext":   BuildSystemContext(firstRoot(s.roots)),
 	}

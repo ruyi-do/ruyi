@@ -378,6 +378,9 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 	if strings.HasPrefix(opProbe.Op, "job_") {
 		return s.handleShellJob(id, rawParams, sessionID, opProbe.Op, key)
 	}
+	if opProbe.Op == "verify" {
+		return s.handleShellVerify(ctx, id, rawParams, sessionID, key)
+	}
 	var p struct {
 		Command    string            `json:"command"`
 		Workdir    string            `json:"workdir"`

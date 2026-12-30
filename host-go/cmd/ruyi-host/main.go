@@ -42,6 +42,7 @@ type hostRuntimeConfig struct {
 	EnablePatch       bool
 	EnableWebfetch    bool
 	WebSearchEndpoint string
+	VerifyCommand     string
 	LSPServers        []lsp.ServerConfig
 }
 
@@ -56,6 +57,7 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 			EnablePatch       *bool  `json:"enablePatch"`
 			EnableWebfetch    *bool  `json:"enableWebfetch"`
 			WebSearchEndpoint string `json:"webSearchEndpoint"`
+			VerifyCommand     string `json:"verifyCommand"`
 			LSP               []struct {
 				Command    []string `json:"command"`
 				Extensions []string `json:"extensions"`
@@ -72,6 +74,9 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 		}
 		if strings.TrimSpace(doc.WebSearchEndpoint) != "" {
 			cfg.WebSearchEndpoint = strings.TrimSpace(doc.WebSearchEndpoint)
+		}
+		if strings.TrimSpace(doc.VerifyCommand) != "" {
+			cfg.VerifyCommand = strings.TrimSpace(doc.VerifyCommand)
 		}
 		for _, srv := range doc.LSP {
 			if len(srv.Command) == 0 || srv.Command[0] == "" {
@@ -178,6 +183,7 @@ func main() {
 		sessions.PatchEnabled = patchEnabled
 		sessions.WebfetchEnabled = webfetchEnabled
 		sessions.WebSearchEndpoint = rtCfg.WebSearchEndpoint
+		sessions.VerifyCommand = rtCfg.VerifyCommand
 		sessions.AutoRestoreSnapshots = *autoRestoreRecovery
 		sessions.ContextWindow = *contextWindow
 		sessions.MCP = mcpMgr

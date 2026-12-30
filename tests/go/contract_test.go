@@ -170,6 +170,9 @@ func TestContractsCatalogs(t *testing.T) {
 		if _, ok := result["systemContext"]; !ok {
 			t.Fatal("methods.json ehabi.initialize result missing systemContext")
 		}
+		if _, ok := result["verifyEnabled"]; !ok {
+			t.Fatal("methods.json ehabi.initialize result missing verifyEnabled")
+		}
 	} else {
 		t.Fatal("methods.json ehabi.initialize entry missing")
 	}
@@ -262,6 +265,9 @@ func TestContractsCatalogs(t *testing.T) {
 		}
 		if op, _ := params["op"].(string); !strings.Contains(op, "job_output") || !strings.Contains(op, "job_input") || !strings.Contains(op, "job_kill") {
 			t.Fatalf("methods.json shell.exec op missing job control ops: %q", op)
+		}
+		if op, _ := params["op"].(string); !strings.Contains(op, "verify") {
+			t.Fatalf("methods.json shell.exec op missing verify: %q", op)
 		}
 		result, _ := se["result"].(map[string]any)
 		for _, f := range []string{"status", "output", "offset", "nextOffset", "totalBytes", "eof", "bytesWritten", "killed", "simulated", "hookOutput", "error"} {
