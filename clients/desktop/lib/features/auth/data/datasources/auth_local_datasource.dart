@@ -2,21 +2,45 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../../core/paths/ruyi_paths.dart';
+import '../../../../core/platform/macos_bridge.dart';
 
-/// Reads and writes ~/.ruyi/auth.json (schema v1, mode 0600).
+/// Reads and writes provider credentials.
+///
+/// On macOS default paths, entries are mirrored to macOS Keychain via
+/// `MacosBridge` while retaining `~/.ruyi/auth.json` (mode 0600) so standalone
+/// `ruyi-host` processes remain compatible without external Dart dependencies.
 class AuthLocalDataSource {
-  AuthLocalDataSource({String? authFilePath})
-      : authFilePath = authFilePath ?? defaultAuthFilePath();
+  AuthLocalDataSource({String? authFilePath, bool? useKeychain})
+      : _useKeychain = useKeychain ?? (authFilePath == null && Platform.isMacOS),
+        authFilePath = authFilePath ?? defaultAuthFilePath();
 
+  static const String _keychainAccount = 'auth_entries_v1';
+
+  final bool _useKeychain;
   final String authFilePath;
 
   static String defaultAuthFilePath({Map<String, String>? env}) =>
       RuyiPaths.authFile(env: env);
 
   Future<Map<String, String>> loadEntries() async {
+    if (_useKeychain) {
+      final kcRaw = await MacosBridge.keychainGet(account: _keychainAccount);
+      if (kcRaw != null && kcRaw.trim().isNotEmpty) {
+        try {
+          final parsed = _parseEntries(kcRaw);
+          if (parsed.isNotEmpty) return parsed;
+        } catch (_) {
+          // Fall back to auth.json when Keychain payload is unreadable.
+        }
+      }
+    }
     final file = File(authFilePath);
     if (!file.existsSync()) return <String, String>{};
-    final raw = jsonDecode(await file.readAsString());
+    return _parseEntries(await file.readAsString());
+  }
+
+  Map<String, String> _parseEntries(String text) {
+    final raw = jsonDecode(text);
     if (raw is! Map) {
       throw FormatException('auth.json at $authFilePath must be a JSON object');
     }
@@ -46,6 +70,13 @@ class AuthLocalDataSource {
       }
     }
     final encoded = '${const JsonEncoder.withIndent('  ').convert(payload)}\n';
+    if (_useKeychain) {
+      if (payload.isEmpty) {
+        await MacosBridge.keychainDelete(account: _keychainAccount);
+      } else {
+        await MacosBridge.keychainSet(account: _keychainAccount, value: encoded);
+      }
+    }
     final tmp = File('$authFilePath.tmp-$pid');
     await tmp.writeAsString(encoded, flush: true);
     if (!Platform.isWindows) {

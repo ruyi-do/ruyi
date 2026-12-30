@@ -1,6 +1,7 @@
 import Carbon
 import Cocoa
 import FlutterMacOS
+import Security
 import UserNotifications
 
 class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
@@ -236,6 +237,43 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           result(nil)
         }
 
+      case "keychainGet":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String,
+              !account.isEmpty else {
+          result(nil)
+          return
+        }
+        let service = (args["service"] as? String)?.isEmpty == false
+          ? (args["service"] as! String)
+          : "run.oldbird.ruyi.auth"
+        result(Self.keychainGet(service: service, account: account))
+
+      case "keychainSet":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String,
+              !account.isEmpty,
+              let value = args["value"] as? String else {
+          result(false)
+          return
+        }
+        let service = (args["service"] as? String)?.isEmpty == false
+          ? (args["service"] as! String)
+          : "run.oldbird.ruyi.auth"
+        result(Self.keychainSet(service: service, account: account, value: value))
+
+      case "keychainDelete":
+        guard let args = call.arguments as? [String: Any],
+              let account = args["account"] as? String,
+              !account.isEmpty else {
+          result(false)
+          return
+        }
+        let service = (args["service"] as? String)?.isEmpty == false
+          ? (args["service"] as! String)
+          : "run.oldbird.ruyi.auth"
+        result(Self.keychainDelete(service: service, account: account))
+
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -469,6 +507,55 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       return "launch_failed"
     }
     return "started"
+  }
+
+  // MARK: - macOS Keychain helpers (zero external deps)
+
+  private static func keychainGet(service: String, account: String) -> String? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+      kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess, let data = item as? Data else {
+      return nil
+    }
+    return String(data: data, encoding: .utf8)
+  }
+
+  private static func keychainSet(service: String, account: String, value: String) -> Bool {
+    guard let data = value.data(using: .utf8) else { return false }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+    ]
+    let attrs: [String: Any] = [kSecValueData as String: data]
+    let updateStatus = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+    if updateStatus == errSecSuccess {
+      return true
+    }
+    if updateStatus == errSecItemNotFound {
+      var addQuery = query
+      addQuery[kSecValueData as String] = data
+      addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+    }
+    return false
+  }
+
+  private static func keychainDelete(service: String, account: String) -> Bool {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
+    ]
+    let status = SecItemDelete(query as CFDictionary)
+    return status == errSecSuccess || status == errSecItemNotFound
   }
 
   // MARK: - File drag & drop (Finder -> composer)

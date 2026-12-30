@@ -265,6 +265,72 @@ class MacosBridge {
     }
   }
 
+  /// Reads a secret from macOS Keychain via the native channel.
+  /// Returns null when unavailable (headless tests / non-macOS / missing item).
+  static Future<String?> keychainGet({
+    required String account,
+    String service = 'run.oldbird.ruyi.auth',
+  }) async {
+    try {
+      return await _channel.invokeMethod<String>(
+        'keychainGet',
+        <String, dynamic>{'service': service, 'account': account},
+      );
+    } on MissingPluginException {
+      return null;
+    } on FlutterError {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Stores a secret in macOS Keychain via the native channel.
+  /// Returns false when unavailable (headless tests / non-macOS).
+  static Future<bool> keychainSet({
+    required String account,
+    required String value,
+    String service = 'run.oldbird.ruyi.auth',
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'keychainSet',
+        <String, dynamic>{
+          'service': service,
+          'account': account,
+          'value': value,
+        },
+      );
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on FlutterError {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Deletes a secret from macOS Keychain via the native channel.
+  static Future<bool> keychainDelete({
+    required String account,
+    String service = 'run.oldbird.ruyi.auth',
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'keychainDelete',
+        <String, dynamic>{'service': service, 'account': account},
+      );
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on FlutterError {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Launches the macOS DMG updater helper and terminates the app when ready.
   /// Returns `'started'` on success, or a short error code string otherwise.
   static Future<String> installUpdate({
