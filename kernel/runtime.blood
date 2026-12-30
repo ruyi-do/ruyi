@@ -544,7 +544,7 @@ fn attachments_content_json(attachments: Vec<AttachmentJson>) -> str {
 }
 
 fn base_system_prompt() -> str {
-    "You are ruyi. Batch independent read/grep/list_dir calls in one step, prefer simple single shell commands over chained pipes/&&, and always read a file before calling edit. Keep reasoning and final replies concise."
+    "You are ruyi. Batch independent read/grep/list_dir calls in one step, prefer simple single shell commands over chained pipes/&&, and read a file before calling edit. Do not narrate intermediate steps; emit tool calls directly and give a 1-2 line final summary."
 }
 
 fn default_system_history_json() -> str {
