@@ -119,24 +119,17 @@ func buildSkillIndex(workspaceRoot string) string {
 
 // BuildSystemContext renders the bounded, deterministic static context block
 // returned by ehabi.initialize for the kernel to write as a system/message.
-// It covers workspace root, OS/platform, workspace AGENTS.md rules and the
-// enabled skill index. It never reads credentials (auth.json etc.); content
-// is sourced only from whitelisted workspace rule files and skill metadata.
+// Static layers (OS, enabled skill index, workspace AGENTS.md rules) are placed
+// BEFORE the volatile workspaceRoot path to maximize cross-session prefix
+// cache reuse. It never reads credentials (auth.json etc.).
 //
 // The output contains no timestamps or other volatile values so that repeated
 // calls on the same workspace are byte-identical (prefix-cache friendly).
 func BuildSystemContext(workspaceRoot string) string {
 	var b strings.Builder
-	b.WriteString("<environment>\n")
-	b.WriteString("workspaceRoot: " + strings.TrimSpace(workspaceRoot) + "\n")
+	b.WriteString("<platform>\n")
 	b.WriteString("os: " + runtime.GOOS + "/" + runtime.GOARCH + "\n")
-	b.WriteString("</environment>")
-
-	if name, rules := readWorkspaceRules(workspaceRoot); rules != "" {
-		b.WriteString("\n\n<agents_rules file=\"" + name + "\">\n")
-		b.WriteString(rules)
-		b.WriteString("\n</agents_rules>")
-	}
+	b.WriteString("</platform>")
 
 	if index := buildSkillIndex(workspaceRoot); index != "" {
 		b.WriteString("\n\n<skills>\n")
@@ -144,6 +137,16 @@ func BuildSystemContext(workspaceRoot string) string {
 		b.WriteString(index)
 		b.WriteString("\n</skills>")
 	}
+
+	if name, rules := readWorkspaceRules(workspaceRoot); rules != "" {
+		b.WriteString("\n\n<agents_rules file=\"" + name + "\">\n")
+		b.WriteString(rules)
+		b.WriteString("\n</agents_rules>")
+	}
+
+	b.WriteString("\n\n<environment>\n")
+	b.WriteString("workspaceRoot: " + strings.TrimSpace(workspaceRoot) + "\n")
+	b.WriteString("</environment>")
 
 	out, truncated := truncateUTF8(b.String(), SystemContextMaxBytes)
 	if truncated {
