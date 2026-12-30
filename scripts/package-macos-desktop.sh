@@ -54,7 +54,12 @@ fi
 
 IDENTITY_LINE=""
 if [ "$IDENTITY" != "-" ]; then
-  IDENTITY_LINE="$(security find-identity -v -p codesigning 2>/dev/null | grep -F "$IDENTITY" | head -n 1 || true)"
+  IDENTITY_LIST="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+  while IFS= read -r line; do
+    case "$line" in
+      *"$IDENTITY"*) IDENTITY_LINE="$line"; break ;;
+    esac
+  done <<< "$IDENTITY_LIST"
   if [ -z "$IDENTITY_LINE" ]; then
     die "signing identity not found in keychain: $IDENTITY (import the Developer ID Application certificate and private key first)"
   fi
@@ -129,11 +134,12 @@ fi
 sign_macho_dir() {
   local dir="$1"
   [ -d "$dir" ] || return 0
-  local bin
+  local bin kind
   while IFS= read -r -d '' bin; do
-    if file -b "$bin" | grep -q 'Mach-O'; then
-      codesign "${SIGN_ARGS[@]}" "$bin"
-    fi
+    kind="$(file -b "$bin" 2>/dev/null || true)"
+    case "$kind" in
+      *Mach-O*) codesign "${SIGN_ARGS[@]}" "$bin" ;;
+    esac
   done < <(find "$dir" -type f -print0)
 }
 
@@ -158,9 +164,11 @@ done
 codesign "${SIGN_ARGS[@]}" --entitlements "$ROOT/clients/desktop/macos/Runner/Release.entitlements" "$APP_OUT"
 codesign --verify --deep --strict --verbose=2 "$APP_OUT"
 if [ "$IDENTITY" != "-" ]; then
-  if ! codesign -dv --verbose=2 "$APP_OUT" 2>&1 | grep -q '^Authority=Developer ID Application:'; then
-    die "Ruyi.app is not signed with a Developer ID Application certificate"
-  fi
+  APP_SIGNATURE="$(codesign -dv --verbose=2 "$APP_OUT" 2>&1)"
+  case "$APP_SIGNATURE" in
+    *"Authority=Developer ID Application:"*) ;;
+    *) die "Ruyi.app is not signed with a Developer ID Application certificate" ;;
+  esac
 fi
 
 cp -R "$APP_OUT" "$STAGE/Ruyi.app"
@@ -224,8 +232,8 @@ if [ -n "$NOTARY_MODE" ]; then
   NOTARY_JSON="$(mktemp)"
   if ! xcrun notarytool submit "$DMG_OUT" "${NOTARY_AUTH_ARGS[@]}" --wait --timeout 30m --output-format json > "$NOTARY_JSON" 2>&1; then
     cat "$NOTARY_JSON" >&2
-    NOTARY_STATUS="$(sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1)"
-    NOTARY_ID="$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1)"
+    NOTARY_STATUS="$(sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1 || true)"
+    NOTARY_ID="$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1 || true)"
     if [ -n "$NOTARY_ID" ]; then
       echo "Fetching notarization log for submission $NOTARY_ID..." >&2
       xcrun notarytool log "$NOTARY_ID" "${NOTARY_AUTH_ARGS[@]}" >&2 || true
@@ -233,9 +241,9 @@ if [ -n "$NOTARY_MODE" ]; then
     die "Apple notarization failed (status: ${NOTARY_STATUS:-unknown})"
   fi
   cat "$NOTARY_JSON"
-  NOTARY_STATUS="$(sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1)"
+  NOTARY_STATUS="$(sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1 || true)"
   if [ "$NOTARY_STATUS" != "Accepted" ]; then
-    NOTARY_ID="$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1)"
+    NOTARY_ID="$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$NOTARY_JSON" | head -n 1 || true)"
     if [ -n "$NOTARY_ID" ]; then
       xcrun notarytool log "$NOTARY_ID" "${NOTARY_AUTH_ARGS[@]}" >&2 || true
     fi
