@@ -159,8 +159,8 @@ func builtinProviders(getenv func(string) string) map[string]ProviderDefinition 
 			ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com",
 			Env: []string{"ANTHROPIC_API_KEY"}, Protocol: "anthropic", ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
 			Models: map[string]ModelDefinition{
-				"claude-sonnet-4-5": {ID: "claude-sonnet-4-5", Name: "Claude Sonnet 4.5", ContextLimit: 200000, OutputLimit: 64000, Reasoning: true, ToolCall: true, Vision: true},
-				"claude-opus-4-1":   {ID: "claude-opus-4-1", Name: "Claude Opus 4.1", ContextLimit: 200000, OutputLimit: 32000, Reasoning: true, ToolCall: true, Vision: true},
+				"claude-opus-5-6":   {ID: "claude-opus-5-6", Name: "Claude Opus 5.6", ContextLimit: 1000000, OutputLimit: 128000, Reasoning: true, ToolCall: true, Vision: true},
+				"claude-sonnet-5-6": {ID: "claude-sonnet-5-6", Name: "Claude Sonnet 5.6", ContextLimit: 1000000, OutputLimit: 128000, Reasoning: true, ToolCall: true, Vision: true},
 			},
 		},
 	}

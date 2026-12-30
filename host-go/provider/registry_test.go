@@ -68,7 +68,7 @@ func TestBuiltinAnthropicModelsAreDeclared(t *testing.T) {
 	if !ok {
 		t.Fatal("anthropic provider missing")
 	}
-	for _, id := range []string{"claude-sonnet-4-5", "claude-opus-4-1"} {
+	for _, id := range []string{"claude-sonnet-5-6", "claude-opus-5-6"} {
 		m, ok := def.Models[id]
 		if !ok {
 			t.Fatalf("builtin anthropic model %q missing", id)

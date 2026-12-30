@@ -35,4 +35,4 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 
 ## Anthropic 原生协议
 
-内置 `anthropic` provider 直接调用 Anthropic Messages API（`POST {baseUrl}/v1/messages`，流式 SSE），认证使用 `ANTHROPIC_API_KEY`、`~/.ruyi/auth.json` 中的 `anthropic` 条目或配置的 `apiKey`，请求头为 `x-api-key` 与 `anthropic-version: 2023-06-01`。内置模型为 `claude-sonnet-4-5` 与 `claude-opus-4-1`，均声明 `vision`、`toolCall` 与 `reasoning`；支持流式文本、工具调用（`tool_use` / `tool_result`）与 base64 图片输入。部署在网关后的自定义 provider 可在 `ruyi.json` 中设置 `"protocol": "anthropic"` 复用同一协议；未设置该字段时仍走 OpenAI 兼容的 `/chat/completions`。模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider，Anthropic 模型来自 `models` 定义。
+内置 `anthropic` provider 直接调用 Anthropic Messages API（`POST {baseUrl}/v1/messages`，流式 SSE），认证使用 `ANTHROPIC_API_KEY`、`~/.ruyi/auth.json` 中的 `anthropic` 条目或配置的 `apiKey`，请求头为 `x-api-key` 与 `anthropic-version: 2023-06-01`。内置模型为 `claude-sonnet-5-6` 与 `claude-opus-5-6`，均声明 `vision`、`toolCall` 与 `reasoning`；支持流式文本、工具调用（`tool_use` / `tool_result`）与 base64 图片输入。部署在网关后的自定义 provider 可在 `ruyi.json` 中设置 `"protocol": "anthropic"` 复用同一协议；未设置该字段时仍走 OpenAI 兼容的 `/chat/completions`。模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider，Anthropic 模型来自 `models` 定义。
