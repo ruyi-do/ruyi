@@ -980,24 +980,34 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	var turns, steps, toolResults, approvalsAsked, approvalsDecided, errorsCount int
 	var inputTokens, outputTokens, cacheReadTokens, contextTokens, llmDurationMs int64
+	var totalCost float64
 	llmStartByEffect := map[string]int64{}
-	recordUsage := func(u map[string]any) {
+	// recordUsage aggregates tokens for the session while pricing this record
+	// with the model that produced it. An empty modelRef uses the default model.
+	recordUsage := func(u map[string]any, modelRef string) {
+		var recInput, recOutput, recCache int64
 		if v, ok := u["inputTokens"].(float64); ok {
 			iv := int64(v)
 			inputTokens += iv
+			recInput = iv
 			if iv > 0 {
 				contextTokens = iv
 			}
 		}
 		if v, ok := u["outputTokens"].(float64); ok {
-			outputTokens += int64(v)
+			ov := int64(v)
+			outputTokens += ov
+			recOutput = ov
 		}
 		if v, ok := u["cacheReadTokens"].(float64); ok {
-			cacheReadTokens += int64(v)
+			cv := int64(v)
+			cacheReadTokens += cv
+			recCache = cv
 		}
 		if v, ok := u["durationMs"].(float64); ok && v > 0 {
 			llmDurationMs += int64(v)
 		}
+		totalCost += s.estimateCostUSD(modelRef, recInput, recOutput, recCache)
 	}
 	for _, ev := range events {
 		var data map[string]any
@@ -1025,7 +1035,7 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 				errorsCount++
 			}
 			if u, ok := data["usage"].(map[string]any); ok {
-				recordUsage(u)
+				recordUsage(u, "")
 			}
 			if effID, _ := data["effectId"].(string); effID != "" {
 				if startMs, ok := llmStartByEffect[effID]; ok {
@@ -1039,7 +1049,7 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			}
 		case "assistant/message":
 			if u, ok := data["usage"].(map[string]any); ok {
-				recordUsage(u)
+				recordUsage(u, assistantMessageModelRef(data))
 			}
 		}
 	}
@@ -1054,7 +1064,6 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 	if llmDurationMs > 0 && outputTokens > 0 {
 		tps = float64(outputTokens) / (float64(llmDurationMs) / 1000.0)
 	}
-	totalCost := s.estimateCostUSD(inputTokens, outputTokens, cacheReadTokens)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sessionId":        ses.SessionID,
 		"eventCount":       len(events),
@@ -1093,12 +1102,48 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// estimateCostUSD prices token usage with the default model's pinned price table when available.
-func (s *Server) estimateCostUSD(inputTokens, outputTokens, cacheReadTokens int64) float64 {
+// assistantMessageModelRef resolves the model ref carried by an assistant/message
+// event. It returns an empty string when the message records no model, so the
+// caller falls back to the default model.
+func assistantMessageModelRef(data map[string]any) string {
+	message, _ := data["message"].(map[string]any)
+	if message == nil {
+		return ""
+	}
+	providerID, _ := message["provider"].(string)
+	model, _ := message["model"].(string)
+	providerID = strings.TrimSpace(providerID)
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return ""
+	}
+	// A model already qualified as provider/model is used as-is; otherwise the
+	// message provider qualifies a bare model id.
+	if strings.Contains(model, "/") {
+		return model
+	}
+	if providerID != "" {
+		return providerID + "/" + model
+	}
+	return model
+}
+
+// estimateCostUSD prices token usage with the pinned price table of the given
+// model ref. An empty ref or unqualified model id resolves against the default
+// model/provider; unknown models or missing pricing contribute zero.
+func (s *Server) estimateCostUSD(modelRef string, inputTokens, outputTokens, cacheReadTokens int64) float64 {
 	if s.providers == nil {
 		return 0
 	}
-	parsed := provider.ParseModelRef(s.providers.DefaultModel(), "deepseek")
+	raw := strings.TrimSpace(modelRef)
+	if raw == "" {
+		raw = s.providers.DefaultModel()
+	}
+	defaultProvider := "deepseek"
+	if defModel := strings.TrimSpace(s.providers.DefaultModel()); defModel != "" {
+		defaultProvider = provider.ParseModelRef(defModel, defaultProvider).ProviderID
+	}
+	parsed := provider.ParseModelRef(raw, defaultProvider)
 	def, ok := s.providers.GetProvider(parsed.ProviderID)
 	if !ok {
 		return 0
@@ -1115,10 +1160,9 @@ func (s *Server) estimateCostUSD(inputTokens, outputTokens, cacheReadTokens int6
 	if cacheRate <= 0 {
 		cacheRate = model.Pricing.InputPerMillion
 	}
-	cost := (float64(uncached)*model.Pricing.InputPerMillion +
+	return (float64(uncached)*model.Pricing.InputPerMillion +
 		float64(cacheReadTokens)*cacheRate +
 		float64(outputTokens)*model.Pricing.OutputPerMillion) / 1_000_000
-	return cost
 }
 
 func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
