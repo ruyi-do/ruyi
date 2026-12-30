@@ -2,14 +2,14 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：80.9%**（89.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：81.8%**（90.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
 ## 分类得分
 | 分类 | 权重 | 得分 | 覆盖率 |
 | :--- | ---: | ---: | ---: |
-| 任务循环与规划 | 15 | 11.0 | 73.3% |
+| 任务循环与规划 | 15 | 12.0 | 80.0% |
 | 委派、并行与后台作业 | 12 | 8.0 | 66.7% |
 | 工具面与执行 | 15 | 11.0 | 73.3% |
 | 扩展与自动化 | 10 | 8.0 | 80.0% |
@@ -29,7 +29,7 @@
 | `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 部分 | plan preset 禁止写与 shell；无计划产出/ExitPlanMode，plan 下无法运行只读 shell |
 | `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 缺失 | 应用无 goal 控制与续跑机制 |
-| `loop.verify` | 编辑后验证门与自检 hook | 2 | 部分 | 基础提示要求跑测试；无强制验证门或 stop hook |
+| `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试; live_kernel_verify_test.go |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 只读子循环; live_kernel_subagent_test.go；子工具仅 read/list_dir/glob/grep/skill |
 | `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 缺失 | 无子代理运行时与并行写隔离 |
 | `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 缺失 | 无 agent team/跨会话通信 |

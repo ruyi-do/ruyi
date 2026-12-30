@@ -119,8 +119,8 @@
       "category": "loop",
       "name": "编辑后验证门与自检 hook",
       "weight": 2,
-      "status": "partial",
-      "evidence": "基础提示要求跑测试；无强制验证门或 stop hook"
+      "status": "implemented",
+      "evidence": "host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试; live_kernel_verify_test.go"
     },
     {
       "id": "delegate.subagent",
