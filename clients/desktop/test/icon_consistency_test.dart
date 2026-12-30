@@ -57,4 +57,31 @@ void main() {
       reason: 'Use RuyiIcons.* from core/theme/ruyi_icons.dart instead of HugeIcons.*:\n${violations.join('\n')}',
     );
   });
+
+  test('ruyi_icons.dart is exported by ruyi_theme.dart and avoids duplicate icon aliases', () {
+    final iconsFile = File('lib/core/theme/ruyi_icons.dart');
+    final themeFile = File('lib/core/theme/ruyi_theme.dart');
+    expect(iconsFile.existsSync(), isTrue);
+    expect(themeFile.readAsStringSync(), contains("export 'ruyi_icons.dart';"));
+
+    final targets = <String, String>{};
+    final defRe = RegExp(r'static const (\w+) = (HugeIcons\.[a-zA-Z0-9_]+);');
+    final duplicates = <String>[];
+    for (final line in iconsFile.readAsLinesSync()) {
+      final m = defRe.firstMatch(line);
+      if (m == null) continue;
+      final name = m.group(1)!;
+      final target = m.group(2)!;
+      if (targets.containsKey(target)) {
+        duplicates.add('$name duplicates ${targets[target]} ($target)');
+      } else {
+        targets[target] = name;
+      }
+    }
+    expect(
+      duplicates,
+      isEmpty,
+      reason: 'Remove duplicate HugeIcons targets in ruyi_icons.dart:\n${duplicates.join('\n')}',
+    );
+  });
 }
