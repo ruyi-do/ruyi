@@ -877,6 +877,8 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
     let loop_abort = false
     let llm_retries: u64 = 0
     let trunc_continuations: u64 = 0
+    let compact_count: u64 = 0
+    let last_compact_tokens: u64 = 0
     let state = r2.state
 
     // The loop terminates by reaching Idle through Finalize.
@@ -901,7 +903,8 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     scan = scan + 1
                 }
             }
-            if estimate_tokens >= threshold_tokens && compact_start < entry_count {
+            let can_compact = compact_count == 0 || estimate_tokens >= last_compact_tokens + 512
+            if estimate_tokens >= threshold_tokens && compact_start < entry_count && can_compact {
                 let compacting = advance(state, Signal.PressureHigh)?
                 state = compacting.state
                 let first_seq = entry_seqs.get(compact_start) ?? 0
@@ -947,6 +950,8 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                 entry_seqs = next_seqs
                 entry_kinds = next_kinds
                 history_json = join_history(entry_jsons.view_of())
+                compact_count = compact_count + 1
+                last_compact_tokens = (history_json.len() + tools_json.len()) / 4
                 let compact_done = advance(state, Signal.CompactDone { owed: state.step_open })?
                 state = compact_done.state
                 header_logged = false
