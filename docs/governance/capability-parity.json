@@ -343,8 +343,8 @@
       "category": "ctx",
       "name": "压缩摘要质量与消息位置规范",
       "weight": 1,
-      "status": "partial",
-      "evidence": "压缩提示结构化；摘要 role=system 位于历史中部"
+      "status": "implemented",
+      "evidence": "host-go/ehabi/compact.go 128KiB 输入+结构化提示; kernel/runtime.blood + projection.blood 摘要改 role=user，位置问题已修"
     },
     {
       "id": "ctx.skills",
