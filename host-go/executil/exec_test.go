@@ -223,3 +223,17 @@ func TestBuildSandboxCmdProfileDeniesRuyiState(t *testing.T) {
 		t.Fatalf("network denial must remain: %s", profile)
 	}
 }
+
+func TestRunSandboxedHomeAndTmpdirWritable(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS Seatbelt regression test")
+	}
+	root := t.TempDir()
+	res, err := RunSandboxed(context.Background(), []string{root}, root, `mkdir -p "$HOME/Library/Caches/go-build" && echo ok > "$TMPDIR/probe.txt" && cat "$TMPDIR/probe.txt"`, 10*time.Second, 0)
+	if err != nil {
+		t.Fatalf("RunSandboxed: %v", err)
+	}
+	if !res.OK || res.ExitCode != 0 || !strings.Contains(res.Stdout, "ok") {
+		t.Fatalf("expected writable HOME and TMPDIR inside sandbox, got ok=%v exit=%d stdout=%q stderr=%q", res.OK, res.ExitCode, res.Stdout, res.Stderr)
+	}
+}

@@ -180,26 +180,38 @@ func BuildSandboxPTYCmd(ctx context.Context, roots []string, workdir, command, s
 	return buildSandboxCmd(ctx, roots, workdir, command, shellHome, true)
 }
 
+func canonicalPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil && resolved != "" {
+		return resolved
+	}
+	return p
+}
+
 func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shellHome string, pty bool) (*exec.Cmd, error) {
 	switch runtime.GOOS {
 	case "darwin":
 		if _, err := os.Stat(DefaultSandboxExec); err != nil {
 			return nil, fmt.Errorf("%w: sandbox-exec missing", ErrSandboxUnavailable)
 		}
+		shellHomeResolved := canonicalPath(shellHome)
 		var writes strings.Builder
 		seen := map[string]bool{}
-		for _, r := range append(append([]string(nil), roots...), shellHome) {
-			if r == "" || seen[r] {
+		for _, r := range append(append([]string(nil), roots...), shellHomeResolved) {
+			cr := canonicalPath(r)
+			if cr == "" || seen[cr] {
 				continue
 			}
-			seen[r] = true
-			fmt.Fprintf(&writes, `(allow file-write* (subpath "%s"))`, sandboxEscape(r))
+			seen[cr] = true
+			fmt.Fprintf(&writes, `(allow file-write* (subpath "%s"))`, sandboxEscape(cr))
 		}
 		if pty {
 			writes.WriteString(`(allow file-write* (literal "/dev/null") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))`)
 		}
 		realHome := os.Getenv("HOME")
-		denyReads := seatbeltDenyReads(realHome, shellHome)
+		denyReads := seatbeltDenyReads(realHome, shellHomeResolved)
 		profile := fmt.Sprintf(`(version 1)(allow default)(deny network-outbound)(deny file-read* %s)(deny file-write*)%s`, denyReads, writes.String())
 		args := []string{"-p", profile}
 		if pty {
@@ -212,7 +224,7 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		}
 		cmd := exec.CommandContext(ctx, DefaultSandboxExec, args...)
 		cmd.Dir = workdir
-		cmd.Env = ScrubEnv(map[string]string{"HOME": shellHome})
+		cmd.Env = ScrubEnv(map[string]string{"HOME": shellHomeResolved, "TMPDIR": shellHomeResolved})
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		return cmd, nil
 

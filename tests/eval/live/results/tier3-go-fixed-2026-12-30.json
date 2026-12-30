@@ -1,0 +1,245 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "b6a6a1b7ea07c0c6eb722d32af5aaa571d586d18",
+    "runsPerTask": 1,
+    "tasks": 2,
+    "totalRuns": 2,
+    "passedRuns": 2,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.3424,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 14898,
+      "p95": 36116,
+      "max": 36116
+    },
+    "tokens": {
+      "input": 33584,
+      "uncachedInput": 8496,
+      "cacheRead": 25088,
+      "output": 2368
+    },
+    "cacheHitRate": 0.747,
+    "costUsd": 0.00277,
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 2
+    },
+    "compactions": 0,
+    "approvalsDenied": 0,
+    "loopTripped": 0,
+    "toolCalls": 17,
+    "toolErrors": 0,
+    "toolErrorRate": 0.0,
+    "diffChurnTotalLines": 46,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "go": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "holdout": {
+        "runs": 1,
+        "passes": 1,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "dev": {
+        "runs": 1,
+        "passes": 1,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "ml-go-02": {
+        "split": "holdout",
+        "category": "go",
+        "runs": 1,
+        "passes": 1
+      },
+      "ml-go-01": {
+        "split": "dev",
+        "category": "go",
+        "runs": 1,
+        "passes": 1
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "ml-go-02",
+      "split": "holdout",
+      "category": "go",
+      "title": "Implement Go interval merge preserving input immutability",
+      "run": 1,
+      "sessionId": "live_ml_go_02_r1_21856_1876",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "?   \texample.com/intervals\t[no test files]\nok  \texample.com/intervals/tests\t0.112s",
+      "durationMs": 14898,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 8960,
+          "hitRate": 0.7386035776110791,
+          "inputTokens": 12131
+        },
+        "contextTokens": 2613,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 114,
+        "llmDurationMs": 10135,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_ml_go_02_r1_21856_1876",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 10135,
+          "tps": 67.19289590527873
+        },
+        "tokens": {
+          "cacheRead": 8960,
+          "context": 2613,
+          "input": 12131,
+          "output": 681,
+          "total": 12812
+        },
+        "toolResults": 7,
+        "tps": 67.19289590527873,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 7,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 12131,
+        "output": 681,
+        "cacheRead": 8960,
+        "uncached": 3171
+      },
+      "cacheHitRate": 0.7386035776110791,
+      "costUsd": 0.0009111299999999999,
+      "completedTurns": 1,
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 32
+      }
+    },
+    {
+      "taskId": "ml-go-01",
+      "split": "dev",
+      "category": "go",
+      "title": "Fix data race in Go concurrent counter and verify with -race",
+      "run": 1,
+      "sessionId": "live_ml_go_01_r1_21856_1876",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "?   \texample.com/counter\t[no test files]\nok  \texample.com/counter/tests\t1.148s",
+      "durationMs": 36116,
+      "approvals": 6,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 6,
+        "approvalsDecided": 6,
+        "cache": {
+          "cacheReadTokens": 16128,
+          "hitRate": 0.7517829674171445,
+          "inputTokens": 21453
+        },
+        "contextTokens": 4806,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 135,
+        "llmDurationMs": 15800,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_ml_go_01_r1_21856_1876",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 15800,
+          "tps": 106.77215189873417
+        },
+        "tokens": {
+          "cacheRead": 16128,
+          "context": 4806,
+          "input": 21453,
+          "output": 1687,
+          "total": 23140
+        },
+        "toolResults": 10,
+        "tps": 106.77215189873417,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 21453,
+        "output": 1687,
+        "cacheRead": 16128,
+        "uncached": 5325
+      },
+      "cacheHitRate": 0.7517829674171445,
+      "costUsd": 0.001859334,
+      "completedTurns": 1,
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 14
+      }
+    }
+  ]
+}
