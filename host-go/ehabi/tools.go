@@ -209,6 +209,9 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
+	if code, msg := s.runPreToolHooks(sessionID, "write", resolved, ""); code != "" {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": msg}})
+	}
 	if err := workspace.AtomicWrite(resolved, []byte(p.Content), 0o644); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
 	}
@@ -235,6 +238,9 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 		"path":        resolved,
 		"size":        len(p.Content),
 		"contentHash": contentHash,
+	}
+	if hookOut := s.runPostToolHooks(sessionID, "write", resolved, ""); hookOut != "" {
+		res["hookOutput"] = hookOut
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
@@ -316,6 +322,9 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
+	if code, msg := s.runPreToolHooks(sessionID, "edit", resolved, ""); code != "" {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": msg}})
+	}
 	if err := workspace.AtomicWrite(resolved, []byte(next), 0o644); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
 	}
@@ -335,6 +344,9 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
 			{Type: "fs/observed", Data: obs},
 		})
+	}
+	if hookOut := s.runPostToolHooks(sessionID, "edit", resolved, ""); hookOut != "" {
+		res["hookOutput"] = hookOut
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
@@ -413,6 +425,9 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 		}
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
+	}
+	if code, msg := s.runPreToolHooks(sessionID, "shell", "", p.Command); code != "" {
+		return shellErr(code, msg)
 	}
 	s.markStepUncontrolled()
 	if p.Background {
@@ -544,7 +559,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 				s.jobs.MarkDone(jobID, exitCode)
 			}
 		}()
-		return okResp(id, map[string]any{
+		resp := map[string]any{
 			"ok":        true,
 			"exitCode":  0,
 			"timedOut":  false,
@@ -552,7 +567,11 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			"stderr":    "",
 			"truncated": false,
 			"jobId":     jobID,
-		})
+		}
+		if hookOut := s.runPostToolHooks(sessionID, "shell", "", p.Command); hookOut != "" {
+			resp["hookOutput"] = hookOut
+		}
+		return okResp(id, resp)
 	}
 	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
 	defer cleanup()
@@ -574,6 +593,9 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": err.Error(), "truncated": false,
 			"error": map[string]string{"code": "SANDBOX_UNAVAILABLE", "message": err.Error()},
 		})
+	}
+	if hookOut := s.runPostToolHooks(sessionID, "shell", "", p.Command); hookOut != "" {
+		res.HookOutput = hookOut
 	}
 	if s.blobs != nil {
 		if sr := MaybeSpill(s.blobs, res.Stdout, "shell-stdout"); sr.Spilled {

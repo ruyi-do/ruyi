@@ -26,12 +26,13 @@ var DefaultEnvAllowlist = []string{"PATH", "HOME", "USER", "LANG", "LC_ALL", "TM
 var ErrSandboxUnavailable = errors.New("SANDBOX_UNAVAILABLE")
 
 type ShellResult struct {
-	OK        bool   `json:"ok"`
-	ExitCode  int    `json:"exitCode"`
-	TimedOut  bool   `json:"timedOut"`
-	Stdout    string `json:"stdout"`
-	Stderr    string `json:"stderr"`
-	Truncated bool   `json:"truncated"`
+	OK         bool   `json:"ok"`
+	ExitCode   int    `json:"exitCode"`
+	TimedOut   bool   `json:"timedOut"`
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr"`
+	Truncated  bool   `json:"truncated"`
+	HookOutput string `json:"hookOutput,omitempty"`
 }
 
 func SafePGID(pgid int) bool {

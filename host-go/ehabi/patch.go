@@ -374,6 +374,9 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
+	if code, msg := s.runPreToolHooks(sessionID, "patch", targets[0], ""); code != "" {
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": msg}})
+	}
 	written := make([]stagedWrite, 0, len(staged))
 	for _, st := range staged {
 		if err := workspace.AtomicWrite(st.resolved, []byte(st.after), 0o644); err != nil {
@@ -416,6 +419,9 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		})
 	}
 	res := map[string]any{"ok": true, "files": files}
+	if hookOut := s.runPostToolHooks(sessionID, "patch", targets[0], ""); hookOut != "" {
+		res["hookOutput"] = hookOut
+	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
 }

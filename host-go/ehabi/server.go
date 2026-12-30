@@ -88,6 +88,7 @@ type Server struct {
 	policyCache       policyFoldCache
 	shellHome         string
 	snapState         stepSnapshotState
+	hookTimeout       time.Duration
 }
 
 type stepSnapshotState struct {
@@ -187,6 +188,7 @@ func NewServer(opts Options) *Server {
 		resolvedApprovals:    map[string]bool{},
 		pendingQuestions:     map[string]*pendingQuestion{},
 		resolvedQuestions:    map[string]bool{},
+		hookTimeout:          defaultHookTimeout,
 	}
 }
 
