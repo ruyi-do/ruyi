@@ -232,13 +232,24 @@ func TestContractsCatalogs(t *testing.T) {
 			}
 		}
 		result, _ := fw["result"].(map[string]any)
-		for _, f := range []string{"ok", "action", "content", "size", "simulated", "error"} {
+		for _, f := range []string{"ok", "action", "content", "size", "simulated", "hookOutput", "error"} {
 			if _, ok := result[f]; !ok {
 				t.Fatalf("methods.json fs.write result missing %s", f)
 			}
 		}
 	} else {
 		t.Fatal("methods.json fs.write entry missing")
+	}
+	// fs.edit and fs.patch expose the optional postTool hook feedback field.
+	for _, method := range []string{"fs.edit", "fs.patch"} {
+		m, ok := methods.Methods[method].(map[string]any)
+		if !ok {
+			t.Fatalf("methods.json %s entry missing", method)
+		}
+		result, _ := m["result"].(map[string]any)
+		if _, ok := result["hookOutput"]; !ok {
+			t.Fatalf("methods.json %s result missing hookOutput", method)
+		}
 	}
 	// shell.exec multiplexes job control (job_output/job_input/job_kill) via op
 	// so the EHABI method count stays at 20.
@@ -253,7 +264,7 @@ func TestContractsCatalogs(t *testing.T) {
 			t.Fatalf("methods.json shell.exec op missing job control ops: %q", op)
 		}
 		result, _ := se["result"].(map[string]any)
-		for _, f := range []string{"status", "output", "offset", "nextOffset", "totalBytes", "eof", "bytesWritten", "killed", "simulated", "error"} {
+		for _, f := range []string{"status", "output", "offset", "nextOffset", "totalBytes", "eof", "bytesWritten", "killed", "simulated", "hookOutput", "error"} {
 			if _, ok := result[f]; !ok {
 				t.Fatalf("methods.json shell.exec result missing %s", f)
 			}

@@ -46,19 +46,19 @@
     },
     "fs.write": {
       "params": { "path": "string?", "content": "string?", "token": "CapabilityToken", "callId": "CallId?", "op": "write|memory?", "action": "add|replace|clear?" },
-      "result": { "ok": "boolean", "path": "string?", "action": "string?", "content": "string?", "size": "number?", "contentHash": "string?", "simulated": "boolean?", "error": "EhabiOpError?" }
+      "result": { "ok": "boolean", "path": "string?", "action": "string?", "content": "string?", "size": "number?", "contentHash": "string?", "simulated": "boolean?", "hookOutput": "string?", "error": "EhabiOpError?" }
     },
     "fs.edit": {
       "params": { "path": "string", "oldString": "string", "newString": "string", "replaceAll": "boolean?", "token": "CapabilityToken" },
-      "result": { "ok": "boolean", "path": "string?", "replacements": "number?", "contentHash": "string?", "error": "EhabiOpError?" }
+      "result": { "ok": "boolean", "path": "string?", "replacements": "number?", "contentHash": "string?", "hookOutput": "string?", "error": "EhabiOpError?" }
     },
     "fs.patch": {
       "params": { "patch": "string", "token": "CapabilityToken" },
-      "result": { "ok": "boolean", "files": "{path,beforeHash,afterHash,hunks}[]?", "simulated": "boolean?", "error": "EhabiOpError?" }
+      "result": { "ok": "boolean", "files": "{path,beforeHash,afterHash,hunks}[]?", "simulated": "boolean?", "hookOutput": "string?", "error": "EhabiOpError?" }
     },
     "shell.exec": {
       "params": { "command": "string?", "workdir": "string?", "timeoutMs": "number?", "background": "boolean?", "pty": "boolean?", "op": "job_output|job_input|job_kill?", "jobId": "string?", "offset": "number?", "limit": "number?", "data": "string?", "callId": "CallId?", "token": "CapabilityToken" },
-      "result": { "ok": "boolean", "exitCode": "number?", "timedOut": "boolean?", "stdout": "string?", "stderr": "string?", "truncated": "boolean?", "jobId": "string?", "status": "string?", "output": "string?", "offset": "number?", "nextOffset": "number?", "totalBytes": "number?", "eof": "boolean?", "bytesWritten": "number?", "killed": "boolean?", "simulated": "boolean?", "error": "EhabiOpError?" }
+      "result": { "ok": "boolean", "exitCode": "number?", "timedOut": "boolean?", "stdout": "string?", "stderr": "string?", "truncated": "boolean?", "jobId": "string?", "status": "string?", "output": "string?", "offset": "number?", "nextOffset": "number?", "totalBytes": "number?", "eof": "boolean?", "bytesWritten": "number?", "killed": "boolean?", "simulated": "boolean?", "hookOutput": "string?", "error": "EhabiOpError?" }
     },
     "clock.now": {
       "params": {},
