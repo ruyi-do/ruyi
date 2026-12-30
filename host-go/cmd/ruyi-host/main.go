@@ -92,6 +92,7 @@ func main() {
 	kernelBin := flag.String("kernel", os.Getenv("RUYI_KERNEL_BIN"), "Optional path to ruyi_kernel binary")
 	enablePatch := flag.Bool("enable-patch", false, "Enable fs.patch EHABI tool")
 	enableWebfetch := flag.Bool("enable-webfetch", false, "Enable webfetch network tool (approval required)")
+	contextWindow := flag.Int("context-window", 0, "Override context window token limit (0 = default 128000)")
 	autoRestoreRecovery := flag.Bool("auto-restore-on-recovery", false, "Automatically restore conflicted FsWrite files from pre-step shadow-git snapshots on crash recovery")
 	watchParentStdin := flag.Bool("watch-parent-stdin", false, "Shut down cleanly when stdin reaches EOF (for desktop sidecar supervision)")
 	flag.Parse()
@@ -171,6 +172,7 @@ func main() {
 		sessions.PatchEnabled = patchEnabled
 		sessions.WebfetchEnabled = webfetchEnabled
 		sessions.AutoRestoreSnapshots = *autoRestoreRecovery
+		sessions.ContextWindow = *contextWindow
 		sessions.MCP = mcpMgr
 	}
 	handler := httpapi.New(httpapi.Options{

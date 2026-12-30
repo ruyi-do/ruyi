@@ -432,6 +432,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=90)
     ap.add_argument("--out", default="")
     ap.add_argument("--tasks-filter", default="")
+    ap.add_argument("--context-window", type=int, default=0)
     args = ap.parse_args()
 
     with open(args.tasks, encoding="utf-8") as f:
@@ -453,12 +454,15 @@ def main():
     port = free_port()
     log_path = os.path.join(state, "host.log")
     logf = open(log_path, "w")
-    host = subprocess.Popen([
+    host_cmd = [
         args.host_bin, "--host", "127.0.0.1", "--port", str(port), "--kernel", args.kernel,
         "--workspace", state, "--db", os.path.join(state, "sessions.db"),
         "--blobs", os.path.join(state, "blobs"), "--snapshots", os.path.join(state, "snapshots"),
         "--model", args.model,
-    ], cwd=state, stdout=logf, stderr=subprocess.STDOUT)
+    ]
+    if args.context_window > 0:
+        host_cmd.extend(["--context-window", str(args.context_window)])
+    host = subprocess.Popen(host_cmd, cwd=state, stdout=logf, stderr=subprocess.STDOUT)
     api = HostAPI(port)
     pricing = load_pricing("http://127.0.0.1:3425", args.model)
     print(f"live eval: {len(tasks)} tasks x {args.runs} runs, model={args.model}, workers={args.workers}, pricing={'magpie' if pricing else 'unavailable'}", flush=True)
