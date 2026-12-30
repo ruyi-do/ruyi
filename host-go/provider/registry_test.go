@@ -40,6 +40,26 @@ func TestBuiltinProvidersOnlyDeepSeekAndMagpie(t *testing.T) {
 	}
 }
 
+func TestBuiltinDeepSeekModelsDeclareVision(t *testing.T) {
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: filepath.Join(t.TempDir(), "auth.json"),
+	})
+	def, ok := r.GetProvider("deepseek")
+	if !ok {
+		t.Fatal("deepseek provider missing")
+	}
+	for _, id := range []string{"deepseek-flash", "deepseek-chat", "deepseek-v4-pro"} {
+		m, ok := def.Models[id]
+		if !ok {
+			t.Fatalf("builtin deepseek model %q missing", id)
+		}
+		if !m.Vision {
+			t.Fatalf("builtin deepseek model %q must declare vision support", id)
+		}
+	}
+}
+
 func TestDiscoverOpenAIModelsForMagpie(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

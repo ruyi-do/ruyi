@@ -28,3 +28,7 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 ## 当前限制
 
 自定义 `ruyi.json` providers 配置文件目前仅在 `provider.Registry` 代码层支持，`cmd/ruyi-host` 默认不自动读取；日常使用内置 provider + `~/.ruyi/auth.json` 或环境变量即可。
+
+## 内置模型与多模态图片
+
+内置 provider 保持 `deepseek` 与 `magpie` 两个。DeepSeek 的三个内置模型（`deepseek-flash`、`deepseek-chat`、`deepseek-v4-pro`）均声明支持图片输入（`vision: true`）：在桌面端 Composer 粘贴或选择图片后，宿主会把附件引用解析为 `image_url` 内容块随请求发送；只有当所选模型未声明视觉能力时才会降级为文本说明。文件类附件仍以 Blob 引用方式保存，可由模型通过 `read` 工具按 `blob://` 句柄分段读取。

@@ -33,16 +33,16 @@ type ModelPricing struct {
 }
 
 type ModelDefinition struct {
-	ID           string        `json:"id"`
-	Name         string        `json:"name"`
-	ContextLimit int           `json:"contextLimit"`
-	OutputLimit  int           `json:"outputLimit"`
-	Reasoning    bool          `json:"reasoning"`
-	ToolCall     bool          `json:"toolCall"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	ContextLimit int    `json:"contextLimit"`
+	OutputLimit  int    `json:"outputLimit"`
+	Reasoning    bool   `json:"reasoning"`
+	ToolCall     bool   `json:"toolCall"`
 	// Vision marks a model that accepts image_url content blocks. Models
 	// without it get a text degradation notice instead of image data.
-	Vision       bool          `json:"vision,omitempty"`
-	Pricing      *ModelPricing `json:"pricing,omitempty"`
+	Vision  bool          `json:"vision,omitempty"`
+	Pricing *ModelPricing `json:"pricing,omitempty"`
 }
 
 type ProviderDefinition struct {
@@ -139,9 +139,9 @@ func builtinProviders(getenv func(string) string) map[string]ProviderDefinition 
 			ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com",
 			Env: []string{"DEEPSEEK_API_KEY"}, ThinkingFormat: ThinkingDeepSeekObject, Source: "builtin", Enabled: &t,
 			Models: map[string]ModelDefinition{
-				"deepseek-flash":  {ID: "deepseek-flash", Name: "DeepSeek Flash", ContextLimit: 128000, OutputLimit: 16384, Reasoning: true, ToolCall: true, Pricing: &ModelPricing{0.27, 1.1, 0.07}},
-				"deepseek-chat":   {ID: "deepseek-chat", Name: "DeepSeek Chat", ContextLimit: 128000, OutputLimit: 8192, Reasoning: false, ToolCall: true, Pricing: &ModelPricing{0.27, 1.1, 0.07}},
-				"deepseek-v4-pro": {ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", ContextLimit: 128000, OutputLimit: 16384, Reasoning: true, ToolCall: true, Pricing: &ModelPricing{0.55, 2.19, 0.14}},
+				"deepseek-flash":  {ID: "deepseek-flash", Name: "DeepSeek Flash", ContextLimit: 128000, OutputLimit: 16384, Reasoning: true, ToolCall: true, Vision: true, Pricing: &ModelPricing{0.27, 1.1, 0.07}},
+				"deepseek-chat":   {ID: "deepseek-chat", Name: "DeepSeek Chat", ContextLimit: 128000, OutputLimit: 8192, Reasoning: false, ToolCall: true, Vision: true, Pricing: &ModelPricing{0.27, 1.1, 0.07}},
+				"deepseek-v4-pro": {ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", ContextLimit: 128000, OutputLimit: 16384, Reasoning: true, ToolCall: true, Vision: true, Pricing: &ModelPricing{0.55, 2.19, 0.14}},
 			},
 		},
 		"magpie": {
