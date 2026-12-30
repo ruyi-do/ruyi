@@ -234,3 +234,82 @@ test "job control tool schemas, args, params, and result text are pure-testable"
     assert job_kill_result_text("job_1", "exited", false).contains("status=exited killed=false")
     assert base_system_prompt().contains("job_output")
 }
+
+
+test "todo item validation accepts valid lists and rejects bad items" {
+    let valid = Vec.new<TodoItemArgs>()
+    valid.push(TodoItemArgs { content: "do thing".clone(), status: "pending".clone() })
+    valid.push(TodoItemArgs { content: "  shipped  ".clone(), status: "completed".clone() })
+    valid.push(TodoItemArgs { content: "running".clone(), status: "in_progress".clone() })
+    assert todo_items_valid(valid.view_of())
+
+    let empty = Vec.new<TodoItemArgs>()
+    assert todo_items_valid(empty.view_of())
+
+    let bad_status = Vec.new<TodoItemArgs>()
+    bad_status.push(TodoItemArgs { content: "x".clone(), status: "done".clone() })
+    assert !todo_items_valid(bad_status.view_of())
+
+    let blank = Vec.new<TodoItemArgs>()
+    blank.push(TodoItemArgs { content: "   ".clone(), status: "pending".clone() })
+    assert !todo_items_valid(blank.view_of())
+
+    let at_limit = Vec.new<TodoItemArgs>()
+    at_limit.push(TodoItemArgs { content: std.text.repeat("a", 2000), status: "pending".clone() })
+    assert todo_items_valid(at_limit.view_of())
+
+    let too_long = Vec.new<TodoItemArgs>()
+    too_long.push(TodoItemArgs { content: std.text.repeat("a", 2001), status: "pending".clone() })
+    assert !todo_items_valid(too_long.view_of())
+
+    let many = Vec.new<TodoItemArgs>()
+    let i: u64 = 0
+    while i < 50 {
+        many.push(TodoItemArgs { content: "item".clone(), status: "pending".clone() })
+        i = i + 1
+    }
+    assert todo_items_valid(many.view_of())
+    many.push(TodoItemArgs { content: "one too many".clone(), status: "pending".clone() })
+    assert !todo_items_valid(many.view_of())
+
+    assert decode_args<TodoArgs>("{\"todos\":[{\"content\":\"x\",\"status\":\"pending\"}]}").is_some()
+    assert decode_args<TodoArgs>("{\"todos\":[]}").is_some()
+    assert decode_args<TodoArgs>("{\"todos\":[\"not-an-object\"]}").is_none()
+    assert decode_args<TodoArgs>("{}").is_none()
+}
+
+test "todo event json escapes content and includes turn" {
+    let items = Vec.new<TodoItemArgs>()
+    items.push(TodoItemArgs { content: "say \"hi\"\\now".clone(), status: "in_progress".clone() })
+    let ev = todo_event_json(items.view_of(), 3)
+    assert ev.contains("\"type\":\"todo/updated\"")
+    assert ev.contains("\"turn\":3")
+    assert ev.contains("\"content\":\"say \\\"hi\\\"\\\\now\"")
+    assert ev.contains("\"status\":\"in_progress\"")
+    assert !ev.contains("surfaceOp")
+}
+
+test "todo result text renders checklist markers and clear message" {
+    let items = Vec.new<TodoItemArgs>()
+    items.push(TodoItemArgs { content: "done".clone(), status: "completed".clone() })
+    items.push(TodoItemArgs { content: "in progress".clone(), status: "in_progress".clone() })
+    items.push(TodoItemArgs { content: "pending".clone(), status: "pending".clone() })
+    let text = todo_result_text(items.view_of())
+    assert text == "Todo list updated (1/3 completed):\n- [x] done\n- [>] in progress\n- [ ] pending"
+    let empty = Vec.new<TodoItemArgs>()
+    assert todo_result_text(empty.view_of()) == "Todo list cleared (0 items)."
+}
+
+test "todo tool schema and base prompt advertise todo tracking" {
+    let schema = todo_tool_json()
+    assert schema.contains("\"name\":\"todo\"")
+    assert schema.contains("\"todos\"")
+    assert schema.contains("\"content\"")
+    assert schema.contains("\"enum\":[\"pending\",\"in_progress\",\"completed\"]")
+    assert schema.contains("\"required\":[\"todos\"]")
+    assert schema.contains("multi-step")
+    let prompt = base_system_prompt()
+    assert prompt.contains("todo tool")
+    assert prompt.contains("multi-step")
+}
+
