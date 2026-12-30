@@ -103,8 +103,8 @@
       "category": "loop",
       "name": "todo/任务清单工具与持久化",
       "weight": 2,
-      "status": "missing",
-      "evidence": "工具表与事件目录无 todo 项"
+      "status": "implemented",
+      "evidence": "kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card"
     },
     {
       "id": "loop.goal",

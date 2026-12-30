@@ -2,14 +2,14 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：64.1%**（70.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：65.9%**（72.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
 ## 分类得分
 | 分类 | 权重 | 得分 | 覆盖率 |
 | :--- | ---: | ---: | ---: |
-| 任务循环与规划 | 15 | 9.0 | 60.0% |
+| 任务循环与规划 | 15 | 11.0 | 73.3% |
 | 委派、并行与后台作业 | 12 | 5.0 | 41.7% |
 | 工具面与执行 | 15 | 10.0 | 66.7% |
 | 扩展与自动化 | 10 | 4.0 | 40.0% |
@@ -27,7 +27,7 @@
 | `loop.recovery` | LLM 错误分类、重试、reasoning 修复与上下文超限自动压缩 | 3 | 已实现 | host-go/adapter/adapter.go; host-go/ehabi/llm.go; kernel/effects.blood |
 | `loop.compact` | 上下文压缩与关键状态保留 | 2 | 部分 | host-go/ehabi/compact.go 128KiB 输入与结构化提示；摘要仍以 role=system 插入消息中部 |
 | `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 部分 | plan preset 禁止写与 shell；无计划产出/ExitPlanMode，plan 下无法运行只读 shell |
-| `loop.todo` | todo/任务清单工具与持久化 | 2 | 缺失 | 工具表与事件目录无 todo 项 |
+| `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 缺失 | 应用无 goal 控制与续跑机制 |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 部分 | 基础提示要求跑测试；无强制验证门或 stop hook |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 缺失 | host-go/extensions/preview.go RuntimeEnabled=false；无 subagent 工具 |
