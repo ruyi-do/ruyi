@@ -72,6 +72,9 @@ type Server struct {
 
 	summaryCacheMu sync.Mutex
 	summaryCache   map[string]cachedSessionSummary
+
+	termMu    sync.Mutex
+	terminals *terminalManager
 }
 
 func New(opts Options) *Server {
@@ -121,6 +124,10 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/summary", s.handleSessionsSummary)
 	s.mux.HandleFunc("GET /sessions/summary/stream", s.handleSessionsSummaryStream)
 	s.mux.HandleFunc("GET /workspace/files", s.handleWorkspaceFiles)
+	s.mux.HandleFunc("POST /workspace/files/create", s.handleWorkspaceFileCreate)
+	s.mux.HandleFunc("PUT /workspace/files/write", s.handleWorkspaceFileWrite)
+	s.mux.HandleFunc("POST /workspace/files/rename", s.handleWorkspaceFileRename)
+	s.mux.HandleFunc("POST /workspace/files/delete", s.handleWorkspaceFileDelete)
 	s.mux.HandleFunc("GET /workspace/git/status", s.handleWorkspaceGitStatus)
 	s.mux.HandleFunc("GET /mcp/servers", s.handleMcpServers)
 	s.mux.HandleFunc("POST /mcp/reload", s.handleMcpReload)
@@ -174,6 +181,11 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/{id}/jobs/{jobId}/output/stream", s.handleJobOutputStream)
 	s.mux.HandleFunc("POST /sessions/{id}/jobs/{jobId}/input", s.handleJobInput)
 	s.mux.HandleFunc("POST /sessions/{id}/jobs/{jobId}/kill", s.handleJobKill)
+	s.mux.HandleFunc("POST /sessions/{id}/terminal", s.handleTerminalCreate)
+	s.mux.HandleFunc("GET /sessions/{id}/terminal/{tid}/stream", s.handleTerminalStream)
+	s.mux.HandleFunc("POST /sessions/{id}/terminal/{tid}/input", s.handleTerminalInput)
+	s.mux.HandleFunc("POST /sessions/{id}/terminal/{tid}/resize", s.handleTerminalResize)
+	s.mux.HandleFunc("POST /sessions/{id}/terminal/{tid}/kill", s.handleTerminalKill)
 	s.mux.HandleFunc("GET /sessions/{id}/stream", s.handleStream)
 	return s
 }
@@ -284,6 +296,10 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/extensions":                          map[string]any{"get": map[string]string{"summary": "List extension manifests (config-validation preview only; runtime not enabled)"}},
 			"/subagents":                           map[string]any{"get": map[string]string{"summary": "List subagent manifests (config-validation preview only; runtime not enabled)"}},
 			"/workspace/files":                     map[string]any{"get": map[string]string{"summary": "List workspace files (gitignore-aware)"}},
+			"/workspace/files/create":              map[string]any{"post": map[string]string{"summary": "Create a file or directory inside the workspace"}},
+			"/workspace/files/write":               map[string]any{"put": map[string]string{"summary": "Overwrite an existing file inside the workspace"}},
+			"/workspace/files/rename":              map[string]any{"post": map[string]string{"summary": "Rename or move a path inside the workspace"}},
+			"/workspace/files/delete":              map[string]any{"post": map[string]string{"summary": "Delete a file or directory inside the workspace"}},
 			"/workspace/git/status":                map[string]any{"get": map[string]string{"summary": "Get workspace git status"}},
 			"/mcp/servers":                         map[string]any{"get": map[string]string{"summary": "List configured MCP servers"}},
 			"/mcp/reload":                          map[string]any{"post": map[string]string{"summary": "Reload MCP server configuration"}},
@@ -334,6 +350,11 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/jobs/{jobId}/output/stream":     map[string]any{"get": map[string]string{"summary": "SSE stream of background job output"}},
 			"/sessions/{id}/jobs/{jobId}/input":             map[string]any{"post": map[string]string{"summary": "Write stdin data to background job"}},
 			"/sessions/{id}/jobs/{jobId}/kill":              map[string]any{"post": map[string]string{"summary": "Kill background job"}},
+			"/sessions/{id}/terminal":                       map[string]any{"post": map[string]string{"summary": "Create or reuse interactive PTY terminal for session"}},
+			"/sessions/{id}/terminal/{tid}/stream":          map[string]any{"get": map[string]string{"summary": "SSE stream of interactive PTY terminal output"}},
+			"/sessions/{id}/terminal/{tid}/input":           map[string]any{"post": map[string]string{"summary": "Write input bytes to interactive PTY terminal"}},
+			"/sessions/{id}/terminal/{tid}/resize":          map[string]any{"post": map[string]string{"summary": "Resize interactive PTY terminal window"}},
+			"/sessions/{id}/terminal/{tid}/kill":            map[string]any{"post": map[string]string{"summary": "Kill interactive PTY terminal"}},
 			"/sessions/{id}/stream":                         map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
 		},
 	})
@@ -582,6 +603,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.PathValue("id")
+	s.termMgr().CloseSession(sid)
 	if q := r.URL.Query().Get("cleanupWorktree"); (q == "true" || q == "1") && s.worktrees != nil {
 		force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
 		if err := s.worktrees.RemoveWorktree(sid, force); err != nil && !isWorktreeNotFound(err) {
