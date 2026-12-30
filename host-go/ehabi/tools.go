@@ -150,6 +150,11 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		spilled = sr.Spilled
 		blobHash = sr.BlobHash
 	}
+	// Path-scoped project rules ride along with normal file reads. The footer
+	// never changes size/contentHash, which always describe the original file.
+	if footer := pathRulesFooterForFile(resolved, s.roots); footer != "" {
+		outContent += footer
+	}
 	res := map[string]any{"ok": true, "path": resolved, "content": outContent, "size": len(data), "contentHash": contentHash}
 	if spilled {
 		res["spilled"] = true
