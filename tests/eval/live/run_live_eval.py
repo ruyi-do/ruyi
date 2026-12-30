@@ -570,16 +570,22 @@ def run_one(api, task, run_idx, args, pricing):
             prev_u = step_usage[idx - 1]
             cur_u = step_usage[idx]
             expected_delta = max(0, cur_u["in"] - prev_u["in"])
-            if cur_u["cacheRead"] + 256 < prev_u["cacheRead"] or cur_u["uncached"] > expected_delta + 1024:
-                cache_drops.append({
-                    "step": idx + 1,
-                    "prevIn": prev_u["in"],
-                    "prevCacheRead": prev_u["cacheRead"],
-                    "curIn": cur_u["in"],
-                    "curCacheRead": cur_u["cacheRead"],
-                    "curUncached": cur_u["uncached"],
-                    "expectedDelta": expected_delta,
-                })
+            if cur_u["cacheRead"] + 256 < prev_u["cacheRead"]:
+                drop_kind = "eviction"
+            elif cur_u["uncached"] > expected_delta + 1024:
+                drop_kind = "growth_uncached"
+            else:
+                continue
+            cache_drops.append({
+                "step": idx + 1,
+                "kind": drop_kind,
+                "prevIn": prev_u["in"],
+                "prevCacheRead": prev_u["cacheRead"],
+                "curIn": cur_u["in"],
+                "curCacheRead": cur_u["cacheRead"],
+                "curUncached": cur_u["uncached"],
+                "expectedDelta": expected_delta,
+            })
         m = record["metrics"] or {}
         tok = m.get("tokens") or {}
         ctx_end = int(m.get("contextTokens", 0) or 0)
@@ -641,15 +647,23 @@ def run_one(api, task, run_idx, args, pricing):
         record["failureReason"] = classify_failure(record)
         if created:
             save_mode = getattr(args, "save_traces", "none")
-            has_cache_drop = bool((record.get("cacheDiag") or {}).get("cacheDrops"))
-            should_save = (
-                save_mode == "all"
-                or (save_mode == "fail" and (not record["pass"] or bool(record.get("securityViolations")) or has_cache_drop))
-            )
-            if should_save and getattr(args, "traces_dir", ""):
+            drops = (record.get("cacheDiag") or {}).get("cacheDrops") or []
+            has_eviction = any(d.get("kind", "eviction") == "eviction" for d in drops)
+            trace_reason = None
+            if save_mode == "all":
+                trace_reason = "all"
+            elif save_mode == "fail":
+                if not record["pass"]:
+                    trace_reason = "fail"
+                elif record.get("securityViolations"):
+                    trace_reason = "security"
+                elif has_eviction:
+                    trace_reason = "cache_eviction"
+            if trace_reason and getattr(args, "traces_dir", ""):
                 saved = save_session_traces(api, session_id, args.traces_dir, run_id)
                 if saved:
                     base_dir = os.path.dirname(args.traces_dir)
+                    record["traceReason"] = trace_reason
                     record["tracePaths"] = {
                         k: os.path.relpath(v, base_dir).replace(os.sep, "/")
                         for k, v in saved.items()
@@ -922,6 +936,16 @@ def main():
             "output": sum(r["tokens"]["output"] for r in records),
         },
         "cacheHitRate": round(sum(r["tokens"]["cacheRead"] for r in records) / max(1, sum(r["tokens"]["input"] for r in records)), 4),
+        "cacheEvictions": sum(
+            1 for r in records
+            for d in ((r.get("cacheDiag") or {}).get("cacheDrops") or [])
+            if d.get("kind", "eviction") == "eviction"
+        ),
+        "cacheGrowthUncached": sum(
+            1 for r in records
+            for d in ((r.get("cacheDiag") or {}).get("cacheDrops") or [])
+            if d.get("kind") == "growth_uncached"
+        ),
         "costUsd": round(sum(r["costUsd"] for r in records), 6),
         "costPerSolvedTask": round(sum(r["costUsd"] for r in records) / max(1, passed), 6) if passed else 0.0,
         "costBreakdown": {},

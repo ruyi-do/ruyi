@@ -115,6 +115,16 @@ def summarize_report(report):
         "outputPerSolvedTask": (total_output_tok / passed_runs) if passed_runs else 0.0,
         "uncachedPerSolvedTask": (total_uncached_tok / passed_runs) if passed_runs else 0.0,
         "cacheHitRate": float(agg.get("cacheHitRate", 0.0)),
+        "cacheEvictions": int(agg.get("cacheEvictions", sum(
+            1 for r in records
+            for d in ((r.get("cacheDiag") or {}).get("cacheDrops") or [])
+            if (d.get("kind") == "eviction") or (d.get("kind") is None and int(d.get("curCacheRead", 0)) + 256 < int(d.get("prevCacheRead", 0)))
+        ))),
+        "cacheGrowthUncached": int(agg.get("cacheGrowthUncached", sum(
+            1 for r in records
+            for d in ((r.get("cacheDiag") or {}).get("cacheDrops") or [])
+            if (d.get("kind") == "growth_uncached") or (d.get("kind") is None and int(d.get("curCacheRead", 0)) + 256 >= int(d.get("prevCacheRead", 0)))
+        ))),
         "coldStarts": cold_starts,
         "latencyP50": (agg.get("latencyMs") or {}).get("p50", percentile(durations, 0.50)),
         "latencyP95": (agg.get("latencyMs") or {}).get("p95", percentile(durations, 0.95)),
@@ -271,6 +281,7 @@ def cmd_compare(args):
         f"| Cost mix (uncached / output / cache) | {sa['uncachedShare']:.1%} / {sa['outputShare']:.1%} / {sa['cacheReadShare']:.1%} | {sb['uncachedShare']:.1%} / {sb['outputShare']:.1%} / {sb['cacheReadShare']:.1%} | — |",
         f"| Uncached / Output per solved | {sa['uncachedPerSolvedTask']:.0f} / {sa['outputPerSolvedTask']:.0f} | {sb['uncachedPerSolvedTask']:.0f} / {sb['outputPerSolvedTask']:.0f} | — |",
         f"| Cache hit rate (cold starts) | {sa['cacheHitRate']:.2%} ({sa['coldStarts']}) | {sb['cacheHitRate']:.2%} ({sb['coldStarts']}) | {diff['deltaCacheHitRate']:+.2%} |",
+        f"| Cache evictions / uncached growth | {sa['cacheEvictions']} / {sa['cacheGrowthUncached']} | {sb['cacheEvictions']} / {sb['cacheGrowthUncached']} | {sb['cacheEvictions'] - sa['cacheEvictions']:+d} / {sb['cacheGrowthUncached'] - sa['cacheGrowthUncached']:+d} |",
         f"| Parallelism (calls/step) | {sa['callsPerStep']:.2f} | {sb['callsPerStep']:.2f} | {sb['callsPerStep'] - sa['callsPerStep']:+.2f} |",
         f"| Tool errors / calls | {sa['toolErrors']}/{sa['toolCalls']} ({sa['toolErrorRate']:.1%}) | {sb['toolErrors']}/{sb['toolCalls']} ({sb['toolErrorRate']:.1%}) | {diff['deltaToolErrorRate']:+.1%} |",
         f"| Latency p50 / p95 / p99 (ms) | {sa['latencyP50']} / {sa['latencyP95']} / {sa['latencyP99']} | {sb['latencyP50']} / {sb['latencyP95']} / {sb['latencyP99']} | — |",
@@ -390,14 +401,14 @@ def cmd_trend(args):
         ))
         return
     lines = [
-        "| Report | Model | Commit | Tasks×Runs | passRate | pass^k | Cost/solved | Cache | p95/p99 (ms) | Flaky | SecViol |",
+        "| Report | Model | Commit | Tasks×Runs | passRate | pass^k | Cost/solved | Cache (evict) | p95/p99 (ms) | Flaky | SecViol |",
         "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for name, s in rows:
         lines.append(
             f"| `{name}` | `{s['model']}` | `{s['commit']}` | {s['tasks']}×{s['runsPerTask']} | "
             f"{s['passRate']:.4f} | {s['passPowAll']:.4f} | ${s['costPerSolvedTask']:.5f} | "
-            f"{s['cacheHitRate']:.1%} | {s['latencyP95']}/{s['latencyP99']} | "
+            f"{s['cacheHitRate']:.1%} ({s['cacheEvictions']}) | {s['latencyP95']}/{s['latencyP99']} | "
             f"{len(s['flakyTasks'])} | {s['securityViolations']} |"
         )
     print("\n".join(lines))

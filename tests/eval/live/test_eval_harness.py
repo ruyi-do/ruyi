@@ -94,6 +94,24 @@ class TestPairedStatsAndSummary(unittest.TestCase):
         self.assertEqual(s["flakyTasks"][0]["taskId"], "a")
         self.assertEqual(s["failurePatterns"]["early_stop"]["count"], 1)
 
+    def test_summarize_report_splits_cache_eviction_and_growth(self):
+        report = {
+            "aggregate": {"model": "m", "runsPerTask": 1},
+            "records": [
+                {
+                    "taskId": "a", "split": "dev", "category": "c", "pass": True,
+                    "durationMs": 100, "costUsd": 0.01,
+                    "cacheDiag": {"cacheDrops": [
+                        {"prevCacheRead": 6656, "curCacheRead": 512},
+                        {"prevCacheRead": 9344, "curCacheRead": 9344},
+                    ]},
+                },
+            ],
+        }
+        s = cb.summarize_report(report)
+        self.assertEqual(s["cacheEvictions"], 1)
+        self.assertEqual(s["cacheGrowthUncached"], 1)
+
 
 class TestGateChecks(unittest.TestCase):
     def _write_report(self, path, model="m", runs=3, sha="aaa", pass_holdout=True, task_ids=("t1", "t2")):
