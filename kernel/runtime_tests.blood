@@ -162,3 +162,23 @@ test "base system prompt covers inspect, verify, untrusted data, and summary" {
     assert prompt.contains("question")
     assert prompt.contains("1-2 line summary")
 }
+
+test "skill tool schema, params, prompt, and result wrapper are pure-testable" {
+    let schema = skill_tool_json()
+    assert schema.contains("\"name\":\"skill\"")
+    assert schema.contains("\"required\":[\"name\"]")
+    assert schema.contains("Load an enabled Agent Skill by exact name when its description matches the task")
+    let prompt = base_system_prompt()
+    assert prompt.contains("load it with the skill tool by exact name")
+    assert prompt.contains("follow its instructions")
+    assert skill_resource("demo") == "skill:demo"
+    let params = fs_skill_params("demo", "{\"capId\":\"cap_1\"}", .Some("c1"))
+    assert params.contains("\"op\":\"skill\"")
+    assert params.contains("\"name\":\"demo\"")
+    assert params.contains("\"callId\":\"c1\"")
+    assert params.contains("\"token\":{\"capId\":\"cap_1\"}")
+    let rendered = skill_result_text("demo", "# Body", false)
+    assert rendered == "<skill name=\"demo\">\n# Body\n</skill>"
+    let truncated = skill_result_text("demo", "# Body", true)
+    assert truncated == "<skill name=\"demo\">\n# Body\n</skill>\n[skill truncated]"
+}
