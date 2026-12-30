@@ -30,6 +30,7 @@ pub struct InitializeResult {
     pub contextWindow: Option<u64>
     pub patchEnabled: Option<bool>
     pub webfetchEnabled: Option<bool>
+    pub verifyEnabled: Option<bool>
     pub mcpTools: Option<Vec<McpToolJson>>
     pub lspEnabled: Option<bool>
     // Host-provided static context (workspace root, OS, AGENTS.md, skill index).
@@ -414,6 +415,24 @@ struct JobResponse {
     jsonrpc: str
     id: u64
     result: JobResultJson
+}
+
+@derive(std.Json)
+pub struct ShellVerifyResultJson {
+    pub ok: bool
+    pub exitCode: Option<i64>
+    pub timedOut: Option<bool>
+    pub output: Option<str>
+    pub truncated: Option<bool>
+    pub simulated: Option<bool>
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct ShellVerifyResponse {
+    jsonrpc: str
+    id: u64
+    result: ShellVerifyResultJson
 }
 
 pub struct LlmCallOutcome {
@@ -1059,6 +1078,18 @@ pub fn job_kill_params(job_id: str, call_id: str, token_json: str) -> str {
 pub fn job_control_call(params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<JobResultJson> needs { std.sys.Stdio } {
     let line = rpc_request("shell.exec", params_json, id, mut pending)?
     let response: JobResponse = decode_line<JobResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+/// Blocking verify gate call multiplexed over shell.exec (op=verify).
+/// `params_json` comes from verify_params(call_id, token).
+pub fn shell_verify_call(params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ShellVerifyResultJson> needs { std.sys.Stdio } {
+    let line = rpc_request("shell.exec", params_json, id, mut pending)?
+    let response: ShellVerifyResponse = decode_line<ShellVerifyResponse>(line)?
     if response.id != id {
         .None
     } else {

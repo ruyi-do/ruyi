@@ -1,0 +1,67 @@
+namespace ruyi_kernel
+
+// Verify gate helpers (pure). The host runs the configured verifyCommand
+// through shell.exec op=verify; these helpers classify its result and render
+// the user-visible notice that is fed back into the loop.
+
+@derive(Copy, Eq, Show)
+pub enum VerifyOutcome {
+    Passed,
+    Failed,
+    TimedOut,
+    Skipped,
+}
+
+pub const VERIFY_MAX_ATTEMPTS: u64 = 2
+
+/// Passed: completed with exit 0 (not timed out).
+/// Failed: completed with a non-zero exit or was killed by a signal.
+/// TimedOut: the host reported a verify timeout; still a verification failure.
+/// Skipped: setup/capability error (e.g. VERIFY_DISABLED); the gate is skipped.
+pub fn verify_classify(ok: bool, exit_code: i64, timed_out: bool, error_code: str) -> VerifyOutcome {
+    if ok {
+        if timed_out {
+            VerifyOutcome.TimedOut
+        } else if exit_code == 0 {
+            VerifyOutcome.Passed
+        } else {
+            VerifyOutcome.Failed
+        }
+    } else if timed_out || error_code == "VERIFY_TIMEOUT" {
+        VerifyOutcome.TimedOut
+    } else {
+        VerifyOutcome.Skipped
+    }
+}
+
+/// True while another verification attempt is allowed after `attempts` failures.
+pub fn verify_retry_budget(attempts: u64) -> bool {
+    attempts < VERIFY_MAX_ATTEMPTS
+}
+
+fn verify_output_text(output: str) -> str {
+    let trimmed = output.trim()
+    if trimmed.len() > 0 {
+        trimmed.clone()
+    } else {
+        "(no output)".clone()
+    }
+}
+
+/// Builds shell.exec params for the verify op (multiplexed over shell.exec).
+pub fn verify_params(call_id: str, token_json: str) -> str {
+    let escaped_call = json_escape(call_id)
+    "{\"op\":\"verify\",\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
+}
+
+pub fn verify_failure_notice(exit_code: i64, output: str) -> str {
+    "[verify] command failed (exit ${exit_code}):\n${verify_output_text(output)}\nFix the failures before finishing."
+}
+
+pub fn verify_timeout_notice(exit_code: i64, output: str) -> str {
+    "[verify] command timed out (exit ${exit_code}):\n${verify_output_text(output)}\nFix the failures before finishing."
+}
+
+pub fn verify_exhausted_notice(exit_code: i64, output: str) -> str {
+    "[verify] verification still fails after ${VERIFY_MAX_ATTEMPTS} attempts (exit ${exit_code}):\n${verify_output_text(output)}\nFinishing with verification failure."
+}

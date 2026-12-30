@@ -1,0 +1,39 @@
+namespace ruyi_kernel
+
+test "verify_classify passes only exit zero completed runs" {
+    assert verify_classify(true, 0, false, "") == VerifyOutcome.Passed
+    assert verify_classify(true, 1, false, "") == VerifyOutcome.Failed
+    assert verify_classify(true, -1, false, "") == VerifyOutcome.Failed
+    assert verify_classify(true, 0, true, "") == VerifyOutcome.TimedOut
+    assert verify_classify(false, -1, true, "VERIFY_TIMEOUT") == VerifyOutcome.TimedOut
+    assert verify_classify(false, -1, false, "VERIFY_TIMEOUT") == VerifyOutcome.TimedOut
+    assert verify_classify(false, -1, false, "VERIFY_DISABLED") == VerifyOutcome.Skipped
+    assert verify_classify(false, -1, false, "CAPABILITY_DENIED") == VerifyOutcome.Skipped
+    assert verify_classify(false, -1, false, "") == VerifyOutcome.Skipped
+}
+
+test "verify_retry_budget allows at most two attempts" {
+    assert verify_retry_budget(0)
+    assert verify_retry_budget(1)
+    assert !verify_retry_budget(2)
+    assert !verify_retry_budget(3)
+    assert VERIFY_MAX_ATTEMPTS == 2
+}
+
+test "verify_params renders op callId and token" {
+    let params = verify_params("verify_1_2_0", "{\"capId\":\"cap_1\"}")
+    assert params == "{\"op\":\"verify\",\"callId\":\"verify_1_2_0\",\"token\":{\"capId\":\"cap_1\"}}"
+    let escaped = verify_params("call\"quote", "{}")
+    assert escaped == "{\"op\":\"verify\",\"callId\":\"call\\\"quote\",\"token\":{}}"
+}
+
+test "verify notices include exit code output and retry guidance" {
+    let fail = verify_failure_notice(7, "failing-out\nfailing-err\n")
+    assert fail == "[verify] command failed (exit 7):\nfailing-out\nfailing-err\nFix the failures before finishing."
+    let empty = verify_failure_notice(1, "   ")
+    assert empty == "[verify] command failed (exit 1):\n(no output)\nFix the failures before finishing."
+    let timed = verify_timeout_notice(-1, "partial")
+    assert timed == "[verify] command timed out (exit -1):\npartial\nFix the failures before finishing."
+    let exhausted = verify_exhausted_notice(3, "still broken")
+    assert exhausted == "[verify] verification still fails after 2 attempts (exit 3):\nstill broken\nFinishing with verification failure."
+}
