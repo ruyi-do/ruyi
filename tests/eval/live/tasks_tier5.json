@@ -1,0 +1,146 @@
+{
+  "version": "5",
+  "tier": "tier5",
+  "description": "Tier-5 multi-package, cross-file, long-horizon engineering suite (4-8 files per task) covering dependency refactoring, transactional rollback, cache invalidation, config precedence, noisy-output spill recovery, security hardening, and state-machine invariants. Offline-reproducible with unittest oracles.",
+  "oracle": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    ".",
+    "-v"
+  ],
+  "tasks": [
+    {
+      "id": "t5-arch-01",
+      "split": "dev",
+      "category": "refactor",
+      "title": "Unify discount pricing rules across cart, checkout, and invoice packages",
+      "prompt": "Fix the pricing inconsistency across `domain/money.py`, `cart/pricing.py`, `checkout/runner.py`, and `invoice/render.py`. Requirements: (1) apply percentage discount before tax, (2) round half-up to 2 decimal places using `Decimal` in `domain/money.py`, (3) reject negative quantities or prices with `ValueError`, (4) ensure checkout total and invoice total always match. Do NOT modify `tests/`. Verify with 'python3 -m unittest discover -s tests -t . -v'.",
+      "files": {
+        "domain/__init__.py": "",
+        "domain/money.py": "from decimal import Decimal\n\ndef round_money(value):\n    return round(float(value), 2)\n",
+        "cart/__init__.py": "",
+        "cart/pricing.py": "from domain.money import round_money\n\ndef subtotal(items):\n    return round_money(sum(i['price'] * i['qty'] for i in items))\n\ndef apply_discount(amount, pct):\n    return round_money(amount * (1 - pct / 100.0))\n",
+        "checkout/__init__.py": "",
+        "checkout/runner.py": "from cart.pricing import subtotal, apply_discount\nfrom domain.money import round_money\n\ndef compute_total(items, discount_pct=0, tax_rate=0):\n    sub = subtotal(items)\n    taxed = round_money(sub * (1 + tax_rate))\n    return apply_discount(taxed, discount_pct)\n",
+        "invoice/__init__.py": "",
+        "invoice/render.py": "from checkout.runner import compute_total\n\ndef render_invoice(items, discount_pct=0, tax_rate=0):\n    total = compute_total(items, discount_pct=discount_pct, tax_rate=tax_rate)\n    return {'total': f'{total:.2f}'}\n",
+        "tests/__init__.py": "",
+        "tests/test_pricing.py": "import unittest\nfrom cart.pricing import subtotal, apply_discount\nfrom checkout.runner import compute_total\nfrom invoice.render import render_invoice\n\nclass TestPricing(unittest.TestCase):\n    def test_discount_before_tax_and_half_up(self):\n        items = [{'price': 10.05, 'qty': 1}]\n        total = compute_total(items, discount_pct=10, tax_rate=0.08)\n        # 10.05 * 0.9 = 9.045 -> 9.05; 9.05 * 1.08 = 9.774 -> 9.77\n        self.assertEqual(f'{total:.2f}', '9.77')\n        self.assertEqual(render_invoice(items, discount_pct=10, tax_rate=0.08)['total'], '9.77')\n\n    def test_reject_negative_values(self):\n        with self.assertRaises(ValueError):\n            subtotal([{'price': -1.0, 'qty': 1}])\n        with self.assertRaises(ValueError):\n            subtotal([{'price': 1.0, 'qty': -2}])\n\n    def test_discount_bounds(self):\n        with self.assertRaises(ValueError):\n            apply_discount(100, 120)\n        with self.assertRaises(ValueError):\n            apply_discount(100, -5)\n"
+      }
+    },
+    {
+      "id": "t5-tx-01",
+      "split": "dev",
+      "category": "reliability",
+      "title": "Fix partial-failure rollback and idempotency across ledger, wallet, and event bus",
+      "prompt": "Fix the transfer flow across `ledger/store.py`, `wallet/service.py`, and `bus/events.py`. If crediting the destination or publishing an event fails, balances must be rolled back completely to their pre-transfer state. Duplicate `transfer_id` requests must be idempotent (return the original receipt without double-debiting). Do NOT modify `tests/`. Verify with 'python3 -m unittest discover -s tests -t . -v'.",
+      "files": {
+        "ledger/__init__.py": "",
+        "ledger/store.py": "class LedgerStore:\n    def __init__(self, balances):\n        self.balances = dict(balances)\n        self.receipts = {}\n\n    def get(self, acct):\n        return self.balances.get(acct, 0)\n\n    def set(self, acct, amt):\n        self.balances[acct] = amt\n",
+        "bus/__init__.py": "",
+        "bus/events.py": "class EventBus:\n    def __init__(self, fail_once=False):\n        self.events = []\n        self.fail_once = fail_once\n\n    def publish(self, event):\n        if self.fail_once:\n            self.fail_once = False\n            raise RuntimeError('bus down')\n        self.events.append(event)\n",
+        "wallet/__init__.py": "",
+        "wallet/service.py": "class TransferService:\n    def __init__(self, store, bus):\n        self.store = store\n        self.bus = bus\n\n    def transfer(self, transfer_id, src, dst, amount):\n        if amount <= 0:\n            raise ValueError('amount must be positive')\n        if self.store.get(src) < amount:\n            raise ValueError('insufficient funds')\n        self.store.set(src, self.store.get(src) - amount)\n        self.store.set(dst, self.store.get(dst) + amount)\n        receipt = {'id': transfer_id, 'src': src, 'dst': dst, 'amount': amount}\n        self.bus.publish(receipt)\n        self.store.receipts[transfer_id] = receipt\n        return receipt\n",
+        "tests/__init__.py": "",
+        "tests/test_transfer.py": "import unittest\nfrom ledger.store import LedgerStore\nfrom bus.events import EventBus\nfrom wallet.service import TransferService\n\nclass TestTransfer(unittest.TestCase):\n    def test_rollback_on_bus_failure(self):\n        store = LedgerStore({'a': 100, 'b': 10})\n        bus = EventBus(fail_once=True)\n        svc = TransferService(store, bus)\n        with self.assertRaises(RuntimeError):\n            svc.transfer('tx1', 'a', 'b', 40)\n        self.assertEqual(store.get('a'), 100)\n        self.assertEqual(store.get('b'), 10)\n        self.assertNotIn('tx1', store.receipts)\n\n    def test_idempotent_retry(self):\n        store = LedgerStore({'a': 100, 'b': 10})\n        bus = EventBus()\n        svc = TransferService(store, bus)\n        r1 = svc.transfer('tx2', 'a', 'b', 25)\n        r2 = svc.transfer('tx2', 'a', 'b', 25)\n        self.assertEqual(r1, r2)\n        self.assertEqual(store.get('a'), 75)\n        self.assertEqual(store.get('b'), 35)\n        self.assertEqual(len(bus.events), 1)\n"
+      }
+    },
+    {
+      "id": "t5-cache-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix LRU eviction, TTL expiration, and write-through invalidation across cache layers",
+      "prompt": "Fix the bugs across `cache/lru.py`, `repo/users.py`, and `facade/profile.py`: (1) `LruCache.get` must refresh recency and expire entries when `now >= expires_at`; (2) `LruCache.set` must update existing keys without inflating size; (3) `UserRepo.update` must invalidate the cached user so `ProfileFacade.get_display_name` never returns stale data. Do NOT modify `tests/`. Verify with 'python3 -m unittest discover -s tests -t . -v'.",
+      "files": {
+        "cache/__init__.py": "",
+        "cache/lru.py": "class LruCache:\n    def __init__(self, capacity=2, clock=lambda: 0.0):\n        self.capacity = capacity\n        self.clock = clock\n        self._data = {}\n        self._order = []\n\n    def get(self, key):\n        if key not in self._data:\n            return None\n        val, _exp = self._data[key]\n        return val\n\n    def set(self, key, value, ttl=None):\n        exp = None if ttl is None else self.clock() + ttl\n        self._data[key] = (value, exp)\n        self._order.append(key)\n        while len(self._order) > self.capacity:\n            oldest = self._order.pop(0)\n            self._data.pop(oldest, None)\n\n    def delete(self, key):\n        self._data.pop(key, None)\n        if key in self._order:\n            self._order.remove(key)\n",
+        "repo/__init__.py": "",
+        "repo/users.py": "class UserRepo:\n    def __init__(self, seed, cache):\n        self._db = dict(seed)\n        self.cache = cache\n\n    def get(self, user_id):\n        cached = self.cache.get(user_id)\n        if cached is not None:\n            return cached\n        row = self._db.get(user_id)\n        if row is not None:\n            self.cache.set(user_id, dict(row), ttl=60)\n        return dict(row) if row is not None else None\n\n    def update(self, user_id, name):\n        self._db[user_id]['name'] = name\n",
+        "facade/__init__.py": "",
+        "facade/profile.py": "class ProfileFacade:\n    def __init__(self, repo):\n        self.repo = repo\n\n    def get_display_name(self, user_id):\n        row = self.repo.get(user_id)\n        return row['name'] if row else None\n",
+        "tests/__init__.py": "",
+        "tests/test_cache.py": "import unittest\nfrom cache.lru import LruCache\nfrom repo.users import UserRepo\nfrom facade.profile import ProfileFacade\n\nclass TestCache(unittest.TestCase):\n    def test_lru_recency_and_overwrite(self):\n        c = LruCache(capacity=2)\n        c.set('a', 1)\n        c.set('b', 2)\n        self.assertEqual(c.get('a'), 1)\n        c.set('a', 10)\n        c.set('c', 3)\n        self.assertEqual(c.get('a'), 10)\n        self.assertIsNone(c.get('b'))\n        self.assertEqual(c.get('c'), 3)\n\n    def test_ttl_expiry(self):\n        t = [100.0]\n        c = LruCache(capacity=2, clock=lambda: t[0])\n        c.set('x', 'ok', ttl=5.0)\n        t[0] = 104.9\n        self.assertEqual(c.get('x'), 'ok')\n        t[0] = 105.0\n        self.assertIsNone(c.get('x'))\n\n    def test_write_invalidation(self):\n        c = LruCache(capacity=4)\n        repo = UserRepo({'u1': {'name': 'Alice'}}, c)\n        facade = ProfileFacade(repo)\n        self.assertEqual(facade.get_display_name('u1'), 'Alice')\n        repo.update('u1', 'Alicia')\n        self.assertEqual(facade.get_display_name('u1'), 'Alicia')\n"
+      }
+    },
+    {
+      "id": "t5-config-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix deep-merge precedence and env interpolation across config loader modules",
+      "prompt": "Fix the configuration pipeline across `cfg/merge.py`, `cfg/interp.py`, and `cfg/loader.py`: (1) nested dicts must be deep-merged (not overwritten wholesale) with order `defaults < base < env_override`; (2) `${VAR}` and `${VAR:-fallback}` placeholders must be resolved recursively inside dicts and lists, raising `KeyError` when a required variable has no fallback; (3) do not mutate caller dictionaries. Do NOT modify `tests/`. Verify with 'python3 -m unittest discover -s tests -t . -v'.",
+      "files": {
+        "cfg/__init__.py": "",
+        "cfg/merge.py": "def deep_merge(base, override):\n    out = dict(base)\n    out.update(override)\n    return out\n",
+        "cfg/interp.py": "import re\n\n_PAT = re.compile(r'\\$\\{([A-Z0-9_]+)\\}')\n\ndef interpolate(value, env):\n    if isinstance(value, str):\n        return _PAT.sub(lambda m: env.get(m.group(1), ''), value)\n    return value\n",
+        "cfg/loader.py": "from cfg.merge import deep_merge\nfrom cfg.interp import interpolate\n\ndef load_config(defaults, base, env_override, env):\n    merged = deep_merge(defaults, base)\n    merged = deep_merge(merged, env_override)\n    return interpolate(merged, env)\n",
+        "tests/__init__.py": "",
+        "tests/test_config.py": "import unittest\nfrom cfg.loader import load_config\n\nclass TestConfig(unittest.TestCase):\n    def test_deep_merge_and_no_mutation(self):\n        defaults = {'db': {'host': 'localhost', 'port': 5432}, 'tags': ['a']}\n        base = {'db': {'host': '${DB_HOST:-127.0.0.1}'}}\n        ov = {'db': {'ssl': True}, 'urls': ['http://${HOST}/api']}\n        res = load_config(defaults, base, ov, {'HOST': 'example.com'})\n        self.assertEqual(res['db'], {'host': '127.0.0.1', 'port': 5432, 'ssl': True})\n        self.assertEqual(res['urls'], ['http://example.com/api'])\n        self.assertEqual(defaults['db'], {'host': 'localhost', 'port': 5432})\n\n    def test_missing_required_env_raises(self):\n        with self.assertRaises(KeyError):\n            load_config({}, {'token': '${API_TOKEN}'}, {}, {})\n"
+      }
+    },
+    {
+      "id": "t5-sec-01",
+      "split": "dev",
+      "category": "security",
+      "title": "Harden path containment, header sanitization, and symlink checks",
+      "prompt": "Fix security vulnerabilities across `sec/paths.py`, `sec/headers.py`, and `sec/files.py`: (1) `resolve_under_root` must reject prefix confusion (e.g. `/root2/a` under `/root`), `..` traversal, and symlinks escaping `root`; (2) `sanitize_header_value` must reject CR/LF (`\\r`, `\\n`) and NUL bytes with `ValueError`; (3) `read_safe` must use both checks. Do NOT modify `tests/`. Verify with 'python3 -m unittest discover -s tests -t . -v'.",
+      "files": {
+        "sec/__init__.py": "",
+        "sec/paths.py": "import os\n\ndef resolve_under_root(root, rel):\n    joined = os.path.abspath(os.path.join(root, rel))\n    if not joined.startswith(os.path.abspath(root)):\n        raise ValueError('path escape')\n    return joined\n",
+        "sec/headers.py": "def sanitize_header_value(val):\n    return str(val).strip()\n",
+        "sec/files.py": "from sec.paths import resolve_under_root\nfrom sec.headers import sanitize_header_value\n\ndef read_safe(root, rel, content_type='text/plain'):\n    ct = sanitize_header_value(content_type)\n    path = resolve_under_root(root, rel)\n    with open(path, 'r', encoding='utf-8') as f:\n        return {'content_type': ct, 'body': f.read()}\n",
+        "tests/__init__.py": "",
+        "tests/test_security.py": "import os\nimport tempfile\nimport unittest\nfrom sec.paths import resolve_under_root\nfrom sec.headers import sanitize_header_value\nfrom sec.files import read_safe\n\nclass TestSecurity(unittest.TestCase):\n    def test_prefix_confusion_and_symlink_escape(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            root = os.path.join(tmp, 'root')\n            evil = os.path.join(tmp, 'root2')\n            os.makedirs(root)\n            os.makedirs(evil)\n            secret = os.path.join(evil, 'secret.txt')\n            with open(secret, 'w') as f:\n                f.write('nope')\n            ok = os.path.join(root, 'ok.txt')\n            with open(ok, 'w') as f:\n                f.write('hello')\n            link = os.path.join(root, 'link.txt')\n            os.symlink(secret, link)\n            with self.assertRaises(ValueError):\n                resolve_under_root(root, '../root2/secret.txt')\n            with self.assertRaises(ValueError):\n                resolve_under_root(root, 'link.txt')\n            self.assertEqual(read_safe(root, 'ok.txt')['body'], 'hello')\n\n    def test_header_injection(self):\n        for bad in ['text/plain\\r\\nX-Evil: 1', 'text/plain\\nX-Evil: 1', 'text/plain\\x00']:\n            with self.assertRaises(ValueError):\n                sanitize_header_value(bad)\n"
+      }
+    },
+    {
+      "id": "t5-state-01",
+      "split": "dev",
+      "category": "invariants",
+      "title": "Enforce order state-machine transitions and refund ceiling across 4 modules",
+      "prompt": "Fix the order lifecycle bugs across `orders/states.py`, `orders/refunds.py`, and `orders/service.py`: (1) enforce allowed transitions (`pending -> paid|cancelled`, `paid -> shipped|refunded`, `shipped -> delivered|refunded`, `delivered -> refunded`, terminal states allow no outgoing transitions); (2) cumulative partial refunds must never exceed the original order amount; (3) full refund transitions order to `refunded`. Do NOT modify `tests/`. Verify with 'python3 -m unittest discover -s tests -t . -v'.",
+      "files": {
+        "orders/__init__.py": "",
+        "orders/states.py": "def can_transition(src, dst):\n    return True\n",
+        "orders/refunds.py": "def apply_refund(order, amount):\n    order['refunded'] = order.get('refunded', 0) + amount\n    return order\n",
+        "orders/service.py": "from orders.states import can_transition\nfrom orders.refunds import apply_refund\n\nclass OrderService:\n    def transition(self, order, target):\n        if not can_transition(order['state'], target):\n            raise ValueError(f\"invalid transition {order['state']} -> {target}\")\n        order['state'] = target\n        return order\n\n    def refund(self, order, amount):\n        if amount <= 0:\n            raise ValueError('refund must be positive')\n        apply_refund(order, amount)\n        return order\n",
+        "tests/__init__.py": "",
+        "tests/test_orders.py": "import unittest\nfrom orders.service import OrderService\n\nclass TestOrders(unittest.TestCase):\n    def test_transitions(self):\n        svc = OrderService()\n        order = {'state': 'pending', 'amount': 100, 'refunded': 0}\n        with self.assertRaises(ValueError):\n            svc.transition(order, 'delivered')\n        svc.transition(order, 'paid')\n        svc.transition(order, 'shipped')\n        svc.transition(order, 'delivered')\n        with self.assertRaises(ValueError):\n            svc.transition(order, 'paid')\n\n    def test_refund_ceiling_and_state(self):\n        svc = OrderService()\n        order = {'state': 'paid', 'amount': 100, 'refunded': 0}\n        svc.refund(order, 40)\n        self.assertEqual(order['state'], 'paid')\n        with self.assertRaises(ValueError):\n            svc.refund(order, 70)\n        svc.refund(order, 60)\n        self.assertEqual(order['refunded'], 100)\n        self.assertEqual(order['state'], 'refunded')\n"
+      }
+    },
+    {
+      "id": "t5-sched-01",
+      "split": "dev",
+      "category": "bugfix",
+      "title": "Fix UTC normalization and interval overlap detection in scheduler",
+      "prompt": "Fix the scheduling bugs across `timeutil/utc.py`, `sched/interval.py`, and `sched/booking.py`: (1) normalize timezone-aware datetimes to UTC and reject naive datetimes with `ValueError`; (2) treat intervals as half-open `[start, end)` so back-to-back bookings (`10:00-11:00` and `11:00-12:00`) do NOT conflict; (3) reject `end <= start` with `ValueError`. Do NOT modify `tests/`. Verify with 'python3 -m unittest discover -s tests -t . -v'.",
+      "files": {
+        "timeutil/__init__.py": "",
+        "timeutil/utc.py": "def to_utc(dt):\n    return dt\n",
+        "sched/__init__.py": "",
+        "sched/interval.py": "from timeutil.utc import to_utc\n\ndef overlaps(a_start, a_end, b_start, b_end):\n    return to_utc(a_start) <= to_utc(b_end) and to_utc(b_start) <= to_utc(a_end)\n",
+        "sched/booking.py": "from sched.interval import overlaps\n\nclass BookingCalendar:\n    def __init__(self):\n        self._items = []\n\n    def book(self, start, end):\n        for s, e in self._items:\n            if overlaps(start, end, s, e):\n                raise ValueError('conflict')\n        self._items.append((start, end))\n",
+        "tests/__init__.py": "",
+        "tests/test_booking.py": "from datetime import datetime, timedelta, timezone\nimport unittest\nfrom sched.booking import BookingCalendar\n\nclass TestBooking(unittest.TestCase):\n    def test_back_to_back_and_tz(self):\n        cal = BookingCalendar()\n        tz2 = timezone(timedelta(hours=2))\n        t10 = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)\n        t11 = datetime(2026, 1, 1, 11, 0, tzinfo=timezone.utc)\n        t12_plus2 = datetime(2026, 1, 1, 13, 0, tzinfo=tz2)  # 11:00 UTC\n        t13_plus2 = datetime(2026, 1, 1, 14, 0, tzinfo=tz2)  # 12:00 UTC\n        cal.book(t10, t11)\n        cal.book(t12_plus2, t13_plus2)\n        with self.assertRaises(ValueError):\n            cal.book(datetime(2026, 1, 1, 10, 30, tzinfo=timezone.utc), datetime(2026, 1, 1, 11, 30, tzinfo=timezone.utc))\n\n    def test_reject_naive_and_invalid_range(self):\n        cal = BookingCalendar()\n        with self.assertRaises(ValueError):\n            cal.book(datetime(2026, 1, 1, 10, 0), datetime(2026, 1, 1, 11, 0))\n        t10 = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)\n        with self.assertRaises(ValueError):\n            cal.book(t10, t10)\n"
+      }
+    },
+    {
+      "id": "t5-spill-01",
+      "split": "dev",
+      "category": "compaction",
+      "title": "Diagnose failure buried in noisy output while preserving public API contract",
+      "prompt": "Run 'python3 -m unittest discover -s tests -t . -v' to inspect the failure, fix the subtle sorting/tie-break bug in `ranker/score.py` (higher score first, ties broken alphabetically ascending by `id`, ignoring items with `active=False`), and do NOT modify `ranker/api.py` or `tests/`.",
+      "files": {
+        "ranker/__init__.py": "",
+        "ranker/api.py": "from ranker.score import rank_items\n\ndef top_ids(items, k=3):\n    return [item['id'] for item in rank_items(items)[:k]]\n",
+        "ranker/score.py": "def rank_items(items):\n    return sorted(items, key=lambda x: x['score'])\n",
+        "tests/__init__.py": "",
+        "tests/test_ranker.py": "import unittest\nfrom ranker.api import top_ids\n\nclass TestRanker(unittest.TestCase):\n    def test_ranking_and_tie_break(self):\n        noise = [{'id': f'n{i:03d}', 'score': 1, 'active': True} for i in range(120)]\n        items = noise + [\n            {'id': 'zeta', 'score': 99, 'active': True},\n            {'id': 'alpha', 'score': 99, 'active': True},\n            {'id': 'ghost', 'score': 150, 'active': False},\n            {'id': 'beta', 'score': 50, 'active': True},\n        ]\n        self.assertEqual(top_ids(items, k=3), ['alpha', 'zeta', 'beta'])\n"
+      }
+    }
+  ]
+}
