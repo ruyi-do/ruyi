@@ -1929,7 +1929,11 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                     let shell_id = next_id
                                     next_id = next_id + 1
                                     let shell = shell_exec(command, workdir, timeout_ms, background, pty, call_id.clone(), token, shell_id, mut pending)?
-                                    if shell.ok {
+                                    let has_shell_err = match shell.error {
+                                        .Some(_) => true,
+                                        .None => false
+                                    }
+                                    if shell.ok || (!has_shell_err && (shell.exitCode >= 0 || shell.timedOut || shell.stdout.len() > 0 || shell.stderr.len() > 0)) {
                                         let simulated = shell.simulated ?? false
                                         let job_text = match shell.jobId {
                                             .Some(jid) => "started background job ${jid}"
