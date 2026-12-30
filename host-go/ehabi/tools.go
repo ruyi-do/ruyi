@@ -339,6 +339,16 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded shell.exec outcome"},
 		})
 	}
+	// job_output / job_input / job_kill are multiplexed over shell.exec via an
+	// optional op field (the EHABI method count stays unchanged). Existing shell
+	// requests omit op and keep the exec path below.
+	var opProbe struct {
+		Op string `json:"op"`
+	}
+	_ = json.Unmarshal(rawParams, &opProbe)
+	if strings.HasPrefix(opProbe.Op, "job_") {
+		return s.handleShellJob(id, rawParams, sessionID, opProbe.Op, key)
+	}
 	var p struct {
 		Command    string            `json:"command"`
 		Workdir    string            `json:"workdir"`

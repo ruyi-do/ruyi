@@ -202,6 +202,27 @@ func TestContractsCatalogs(t *testing.T) {
 	} else {
 		t.Fatal("methods.json fs.read entry missing")
 	}
+	// shell.exec multiplexes job control (job_output/job_input/job_kill) via op
+	// so the EHABI method count stays at 20.
+	if se, ok := methods.Methods["shell.exec"].(map[string]any); ok {
+		params, _ := se["params"].(map[string]any)
+		for _, f := range []string{"op", "jobId", "offset", "limit", "data"} {
+			if _, ok := params[f]; !ok {
+				t.Fatalf("methods.json shell.exec params missing %s", f)
+			}
+		}
+		if op, _ := params["op"].(string); !strings.Contains(op, "job_output") || !strings.Contains(op, "job_input") || !strings.Contains(op, "job_kill") {
+			t.Fatalf("methods.json shell.exec op missing job control ops: %q", op)
+		}
+		result, _ := se["result"].(map[string]any)
+		for _, f := range []string{"status", "output", "offset", "nextOffset", "totalBytes", "eof", "bytesWritten", "killed", "simulated", "error"} {
+			if _, ok := result[f]; !ok {
+				t.Fatalf("methods.json shell.exec result missing %s", f)
+			}
+		}
+	} else {
+		t.Fatal("methods.json shell.exec entry missing")
+	}
 	if _, ok := methods.Notifications["$/cancelRequest"]; !ok {
 		t.Fatal("methods.json missing $/cancelRequest notification")
 	}
