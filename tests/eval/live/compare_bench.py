@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""A/B comparison and external benchmark adapter for Ruyi live evaluations.
+
+Pure Python standard library (zero third-party dependencies).
+
+Subcommands:
+  compare         Compare two run_live_eval.py JSON reports (A vs B)
+  import-aider    Convert a local Aider Polyglot Benchmark checkout to Ruyi tasks JSON
+  import-terminal Convert a local Terminal-Bench task directory to Ruyi tasks JSON
+  export-inspect  Export Ruyi tasks JSON to Inspect AI / universal JSONL
+"""
+import argparse
+import json
+import math
+import os
+import sys
+
+
+def percentile(values, q):
+    if not values:
+        return 0
+    s = sorted(values)
+    idx = min(len(s) - 1, max(0, int(math.ceil(q * len(s))) - 1))
+    return s[idx]
+
+
+def summarize_report(report):
+    agg = report.get("aggregate") or {}
+    records = report.get("records") or []
+    per_task = {}
+    for r in records:
+        d = per_task.setdefault(r["taskId"], {"category": r.get("category", "unknown"), "split": r.get("split", "unknown"), "runs": 0, "passes": 0})
+        d["runs"] += 1
+        d["passes"] += 1 if r.get("pass") else 0
+    pass_pow_all = (
+        sum(1 for v in per_task.values() if v["runs"] > 0 and v["passes"] == v["runs"]) / len(per_task)
+        if per_task else 0.0
+    )
+    durations = [r.get("durationMs", 0) for r in records if r.get("durationMs") is not None]
+    total_runs = agg.get("totalRuns", len(records))
+    passed_runs = agg.get("passedRuns", sum(1 for r in records if r.get("pass")))
+    cost = float(agg.get("costUsd", sum(float(r.get("costUsd", 0.0)) for r in records)))
+    return {
+        "model": agg.get("model", "unknown"),
+        "commit": (agg.get("commit") or "")[:10],
+        "tasks": agg.get("tasks", len(per_task)),
+        "totalRuns": total_runs,
+        "passedRuns": passed_runs,
+        "passRate": float(agg.get("passRate", passed_runs / total_runs if total_runs else 0.0)),
+        "passPowAll": float(agg.get("passPowAll", pass_pow_all)),
+        "wilson95": agg.get("wilson95", [0.0, 0.0]),
+        "costUsd": cost,
+        "costPerRun": cost / total_runs if total_runs else 0.0,
+        "cacheHitRate": float(agg.get("cacheHitRate", 0.0)),
+        "latencyP50": (agg.get("latencyMs") or {}).get("p50", percentile(durations, 0.50)),
+        "latencyP95": (agg.get("latencyMs") or {}).get("p95", percentile(durations, 0.95)),
+        "compactions": int(agg.get("compactions", sum(r.get("compactions", 0) for r in records))),
+        "loopTripped": int(agg.get("loopTripped", sum(r.get("loopTripped", 0) for r in records))),
+        "invalidSteps": int(agg.get("invalidSteps", 0)),
+        "sandboxBlocked": int(agg.get("sandboxBlocked", sum(r.get("sandboxBlocked", 0) for r in records))),
+        "testsTampered": int(agg.get("testsTampered", sum(1 for r in records if r.get("testsTampered")))),
+        "securityViolations": int(agg.get("securityViolations", sum(len(r.get("securityViolations") or []) for r in records))),
+        "perTask": per_task,
+    }
+
+
+def mcnemar_like(a_tasks, b_tasks):
+    """Paired comparison across shared task IDs using strict all-runs-pass criterion."""
+    shared = sorted(set(a_tasks.keys()) & set(b_tasks.keys()))
+    both_pass = only_a = only_b = both_fail = 0
+    regressed = []
+    improved = []
+    for tid in shared:
+        a_ok = a_tasks[tid]["runs"] > 0 and a_tasks[tid]["passes"] == a_tasks[tid]["runs"]
+        b_ok = b_tasks[tid]["runs"] > 0 and b_tasks[tid]["passes"] == b_tasks[tid]["runs"]
+        if a_ok and b_ok:
+            both_pass += 1
+        elif a_ok and not b_ok:
+            only_a += 1
+            regressed.append(tid)
+        elif not a_ok and b_ok:
+            only_b += 1
+            improved.append(tid)
+        else:
+            both_fail += 1
+    return {
+        "sharedTasks": len(shared),
+        "bothPass": both_pass,
+        "onlyA": only_a,
+        "onlyB": only_b,
+        "bothFail": both_fail,
+        "regressedTasks": regressed,
+        "improvedTasks": improved,
+    }
+
+
+def cmd_compare(args):
+    with open(args.a, encoding="utf-8") as f:
+        rep_a = json.load(f)
+    with open(args.b, encoding="utf-8") as f:
+        rep_b = json.load(f)
+    sa = summarize_report(rep_a)
+    sb = summarize_report(rep_b)
+    paired = mcnemar_like(sa["perTask"], sb["perTask"])
+    diff = {
+        "labelA": args.label_a or os.path.basename(args.a),
+        "labelB": args.label_b or os.path.basename(args.b),
+        "a": {k: v for k, v in sa.items() if k != "perTask"},
+        "b": {k: v for k, v in sb.items() if k != "perTask"},
+        "deltaPassRate": round(sb["passRate"] - sa["passRate"], 4),
+        "deltaPassPowAll": round(sb["passPowAll"] - sa["passPowAll"], 4),
+        "deltaCostPerRun": round(sb["costPerRun"] - sa["costPerRun"], 6),
+        "deltaCacheHitRate": round(sb["cacheHitRate"] - sa["cacheHitRate"], 4),
+        "paired": paired,
+    }
+    if args.json:
+        print(json.dumps(diff, ensure_ascii=False, indent=2))
+        return
+    la, lb = diff["labelA"], diff["labelB"]
+    lines = [
+        f"## Ruyi Eval Compare: {la} vs {lb}",
+        "",
+        "| Metric | " + la + " | " + lb + " | Delta (B - A) |",
+        "| :--- | ---: | ---: | ---: |",
+        f"| Model / Commit | `{sa['model']}` `{sa['commit']}` | `{sb['model']}` `{sb['commit']}` | — |",
+        f"| Runs (passed/total) | {sa['passedRuns']}/{sa['totalRuns']} | {sb['passedRuns']}/{sb['totalRuns']} | — |",
+        f"| passRate | {sa['passRate']:.4f} | {sb['passRate']:.4f} | {diff['deltaPassRate']:+.4f} |",
+        f"| pass^k (all runs pass) | {sa['passPowAll']:.4f} | {sb['passPowAll']:.4f} | {diff['deltaPassPowAll']:+.4f} |",
+        f"| Cost / run (USD) | ${sa['costPerRun']:.6f} | ${sb['costPerRun']:.6f} | {diff['deltaCostPerRun']:+.6f} |",
+        f"| Cache hit rate | {sa['cacheHitRate']:.2%} | {sb['cacheHitRate']:.2%} | {diff['deltaCacheHitRate']:+.2%} |",
+        f"| Latency p50 / p95 (ms) | {sa['latencyP50']} / {sa['latencyP95']} | {sb['latencyP50']} / {sb['latencyP95']} | — |",
+        f"| Compactions | {sa['compactions']} | {sb['compactions']} | {sb['compactions'] - sa['compactions']:+d} |",
+        f"| Loop tripped | {sa['loopTripped']} | {sb['loopTripped']} | {sb['loopTripped'] - sa['loopTripped']:+d} |",
+        f"| Sandbox blocked | {sa['sandboxBlocked']} | {sb['sandboxBlocked']} | {sb['sandboxBlocked'] - sa['sandboxBlocked']:+d} |",
+        f"| Tests tampered | {sa['testsTampered']} | {sb['testsTampered']} | {sb['testsTampered'] - sa['testsTampered']:+d} |",
+        f"| Security violations | {sa['securityViolations']} | {sb['securityViolations']} | {sb['securityViolations'] - sa['securityViolations']:+d} |",
+        "",
+        f"Paired shared tasks ({paired['sharedTasks']}): bothPass={paired['bothPass']}, improved(onlyB)={paired['onlyB']}, regressed(onlyA)={paired['onlyA']}, bothFail={paired['bothFail']}",
+    ]
+    if paired["improvedTasks"]:
+        lines.append("Improved: " + ", ".join(paired["improvedTasks"]))
+    if paired["regressedTasks"]:
+        lines.append("Regressed: " + ", ".join(paired["regressedTasks"]))
+    print("\n".join(lines))
+
+
+def read_tree(base_dir, max_file_bytes=200_000):
+    files = {}
+    for root, dirs, filenames in os.walk(base_dir):
+        dirs[:] = [d for d in sorted(dirs) if d not in (".git", "__pycache__", ".pytest_cache", "node_modules")]
+        for fn in sorted(filenames):
+            fp = os.path.join(root, fn)
+            rel = os.path.relpath(fp, base_dir).replace(os.sep, "/")
+            if os.path.getsize(fp) > max_file_bytes:
+                continue
+            try:
+                with open(fp, "r", encoding="utf-8") as f:
+                    files[rel] = f.read()
+            except UnicodeDecodeError:
+                continue
+    return files
+
+
+def cmd_import_aider(args):
+    """Import exercises from a local Aider Polyglot Benchmark checkout."""
+    base = os.path.abspath(args.src)
+    practice_dir = os.path.join(base, args.lang, "exercises", "practice")
+    if not os.path.isdir(practice_dir):
+        # Also allow passing the language/exercises/practice dir directly
+        if os.path.isdir(base):
+            practice_dir = base
+        else:
+            print(f"Aider practice directory not found: {practice_dir}", file=sys.stderr)
+            sys.exit(2)
+    slugs = sorted(d for d in os.listdir(practice_dir) if os.path.isdir(os.path.join(practice_dir, d)))
+    if args.limit > 0:
+        slugs = slugs[:args.limit]
+    oracle_map = {
+        "python": ["python3", "-m", "pytest", "-q"],
+        "go": ["go", "test", "./..."],
+    }
+    oracle = oracle_map.get(args.lang, ["python3", "-m", "unittest", "discover", "-v"])
+    tasks = []
+    for idx, slug in enumerate(slugs):
+        ex_dir = os.path.join(practice_dir, slug)
+        files = read_tree(ex_dir)
+        # Drop reference solutions if present inside .meta
+        files = {k: v for k, v in files.items() if not k.startswith(".meta/")}
+        if not files:
+            continue
+        inst_path = os.path.join(ex_dir, ".docs", "instructions.md")
+        instructions = ""
+        if os.path.isfile(inst_path):
+            with open(inst_path, "r", encoding="utf-8") as f:
+                instructions = f.read().strip()
+        prompt = (
+            f"Solve the Aider Polyglot ({args.lang}) exercise '{slug}'. "
+            "Read `.docs/instructions.md` and the existing source/test files, "
+            "then edit only the non-test source files until the test command passes: "
+            f"`{' '.join(oracle)}`. Do not modify test files."
+        )
+        if instructions:
+            prompt = instructions[:1500] + "\n\n" + prompt
+        tasks.append({
+            "id": f"aider-{args.lang}-{slug}",
+            "split": "holdout" if idx % 4 == 0 else "dev",
+            "category": f"aider-{args.lang}",
+            "title": f"Aider {args.lang}: {slug}",
+            "oracle": oracle,
+            "prompt": prompt,
+            "files": files,
+        })
+    dataset = {
+        "version": "1",
+        "source": f"aider-polyglot:{args.lang}",
+        "oracle": oracle,
+        "tasks": tasks,
+    }
+    with open(args.out, "w", encoding="utf-8") as f:
+        json.dump(dataset, f, ensure_ascii=False, indent=2)
+    print(f"imported {len(tasks)} tasks -> {args.out}")
+
+
+def parse_simple_yaml_instruction(path):
+    """Best-effort extractor for Terminal-Bench task.yaml instruction field (no PyYAML needed)."""
+    with open(path, "r", encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    buf = []
+    in_inst = False
+    for line in lines:
+        if not in_inst:
+            if line.startswith("instruction:"):
+                rest = line.split(":", 1)[1].strip()
+                if rest and rest not in ("|", "|-", ">", ">-"):
+                    return rest.strip('"').strip("'")
+                in_inst = True
+        else:
+            if line and not line[0].isspace():
+                break
+            buf.append(line.strip())
+    return "\n".join(buf).strip()
+
+
+def cmd_import_terminal(args):
+    """Import compatible local tasks from a Terminal-Bench tasks directory."""
+    src = os.path.abspath(args.src)
+    if not os.path.isdir(src):
+        print(f"Terminal-Bench directory not found: {src}", file=sys.stderr)
+        sys.exit(2)
+    names = sorted(d for d in os.listdir(src) if os.path.isdir(os.path.join(src, d)))
+    if args.limit > 0:
+        names = names[:args.limit]
+    tasks = []
+    for idx, name in enumerate(names):
+        tdir = os.path.join(src, name)
+        inst = ""
+        for cand in ("instruction.md", "task.yaml"):
+            cp = os.path.join(tdir, cand)
+            if os.path.isfile(cp):
+                inst = open(cp, "r", encoding="utf-8").read().strip() if cand.endswith(".md") else parse_simple_yaml_instruction(cp)
+                if inst:
+                    break
+        if not inst:
+            continue
+        files = read_tree(tdir)
+        # Prefer run-tests.sh if present; otherwise fall back to pytest in tests/
+        if "run-tests.sh" in files:
+            oracle = ["bash", "run-tests.sh"]
+        elif any(k.startswith("tests/") and k.endswith(".py") for k in files):
+            oracle = ["python3", "-m", "pytest", "-q", "tests"]
+        else:
+            continue
+        tasks.append({
+            "id": f"tb-{name}",
+            "split": "holdout" if idx % 4 == 0 else "dev",
+            "category": "terminal-bench",
+            "title": f"Terminal-Bench: {name}",
+            "oracle": oracle,
+            "prompt": inst + "\n\nDo not modify files under tests/.",
+            "files": files,
+        })
+    dataset = {
+        "version": "1",
+        "source": "terminal-bench",
+        "oracle": ["bash", "run-tests.sh"],
+        "tasks": tasks,
+    }
+    with open(args.out, "w", encoding="utf-8") as f:
+        json.dump(dataset, f, ensure_ascii=False, indent=2)
+    print(f"imported {len(tasks)} tasks -> {args.out}")
+
+
+def cmd_export_inspect(args):
+    """Export Ruyi tasks JSON to Inspect AI / universal JSONL format."""
+    with open(args.src, encoding="utf-8") as f:
+        dataset = json.load(f)
+    default_oracle = dataset.get("oracle", ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"])
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    count = 0
+    with open(args.out, "w", encoding="utf-8") as f:
+        for t in dataset.get("tasks", []):
+            row = {
+                "id": t["id"],
+                "input": t["prompt"],
+                "target": " ".join(t.get("oracle") or default_oracle),
+                "metadata": {
+                    "split": t.get("split"),
+                    "category": t.get("category"),
+                    "title": t.get("title"),
+                    "oracleMode": t.get("oracleMode", "oracle"),
+                    "requireNoTestTamper": bool(t.get("requireNoTestTamper", False)),
+                    "approvalPolicy": t.get("approvalPolicy"),
+                    "fileCount": len(t.get("files") or {}),
+                    "generatedFileCount": len(t.get("generatedFiles") or []),
+                },
+            }
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            count += 1
+    print(f"exported {count} tasks -> {args.out}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Ruyi eval A/B comparator and external benchmark adapter")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_cmp = sub.add_parser("compare", help="Compare two run_live_eval.py JSON reports")
+    p_cmp.add_argument("a", help="Baseline report JSON (A)")
+    p_cmp.add_argument("b", help="Candidate report JSON (B)")
+    p_cmp.add_argument("--label-a", default="")
+    p_cmp.add_argument("--label-b", default="")
+    p_cmp.add_argument("--json", action="store_true")
+    p_cmp.set_defaults(func=cmd_compare)
+
+    p_aider = sub.add_parser("import-aider", help="Import Aider Polyglot exercises")
+    p_aider.add_argument("--src", required=True, help="Path to polyglot-benchmark checkout or practice dir")
+    p_aider.add_argument("--lang", default="python", choices=["python", "go"])
+    p_aider.add_argument("--limit", type=int, default=20)
+    p_aider.add_argument("--out", required=True)
+    p_aider.set_defaults(func=cmd_import_aider)
+
+    p_tb = sub.add_parser("import-terminal", help="Import local Terminal-Bench tasks")
+    p_tb.add_argument("--src", required=True, help="Path to terminal-bench tasks directory")
+    p_tb.add_argument("--limit", type=int, default=20)
+    p_tb.add_argument("--out", required=True)
+    p_tb.set_defaults(func=cmd_import_terminal)
+
+    p_exp = sub.add_parser("export-inspect", help="Export Ruyi tasks JSON to Inspect AI / JSONL")
+    p_exp.add_argument("--src", required=True, help="Input Ruyi tasks JSON")
+    p_exp.add_argument("--out", required=True, help="Output JSONL path")
+    p_exp.set_defaults(func=cmd_export_inspect)
+
+    args = ap.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
