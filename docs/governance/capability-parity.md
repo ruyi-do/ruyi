@@ -1,0 +1,104 @@
+# Ruyi 能力对标与 90% 覆盖计分卡
+
+更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
+
+**加权覆盖度：58.2%**（64.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+
+清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
+
+## 分类得分
+| 分类 | 权重 | 得分 | 覆盖率 |
+| :--- | ---: | ---: | ---: |
+| 任务循环与规划 | 15 | 9.0 | 60.0% |
+| 委派、并行与后台作业 | 12 | 3.0 | 25.0% |
+| 工具面与执行 | 15 | 8.0 | 53.3% |
+| 扩展与自动化 | 10 | 2.0 | 20.0% |
+| 上下文与记忆 | 10 | 6.5 | 65.0% |
+| 模型与 provider | 10 | 6.0 | 60.0% |
+| 权限与安全 | 10 | 9.0 | 90.0% |
+| 工作区与会话 | 8 | 6.5 | 81.2% |
+| 桌面体验与集成 | 10 | 5.5 | 55.0% |
+| 评测与可观测 | 10 | 8.5 | 85.0% |
+
+## 能力清单
+| ID | 能力 | 权重 | 状态 | 证据 / 缺口 |
+| :--- | :--- | ---: | :--- | :--- |
+| `loop.batch` | 基础工具循环、只读批处理与多工具结算 | 3 | 已实现 | kernel/runtime.blood; kernel/effects.blood |
+| `loop.recovery` | LLM 错误分类、重试、reasoning 修复与上下文超限自动压缩 | 3 | 已实现 | host-go/adapter/adapter.go; host-go/ehabi/llm.go; kernel/effects.blood |
+| `loop.compact` | 上下文压缩与关键状态保留 | 2 | 部分 | host-go/ehabi/compact.go 128KiB 输入与结构化提示；摘要仍以 role=system 插入消息中部 |
+| `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 部分 | plan preset 禁止写与 shell；无计划产出/ExitPlanMode，plan 下无法运行只读 shell |
+| `loop.todo` | todo/任务清单工具与持久化 | 2 | 缺失 | 工具表与事件目录无 todo 项 |
+| `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 缺失 | 应用无 goal 控制与续跑机制 |
+| `loop.verify` | 编辑后验证门与自检 hook | 2 | 部分 | 基础提示要求跑测试；无强制验证门或 stop hook |
+| `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 缺失 | host-go/extensions/preview.go RuntimeEnabled=false；无 subagent 工具 |
+| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 缺失 | 无子代理运行时与并行写隔离 |
+| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 缺失 | 无 agent team/跨会话通信 |
+| `jobs.notice` | 后台作业完成通知与输出句柄 | 2 | 已实现 | host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource |
+| `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 缺失 | 模型工具表无 job_output/job_input/job_kill |
+| `parallel.read` | 只读工具并发批处理 | 1 | 已实现 | kernel/effects.blood is_parallel_read_call |
+| `tools.fs` | 文件读取、写入、编辑、patch 与新鲜度校验 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/ehabi/patch.go STALE_READ |
+| `tools.search` | 目录列举、glob 与 grep 检索 | 1 | 已实现 | host-go/ehabi/search.go |
+| `tools.shell` | 沙箱 shell、PTY 与后台作业 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/jobs; host-go/executil |
+| `tools.lsp` | LSP 定义、引用、悬停、符号与诊断 | 1 | 部分 | host-go/lsp 已接入 lsp.query；默认关闭需 ruyi.json 配置 |
+| `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 部分 | host-go/mcpclient; MCP 保存规则已可用；无 resources/prompts |
+| `tools.skills` | 模型自动发现并调用 Skill | 2 | 缺失 | 当前仅用户输入 /<skill> 触发，模型工具表无 skill 工具 |
+| `tools.websearch` | 内置 Web 搜索 | 1 | 缺失 | 无 web_search 工具 |
+| `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
+| `tools.media` | 图片附件与多模态输入 | 1 | 已实现 | host-go/ehabi/attachments.go; provider vision |
+| `tools.browser` | 浏览器自动化与 computer use | 2 | 缺失 | 无浏览器/桌面控制工具 |
+| `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 缺失 | read 仅 UTF-8 文本，无 notebook/PDF 工具 |
+| `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
+| `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 缺失 | 无模型可调用的 skill 工具 |
+| `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 缺失 | 无用户 hook 系统 |
+| `ext.plugins` | 扩展/插件运行时与分发 | 2 | 缺失 | host-go/extensions/preview.go 仅配置校验预览 |
+| `ext.schedule` | 定时任务与自动化触发 | 1 | 缺失 | 无 cron/scheduled task |
+| `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 缺失 | 仅本地 loopback HTTP API；无 SDK/headless CLI |
+| `ctx.prompt` | 系统提示词与行为规范 | 2 | 已实现 | kernel/runtime.blood base_system_prompt 101 词 |
+| `ctx.agents` | AGENTS.md/CLAUDE.md 项目规则注入 | 2 | 已实现 | host-go/ehabi/systemcontext.go 16KiB 上限 |
+| `ctx.rules` | 分层/子目录 AGENTS.md 与路径级规则 | 1 | 缺失 | 仅读取根目录单个 AGENTS.md 或 CLAUDE.md |
+| `ctx.memory` | 跨会话自动记忆与用户偏好学习 | 2 | 缺失 | 无记忆存储或写入工具 |
+| `ctx.compact` | 压缩摘要质量与消息位置规范 | 1 | 部分 | 压缩提示结构化；摘要 role=system 位于历史中部 |
+| `ctx.skills` | 技能名称与描述索引注入 | 1 | 已实现 | host-go/ehabi/systemcontext.go buildSkillIndex |
+| `ctx.cache` | 前缀缓存、token 与成本归因 | 1 | 已实现 | host-go/httpapi/server.go 按实际模型计价 |
+| `model.deepseek` | DeepSeek 协议、thinking 档位与视觉 | 2 | 已实现 | host-go/adapter; host-go/provider/registry.go |
+| `model.compat` | OpenAI 兼容 provider 与模型发现 | 2 | 已实现 | host-go/adapter /chat/completions; provider discovery |
+| `model.anthropic` | 原生 Anthropic Messages API | 1 | 缺失 | adapter 仅 /chat/completions |
+| `model.responses` | 原生 OpenAI Responses API | 1 | 缺失 | adapter 仅 /chat/completions |
+| `model.gemini` | 原生 Gemini API | 1 | 缺失 | adapter 仅 /chat/completions |
+| `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 | 部分 | ~/.ruyi/ruyi.json 手动配置；桌面只管理内置 key |
+| `model.routing` | 多模型路由、fallback 与限流退避 | 1 | 部分 | 会话可切 model；无路由 fallback，退避未实现 |
+| `model.errors` | 错误分类、SSE 空闲超时与空响应归一 | 1 | 已实现 | host-go/adapter/adapter.go StreamError; host-go/ehabi/llm.go |
+| `sec.approval` | 审批 fail-closed 与一次性 Capability Token | 2 | 已实现 | host-go/capability; kernel/policy.blood |
+| `sec.sandbox` | 路径、凭据文件与断网沙箱 | 2 | 已实现 | host-go/executil/exec.go |
+| `sec.rules` | 可保存审批规则（shell/webfetch/MCP） | 2 | 已实现 | kernel permission_ask savedRule; host validateSavedRule |
+| `sec.write` | 写操作审批语义与规则编辑体验 | 1 | 部分 | build 下写入自动放行；已文档化，无独立写审批开关 |
+| `sec.injection` | Prompt injection 标注与不可信内容处理 | 1 | 部分 | 基础提示与 webfetch 标注不可信；无模型级检测 |
+| `sec.secrets` | 密钥存储 0600、敏感目录与导出脱敏 | 2 | 已实现 | host-go/httpapi/export_redact.go; README 安全约束 |
+| `ws.session` | 会话创建、归档、删除与导出 | 1 | 已实现 | host-go/httpapi/server.go |
+| `ws.resume` | 会话恢复、分叉与中断 | 1 | 已实现 | host-go/httpapi handleResumeSession/ForkSession/Interrupt |
+| `ws.log` | 追加式 SQLite 事件日志与崩溃恢复 | 1 | 已实现 | host-go/eventstore/store.go; host-go/ehabi/recovery.go |
+| `ws.worktree` | Worktree 隔离、提交与合并 | 1 | 已实现 | host-go/httpapi worktree routes; clients/desktop |
+| `ws.diff` | Shadow-Git 快照、Diff、Hunk 回滚与两段式 Revert | 1 | 已实现 | host-go/snapshot; host-go/httpapi hunk_revert.go |
+| `ws.search` | 全局与会话内搜索 | 1 | 缺失 | 无会话全文搜索路由/UI |
+| `ws.concurrent` | 多会话并发运行与后台焦点保持 | 1 | 部分 | 宿主可并行；桌面 WorkbenchBloc 单焦点（历史审计） |
+| `ws.git` | Git 状态、Commit 与分支操作 | 1 | 已实现 | host-go/httpapi git_commit.go |
+| `ui.desktop` | 原生 macOS Flutter 工作台 | 1 | 已实现 | clients/desktop |
+| `ui.approval` | 审批/提问 Dock 与快捷键 | 1 | 已实现 | clients/desktop interaction_dock; docs approvals |
+| `ui.terminal` | 终端与 Jobs 面板 | 1 | 已实现 | clients/desktop inspector_terminal_tab |
+| `ui.diff` | Diff、检查器与文件预览 | 1 | 已实现 | clients/desktop inspector_pane; diff_parser |
+| `ui.settings` | Provider/Skills/MCP 设置与本地化 | 1 | 部分 | 已有插件/设置视图；自定义 provider 仍需手改 ruyi.json |
+| `ui.search` | 命令面板与全局搜索 | 1 | 缺失 | 无全局搜索/命令面板 |
+| `ui.notify` | 通知、Dock、菜单栏与系统集成 | 1 | 部分 | 有 Dock 审批提示；无通知中心/菜单栏常驻 |
+| `ui.dist` | 签名、公证、自动更新与分发 | 1 | 部分 | 有 updater 与打包脚本；公证依赖 CI Secrets |
+| `ui.multi` | 多窗口、项目分组与多任务视图 | 1 | 缺失 | 单窗口单焦点工作台 |
+| `ui.platform` | 跨平台客户端、IDE 插件、Web/移动与远程 | 1 | 缺失 | 仅 macOS 15+ arm64 桌面端 |
+| `eval.local` | 离线 24 项 oracle 评测 | 2 | 已实现 | tests/eval/tasks.json; make eval |
+| `eval.live` | 在线 LLM 评测、红队与防篡改 | 2 | 已实现 | tests/eval/live; README 在线评测表 |
+| `eval.external` | 公开外部基准（SWE-bench/Terminal-Bench 等） | 2 | 部分 | 仅 Aider Polyglot Go 21 题与小规模自建题 |
+| `eval.metrics` | 会话指标、成本、缓存与延迟 | 1 | 已实现 | host-go/httpapi/server.go handleSessionMetrics |
+| `eval.otel` | 实时 OTel/追踪持续上报 | 1 | 部分 | host-go/httpapi/otel.go 仅按需 JSON 导出 |
+| `eval.gate` | 对比门禁 compare_bench 与回归基线 | 1 | 已实现 | tests/eval/live/compare_bench.py |
+| `eval.parity` | 能力对标清单与 90% 覆盖计分卡 | 1 | 已实现 | docs/governance/capability-parity.json; scripts/capability_parity.py |
+
+## 计分规则
+每项按权重计分：已实现 = 1，部分 = 0.5，缺失 = 0。覆盖度 = 加权得分 / 总权重。清单只收录可在仓库内验证的能力，证据或缺口写在每行最后一列。

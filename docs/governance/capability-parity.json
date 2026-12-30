@@ -1,0 +1,678 @@
+{
+  "version": 1,
+  "updated": "2026-12-31",
+  "target": 0.9,
+  "statusValues": {
+    "implemented": 1,
+    "partial": 0.5,
+    "missing": 0
+  },
+  "baselines": [
+    "Claude Desktop (Code)",
+    "OpenAI Codex",
+    "DeepSeek Harness"
+  ],
+  "note": "清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。",
+  "categories": [
+    {
+      "id": "loop",
+      "name": "任务循环与规划",
+      "weight": 15
+    },
+    {
+      "id": "delegate",
+      "name": "委派、并行与后台作业",
+      "weight": 12
+    },
+    {
+      "id": "tools",
+      "name": "工具面与执行",
+      "weight": 15
+    },
+    {
+      "id": "ext",
+      "name": "扩展与自动化",
+      "weight": 10
+    },
+    {
+      "id": "ctx",
+      "name": "上下文与记忆",
+      "weight": 10
+    },
+    {
+      "id": "model",
+      "name": "模型与 provider",
+      "weight": 10
+    },
+    {
+      "id": "sec",
+      "name": "权限与安全",
+      "weight": 10
+    },
+    {
+      "id": "ws",
+      "name": "工作区与会话",
+      "weight": 8
+    },
+    {
+      "id": "ui",
+      "name": "桌面体验与集成",
+      "weight": 10
+    },
+    {
+      "id": "eval",
+      "name": "评测与可观测",
+      "weight": 10
+    }
+  ],
+  "items": [
+    {
+      "id": "loop.batch",
+      "category": "loop",
+      "name": "基础工具循环、只读批处理与多工具结算",
+      "weight": 3,
+      "status": "implemented",
+      "evidence": "kernel/runtime.blood; kernel/effects.blood"
+    },
+    {
+      "id": "loop.recovery",
+      "category": "loop",
+      "name": "LLM 错误分类、重试、reasoning 修复与上下文超限自动压缩",
+      "weight": 3,
+      "status": "implemented",
+      "evidence": "host-go/adapter/adapter.go; host-go/ehabi/llm.go; kernel/effects.blood"
+    },
+    {
+      "id": "loop.compact",
+      "category": "loop",
+      "name": "上下文压缩与关键状态保留",
+      "weight": 2,
+      "status": "partial",
+      "evidence": "host-go/ehabi/compact.go 128KiB 输入与结构化提示；摘要仍以 role=system 插入消息中部"
+    },
+    {
+      "id": "loop.plan",
+      "category": "loop",
+      "name": "Plan 模式、计划审批与只读调研",
+      "weight": 2,
+      "status": "partial",
+      "evidence": "plan preset 禁止写与 shell；无计划产出/ExitPlanMode，plan 下无法运行只读 shell"
+    },
+    {
+      "id": "loop.todo",
+      "category": "loop",
+      "name": "todo/任务清单工具与持久化",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "工具表与事件目录无 todo 项"
+    },
+    {
+      "id": "loop.goal",
+      "category": "loop",
+      "name": "应用内 goal 持久化与自动续跑",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "应用无 goal 控制与续跑机制"
+    },
+    {
+      "id": "loop.verify",
+      "category": "loop",
+      "name": "编辑后验证门与自检 hook",
+      "weight": 2,
+      "status": "partial",
+      "evidence": "基础提示要求跑测试；无强制验证门或 stop hook"
+    },
+    {
+      "id": "delegate.subagent",
+      "category": "delegate",
+      "name": "只读子代理与上下文隔离委派",
+      "weight": 3,
+      "status": "missing",
+      "evidence": "host-go/extensions/preview.go RuntimeEnabled=false；无 subagent 工具"
+    },
+    {
+      "id": "delegate.writer",
+      "category": "delegate",
+      "name": "并行可写子代理与工作树隔离",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "无子代理运行时与并行写隔离"
+    },
+    {
+      "id": "delegate.teams",
+      "category": "delegate",
+      "name": "多代理团队、跨会话消息与任务协调",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "无 agent team/跨会话通信"
+    },
+    {
+      "id": "jobs.notice",
+      "category": "delegate",
+      "name": "后台作业完成通知与输出句柄",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource"
+    },
+    {
+      "id": "jobs.control",
+      "category": "delegate",
+      "name": "模型侧作业轮询、stdin 输入与终止工具",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "模型工具表无 job_output/job_input/job_kill"
+    },
+    {
+      "id": "parallel.read",
+      "category": "delegate",
+      "name": "只读工具并发批处理",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "kernel/effects.blood is_parallel_read_call"
+    },
+    {
+      "id": "tools.fs",
+      "category": "tools",
+      "name": "文件读取、写入、编辑、patch 与新鲜度校验",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/tools.go; host-go/ehabi/patch.go STALE_READ"
+    },
+    {
+      "id": "tools.search",
+      "category": "tools",
+      "name": "目录列举、glob 与 grep 检索",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/search.go"
+    },
+    {
+      "id": "tools.shell",
+      "category": "tools",
+      "name": "沙箱 shell、PTY 与后台作业",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/tools.go; host-go/jobs; host-go/executil"
+    },
+    {
+      "id": "tools.lsp",
+      "category": "tools",
+      "name": "LSP 定义、引用、悬停、符号与诊断",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "host-go/lsp 已接入 lsp.query；默认关闭需 ruyi.json 配置"
+    },
+    {
+      "id": "tools.mcp",
+      "category": "tools",
+      "name": "MCP 工具接入、stdio/HTTP 与审批持久化",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "host-go/mcpclient; MCP 保存规则已可用；无 resources/prompts"
+    },
+    {
+      "id": "tools.skills",
+      "category": "tools",
+      "name": "模型自动发现并调用 Skill",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "当前仅用户输入 /<skill> 触发，模型工具表无 skill 工具"
+    },
+    {
+      "id": "tools.websearch",
+      "category": "tools",
+      "name": "内置 Web 搜索",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "无 web_search 工具"
+    },
+    {
+      "id": "tools.webfetch",
+      "category": "tools",
+      "name": "受控网页抓取与 SSRF 校验",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/webfetch.go；默认关闭"
+    },
+    {
+      "id": "tools.media",
+      "category": "tools",
+      "name": "图片附件与多模态输入",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/attachments.go; provider vision"
+    },
+    {
+      "id": "tools.browser",
+      "category": "tools",
+      "name": "浏览器自动化与 computer use",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "无浏览器/桌面控制工具"
+    },
+    {
+      "id": "tools.notebook",
+      "category": "tools",
+      "name": "Jupyter Notebook 与 PDF 读写",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "read 仅 UTF-8 文本，无 notebook/PDF 工具"
+    },
+    {
+      "id": "ext.skills",
+      "category": "ext",
+      "name": "技能发现、启停与系统上下文索引",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/skills; host-go/ehabi/systemcontext.go"
+    },
+    {
+      "id": "ext.skilltool",
+      "category": "ext",
+      "name": "模型自动技能调用（Skill 工具）",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "无模型可调用的 skill 工具"
+    },
+    {
+      "id": "ext.hooks",
+      "category": "ext",
+      "name": "生命周期 hooks 与命令拦截",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "无用户 hook 系统"
+    },
+    {
+      "id": "ext.plugins",
+      "category": "ext",
+      "name": "扩展/插件运行时与分发",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "host-go/extensions/preview.go 仅配置校验预览"
+    },
+    {
+      "id": "ext.schedule",
+      "category": "ext",
+      "name": "定时任务与自动化触发",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "无 cron/scheduled task"
+    },
+    {
+      "id": "ext.sdk",
+      "category": "ext",
+      "name": "对外 SDK、headless CLI 或集成 API 文档",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "仅本地 loopback HTTP API；无 SDK/headless CLI"
+    },
+    {
+      "id": "ctx.prompt",
+      "category": "ctx",
+      "name": "系统提示词与行为规范",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "kernel/runtime.blood base_system_prompt 101 词"
+    },
+    {
+      "id": "ctx.agents",
+      "category": "ctx",
+      "name": "AGENTS.md/CLAUDE.md 项目规则注入",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/systemcontext.go 16KiB 上限"
+    },
+    {
+      "id": "ctx.rules",
+      "category": "ctx",
+      "name": "分层/子目录 AGENTS.md 与路径级规则",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "仅读取根目录单个 AGENTS.md 或 CLAUDE.md"
+    },
+    {
+      "id": "ctx.memory",
+      "category": "ctx",
+      "name": "跨会话自动记忆与用户偏好学习",
+      "weight": 2,
+      "status": "missing",
+      "evidence": "无记忆存储或写入工具"
+    },
+    {
+      "id": "ctx.compact",
+      "category": "ctx",
+      "name": "压缩摘要质量与消息位置规范",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "压缩提示结构化；摘要 role=system 位于历史中部"
+    },
+    {
+      "id": "ctx.skills",
+      "category": "ctx",
+      "name": "技能名称与描述索引注入",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/ehabi/systemcontext.go buildSkillIndex"
+    },
+    {
+      "id": "ctx.cache",
+      "category": "ctx",
+      "name": "前缀缓存、token 与成本归因",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/httpapi/server.go 按实际模型计价"
+    },
+    {
+      "id": "model.deepseek",
+      "category": "model",
+      "name": "DeepSeek 协议、thinking 档位与视觉",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/adapter; host-go/provider/registry.go"
+    },
+    {
+      "id": "model.compat",
+      "category": "model",
+      "name": "OpenAI 兼容 provider 与模型发现",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/adapter /chat/completions; provider discovery"
+    },
+    {
+      "id": "model.anthropic",
+      "category": "model",
+      "name": "原生 Anthropic Messages API",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "adapter 仅 /chat/completions"
+    },
+    {
+      "id": "model.responses",
+      "category": "model",
+      "name": "原生 OpenAI Responses API",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "adapter 仅 /chat/completions"
+    },
+    {
+      "id": "model.gemini",
+      "category": "model",
+      "name": "原生 Gemini API",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "adapter 仅 /chat/completions"
+    },
+    {
+      "id": "model.custom",
+      "category": "model",
+      "name": "自定义 provider 配置与桌面管理界面",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "~/.ruyi/ruyi.json 手动配置；桌面只管理内置 key"
+    },
+    {
+      "id": "model.routing",
+      "category": "model",
+      "name": "多模型路由、fallback 与限流退避",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "会话可切 model；无路由 fallback，退避未实现"
+    },
+    {
+      "id": "model.errors",
+      "category": "model",
+      "name": "错误分类、SSE 空闲超时与空响应归一",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/adapter/adapter.go StreamError; host-go/ehabi/llm.go"
+    },
+    {
+      "id": "sec.approval",
+      "category": "sec",
+      "name": "审批 fail-closed 与一次性 Capability Token",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/capability; kernel/policy.blood"
+    },
+    {
+      "id": "sec.sandbox",
+      "category": "sec",
+      "name": "路径、凭据文件与断网沙箱",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/executil/exec.go"
+    },
+    {
+      "id": "sec.rules",
+      "category": "sec",
+      "name": "可保存审批规则（shell/webfetch/MCP）",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "kernel permission_ask savedRule; host validateSavedRule"
+    },
+    {
+      "id": "sec.write",
+      "category": "sec",
+      "name": "写操作审批语义与规则编辑体验",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "build 下写入自动放行；已文档化，无独立写审批开关"
+    },
+    {
+      "id": "sec.injection",
+      "category": "sec",
+      "name": "Prompt injection 标注与不可信内容处理",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "基础提示与 webfetch 标注不可信；无模型级检测"
+    },
+    {
+      "id": "sec.secrets",
+      "category": "sec",
+      "name": "密钥存储 0600、敏感目录与导出脱敏",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "host-go/httpapi/export_redact.go; README 安全约束"
+    },
+    {
+      "id": "ws.session",
+      "category": "ws",
+      "name": "会话创建、归档、删除与导出",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/httpapi/server.go"
+    },
+    {
+      "id": "ws.resume",
+      "category": "ws",
+      "name": "会话恢复、分叉与中断",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/httpapi handleResumeSession/ForkSession/Interrupt"
+    },
+    {
+      "id": "ws.log",
+      "category": "ws",
+      "name": "追加式 SQLite 事件日志与崩溃恢复",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/eventstore/store.go; host-go/ehabi/recovery.go"
+    },
+    {
+      "id": "ws.worktree",
+      "category": "ws",
+      "name": "Worktree 隔离、提交与合并",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/httpapi worktree routes; clients/desktop"
+    },
+    {
+      "id": "ws.diff",
+      "category": "ws",
+      "name": "Shadow-Git 快照、Diff、Hunk 回滚与两段式 Revert",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/snapshot; host-go/httpapi hunk_revert.go"
+    },
+    {
+      "id": "ws.search",
+      "category": "ws",
+      "name": "全局与会话内搜索",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "无会话全文搜索路由/UI"
+    },
+    {
+      "id": "ws.concurrent",
+      "category": "ws",
+      "name": "多会话并发运行与后台焦点保持",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "宿主可并行；桌面 WorkbenchBloc 单焦点（历史审计）"
+    },
+    {
+      "id": "ws.git",
+      "category": "ws",
+      "name": "Git 状态、Commit 与分支操作",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/httpapi git_commit.go"
+    },
+    {
+      "id": "ui.desktop",
+      "category": "ui",
+      "name": "原生 macOS Flutter 工作台",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "clients/desktop"
+    },
+    {
+      "id": "ui.approval",
+      "category": "ui",
+      "name": "审批/提问 Dock 与快捷键",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "clients/desktop interaction_dock; docs approvals"
+    },
+    {
+      "id": "ui.terminal",
+      "category": "ui",
+      "name": "终端与 Jobs 面板",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "clients/desktop inspector_terminal_tab"
+    },
+    {
+      "id": "ui.diff",
+      "category": "ui",
+      "name": "Diff、检查器与文件预览",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "clients/desktop inspector_pane; diff_parser"
+    },
+    {
+      "id": "ui.settings",
+      "category": "ui",
+      "name": "Provider/Skills/MCP 设置与本地化",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "已有插件/设置视图；自定义 provider 仍需手改 ruyi.json"
+    },
+    {
+      "id": "ui.search",
+      "category": "ui",
+      "name": "命令面板与全局搜索",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "无全局搜索/命令面板"
+    },
+    {
+      "id": "ui.notify",
+      "category": "ui",
+      "name": "通知、Dock、菜单栏与系统集成",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "有 Dock 审批提示；无通知中心/菜单栏常驻"
+    },
+    {
+      "id": "ui.dist",
+      "category": "ui",
+      "name": "签名、公证、自动更新与分发",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "有 updater 与打包脚本；公证依赖 CI Secrets"
+    },
+    {
+      "id": "ui.multi",
+      "category": "ui",
+      "name": "多窗口、项目分组与多任务视图",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "单窗口单焦点工作台"
+    },
+    {
+      "id": "ui.platform",
+      "category": "ui",
+      "name": "跨平台客户端、IDE 插件、Web/移动与远程",
+      "weight": 1,
+      "status": "missing",
+      "evidence": "仅 macOS 15+ arm64 桌面端"
+    },
+    {
+      "id": "eval.local",
+      "category": "eval",
+      "name": "离线 24 项 oracle 评测",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "tests/eval/tasks.json; make eval"
+    },
+    {
+      "id": "eval.live",
+      "category": "eval",
+      "name": "在线 LLM 评测、红队与防篡改",
+      "weight": 2,
+      "status": "implemented",
+      "evidence": "tests/eval/live; README 在线评测表"
+    },
+    {
+      "id": "eval.external",
+      "category": "eval",
+      "name": "公开外部基准（SWE-bench/Terminal-Bench 等）",
+      "weight": 2,
+      "status": "partial",
+      "evidence": "仅 Aider Polyglot Go 21 题与小规模自建题"
+    },
+    {
+      "id": "eval.metrics",
+      "category": "eval",
+      "name": "会话指标、成本、缓存与延迟",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "host-go/httpapi/server.go handleSessionMetrics"
+    },
+    {
+      "id": "eval.otel",
+      "category": "eval",
+      "name": "实时 OTel/追踪持续上报",
+      "weight": 1,
+      "status": "partial",
+      "evidence": "host-go/httpapi/otel.go 仅按需 JSON 导出"
+    },
+    {
+      "id": "eval.gate",
+      "category": "eval",
+      "name": "对比门禁 compare_bench 与回归基线",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "tests/eval/live/compare_bench.py"
+    },
+    {
+      "id": "eval.parity",
+      "category": "eval",
+      "name": "能力对标清单与 90% 覆盖计分卡",
+      "weight": 1,
+      "status": "implemented",
+      "evidence": "docs/governance/capability-parity.json; scripts/capability_parity.py"
+    }
+  ]
+}

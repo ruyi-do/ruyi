@@ -49,6 +49,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | [项目目标与成功度量](./governance/project-goals.md) | 整体不变量 `I1`–`I11`、发布闸门 `G1`–`G4`、性能预算、24 项评测与各子系统 KPI（附 `make goals`） | 生效中 |
 | [持久设计原则](./governance/design-principles.md) | 7 条架构与决策准绳、ADR 变更自检清单及自动化守护映射 | 生效中 |
 | [实证调研与持续细化](./governance/empirical-research.md) | 新需求/想法的源码实证评估流程、路线图核查基线与原则/目标演进记录 | 持续更新 |
+| [能力对标与 90% 覆盖计分卡](./governance/capability-parity.md) | 对标 Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness 的加权能力清单与覆盖得分 | 持续更新 |
 
 ---
 
