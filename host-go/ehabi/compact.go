@@ -11,9 +11,25 @@ import (
 )
 
 const (
-	maxCompactPromptBytes  = 64 * 1024
+	maxCompactPromptBytes  = 128 * 1024
 	maxCompactSummaryBytes = 16 * 1024
 )
+
+// compactSummarizePrompt asks for a compact structured summary that preserves
+// the state needed to resume work, instead of a generic gist. Sections are
+// required whenever the corresponding facts appear in the input context.
+const compactSummarizePrompt = `Summarize the following compacted conversation context for a coding agent. Produce a compact structured summary that preserves the state needed to continue the task. Include these sections in order (omit a section only if it is not present in the context):
+- Original user goal: what the user asked for, including explicit requirements and constraints.
+- Files changed and intent: each file path and the intent of its changes (made or still pending).
+- Decisions and constraints: decisions taken and why, plus repository, environment, or policy constraints.
+- Commands and tests run: exact commands and their results, including failures.
+- Unresolved errors: active failures, error messages, and anything already tried.
+- Open tasks and next steps: remaining work in order.
+- Key file paths and identifiers: exact paths, symbols, IDs, branch and commit references.
+
+Keep it concise, do not invent facts, and quote paths, commands, and identifiers verbatim.
+
+`
 
 func truncateRunes(s string, maxRunes int) string {
 	if maxRunes <= 0 {
@@ -108,7 +124,7 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 					ThinkingFormat: def.ThinkingFormat,
 				}
 				joined := truncateUTF8Bytes(strings.Join(p.Texts, "\n---\n"), maxCompactPromptBytes)
-				prompt := "Summarize the following compacted conversation context for a coding agent. Keep file paths, commands, decisions, and open tasks. Be concise.\n\n" + joined
+				prompt := compactSummarizePrompt + joined
 				var out strings.Builder
 				finish := ""
 				err := client.Stream(ctx, parsed.ModelID, []adapter.Message{

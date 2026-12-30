@@ -11,14 +11,16 @@ import (
 )
 
 // Static system-context budget. These limits keep the injected context
-// deterministic and bounded so it stays prefix-cache friendly.
+// deterministic and bounded so it stays prefix-cache friendly. Budgets are
+// sized so a typical repository AGENTS.md (~4KiB) is injected in full instead
+// of silently losing workspace rules to truncation.
 const (
-	// SystemContextMaxBytes is the hard cap for the whole injected block.
-	SystemContextMaxBytes = 8 * 1024
-	// AgentsFileMaxBytes caps the workspace AGENTS.md / CLAUDE.md excerpt.
-	AgentsFileMaxBytes = 4 * 1024
-	// SkillIndexMaxBytes caps the generated skill name+description index.
-	SkillIndexMaxBytes = 2 * 1024
+	// SystemContextMaxBytes is the hard cap for the whole injected block (32KiB).
+	SystemContextMaxBytes = 32 * 1024
+	// AgentsFileMaxBytes caps the workspace AGENTS.md / CLAUDE.md excerpt (16KiB).
+	AgentsFileMaxBytes = 16 * 1024
+	// SkillIndexMaxBytes caps the generated skill name+description index (8KiB).
+	SkillIndexMaxBytes = 8 * 1024
 	// SkillDescriptionMaxRunes caps each individual skill description.
 	SkillDescriptionMaxRunes = 200
 )
