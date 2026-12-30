@@ -26,6 +26,22 @@ import 'inspector_file_viewer.dart';
 import 'inspector_preview_tab.dart';
 import 'inspector_terminal_tab.dart';
 
+class _InspectorDockTab {
+  const _InspectorDockTab({
+    required this.index,
+    required this.label,
+    required this.shortcut,
+    required this.icon,
+    this.badge = 0,
+  });
+
+  final int index;
+  final String label;
+  final String shortcut;
+  final List<List<dynamic>> icon;
+  final int badge;
+}
+
 class InspectorPane extends StatelessWidget {
   const InspectorPane({
     super.key,
@@ -48,13 +64,42 @@ class InspectorPane extends StatelessWidget {
     final jobsCount = context.select<WorkbenchBloc, int>(
       (b) => b.state.jobs.where((j) => j.status == 'running').length,
     );
-    final tabs = [
-      (0, tr(context, en: 'Overview', zh: '概览'), HugeIcons.strokeRoundedSparkles, 0),
-      (1, l10n.diffTab, HugeIcons.strokeRoundedFileDiff, dirtyCount),
-      (2, tr(context, en: 'Term', zh: '终端'), HugeIcons.strokeRoundedCommandLine, jobsCount),
-      (3, tr(context, en: 'Files', zh: '文件'), HugeIcons.strokeRoundedFolder01, 0),
-      (4, tr(context, en: 'Web', zh: '预览'), HugeIcons.strokeRoundedGlobe02, 0),
+    final tabs = <_InspectorDockTab>[
+      _InspectorDockTab(
+        index: 0,
+        label: tr(context, en: 'Overview', zh: '概览'),
+        shortcut: '⌘1',
+        icon: HugeIcons.strokeRoundedSparkles,
+      ),
+      _InspectorDockTab(
+        index: 1,
+        label: l10n.diffTab,
+        shortcut: '⌘2',
+        icon: HugeIcons.strokeRoundedFileDiff,
+        badge: dirtyCount,
+      ),
+      _InspectorDockTab(
+        index: 2,
+        label: tr(context, en: 'Terminal', zh: '终端'),
+        shortcut: '⌘3',
+        icon: HugeIcons.strokeRoundedCommandLine,
+        badge: jobsCount,
+      ),
+      _InspectorDockTab(
+        index: 3,
+        label: tr(context, en: 'Files', zh: '文件'),
+        shortcut: '⌘4',
+        icon: HugeIcons.strokeRoundedFolder01,
+      ),
+      _InspectorDockTab(
+        index: 4,
+        label: tr(context, en: 'Preview', zh: '预览'),
+        shortcut: '⌘5',
+        icon: HugeIcons.strokeRoundedGlobe02,
+      ),
     ];
+    final activeIndex = selectedTab.clamp(0, tabs.length - 1);
+    final activeTab = tabs[activeIndex];
     return SizedBox(
       width: width,
       child: Material(
@@ -69,84 +114,111 @@ class InspectorPane extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+              // Alma-style compact icon dock header: active title left, icon pills right.
+              Container(
+                height: 40,
+                padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
+                color: palette.bgSidebar,
                 child: Row(
                   children: [
-                    for (final entry in tabs)
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => onSelectTab(entry.$1),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: selectedTab == entry.$1
-                                  ? palette.bgSubtle
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                HugeIcon(
-                                  icon: entry.$3,
-                                  size: 12.5,
-                                  color: selectedTab == entry.$1
-                                      ? palette.accent
-                                      : palette.textMuted,
-                                ),
-                                const SizedBox(width: 3),
-                                Flexible(
-                                  child: Text(
-                                    entry.$2,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: RuyiTextStyles.caption.copyWith(
-                                      fontWeight: selectedTab == entry.$1
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: selectedTab == entry.$1
-                                          ? palette.textPrimary
-                                          : palette.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                if (entry.$4 > 0) ...[
-                                  const SizedBox(width: 3),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-                                    decoration: BoxDecoration(
-                                      color: entry.$1 == 1
-                                          ? palette.warningBg
-                                          : palette.accent.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      '${entry.$4}',
-                                      style: RuyiTextStyles.caption.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: entry.$1 == 1
-                                            ? palette.warning
-                                            : palette.accent,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
+                    Expanded(
+                      child: Text(
+                        activeTab.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
                         ),
                       ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: palette.bgSubtle,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: palette.borderHairline.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final tab in tabs)
+                            Tooltip(
+                              message: '${tab.label} (${tab.shortcut})',
+                              waitDuration: const Duration(milliseconds: 350),
+                              child: InkWell(
+                                key: ValueKey('inspector_tab_${tab.index}'),
+                                onTap: () => onSelectTab(tab.index),
+                                borderRadius: BorderRadius.circular(6),
+                                child: AnimatedContainer(
+                                  duration: RuyiMotion.effective(
+                                    context,
+                                    const Duration(milliseconds: 120),
+                                  ),
+                                  width: 28,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    color: activeIndex == tab.index
+                                        ? palette.bgCanvas
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(6),
+                                    boxShadow: activeIndex == tab.index
+                                        ? context.tokens.elevationLow
+                                        : null,
+                                  ),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    alignment: Alignment.center,
+                                    children: [
+                                      HugeIcon(
+                                        icon: tab.icon,
+                                        size: 14,
+                                        color: activeIndex == tab.index
+                                            ? palette.accent
+                                            : palette.textMuted,
+                                      ),
+                                      if (tab.badge > 0)
+                                        Positioned(
+                                          right: 2,
+                                          top: 2,
+                                          child: Container(
+                                            constraints: const BoxConstraints(minWidth: 6, minHeight: 6),
+                                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                                            decoration: BoxDecoration(
+                                              color: tab.index == 1
+                                                  ? palette.warning
+                                                  : palette.accent,
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              tab.badge > 9 ? '9+' : '${tab.badge}',
+                                              textAlign: TextAlign.center,
+                                              style: RuyiTextStyles.caption.copyWith(
+                                                fontSize: 8.5,
+                                                height: 1.2,
+                                                fontWeight: FontWeight.w700,
+                                                color: palette.bgCanvas,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
               const Divider(height: 1),
               Expanded(
                 child: IndexedStack(
-                  index: selectedTab.clamp(0, 4),
+                  index: activeIndex,
                   children: [
                     _OverviewInspector(onSelectTab: onSelectTab),
                     const _DiffInspector(),
