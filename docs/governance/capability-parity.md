@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：63.6%**（70.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：64.1%**（70.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -13,7 +13,7 @@
 | 委派、并行与后台作业 | 12 | 5.0 | 41.7% |
 | 工具面与执行 | 15 | 10.0 | 66.7% |
 | 扩展与自动化 | 10 | 4.0 | 40.0% |
-| 上下文与记忆 | 10 | 6.5 | 65.0% |
+| 上下文与记忆 | 10 | 7.0 | 70.0% |
 | 模型与 provider | 10 | 6.0 | 60.0% |
 | 权限与安全 | 10 | 9.0 | 90.0% |
 | 工作区与会话 | 8 | 6.5 | 81.2% |
@@ -55,7 +55,7 @@
 | `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 缺失 | 仅本地 loopback HTTP API；无 SDK/headless CLI |
 | `ctx.prompt` | 系统提示词与行为规范 | 2 | 已实现 | kernel/runtime.blood base_system_prompt 101 词 |
 | `ctx.agents` | AGENTS.md/CLAUDE.md 项目规则注入 | 2 | 已实现 | host-go/ehabi/systemcontext.go 16KiB 上限 |
-| `ctx.rules` | 分层/子目录 AGENTS.md 与路径级规则 | 1 | 缺失 | 仅读取根目录单个 AGENTS.md 或 CLAUDE.md |
+| `ctx.rules` | 分层/子目录 AGENTS.md 与路径级规则 | 1 | 部分 | host-go/ehabi/systemcontext.go 支持 ~/.ruyi/AGENTS.md 用户规则、根规则与深度<=3 的嵌套 AGENTS.md；缺路径级 glob 规则 |
 | `ctx.memory` | 跨会话自动记忆与用户偏好学习 | 2 | 缺失 | 无记忆存储或写入工具 |
 | `ctx.compact` | 压缩摘要质量与消息位置规范 | 1 | 部分 | 压缩提示结构化；摘要 role=system 位于历史中部 |
 | `ctx.skills` | 技能名称与描述索引注入 | 1 | 已实现 | host-go/ehabi/systemcontext.go buildSkillIndex |

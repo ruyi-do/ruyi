@@ -327,8 +327,8 @@
       "category": "ctx",
       "name": "分层/子目录 AGENTS.md 与路径级规则",
       "weight": 1,
-      "status": "missing",
-      "evidence": "仅读取根目录单个 AGENTS.md 或 CLAUDE.md"
+      "status": "partial",
+      "evidence": "host-go/ehabi/systemcontext.go 支持 ~/.ruyi/AGENTS.md 用户规则、根规则与深度<=3 的嵌套 AGENTS.md；缺路径级 glob 规则"
     },
     {
       "id": "ctx.memory",
