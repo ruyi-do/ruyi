@@ -1,6 +1,6 @@
-# ruyi（如意）
+# Ruyi（如意）
 
-> ruyi is a DeepSeek-native, effect-driven coding agent runtime with a single official Flutter macOS desktop workbench (`clients/desktop/`), a Go host (`host-go/`), and a deterministic Blood kernel (`kernel/`). All session facts live in an append-only SQLite event log.
+> Ruyi is a DeepSeek-native, effect-driven coding agent runtime with a single official Flutter macOS desktop workbench (`clients/desktop/`), a Go host (`host-go/`), and a deterministic Blood kernel (`kernel/`). All session facts live in an append-only SQLite event log.
 
 - Repository: https://github.com/ruyi-do/ruyi
 - Releases: https://github.com/ruyi-do/ruyi/releases

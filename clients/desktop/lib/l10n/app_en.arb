@@ -1,5 +1,5 @@
 {
-  "appTitle": "ruyi",
+  "appTitle": "Ruyi",
   "menuFile": "File",
   "menuSession": "Session",
   "newSession": "New Session",
@@ -115,7 +115,7 @@
   "reject": "Reject",
   "customAnswerHint": "Custom answer…",
   "submit": "Submit",
-  "composerHint": "Ask ruyi… (⌘Enter to send)",
+  "composerHint": "Ask Ruyi… (⌘Enter to send)",
   "quickActions": "Quick actions",
   "presetAndPolicy": "Preset & Approval Policy",
   "promptDelivery": "Prompt delivery",

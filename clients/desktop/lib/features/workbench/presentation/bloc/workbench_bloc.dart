@@ -712,7 +712,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         (state.pendingApprovals.isNotEmpty || state.pendingQuestions.isNotEmpty)) {
       unawaited(
         MacosBridge.postNotification(
-          title: 'ruyi needs your input',
+          title: 'Ruyi needs your input',
           body: 'An approval or question is waiting in the active session.',
           sessionId: sid,
         ),
@@ -743,10 +743,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       if (finished || needsInput || failed) {
         unread.add(item.sessionId);
         final title = finished
-            ? 'ruyi finished a turn'
+            ? 'Ruyi finished a turn'
             : failed
-                ? 'ruyi hit an error'
-                : 'ruyi needs your input';
+                ? 'Ruyi hit an error'
+                : 'Ruyi needs your input';
         final body = item.title != null && item.title!.isNotEmpty
             ? item.title!
             : finished

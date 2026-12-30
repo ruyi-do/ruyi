@@ -665,7 +665,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       }
     }
     final text = <String>[
-      'ruyi desktop diagnostics',
+      'Ruyi desktop diagnostics',
       'version=${version['version'] ?? '?'} (${version['build'] ?? '?'})',
       'settings=${SettingsLocalDataSourceDiagnostics.path}',
       healthLine,

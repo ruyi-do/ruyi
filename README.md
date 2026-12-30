@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="./docs/assets/brand/icon-rounded.svg" alt="ruyi app icon" width="88" height="88" />
+<img src="./docs/assets/brand/icon-rounded.svg" alt="Ruyi app icon" width="88" height="88" />
 
-# ruyi（如意）
+# Ruyi（如意）
 
 **DeepSeek-native, effect-driven coding agent runtime · Flutter macOS desktop workbench**
 
@@ -25,7 +25,7 @@
 
 ---
 
-`ruyi` stores all session facts in an **append-only SQLite event log**. A deterministic Blood kernel emits effect intents over EHABI, the single Go production host (`host-go/`) enforces permissions, snapshots, crash recovery, and OS sandboxing, and `clients/desktop/` serves as the sole official client — a stateless native macOS workbench.
+Ruyi stores all session facts in an **append-only SQLite event log**. A deterministic Blood kernel emits effect intents over EHABI, the single Go production host (`host-go/`) enforces permissions, snapshots, crash recovery, and OS sandboxing, and `clients/desktop/` serves as the sole official client — a stateless native macOS workbench.
 
 ## Highlights
 

@@ -64,7 +64,7 @@ class RuyiDesktopApp extends StatelessWidget {
         child: BlocBuilder<SettingsCubit, SettingsState>(
           builder: (context, settings) {
             return MaterialApp(
-              title: 'ruyi',
+              title: 'Ruyi',
               debugShowCheckedModeBanner: false,
               theme: buildRuyiLightTheme(),
               darkTheme: buildRuyiDarkTheme(),

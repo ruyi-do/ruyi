@@ -1,5 +1,5 @@
 {
-  "appTitle": "ruyi",
+  "appTitle": "Ruyi",
   "menuFile": "文件",
   "menuSession": "会话",
   "newSession": "新建会话",
@@ -67,7 +67,7 @@
   "reject": "拒绝",
   "customAnswerHint": "输入自定义回答…",
   "submit": "提交",
-  "composerHint": "向 ruyi 提问…（⌘Enter 发送）",
+  "composerHint": "向 Ruyi 提问…（⌘Enter 发送）",
   "quickActions": "快捷操作",
   "presetAndPolicy": "模式与审批策略",
   "promptDelivery": "消息投递方式",

@@ -1,4 +1,4 @@
-# ruyi（如意）桌面端使用指南
+# Ruyi（如意）桌面端使用指南
 
 > 对应版本：`v0.7.0`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
 

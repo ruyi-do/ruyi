@@ -98,7 +98,7 @@ abstract class AppLocalizations {
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:
-  /// **'ruyi'**
+  /// **'Ruyi'**
   String get appTitle;
 
   /// No description provided for @menuFile.
@@ -506,7 +506,7 @@ abstract class AppLocalizations {
   /// No description provided for @composerHint.
   ///
   /// In en, this message translates to:
-  /// **'Ask ruyi… (⌘Enter to send)'**
+  /// **'Ask Ruyi… (⌘Enter to send)'**
   String get composerHint;
 
   /// No description provided for @quickActions.

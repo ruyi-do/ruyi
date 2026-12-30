@@ -10,7 +10,7 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appTitle => 'ruyi';
+  String get appTitle => 'Ruyi';
 
   @override
   String get menuFile => 'File';
@@ -232,7 +232,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get submit => 'Submit';
 
   @override
-  String get composerHint => 'Ask ruyi… (⌘Enter to send)';
+  String get composerHint => 'Ask Ruyi… (⌘Enter to send)';
 
   @override
   String get quickActions => 'Quick actions';

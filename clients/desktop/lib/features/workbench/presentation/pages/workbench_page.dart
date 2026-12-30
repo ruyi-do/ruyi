@@ -372,7 +372,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       }
     }
     final buffer = StringBuffer()
-      ..writeln('# ruyi session: $title')
+      ..writeln('# Ruyi session: $title')
       ..writeln()
       ..writeln('- session: `$sid`')
       ..writeln('- exported: ${DateTime.now().toIso8601String()}')

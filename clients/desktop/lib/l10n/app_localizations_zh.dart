@@ -10,7 +10,7 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String get appTitle => 'ruyi';
+  String get appTitle => 'Ruyi';
 
   @override
   String get menuFile => '文件';
@@ -226,7 +226,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get submit => '提交';
 
   @override
-  String get composerHint => '向 ruyi 提问…（⌘Enter 发送）';
+  String get composerHint => '向 Ruyi 提问…（⌘Enter 发送）';
 
   @override
   String get quickActions => '快捷操作';

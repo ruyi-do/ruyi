@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="./docs/assets/brand/icon-rounded.svg" alt="ruyi（如意）应用图标" width="88" height="88" />
+<img src="./docs/assets/brand/icon-rounded.svg" alt="Ruyi（如意）应用图标" width="88" height="88" />
 
-# ruyi（如意）
+# Ruyi（如意）
 
 **DeepSeek 原生、效应驱动的编码 Agent 运行时 · Flutter macOS 桌面工作台**
 
@@ -25,7 +25,7 @@
 
 ---
 
-`ruyi` 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定性 Blood 内核经 EHABI 协议发出效应意图，唯一的 Go 宿主（`host-go/`）负责受控执行、权限裁决、快照回滚、崩溃恢复与 OS 沙箱，`clients/desktop/` 作为唯一官方客户端，提供无状态的原生桌面工作台。
+Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定性 Blood 内核经 EHABI 协议发出效应意图，唯一的 Go 宿主（`host-go/`）负责受控执行、权限裁决、快照回滚、崩溃恢复与 OS 沙箱，`clients/desktop/` 作为唯一官方客户端，提供无状态的原生桌面工作台。
 
 ## 核心特性
 
