@@ -96,6 +96,10 @@ pub struct LogProjection {
     pub last_revert_seq: u64
     pub last_replace_seq: u64
     pub max_turn: u64
+    pub goal_text: str
+    pub goal_active: bool
+    pub goal_rounds: u64
+    pub goal_max_rounds: u64
 }
 
 struct RenderedSurface {
@@ -148,6 +152,16 @@ fn json_field_u64(value: std.json.Value, key: str) -> Option<u64> {
     match json_field(value, key) {
         .Some(field) => match field {
             std.json.Value.Number { value } => parse_u64_text(value.text.clone())
+            _ => .None
+        }
+        .None => .None
+    }
+}
+
+fn json_field_bool(value: std.json.Value, key: str) -> Option<bool> {
+    match json_field(value, key) {
+        .Some(field) => match field {
+            std.json.Value.Bool { value } => .Some(value)
             _ => .None
         }
         .None => .None
@@ -239,6 +253,10 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
     let last_revert_seq: u64 = 0
     let last_replace_seq: u64 = 0
     let max_turn: u64 = 0
+    let goal_text: str = ""
+    let goal_active: bool = false
+    let goal_rounds: u64 = 0
+    let goal_max_rounds: u64 = 0
 
     // Pass 1: metadata + committed revert ranges (ranges may hide earlier events,
     // so they must be known before the surface fold runs).
@@ -266,6 +284,11 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
             if turn_no > max_turn {
                 max_turn = turn_no
             }
+        } else if event_type == "goal/updated" {
+            goal_text = json_field_str(ev.data.clone(), "goal") ?? goal_text
+            goal_active = json_field_bool(ev.data.clone(), "active") ?? goal_active
+            goal_rounds = json_field_u64(ev.data.clone(), "rounds") ?? goal_rounds
+            goal_max_rounds = json_field_u64(ev.data.clone(), "maxRounds") ?? goal_max_rounds
         }
     }
 
@@ -370,5 +393,9 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         last_revert_seq: last_revert_seq,
         last_replace_seq: last_replace_seq,
         max_turn: max_turn,
+        goal_text: goal_text,
+        goal_active: goal_active,
+        goal_rounds: goal_rounds,
+        goal_max_rounds: goal_max_rounds,
     }
 }

@@ -127,3 +127,37 @@ test "project_log renders compaction summary as a user message" {
     assert summary.seq == 4
     assert summary.json == "{\"id\":\"msg_summary_4\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\ncompacted\"}]}"
 }
+test "project_log folds a single goal/updated event" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"seq\":1,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship feature\",\"active\":true,\"rounds\":0,\"maxRounds\":5,\"turn\":1}},{\"seq\":2,\"type\":\"todo/updated\",\"data\":{\"todos\":[],\"turn\":1}}]}"
+    let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
+    let projected = project_log(events)
+    assert projected.goal_text == "ship feature"
+    assert projected.goal_active
+    assert projected.goal_rounds == 0
+    assert projected.goal_max_rounds == 5
+    assert projected.nodes.len() == 0
+}
+
+test "project_log folds the latest goal/updated event across rounds and completion" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"goal/updated\",\"data\":{\"goal\":\"first\",\"active\":true,\"rounds\":0,\"maxRounds\":3,\"turn\":1}},{\"seq\":1,\"type\":\"goal/updated\",\"data\":{\"goal\":\"first\",\"active\":true,\"rounds\":1,\"maxRounds\":3,\"turn\":1}},{\"seq\":2,\"type\":\"goal/updated\",\"data\":{\"goal\":\"first\",\"active\":false,\"rounds\":2,\"maxRounds\":3,\"turn\":1}}]}"
+    let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
+    let projected = project_log(events)
+    assert projected.goal_text == "first"
+    assert !projected.goal_active
+    assert projected.goal_rounds == 2
+    assert projected.goal_max_rounds == 3
+}
+
+test "project_log clears goal text and defaults when no goal event exists" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship it\",\"active\":true,\"rounds\":1,\"maxRounds\":5,\"turn\":1}},{\"seq\":1,\"type\":\"goal/updated\",\"data\":{\"goal\":\"\",\"active\":false,\"rounds\":1,\"maxRounds\":5,\"turn\":1}}]}"
+    let projected = project_log(decode_log_events(raw) ?? Vec.new<LogEventJson>())
+    assert projected.goal_text == ""
+    assert !projected.goal_active
+    assert projected.goal_rounds == 1
+    assert projected.goal_max_rounds == 5
+    let empty = project_log(Vec.new<LogEventJson>())
+    assert empty.goal_text == ""
+    assert !empty.goal_active
+    assert empty.goal_rounds == 0
+    assert empty.goal_max_rounds == 0
+}

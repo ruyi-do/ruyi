@@ -50,6 +50,12 @@ func TestContractsCatalogs(t *testing.T) {
 	if surface["todo/updated"] {
 		t.Fatal("todo/updated must be a non-surface event")
 	}
+	if !types["goal/updated"] {
+		t.Fatal("goal/updated missing from event catalog")
+	}
+	if surface["goal/updated"] {
+		t.Fatal("goal/updated must be a non-surface event")
+	}
 
 	validate := func(eventType string, hasSurfaceOp bool, replaceStart, replaceEnd int, hasReplace bool) error {
 		if !types[eventType] {

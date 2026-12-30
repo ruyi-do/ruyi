@@ -41,6 +41,7 @@
     "job/killed",
     "loop/tripped",
     "todo/updated",
+    "goal/updated",
     "session/end-seed"
   ],
   "surfaceEventTypes": [
