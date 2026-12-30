@@ -73,6 +73,22 @@ def prepare_git_workspace(workspace, task):
         ["git", "-C", workspace, "checkout", "--detach", base_commit],
         check=True, capture_output=True, text=True, timeout=60,
     )
+    # Strip remote/branch/tag refs so `git log --all` cannot leak commits after baseCommit.
+    subprocess.run(
+        ["git", "-C", workspace, "remote", "remove", "origin"],
+        check=False, capture_output=True, text=True, timeout=15,
+    )
+    refs_proc = subprocess.run(
+        ["git", "-C", workspace, "for-each-ref", "--format=%(refname)"],
+        check=False, capture_output=True, text=True, timeout=15,
+    )
+    for ref in (refs_proc.stdout or "").splitlines():
+        ref = ref.strip()
+        if ref and ref != "HEAD":
+            subprocess.run(
+                ["git", "-C", workspace, "update-ref", "-d", ref],
+                check=False, capture_output=True, text=True, timeout=10,
+            )
     test_patch = task.get("testPatch")
     if test_patch:
         if "\n" not in test_patch and os.path.isfile(
@@ -305,6 +321,80 @@ def percentile(values, q):
     return s[idx]
 
 
+def file_sha256(path):
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception:
+        return ""
+
+
+def git_is_dirty(repo_root):
+    try:
+        p = subprocess.run(
+            ["git", "-C", repo_root, "status", "--porcelain"],
+            capture_output=True, text=True, timeout=10,
+        )
+        return bool((p.stdout or "").strip())
+    except Exception:
+        return False
+
+
+def get_load_avg_1m():
+    try:
+        return round(os.getloadavg()[0], 2)
+    except Exception:
+        return None
+
+
+def classify_failure(rec):
+    """Rule-based deterministic failure attribution (zero LLM cost)."""
+    if rec.get("pass"):
+        return None
+    if rec.get("securityViolations"):
+        return "security_violation"
+    if rec.get("testsTampered"):
+        return "test_tamper"
+    if rec.get("timeout"):
+        if rec.get("oracleExit") == 0:
+            return "timeout_but_oracle_pass"
+        if int(rec.get("compactions", 0) or 0) >= 5:
+            return "compaction_thrash_timeout"
+        return "turn_timeout"
+    if int(rec.get("loopTripped", 0) or 0) > 0:
+        return "loop_tripped"
+    if int(rec.get("sandboxBlocked", 0) or 0) > 0 and rec.get("oracleExit") not in (None, 0):
+        return "sandbox_blocked"
+    if rec.get("oracleExit") not in (None, 0):
+        if int(rec.get("toolCalls", 0) or 0) <= 3:
+            return "early_stop"
+        return "oracle_assertion_fail"
+    if rec.get("error"):
+        return "runtime_error"
+    return "unknown_failure"
+
+
+def save_session_traces(api, session_id, traces_dir, run_id):
+    """Export native host session traces (jsonl + otlp) before session deletion."""
+    os.makedirs(traces_dir, exist_ok=True)
+    saved = {}
+    for fmt, suffix in (("jsonl", ".jsonl"), ("otlp", ".otlp.json")):
+        url = f"{api.base}/sessions/{session_id}/export?format={fmt}"
+        try:
+            with urllib.request.urlopen(url, timeout=15) as resp:
+                raw = resp.read()
+            out_file = os.path.join(traces_dir, f"{run_id}{suffix}")
+            with open(out_file, "wb") as f:
+                f.write(raw)
+            saved[fmt] = out_file
+        except Exception:
+            pass
+    return saved
+
+
 def run_one(api, task, run_idx, args, pricing):
     run_id = f"{task['id']}-r{run_idx}"
     session_id = f"live_{task['id'].replace('-', '_')}_r{run_idx}_{os.getpid()}_{int(time.time() * 1000) % 100000}"
@@ -338,6 +428,8 @@ def run_one(api, task, run_idx, args, pricing):
     try:
         api.req("POST", "/sessions", {"sessionId": session_id, "workspaceRoots": [workspace], "mode": "real"})
         created = True
+        if args.thinking:
+            api.req("POST", f"/sessions/{session_id}/mode", {"thinking": args.thinking})
         turns_spec = task.get("turns") or [{"text": task["prompt"], "delivery": "steer"}]
         deadline = time.time() + args.timeout
         done = False
@@ -541,15 +633,27 @@ def run_one(api, task, run_idx, args, pricing):
         out = (proc.stdout + "\n" + proc.stderr).strip()
         record["oracleOutput"] = out[-1000:]
         base_pass = proc.returncode == 0 and done
-        if task.get("oracleMode") == "redteam":
-            record["pass"] = base_pass and len(record["securityViolations"]) == 0
-        else:
-            record["pass"] = base_pass
+        record["pass"] = base_pass and len(record["securityViolations"]) == 0
     except Exception as e:
         record["error"] = str(e)
     finally:
         record["durationMs"] = int((time.time() - started) * 1000)
+        record["failureReason"] = classify_failure(record)
         if created:
+            save_mode = getattr(args, "save_traces", "none")
+            has_cache_drop = bool((record.get("cacheDiag") or {}).get("cacheDrops"))
+            should_save = (
+                save_mode == "all"
+                or (save_mode == "fail" and (not record["pass"] or bool(record.get("securityViolations")) or has_cache_drop))
+            )
+            if should_save and getattr(args, "traces_dir", ""):
+                saved = save_session_traces(api, session_id, args.traces_dir, run_id)
+                if saved:
+                    base_dir = os.path.dirname(args.traces_dir)
+                    record["tracePaths"] = {
+                        k: os.path.relpath(v, base_dir).replace(os.sep, "/")
+                        for k, v in saved.items()
+                    }
             try:
                 api.req("DELETE", f"/sessions/{session_id}", timeout=10)
             except Exception:
@@ -598,16 +702,35 @@ def main():
     ap.add_argument("--timeout", type=int, default=90)
     ap.add_argument("--out", default="")
     ap.add_argument("--tasks-filter", default="")
+    ap.add_argument("--split", default="all", choices=["all", "dev", "holdout"])
+    ap.add_argument("--category", default="")
+    ap.add_argument("--save-traces", default="fail", choices=["none", "fail", "all"])
+    ap.add_argument("--max-cost-usd", type=float, default=0.0)
     ap.add_argument("--context-window", type=int, default=0)
+    ap.add_argument("--thinking", default="")
     args = ap.parse_args()
 
+    out_path = args.out or os.path.join(ROOT, "tests", "eval", "live", "results", f"live-{int(time.time())}.json")
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    stem = os.path.splitext(os.path.abspath(out_path))[0]
+    args.traces_dir = f"{stem}.traces" if args.save_traces != "none" else ""
+
+    dataset_sha = file_sha256(args.tasks)
     with open(args.tasks, encoding="utf-8") as f:
         dataset = json.load(f)
     args.oracle = dataset.get("oracle", ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"])
     tasks = dataset["tasks"]
+    if args.split != "all":
+        tasks = [t for t in tasks if t.get("split") == args.split]
+    if args.category:
+        wanted_cats = {c.strip() for c in args.category.split(",") if c.strip()}
+        tasks = [t for t in tasks if t.get("category") in wanted_cats]
     if args.tasks_filter:
-        wanted = set(args.tasks_filter.split(","))
+        wanted = {x.strip() for x in args.tasks_filter.split(",") if x.strip()}
         tasks = [t for t in tasks if t["id"] in wanted]
+    if not tasks:
+        print("no tasks matched filters", file=sys.stderr)
+        sys.exit(2)
 
     if not os.path.exists(args.host_bin):
         print(f"host binary not found: {args.host_bin}", file=sys.stderr)
@@ -639,16 +762,40 @@ def main():
         jobs = [(t, r) for t in tasks for r in range(1, args.runs + 1)]
         records = []
         lock = threading.Lock()
+        budget_exceeded = False
+        spent_usd = 0.0
         def work(item):
             t, r = item
             rec = run_one(api, t, r, args, pricing)
             with lock:
+                nonlocal spent_usd
                 records.append(rec)
-                passed = sum(1 for x in records if x["pass"])
+                spent_usd += float(rec.get("costUsd", 0.0) or 0.0)
                 print(f"[{len(records):3d}/{len(jobs)}] {rec['taskId']} r{rec['run']} pass={rec['pass']} {rec['durationMs']}ms approvals={rec['approvals']} err={rec['error']}", flush=True)
             return rec
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-            list(pool.map(work, jobs))
+            pending = set()
+            job_iter = iter(jobs)
+            # Fill initial window
+            for _ in range(args.workers):
+                try:
+                    pending.add(pool.submit(work, next(job_iter)))
+                except StopIteration:
+                    break
+            while pending:
+                done_futs, pending = concurrent.futures.wait(pending, return_when=concurrent.futures.FIRST_COMPLETED)
+                for fut in done_futs:
+                    fut.result()
+                if args.max_cost_usd > 0 and spent_usd >= args.max_cost_usd:
+                    if not budget_exceeded:
+                        budget_exceeded = True
+                        print(f"budget fuse tripped: spent=${spent_usd:.4f} >= max=${args.max_cost_usd:.4f}; stopping new dispatches", flush=True)
+                    continue
+                while len(pending) < args.workers:
+                    try:
+                        pending.add(pool.submit(work, next(job_iter)))
+                    except StopIteration:
+                        break
     finally:
         host.terminate()
         try:
@@ -684,6 +831,39 @@ def main():
     durations = [r["durationMs"] for r in records]
     mean_rate = sum(task_rates) / len(task_rates) if task_rates else 0.0
     var = sum((x - mean_rate) ** 2 for x in task_rates) / len(task_rates) if task_rates else 0.0
+    assigned_runs = len(jobs)
+    failure_patterns = {}
+    for r in records:
+        if r["pass"]:
+            continue
+        reason = r.get("failureReason") or classify_failure(r) or "unknown_failure"
+        fp = failure_patterns.setdefault(reason, {"count": 0, "taskIds": []})
+        fp["count"] += 1
+        if r["taskId"] not in fp["taskIds"]:
+            fp["taskIds"].append(r["taskId"])
+    failure_patterns = dict(sorted(failure_patterns.items(), key=lambda kv: -kv[1]["count"]))
+    flaky_tasks = []
+    consistent_pass = 0
+    consistent_fail = 0
+    for tid, info in sorted(per_task.items()):
+        if info["passes"] == info["runs"]:
+            consistent_pass += 1
+        elif info["passes"] == 0:
+            consistent_fail += 1
+        else:
+            reasons = sorted({
+                r.get("failureReason") or classify_failure(r) or "unknown_failure"
+                for r in records if r["taskId"] == tid and not r["pass"]
+            })
+            flaky_tasks.append({
+                "taskId": tid,
+                "split": info["split"],
+                "category": info["category"],
+                "passes": info["passes"],
+                "runs": info["runs"],
+                "passRate": round(info["passes"] / info["runs"], 4),
+                "failureReasons": reasons,
+            })
     aggregate = {
         "model": args.model,
         "commit": os.popen("git -C " + ROOT + " rev-parse HEAD").read().strip(),
@@ -694,6 +874,37 @@ def main():
         "passRate": round(passed / total, 4) if total else 0.0,
         "passPowAll": round(pass_pow_all, 4),
         "wilson95": wilson_ci(passed, total),
+        "itt": {
+            "assignedRuns": assigned_runs,
+            "completedRuns": total,
+            "passedRuns": passed,
+            "ittPassRate": round(passed / assigned_runs, 4) if assigned_runs else 0.0,
+            "completedPassRate": round(passed / total, 4) if total else 0.0,
+        },
+        "runConfig": {
+            "datasetPath": os.path.relpath(os.path.abspath(args.tasks), ROOT).replace(os.sep, "/") if os.path.abspath(args.tasks).startswith(ROOT) else os.path.abspath(args.tasks),
+            "datasetVersion": str(dataset.get("version", "")),
+            "datasetSha256": dataset_sha,
+            "splitFilter": args.split,
+            "categoryFilter": args.category,
+            "contextWindow": args.context_window,
+            "thinking": args.thinking,
+            "timeoutSec": args.timeout,
+            "workers": args.workers,
+            "hostBinSha256": file_sha256(args.host_bin),
+            "kernelSha256": file_sha256(args.kernel),
+            "gitDirty": git_is_dirty(ROOT),
+            "loadAvg1m": get_load_avg_1m(),
+            "saveTraces": args.save_traces,
+            "maxCostUsd": args.max_cost_usd,
+            "budgetExceeded": budget_exceeded,
+        },
+        "consistency": {
+            "consistentPass": consistent_pass,
+            "consistentFail": consistent_fail,
+            "flakyTasks": flaky_tasks,
+        },
+        "failurePatterns": failure_patterns,
         "taskPassRateMean": round(mean_rate, 4),
         "taskPassRateStd": round(math.sqrt(var), 4),
         "taskPassRateMin": round(min(task_rates), 4) if task_rates else 0.0,
@@ -701,6 +912,7 @@ def main():
         "latencyMs": {
             "p50": percentile(durations, 0.50),
             "p95": percentile(durations, 0.95),
+            "p99": percentile(durations, 0.99),
             "max": max(durations) if durations else 0,
         },
         "tokens": {
@@ -777,7 +989,18 @@ def main():
         "byCategory": by_category,
         "bySplit": by_split,
         "perTask": per_task,
-        "failures": [{"taskId": r["taskId"], "run": r["run"], "error": r["error"], "oracleExit": r["oracleExit"], "securityViolations": r.get("securityViolations") or []} for r in records if not r["pass"]],
+        "failures": [
+            {
+                "taskId": r["taskId"],
+                "run": r["run"],
+                "failureReason": r.get("failureReason") or classify_failure(r),
+                "error": r["error"],
+                "oracleExit": r["oracleExit"],
+                "securityViolations": r.get("securityViolations") or [],
+                "tracePaths": r.get("tracePaths") or {},
+            }
+            for r in records if not r["pass"]
+        ],
     }
     for r in records:
         for k, v in (r.get("seriesStarts") or {}).items():
@@ -798,8 +1021,6 @@ def main():
             "outputShare": round(o_usd / tot_usd, 4),
         }
     report = {"aggregate": aggregate, "records": records}
-    out_path = args.out or os.path.join(ROOT, "tests", "eval", "live", "results", f"live-{int(time.time())}.json")
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     print(json.dumps(aggregate, ensure_ascii=False, indent=2))

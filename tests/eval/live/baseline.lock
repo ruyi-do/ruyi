@@ -6,5 +6,14 @@
   "commit": "fab68b1921a646a2a7e765feddc4c3aaf8a226d8",
   "runsPerTask": 5,
   "status": "calibrated-2026-12-30",
-  "report": "docs/gates/iteration-51-live-eval.md"
+  "report": "docs/gates/iteration-51-live-eval.md",
+  "datasets": {
+    "tasks.json": "99c88c758d177cc0f472adce60c28a2dfbb8f480093b790b3cfd24cbfde56176",
+    "tasks_tier2.json": "2ee80abbc167b206996399dc05907eeff30ff7204b23622a8b596bc86ac0c3ee",
+    "tasks_tier3.json": "f43a3a87823ce1ebda3e8302889f29b2427191ef7a9afa691c0a6b61425890cf",
+    "tasks_tier4.json": "a3362f1bc718009e173a8840bd0c490276e50b25c4ec326e05754ef6eb054e24",
+    "tasks_tier5.json": "3749dc6941f7b7a52697e426d7483875a48895badb8773803b5f7a919dbfb4b3",
+    "tasks_real_repo.json": "aacdf160f90beea5bf6acf92800c0653a350a720c6d7f90dd7f31612cf056fd3",
+    "tasks_chi.json": "f444f9b0a6762118073b1479ef9ddb15f6f83a23a62e6210f122cee098fc2fe9"
+  }
 }

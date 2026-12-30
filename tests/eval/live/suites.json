@@ -1,0 +1,76 @@
+{
+  "version": "1",
+  "description": "Declarative live evaluation presets. Keep PR gates offline (make test + make eval).",
+  "suites": {
+    "dev-fast": {
+      "description": "Fast dev-split iteration across high-discrimination suites (saves ~37.5% cost and keeps holdout untouched).",
+      "entries": [
+        {
+          "name": "tier2-dev",
+          "tasks": "tests/eval/live/tasks_tier2.json",
+          "split": "dev",
+          "runs": 2,
+          "workers": 4,
+          "timeout": 180,
+          "saveTraces": "fail",
+          "maxCostUsd": 0.50
+        },
+        {
+          "name": "tier3-dev",
+          "tasks": "tests/eval/live/tasks_tier3.json",
+          "split": "dev",
+          "runs": 2,
+          "workers": 4,
+          "timeout": 240,
+          "saveTraces": "fail",
+          "maxCostUsd": 0.50
+        },
+        {
+          "name": "tier5-dev",
+          "tasks": "tests/eval/live/tasks_tier5.json",
+          "split": "dev",
+          "runs": 2,
+          "workers": 4,
+          "timeout": 240,
+          "saveTraces": "fail",
+          "maxCostUsd": 0.75
+        }
+      ]
+    },
+    "release-gate": {
+      "description": "Pre-release holdout and real-repository verification with runs=3 and fail-closed budget fuse.",
+      "entries": [
+        {
+          "name": "tier3-holdout",
+          "tasks": "tests/eval/live/tasks_tier3.json",
+          "split": "holdout",
+          "runs": 3,
+          "workers": 4,
+          "timeout": 240,
+          "saveTraces": "fail",
+          "maxCostUsd": 1.00
+        },
+        {
+          "name": "tier5-holdout",
+          "tasks": "tests/eval/live/tasks_tier5.json",
+          "split": "holdout",
+          "runs": 3,
+          "workers": 4,
+          "timeout": 240,
+          "saveTraces": "fail",
+          "maxCostUsd": 1.50
+        },
+        {
+          "name": "real-repo",
+          "tasks": "tests/eval/live/tasks_real_repo.json",
+          "split": "all",
+          "runs": 3,
+          "workers": 2,
+          "timeout": 300,
+          "saveTraces": "fail",
+          "maxCostUsd": 1.50
+        }
+      ]
+    }
+  }
+}

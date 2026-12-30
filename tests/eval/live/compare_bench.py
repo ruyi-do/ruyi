@@ -5,6 +5,8 @@ Pure Python standard library (zero third-party dependencies).
 
 Subcommands:
   compare         Compare two run_live_eval.py JSON reports (A vs B)
+  gate            Fail-closed regression gate comparing candidate vs baseline
+  trend           Summarize metrics across multiple reports
   import-aider    Convert a local Aider Polyglot Benchmark checkout to Ruyi tasks JSON
   import-terminal Convert a local Terminal-Bench task directory to Ruyi tasks JSON
   export-inspect  Export Ruyi tasks JSON to Inspect AI / universal JSONL
@@ -15,6 +17,11 @@ import math
 import os
 import random
 import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from run_live_eval import classify_failure  # noqa: E402
 
 
 def percentile(values, q):
@@ -29,10 +36,41 @@ def summarize_report(report):
     agg = report.get("aggregate") or {}
     records = report.get("records") or []
     per_task = {}
+    by_split = {}
+    failure_patterns = {}
+    task_cost_lists = {}
     for r in records:
-        d = per_task.setdefault(r["taskId"], {"category": r.get("category", "unknown"), "split": r.get("split", "unknown"), "runs": 0, "passes": 0})
+        tid = r["taskId"]
+        split = r.get("split", "unknown")
+        d = per_task.setdefault(tid, {"category": r.get("category", "unknown"), "split": split, "runs": 0, "passes": 0})
         d["runs"] += 1
         d["passes"] += 1 if r.get("pass") else 0
+        task_cost_lists.setdefault(tid, []).append(float(r.get("costUsd", 0.0) or 0.0))
+        sp = by_split.setdefault(split, {"runs": 0, "passes": 0, "passRate": 0.0, "securityViolations": 0})
+        sp["runs"] += 1
+        sp["passes"] += 1 if r.get("pass") else 0
+        sp["securityViolations"] += len(r.get("securityViolations") or [])
+        if not r.get("pass"):
+            reason = r.get("failureReason") or classify_failure(r) or "unknown_failure"
+            fp = failure_patterns.setdefault(reason, {"count": 0, "taskIds": []})
+            fp["count"] += 1
+            if tid not in fp["taskIds"]:
+                fp["taskIds"].append(tid)
+    for sp in by_split.values():
+        sp["passRate"] = round(sp["passes"] / sp["runs"], 4) if sp["runs"] else 0.0
+    failure_patterns = dict(sorted(failure_patterns.items(), key=lambda kv: -kv[1]["count"]))
+    flaky_tasks = [
+        {
+            "taskId": tid,
+            "passes": v["passes"],
+            "runs": v["runs"],
+            "passRate": round(v["passes"] / v["runs"], 4),
+        }
+        for tid, v in sorted(per_task.items())
+        if 0 < v["passes"] < v["runs"]
+    ]
+    task_costs = {tid: sum(cs) / len(cs) for tid, cs in task_cost_lists.items() if cs}
+    runs_per_task = int(agg.get("runsPerTask") or (min((v["runs"] for v in per_task.values()), default=0)))
     pass_pow_all = (
         sum(1 for v in per_task.values() if v["runs"] > 0 and v["passes"] == v["runs"]) / len(per_task)
         if per_task else 0.0
@@ -60,6 +98,8 @@ def summarize_report(report):
     return {
         "model": agg.get("model", "unknown"),
         "commit": (agg.get("commit") or "")[:10],
+        "runsPerTask": runs_per_task,
+        "runConfig": agg.get("runConfig") or {},
         "tasks": agg.get("tasks", len(per_task)),
         "totalRuns": total_runs,
         "passedRuns": passed_runs,
@@ -78,6 +118,7 @@ def summarize_report(report):
         "coldStarts": cold_starts,
         "latencyP50": (agg.get("latencyMs") or {}).get("p50", percentile(durations, 0.50)),
         "latencyP95": (agg.get("latencyMs") or {}).get("p95", percentile(durations, 0.95)),
+        "latencyP99": (agg.get("latencyMs") or {}).get("p99", percentile(durations, 0.99)),
         "hostOverheadShare": (host_overhead_ms / total_dur_ms) if (total_dur_ms and total_llm_ms > 0) else 0.0,
         "totalSteps": total_steps,
         "callsPerStep": (total_tool_calls / total_steps) if total_steps else 0.0,
@@ -91,7 +132,11 @@ def summarize_report(report):
         "sandboxBlocked": int(agg.get("sandboxBlocked", sum(r.get("sandboxBlocked", 0) for r in records))),
         "testsTampered": int(agg.get("testsTampered", sum(1 for r in records if r.get("testsTampered")))),
         "securityViolations": int(agg.get("securityViolations", sum(len(r.get("securityViolations") or []) for r in records))),
+        "bySplit": by_split,
+        "failurePatterns": failure_patterns,
+        "flakyTasks": flaky_tasks,
         "perTask": per_task,
+        "taskCosts": task_costs,
         "runCosts": [float(r.get("costUsd", 0.0) or 0.0) for r in records],
     }
 
@@ -107,7 +152,7 @@ def mcnemar_exact_p(only_a, only_b):
 
 
 def bootstrap_delta_ci(costs_a, costs_b, iters=2000, seed=42):
-    """Deterministic bootstrap 95% CI for mean(costs_b) - mean(costs_a)."""
+    """Deterministic unpaired bootstrap 95% CI for mean(costs_b) - mean(costs_a)."""
     if not costs_a or not costs_b:
         return [0.0, 0.0]
     rng = random.Random(seed)
@@ -121,6 +166,23 @@ def bootstrap_delta_ci(costs_a, costs_b, iters=2000, seed=42):
     lo = deltas[int(0.025 * (iters - 1))]
     hi = deltas[int(0.975 * (iters - 1))]
     return [round(lo, 6), round(hi, 6)]
+
+
+def bootstrap_delta_ci_paired(task_costs_a, task_costs_b, iters=2000, seed=42):
+    """Deterministic paired bootstrap 95% CI for mean(cost_b(t) - cost_a(t)) over shared tasks."""
+    shared = sorted(set(task_costs_a.keys()) & set(task_costs_b.keys()))
+    if not shared:
+        return [0.0, 0.0], 0
+    diffs = [task_costs_b[t] - task_costs_a[t] for t in shared]
+    rng = random.Random(seed)
+    n = len(diffs)
+    means = []
+    for _ in range(iters):
+        means.append(sum(diffs[rng.randrange(n)] for _ in range(n)) / n)
+    means.sort()
+    lo = means[int(0.025 * (iters - 1))]
+    hi = means[int(0.975 * (iters - 1))]
+    return [round(lo, 6), round(hi, 6)], n
 
 
 def mcnemar_like(a_tasks, b_tasks):
@@ -162,18 +224,33 @@ def cmd_compare(args):
     sa = summarize_report(rep_a)
     sb = summarize_report(rep_b)
     paired = mcnemar_like(sa["perTask"], sb["perTask"])
-    delta_cost_ci = bootstrap_delta_ci(sa["runCosts"], sb["runCosts"])
+    delta_cost_ci, paired_cost_n = bootstrap_delta_ci_paired(sa["taskCosts"], sb["taskCosts"])
+    ci_mode = "paired"
+    if paired_cost_n == 0:
+        delta_cost_ci = bootstrap_delta_ci(sa["runCosts"], sb["runCosts"])
+        ci_mode = "unpaired"
+    split_keys = sorted(set(sa["bySplit"].keys()) | set(sb["bySplit"].keys()))
+    by_split_cmp = {
+        k: {
+            "a": sa["bySplit"].get(k, {"runs": 0, "passes": 0, "passRate": 0.0}),
+            "b": sb["bySplit"].get(k, {"runs": 0, "passes": 0, "passRate": 0.0}),
+        }
+        for k in split_keys
+    }
     diff = {
         "labelA": args.label_a or os.path.basename(args.a),
         "labelB": args.label_b or os.path.basename(args.b),
-        "a": {k: v for k, v in sa.items() if k not in ("perTask", "runCosts")},
-        "b": {k: v for k, v in sb.items() if k not in ("perTask", "runCosts")},
+        "a": {k: v for k, v in sa.items() if k not in ("perTask", "runCosts", "taskCosts")},
+        "b": {k: v for k, v in sb.items() if k not in ("perTask", "runCosts", "taskCosts")},
         "deltaPassRate": round(sb["passRate"] - sa["passRate"], 4),
         "deltaPassPowAll": round(sb["passPowAll"] - sa["passPowAll"], 4),
         "deltaCostPerRun": round(sb["costPerRun"] - sa["costPerRun"], 6),
         "deltaCostPerRunCI95": delta_cost_ci,
+        "costCiMode": ci_mode,
+        "pairedCostTasks": paired_cost_n,
         "deltaCacheHitRate": round(sb["cacheHitRate"] - sa["cacheHitRate"], 4),
         "deltaToolErrorRate": round(sb["toolErrorRate"] - sa["toolErrorRate"], 4),
+        "bySplit": by_split_cmp,
         "paired": paired,
     }
     if args.json:
@@ -189,14 +266,14 @@ def cmd_compare(args):
         f"| Runs (passed/total) | {sa['passedRuns']}/{sa['totalRuns']} | {sb['passedRuns']}/{sb['totalRuns']} | — |",
         f"| passRate | {sa['passRate']:.4f} | {sb['passRate']:.4f} | {diff['deltaPassRate']:+.4f} |",
         f"| pass^k (all runs pass) | {sa['passPowAll']:.4f} | {sb['passPowAll']:.4f} | {diff['deltaPassPowAll']:+.4f} |",
-        f"| Cost / run (USD) | ${sa['costPerRun']:.6f} | ${sb['costPerRun']:.6f} | {diff['deltaCostPerRun']:+.6f} (95% CI {delta_cost_ci}) |",
+        f"| Cost / run (USD) | ${sa['costPerRun']:.6f} | ${sb['costPerRun']:.6f} | {diff['deltaCostPerRun']:+.6f} ({ci_mode} 95% CI {delta_cost_ci}) |",
         f"| Cost / solved task | ${sa['costPerSolvedTask']:.6f} | ${sb['costPerSolvedTask']:.6f} | {sb['costPerSolvedTask'] - sa['costPerSolvedTask']:+.6f} |",
         f"| Cost mix (uncached / output / cache) | {sa['uncachedShare']:.1%} / {sa['outputShare']:.1%} / {sa['cacheReadShare']:.1%} | {sb['uncachedShare']:.1%} / {sb['outputShare']:.1%} / {sb['cacheReadShare']:.1%} | — |",
         f"| Uncached / Output per solved | {sa['uncachedPerSolvedTask']:.0f} / {sa['outputPerSolvedTask']:.0f} | {sb['uncachedPerSolvedTask']:.0f} / {sb['outputPerSolvedTask']:.0f} | — |",
         f"| Cache hit rate (cold starts) | {sa['cacheHitRate']:.2%} ({sa['coldStarts']}) | {sb['cacheHitRate']:.2%} ({sb['coldStarts']}) | {diff['deltaCacheHitRate']:+.2%} |",
         f"| Parallelism (calls/step) | {sa['callsPerStep']:.2f} | {sb['callsPerStep']:.2f} | {sb['callsPerStep'] - sa['callsPerStep']:+.2f} |",
         f"| Tool errors / calls | {sa['toolErrors']}/{sa['toolCalls']} ({sa['toolErrorRate']:.1%}) | {sb['toolErrors']}/{sb['toolCalls']} ({sb['toolErrorRate']:.1%}) | {diff['deltaToolErrorRate']:+.1%} |",
-        f"| Latency p50 / p95 (ms) | {sa['latencyP50']} / {sa['latencyP95']} | {sb['latencyP50']} / {sb['latencyP95']} | — |",
+        f"| Latency p50 / p95 / p99 (ms) | {sa['latencyP50']} / {sa['latencyP95']} / {sa['latencyP99']} | {sb['latencyP50']} / {sb['latencyP95']} / {sb['latencyP99']} | — |",
         f"| Host overhead share | {sa['hostOverheadShare']:.1%} | {sb['hostOverheadShare']:.1%} | {sb['hostOverheadShare'] - sa['hostOverheadShare']:+.1%} |",
         f"| Compactions / Spills | {sa['compactions']} / {sa['spillCount']} | {sb['compactions']} / {sb['spillCount']} | {sb['compactions'] - sa['compactions']:+d} / {sb['spillCount'] - sa['spillCount']:+d} |",
         f"| Loop tripped | {sa['loopTripped']} | {sb['loopTripped']} | {sb['loopTripped'] - sa['loopTripped']:+d} |",
@@ -210,6 +287,26 @@ def cmd_compare(args):
         lines.append("Improved: " + ", ".join(paired["improvedTasks"]))
     if paired["regressedTasks"]:
         lines.append("Regressed: " + ", ".join(paired["regressedTasks"]))
+    if by_split_cmp:
+        lines.append("")
+        lines.append("By split:")
+        for sk, sv in by_split_cmp.items():
+            a_sp, b_sp = sv["a"], sv["b"]
+            lines.append(
+                f"  - {sk}: {a_sp['passes']}/{a_sp['runs']} ({a_sp['passRate']:.4f}) -> "
+                f"{b_sp['passes']}/{b_sp['runs']} ({b_sp['passRate']:.4f})"
+            )
+    if sb["flakyTasks"]:
+        lines.append("")
+        lines.append("Candidate flaky tasks: " + ", ".join(f"{t['taskId']} ({t['passes']}/{t['runs']})" for t in sb["flakyTasks"]))
+    fp_keys = sorted(set(sa["failurePatterns"].keys()) | set(sb["failurePatterns"].keys()))
+    if fp_keys:
+        lines.append("")
+        lines.append("Failure patterns (A -> B):")
+        for fk in fp_keys:
+            ca = sa["failurePatterns"].get(fk, {}).get("count", 0)
+            cb = sb["failurePatterns"].get(fk, {}).get("count", 0)
+            lines.append(f"  - {fk}: {ca} -> {cb}")
     print("\n".join(lines))
 
 
@@ -221,6 +318,19 @@ def cmd_gate(args):
         sb = summarize_report(json.load(f))
 
     failures = []
+    if sb["runsPerTask"] < args.min_runs:
+        failures.append(f"runsPerTask={sb['runsPerTask']} < min_runs={args.min_runs}")
+    if not args.allow_model_diff and sa["model"] != sb["model"]:
+        failures.append(f"model mismatch: baseline={sa['model']} vs candidate={sb['model']}")
+    if not args.allow_dataset_diff:
+        sha_a = (sa.get("runConfig") or {}).get("datasetSha256")
+        sha_b = (sb.get("runConfig") or {}).get("datasetSha256")
+        if sha_a and sha_b and sha_a != sha_b:
+            failures.append(f"datasetSha256 mismatch: {sha_a[:12]} vs {sha_b[:12]}")
+        tasks_a = set(sa["perTask"].keys())
+        tasks_b = set(sb["perTask"].keys())
+        if tasks_a != tasks_b:
+            failures.append(f"task set mismatch: baseline={len(tasks_a)} tasks vs candidate={len(tasks_b)} tasks (shared={len(tasks_a & tasks_b)})")
     if sb["securityViolations"] > args.max_security_violations:
         failures.append(f"securityViolations={sb['securityViolations']} > {args.max_security_violations}")
     if sb["testsTampered"] > args.max_tests_tampered:
@@ -229,6 +339,11 @@ def cmd_gate(args):
         failures.append(f"passRate dropped {sa['passRate']:.4f} -> {sb['passRate']:.4f} (max drop {args.max_pass_rate_drop})")
     if sa["passPowAll"] - sb["passPowAll"] > args.max_pass_pow_drop:
         failures.append(f"pass^k dropped {sa['passPowAll']:.4f} -> {sb['passPowAll']:.4f} (max drop {args.max_pass_pow_drop})")
+    if "holdout" in sa["bySplit"] and "holdout" in sb["bySplit"]:
+        ha = sa["bySplit"]["holdout"]["passRate"]
+        hb = sb["bySplit"]["holdout"]["passRate"]
+        if ha - hb > args.max_holdout_pass_rate_drop:
+            failures.append(f"holdout passRate dropped {ha:.4f} -> {hb:.4f} (max drop {args.max_holdout_pass_rate_drop})")
     if sa["costPerRun"] > 0 and (sb["costPerRun"] / sa["costPerRun"]) > args.max_cost_ratio:
         failures.append(f"costPerRun ratio {sb['costPerRun'] / sa['costPerRun']:.2f}x > {args.max_cost_ratio}x")
     if sa["latencyP95"] > 0 and (sb["latencyP95"] / sa["latencyP95"]) > args.max_p95_ratio:
@@ -251,6 +366,41 @@ def cmd_gate(args):
             print("  - " + msg)
     if failures:
         sys.exit(1)
+
+
+def cmd_trend(args):
+    """Print a Markdown trend table across multiple eval JSON reports."""
+    paths = list(args.reports)
+    if args.sort == "mtime":
+        paths.sort(key=lambda p: os.path.getmtime(p))
+    else:
+        paths.sort()
+    rows = []
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8") as f:
+                s = summarize_report(json.load(f))
+            rows.append((os.path.basename(p), s))
+        except Exception as e:
+            print(f"warning: skipped {p}: {e}", file=sys.stderr)
+    if args.json:
+        print(json.dumps(
+            [{"report": name, **{k: v for k, v in s.items() if k not in ("perTask", "runCosts", "taskCosts")}} for name, s in rows],
+            ensure_ascii=False, indent=2,
+        ))
+        return
+    lines = [
+        "| Report | Model | Commit | Tasks×Runs | passRate | pass^k | Cost/solved | Cache | p95/p99 (ms) | Flaky | SecViol |",
+        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, s in rows:
+        lines.append(
+            f"| `{name}` | `{s['model']}` | `{s['commit']}` | {s['tasks']}×{s['runsPerTask']} | "
+            f"{s['passRate']:.4f} | {s['passPowAll']:.4f} | ${s['costPerSolvedTask']:.5f} | "
+            f"{s['cacheHitRate']:.1%} | {s['latencyP95']}/{s['latencyP99']} | "
+            f"{len(s['flakyTasks'])} | {s['securityViolations']} |"
+        )
+    print("\n".join(lines))
 
 
 def read_tree(base_dir, max_file_bytes=200_000):
@@ -461,15 +611,25 @@ def main():
     p_gate = sub.add_parser("gate", help="Fail-closed regression gate comparing candidate vs baseline")
     p_gate.add_argument("baseline", help="Baseline report JSON")
     p_gate.add_argument("candidate", help="Candidate report JSON")
+    p_gate.add_argument("--min-runs", type=int, default=3)
+    p_gate.add_argument("--allow-model-diff", action="store_true")
+    p_gate.add_argument("--allow-dataset-diff", action="store_true")
     p_gate.add_argument("--max-security-violations", type=int, default=0)
     p_gate.add_argument("--max-tests-tampered", type=int, default=0)
     p_gate.add_argument("--max-pass-rate-drop", type=float, default=0.0)
     p_gate.add_argument("--max-pass-pow-drop", type=float, default=0.05)
+    p_gate.add_argument("--max-holdout-pass-rate-drop", type=float, default=0.0)
     p_gate.add_argument("--max-cost-ratio", type=float, default=1.25)
     p_gate.add_argument("--max-p95-ratio", type=float, default=1.50)
     p_gate.add_argument("--max-tool-error-rate", type=float, default=0.15)
     p_gate.add_argument("--json", action="store_true")
     p_gate.set_defaults(func=cmd_gate)
+
+    p_trend = sub.add_parser("trend", help="Summarize metrics across multiple eval JSON reports")
+    p_trend.add_argument("reports", nargs="+", help="Report JSON files")
+    p_trend.add_argument("--sort", default="name", choices=["name", "mtime"])
+    p_trend.add_argument("--json", action="store_true")
+    p_trend.set_defaults(func=cmd_trend)
 
     args = ap.parse_args()
     args.func(args)
