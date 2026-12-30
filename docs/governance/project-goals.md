@@ -47,7 +47,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 | 内核 `$/stream` 单分片开销 | `p95 ≤ 1 ms` | — | 待专项基准 |
 | Host → 客户端事件可见时延 | `p95 ≤ 100 ms` | `0.241 ms`（Host → SSE） | 达标 |
 | 步前 Shadow-Git 快照 | `p95 ≤ 150 ms`（≤10 万文件） | `79.78 ms`（5,000 文件） | 5k 达标，100k 待测 |
-| 活跃会话宿主 RSS | `≤ 50 MB / active session` | `+0.017 MB / session`（历史 Node 10 会话测试；Go 多会话实测待补） | `host-go` 多会话实测待补 |
+| 活跃会话宿主 RSS | `≤ 50 MB / active session` | `0.330 MB / session`（`RUYI_BENCH_RSS=1`，10 会话 × 50 事件实测；`host-go/httpapi/rss_bench_test.go`） | 达标 |
 
 ### 1.4 24 项基准评测与校准协议（§7.3）
 
@@ -76,7 +76,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
   - **安全与三模式**：路径收口、Seatbelt/`bwrap` 沙箱与 env 清洗、fail-closed 审批与规则持久化；`DryRun` 零 OS/网络副作用、`Replay` 篡改必报 `REPLAY_MISMATCH`。
   - **工作流与可观测**：Shadow-Git 步前后快照及 stage/commit/cancel/redo；后台 PTY 任务（4/会话上限、16 MiB 输出上限、TERM→KILL）；67 条 HTTP+SSE 路由、`/metrics` 与 `/export`（JSONL/JSON/OTLP）。
 - **验证入口**：`cd host-go && go test -race -count=1 ./...`、`go vet ./...`、三平台 `CGO_ENABLED=0` 交叉编译。
-- **已知缺口**：10 万文件 Shadow-Git 基准与 `host-go` 多会话 RSS 实测待补；`webfetch` 已落地但默认关闭，需通过 `ruyi.json` 的 `enableWebfetch` 或 `--enable-webfetch` 启用。
+- **已知缺口**：10 万文件 Shadow-Git 基准待补；`webfetch` 已落地但默认关闭，需通过 `ruyi.json` 的 `enableWebfetch` 或 `--enable-webfetch` 启用。
 
 ### 2.3 共享契约与验证套件（`protocol/` & `tests/`）
 
@@ -85,7 +85,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
   - 事件目录、效应/权限向量、EHABI 方法 Schema（[methods.json](../../protocol/ehabi/methods.json)）与硬上限表（[spec.go](../../tests/go/spec/spec.go)）在 Go / Blood / Dart 端一致（TypeScript 层已按 ADR 0006 退役）；`policyDigest` 为宿主 `pol.v2:<session>:<lastPolicyEventSeq>` revision，`requestHash` 为内核 `req.v2|` 字节哈希（ADR 0007）。
   - 24 项本地 eval oracle 保持 100% 通过。
 - **验证入口**：`cd tests/go && go test -count=1 ./...`、`make eval`、`make contract-test`。
-- **已知缺口**：`tasks.json` 中 `dev-16` 仍沿用旧标题，后续可同步桌面端口径；桌面 Dart DTO 尚未直接消费 `protocol/*.json` 黄金向量；live 24×5 任务集偏简单，尚未构建大型仓库/多轮长程评测集。
+- **已知缺口**：live 24×5 任务集偏简单，大规模仓库/多轮长程评测集样本量仍需持续扩充。
 
 ### 2.4 桌面工作台（`clients/desktop/` — Flutter `3.50` / Dart `3.14`）
 
@@ -93,5 +93,5 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
   - **无状态客户端不变量**：`pubspec.yaml` 禁止任何本地数据库包（`A1`）；历史 TUI/CLI/Web-IDE 客户端保持移除（`A7`）。
   - **进程与连接可靠性**：托管或附着 `ruyi-host` / `ruyi_kernel`，异常退出不留孤儿进程；SSE 断线游标续传与帧节流合并。
   - **工作台闭环与分发**：工作区与会话全生命周期管理、流式对话与工具卡片、审批/提问与 `savedRule` 预览、Shadow-Git Diff 与回滚、PTY `xterm` 终端与 stdin/Kill、Provider Key（`0600 auth.json`）热加载、`Ruyi.app` + `.dmg` 可签名打包。
-- **验证入口**：`cd clients/desktop && flutter analyze && flutter test`、`bash scripts/package-macos-desktop.sh <version>`。
-- **已知缺口**：自动化校验 Dart DTO 与 `protocol/` 黄金向量 / `/openapi.json` 的契约一致性，以及 Release 签名包下完整的 Hardened Runtime + TCC 目录实测（见 [desktop-roadmap.md](../desktop-roadmap.md)）。
+- **验证入口**：`cd clients/desktop && flutter analyze && flutter test`（含 `contract_test.dart` 与 `openapi_contract_test.dart`）、`bash scripts/package-macos-desktop.sh <version>`。
+- **已知缺口**：Release 签名包下完整的 Hardened Runtime + TCC 目录实测自动化（见 [desktop-roadmap.md](../desktop-roadmap.md)）。

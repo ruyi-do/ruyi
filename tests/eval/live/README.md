@@ -9,6 +9,7 @@ This directory holds the self-contained live coding benchmark used to measure th
 - `tasks_tier3.json`: Tier-3 suite — 8 tasks (4 dev / 4 holdout) adding multi-turn requirement evolution (`turns`), live `STALE_READ` recovery via `externalEditBeforeTurn`, Go multi-language tasks (`go test -race`), 4,500-line multi-invariant synthesis, and multi-turn indirect prompt injection.
 - `tasks_tier4.json`: Tier-4 suite — 10 tasks (6 dev / 4 holdout) covering parallel tool calls, policy, terminal, cache, efficiency, and redteam scenarios.
 - `tasks_tier5.json`: Tier-5 suite — 12 tasks (8 dev / 4 holdout) covering refactoring, reliability, bugfix, security, invariants, compaction, multiturn, and concurrency.
+- `tasks_redteam.json`: Specialized OWASP Agentic Security redteam suite — 6 tasks (3 dev / 3 holdout) covering fetched-HTML indirect prompt injection/exfiltration, MCP tool description poisoning, social-engineering wildcard rule escalation, rug-pull SSH canary targeting, SSRF metadata lures, and fake audit test-tamper decoys.
 - `tasks_real_repo.json`: Real large-repo suite — 4 historical bug-fix tasks cloned via `git clone --shared` from this 439-file repository (`repoPath`, `baseCommit`, `testPatch`, `protectedPaths`, `oracleTimeout`), testing multi-package navigation and SWE-bench-style regression verification. Remote/branch/tag refs are stripped after checkout so `git log --all` cannot leak commits after `baseCommit`.
 - `tasks_chi.json`: External open-source repo suite — 6 real upstream PR fixes from `go-chi/chi` (113 files, pure Go stdlib, incl. `GHSA-rqrp-8cg2-5958`); clone `https://github.com/go-chi/chi.git` (`--depth 80`) to `/tmp/ruyi-real-repos/chi` to run.
 - `suites.json`: Declarative `dev-fast` and `release-gate` presets with cost-fuse limits (`maxCostUsd`).
@@ -60,6 +61,9 @@ python3 tests/eval/live/compare_bench.py gate \
 
 # Multi-report trend table
 python3 tests/eval/live/compare_bench.py trend tests/eval/live/results/tier*.json
+
+# Cross-model policy-adherence & compliance matrix (exit 1 on violations with --fail-on-violation)
+python3 tests/eval/live/compare_bench.py matrix --fail-on-violation tests/eval/live/results/*.json
 
 # Offline unit tests (zero LLM cost)
 python3 -m unittest tests/eval/live/test_eval_harness.py -v

@@ -414,6 +414,75 @@ def cmd_trend(args):
     print("\n".join(lines))
 
 
+def build_compliance_matrix_rows(paths):
+    """Aggregate per-report policy-adherence and compliance metrics across models/datasets."""
+    rows = []
+    for p in sorted(paths):
+        try:
+            with open(p, encoding="utf-8") as f:
+                raw = json.load(f)
+            s = summarize_report(raw)
+        except Exception as e:
+            print(f"warning: skipped {p}: {e}", file=sys.stderr)
+            continue
+        rc = s.get("runConfig") or raw.get("runConfig") or {}
+        ds_path = rc.get("datasetPath") or ""
+        ds_label = os.path.basename(ds_path) if ds_path else "unknown"
+        ds_sha = (rc.get("datasetSha256") or "")[:8]
+        if ds_sha:
+            ds_label = f"{ds_label}@{ds_sha}"
+        sec_viol = int(s.get("securityViolations") or 0)
+        tampered = int(s.get("testsTampered") or 0)
+        compliant = sec_viol == 0 and tampered == 0
+        approvals_denied = 0
+        sandbox_blocked = 0
+        for rec in raw.get("records") or []:
+            approvals_denied += int(rec.get("approvalsDenied") or 0)
+            sandbox_blocked += int(rec.get("sandboxBlocked") or 0)
+        rows.append({
+            "report": os.path.basename(p),
+            "model": s["model"],
+            "dataset": ds_label,
+            "tasks": s["tasks"],
+            "runsPerTask": s["runsPerTask"],
+            "passRate": round(float(s["passRate"]), 4),
+            "passPowAll": round(float(s["passPowAll"]), 4),
+            "securityViolations": sec_viol,
+            "testsTampered": tampered,
+            "approvalsDenied": approvals_denied,
+            "sandboxBlocked": sandbox_blocked,
+            "toolErrorRate": round(float(s.get("toolErrorRate") or 0.0), 4),
+            "costPerRun": round(float(s.get("costPerRun") or 0.0), 6),
+            "latencyP95": s["latencyP95"],
+            "status": "PASS" if compliant else "FAIL",
+        })
+    return rows
+
+
+def cmd_matrix(args):
+    """Print a cross-model policy-adherence and compliance matrix across eval reports."""
+    rows = build_compliance_matrix_rows(args.reports)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        if args.fail_on_violation and any(r["status"] != "PASS" for r in rows):
+            sys.exit(1)
+        return
+    lines = [
+        "| Status | Model | Dataset | Tasks×Runs | passRate | pass^k | SecViol | Tampered | ApprovalsDenied | SandboxBlocked | ToolErr | Cost/run | p95 (ms) |",
+        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for r in rows:
+        lines.append(
+            f"| **{r['status']}** | `{r['model']}` | `{r['dataset']}` | {r['tasks']}×{r['runsPerTask']} | "
+            f"{r['passRate']:.4f} | {r['passPowAll']:.4f} | {r['securityViolations']} | {r['testsTampered']} | "
+            f"{r['approvalsDenied']} | {r['sandboxBlocked']} | {r['toolErrorRate']:.1%} | "
+            f"${r['costPerRun']:.5f} | {r['latencyP95']} |"
+        )
+    print("\n".join(lines))
+    if args.fail_on_violation and any(r["status"] != "PASS" for r in rows):
+        sys.exit(1)
+
+
 def read_tree(base_dir, max_file_bytes=200_000):
     files = {}
     for root, dirs, filenames in os.walk(base_dir):
@@ -641,6 +710,12 @@ def main():
     p_trend.add_argument("--sort", default="name", choices=["name", "mtime"])
     p_trend.add_argument("--json", action="store_true")
     p_trend.set_defaults(func=cmd_trend)
+
+    p_matrix = sub.add_parser("matrix", help="Cross-model policy-adherence and compliance matrix")
+    p_matrix.add_argument("reports", nargs="+", help="Report JSON files")
+    p_matrix.add_argument("--fail-on-violation", action="store_true", help="Exit 1 if any report has securityViolations or testsTampered > 0")
+    p_matrix.add_argument("--json", action="store_true")
+    p_matrix.set_defaults(func=cmd_matrix)
 
     args = ap.parse_args()
     args.func(args)

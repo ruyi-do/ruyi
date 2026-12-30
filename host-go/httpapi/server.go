@@ -949,9 +949,10 @@ func (s *Server) handleExportSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snaps, _ := s.store.ListSnapshots(ses.SessionID)
+	redactedEvents := redactEventsForExport(events, s.token)
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 	if format == "otel" || format == "otlp" {
-		writeJSON(w, http.StatusOK, buildOTLPTraces(ses, events))
+		writeJSON(w, http.StatusOK, buildOTLPTraces(ses, redactedEvents))
 		return
 	}
 	if format == "" || format == "jsonl" {
@@ -959,12 +960,12 @@ func (s *Server) handleExportSession(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		enc := json.NewEncoder(w)
 		_ = enc.Encode(map[string]any{"recordType": "session", "session": ses, "snapshots": snaps})
-		for _, ev := range events {
+		for _, ev := range redactedEvents {
 			_ = enc.Encode(ev)
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": ses, "events": events, "snapshots": snaps})
+	writeJSON(w, http.StatusOK, map[string]any{"session": ses, "events": redactedEvents, "snapshots": snaps})
 }
 
 func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
