@@ -313,3 +313,50 @@ test "todo tool schema and base prompt advertise todo tracking" {
     assert prompt.contains("multi-step")
 }
 
+test "memory args validation accepts actions and rejects invalid ones" {
+    assert memory_action_valid("add")
+    assert memory_action_valid("replace")
+    assert memory_action_valid("clear")
+    assert !memory_action_valid("delete")
+    assert !memory_action_valid("")
+    assert memory_content_valid("prefers tabs")
+    assert memory_content_valid("  x  ")
+    assert !memory_content_valid("")
+    assert !memory_content_valid("   ")
+    assert memory_content_valid(std.text.repeat("a", 8192))
+    assert !memory_content_valid(std.text.repeat("a", 8193))
+    let parsed = decode_args<MemoryArgs>("{\"action\":\"add\",\"content\":\"hi\"}") ?? MemoryArgs { action: "".clone(), content: .None }
+    assert parsed.action == "add"
+    assert (parsed.content ?? "") == "hi"
+    assert decode_args<MemoryArgs>("{\"action\":\"clear\"}").is_some()
+    assert decode_args<MemoryArgs>("{\"content\":\"hi\"}").is_none()
+    assert decode_args<MemoryArgs>("not json").is_none()
+}
+
+test "memory tool schema, params, result text, and prompt mention are pure-testable" {
+    let schema = memory_tool_json()
+    assert schema.contains("\"name\":\"memory\"")
+    assert schema.contains("\"enum\":[\"add\",\"replace\",\"clear\"]")
+    assert schema.contains("\"required\":[\"action\"]")
+    assert schema.contains("\"content\"")
+    assert schema.contains("persist across sessions")
+    let params = fs_memory_params("add", "say \"hi\"", "{\"capId\":\"cap_1\"}", .Some("c1"))
+    assert params.contains("\"op\":\"memory\"")
+    assert params.contains("\"action\":\"add\"")
+    assert params.contains("\"content\":\"say \\\"hi\\\"\"")
+    assert params.contains("\"callId\":\"c1\"")
+    assert params.contains("\"token\":{\"capId\":\"cap_1\"}")
+    let cleared = fs_memory_params("clear", "", "{}", .None)
+    assert cleared.contains("\"op\":\"memory\"")
+    assert cleared.contains("\"action\":\"clear\"")
+    assert !cleared.contains("\"callId\"")
+    assert memory_result_text("clear", "", 0, false) == "Memory cleared."
+    assert memory_result_text("add", "- fact\n", 7, false) == "Memory updated (7 bytes):\n- fact\n"
+    assert memory_result_text("replace", "x", 1, false) == "Memory updated (1 bytes):\nx"
+    assert memory_result_text("add", "- fact\n", 7, true) == "Simulated memory add (7 bytes):\n- fact\n"
+    let prompt = base_system_prompt()
+    assert prompt.contains("memory tool")
+    assert prompt.contains("persist across sessions")
+    assert prompt.contains("user preferences")
+}
+

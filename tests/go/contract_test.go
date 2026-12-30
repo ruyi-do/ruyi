@@ -208,6 +208,30 @@ func TestContractsCatalogs(t *testing.T) {
 	} else {
 		t.Fatal("methods.json fs.read entry missing")
 	}
+	// fs.write multiplexes the project-memory op (memory add/replace/clear) via
+	// an optional op field so the EHABI method count stays at 20.
+	if fw, ok := methods.Methods["fs.write"].(map[string]any); ok {
+		params, _ := fw["params"].(map[string]any)
+		if op, _ := params["op"].(string); !strings.Contains(op, "memory") {
+			t.Fatalf("methods.json fs.write params op missing memory: %q", op)
+		}
+		if action, _ := params["action"].(string); !strings.Contains(action, "add") || !strings.Contains(action, "replace") || !strings.Contains(action, "clear") {
+			t.Fatalf("methods.json fs.write params action missing add/replace/clear: %q", action)
+		}
+		for _, f := range []string{"callId", "content", "token"} {
+			if _, ok := params[f]; !ok {
+				t.Fatalf("methods.json fs.write params missing %s", f)
+			}
+		}
+		result, _ := fw["result"].(map[string]any)
+		for _, f := range []string{"ok", "action", "content", "size", "simulated", "error"} {
+			if _, ok := result[f]; !ok {
+				t.Fatalf("methods.json fs.write result missing %s", f)
+			}
+		}
+	} else {
+		t.Fatal("methods.json fs.write entry missing")
+	}
 	// shell.exec multiplexes job control (job_output/job_input/job_kill) via op
 	// so the EHABI method count stays at 20.
 	if se, ok := methods.Methods["shell.exec"].(map[string]any); ok {

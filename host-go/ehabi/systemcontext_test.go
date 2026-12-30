@@ -458,3 +458,127 @@ func TestBuildSystemContextStaysWithinBudgetWithAllRuleLayers(t *testing.T) {
 		t.Fatal("oversized context must still be deterministic")
 	}
 }
+
+func TestBuildSystemContextInjectsProjectMemory(t *testing.T) {
+	isolateSkillEnv(t)
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	writeRuleFile(t, filepath.Join(root, "AGENTS.md"), "ROOT_RULE_MARKER\n")
+	writeRuleFile(t, MemoryPath(root), "- prefers small PRs\n")
+	ctx := BuildSystemContext(root)
+	want := "<project_memory source=\"~/.ruyi/memory/" + MemoryHash(root) + ".md\">\n- prefers small PRs\n</project_memory>"
+	if !strings.Contains(ctx, want) {
+		t.Fatalf("system context missing memory section %q:\n%s", want, ctx)
+	}
+	memIdx := strings.Index(ctx, "<project_memory")
+	if memIdx < strings.Index(ctx, "</agents_rules>") || memIdx > strings.Index(ctx, "<environment>") {
+		t.Fatalf("memory section must appear after workspace rules and before environment:\n%s", ctx)
+	}
+	if again := BuildSystemContext(root); again != ctx {
+		t.Fatal("system context with memory must be deterministic")
+	}
+}
+
+func TestBuildSystemContextMemoryAbsentIsSkipped(t *testing.T) {
+	isolateSkillEnv(t)
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	ctx := BuildSystemContext(root)
+	if strings.Contains(ctx, "<project_memory") {
+		t.Fatalf("expected no project_memory when memory file is missing: %s", ctx)
+	}
+}
+
+func TestBuildSystemContextMemoryFallsBackToHomeRuyiDir(t *testing.T) {
+	isolateSkillEnv(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("RUYI_HOME", "")
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	writeRuleFile(t, filepath.Join(home, ".ruyi", "memory", MemoryHash(root)+".md"), "- HOME_MEMORY_MARKER\n")
+	ctx := BuildSystemContext(root)
+	if !strings.Contains(ctx, "- HOME_MEMORY_MARKER") || !strings.Contains(ctx, "<project_memory") {
+		t.Fatalf("expected memory from HOME/.ruyi when RUYI_HOME is unset:\n%s", ctx)
+	}
+}
+
+func TestBuildSystemContextSkipsSymlinkedAndNonRegularMemory(t *testing.T) {
+	isolateSkillEnv(t)
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	writeRuleFile(t, outside, "MEMORY_SYMLINK_TARGET\n")
+	memPath := MemoryPath(root)
+	if err := os.MkdirAll(filepath.Dir(memPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, memPath); err != nil {
+		t.Fatal(err)
+	}
+	ctx := BuildSystemContext(root)
+	if strings.Contains(ctx, "MEMORY_SYMLINK_TARGET") || strings.Contains(ctx, "<project_memory") {
+		t.Fatalf("symlinked memory file must be skipped: %s", ctx)
+	}
+	// A directory at the memory path is a non-regular file and must be skipped too.
+	_ = os.Remove(memPath)
+	if err := os.MkdirAll(memPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if ctx2 := BuildSystemContext(root); strings.Contains(ctx2, "<project_memory") {
+		t.Fatalf("non-regular memory path must be skipped: %s", ctx2)
+	}
+}
+
+func TestBuildSystemContextCapsMemoryAt8KiB(t *testing.T) {
+	isolateSkillEnv(t)
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	head := "MEMORY_HEAD_MARKER\n"
+	tail := "\nMEMORY_TAIL_MUST_NOT_APPEAR\n"
+	writeRuleFile(t, MemoryPath(root), head+strings.Repeat("m", MemoryMaxBytes*2)+tail)
+	ctx := BuildSystemContext(root)
+	if !strings.Contains(ctx, "MEMORY_HEAD_MARKER") {
+		t.Fatalf("memory head must be included: %s", ctx)
+	}
+	if strings.Contains(ctx, "MEMORY_TAIL_MUST_NOT_APPEAR") {
+		t.Fatalf("memory tail must be truncated: %s", ctx)
+	}
+	want := "<project_memory source=\"~/.ruyi/memory/" + MemoryHash(root) + ".md\">"
+	if !strings.Contains(ctx, want) || !strings.Contains(ctx, "[truncated]") {
+		t.Fatalf("expected truncated project_memory section: %s", ctx)
+	}
+	if len(ctx) > SystemContextMaxBytes+len("\n[truncated]") {
+		t.Fatalf("system context exceeds hard cap: %d > %d", len(ctx), SystemContextMaxBytes)
+	}
+}
+
+func TestBuildSystemContextMemoryStaysWithinBudgetWithAllRuleLayers(t *testing.T) {
+	isolateSkillEnv(t)
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	writeRuleFile(t, filepath.Join(ruyiHome, "AGENTS.md"), strings.Repeat("u", UserRulesMaxBytes*2))
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	writeRuleFile(t, filepath.Join(root, "AGENTS.md"), strings.Repeat("r", AgentsFileMaxBytes*2))
+	for _, dir := range []string{"p", "q", "s"} {
+		writeRuleFile(t, filepath.Join(root, dir, "AGENTS.md"), strings.Repeat("n", NestedRuleFileMaxBytes*2))
+	}
+	writeRuleFile(t, MemoryPath(root), "MEMORY_BUDGET_HEAD\n"+strings.Repeat("m", MemoryMaxBytes*2))
+	ctx := BuildSystemContext(root)
+	if len(ctx) > SystemContextMaxBytes+len("\n[truncated]") {
+		t.Fatalf("system context exceeds hard cap: %d > %d", len(ctx), SystemContextMaxBytes)
+	}
+	if !strings.Contains(ctx, "[truncated]") {
+		t.Fatalf("expected truncation marker on oversized layered context")
+	}
+	if again := BuildSystemContext(root); again != ctx {
+		t.Fatal("context with memory must stay deterministic under budget pressure")
+	}
+}
