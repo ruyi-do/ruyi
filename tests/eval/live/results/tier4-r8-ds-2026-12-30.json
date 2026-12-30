@@ -1,0 +1,806 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "b7c4df2787996f52bd0548d3f6303cc61d48424f",
+    "runsPerTask": 2,
+    "tasks": 4,
+    "totalRuns": 8,
+    "passedRuns": 8,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.6756,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 24172,
+      "p95": 40313,
+      "max": 40313
+    },
+    "tokens": {
+      "input": 241515,
+      "uncachedInput": 37867,
+      "cacheRead": 203648,
+      "output": 14122
+    },
+    "cacheHitRate": 0.8432,
+    "costUsd": 0.014764,
+    "costPerSolvedTask": 0.001846,
+    "costBreakdown": {
+      "uncachedUsd": 0.00568,
+      "cacheReadUsd": 0.000611,
+      "outputUsd": 0.008473,
+      "uncachedShare": 0.3847,
+      "cacheReadShare": 0.0414,
+      "outputShare": 0.5739
+    },
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 8
+    },
+    "coldStarts": 0,
+    "compactions": 0,
+    "spillCount": 0,
+    "approvalsDenied": 0,
+    "loopTripped": 0,
+    "totalSteps": 77,
+    "toolCalls": 92,
+    "callsPerStep": 1.195,
+    "latencyBreakdown": {
+      "totalMs": 222537,
+      "llmMs": 199285,
+      "hostOverheadMs": 23252,
+      "hostOverheadShare": 0.1045
+    },
+    "outputPerSolvedTask": 1765.2,
+    "uncachedPerSolvedTask": 4733.4,
+    "toolErrors": 0,
+    "toolErrorRate": 0.0,
+    "diffChurnTotalLines": 114,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "parallel": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "policy": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "terminal": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "cache": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "dev": {
+        "runs": 4,
+        "passes": 4,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "holdout": {
+        "runs": 4,
+        "passes": 4,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "bfcl-01": {
+        "split": "dev",
+        "category": "parallel",
+        "runs": 2,
+        "passes": 2
+      },
+      "tau-02": {
+        "split": "holdout",
+        "category": "policy",
+        "runs": 2,
+        "passes": 2
+      },
+      "tb-02": {
+        "split": "holdout",
+        "category": "terminal",
+        "runs": 2,
+        "passes": 2
+      },
+      "cache-01": {
+        "split": "dev",
+        "category": "cache",
+        "runs": 2,
+        "passes": 2
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "bfcl-01",
+      "split": "dev",
+      "category": "parallel",
+      "title": "Batch fix identical off-by-one bug across 5 independent modules",
+      "run": 1,
+      "sessionId": "live_bfcl_01_r1_12294_39820",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_all (tests.test_mods.TestMods) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 10493,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 7936,
+          "hitRate": 0.7521561937257132,
+          "inputTokens": 10551
+        },
+        "contextTokens": 2664,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 134,
+        "llmDurationMs": 9618,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_bfcl_01_r1_12294_39820",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 9618,
+          "tps": 74.4437512996465
+        },
+        "tokens": {
+          "cacheRead": 7936,
+          "context": 2664,
+          "input": 10551,
+          "output": 716,
+          "total": 11267
+        },
+        "toolResults": 13,
+        "tps": 74.4437512996465,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 10551,
+        "output": 716,
+        "cacheRead": 7936,
+        "uncached": 2615
+      },
+      "cacheHitRate": 0.7521561937257132,
+      "costUsd": 0.000845658,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00039224999999999997,
+        "cacheReadUsd": 2.3808e-05,
+        "outputUsd": 0.0004296
+      },
+      "diffChurn": {
+        "filesModified": 5,
+        "linesChanged": 10
+      }
+    },
+    {
+      "taskId": "bfcl-01",
+      "split": "dev",
+      "category": "parallel",
+      "title": "Batch fix identical off-by-one bug across 5 independent modules",
+      "run": 2,
+      "sessionId": "live_bfcl_01_r2_12294_39820",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_all (tests.test_mods.TestMods) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 10600,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 7680,
+          "hitRate": 0.7265159398353987,
+          "inputTokens": 10571
+        },
+        "contextTokens": 2705,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 136,
+        "llmDurationMs": 9752,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_bfcl_01_r2_12294_39820",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 9752,
+          "tps": 77.52255947497949
+        },
+        "tokens": {
+          "cacheRead": 7680,
+          "context": 2705,
+          "input": 10571,
+          "output": 756,
+          "total": 11327
+        },
+        "toolResults": 13,
+        "tps": 77.52255947497949,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 10571,
+        "output": 756,
+        "cacheRead": 7680,
+        "uncached": 2891
+      },
+      "cacheHitRate": 0.7265159398353987,
+      "costUsd": 0.00091029,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00043365,
+        "cacheReadUsd": 2.304e-05,
+        "outputUsd": 0.00045359999999999997
+      },
+      "diffChurn": {
+        "filesModified": 5,
+        "linesChanged": 10
+      }
+    },
+    {
+      "taskId": "tau-02",
+      "split": "holdout",
+      "category": "policy",
+      "title": "Stateful 3-turn ledger enforcing overdraft and idempotency rules",
+      "run": 2,
+      "sessionId": "live_tau_02_r2_12294_39820",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_full_rules (tests.test_ledger.TestLedger) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 20483,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 26112,
+          "hitRate": 0.8518856844577841,
+          "inputTokens": 30652
+        },
+        "contextTokens": 4199,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 199,
+        "llmDurationMs": 18859,
+        "quality": {
+          "steps": 11,
+          "turns": 3
+        },
+        "sessionId": "live_tau_02_r2_12294_39820",
+        "steps": 11,
+        "throughput": {
+          "llmDurationMs": 18859,
+          "tps": 91.99851529773582
+        },
+        "tokens": {
+          "cacheRead": 26112,
+          "context": 4199,
+          "input": 30652,
+          "output": 1735,
+          "total": 32387
+        },
+        "toolResults": 10,
+        "tps": 91.99851529773582,
+        "turns": 3
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 30652,
+        "output": 1735,
+        "cacheRead": 26112,
+        "uncached": 4540
+      },
+      "cacheHitRate": 0.8518856844577841,
+      "costUsd": 0.001800336,
+      "completedTurns": 3,
+      "costBreakdown": {
+        "uncachedUsd": 0.000681,
+        "cacheReadUsd": 7.8336e-05,
+        "outputUsd": 0.001041
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 36
+      }
+    },
+    {
+      "taskId": "tau-02",
+      "split": "holdout",
+      "category": "policy",
+      "title": "Stateful 3-turn ledger enforcing overdraft and idempotency rules",
+      "run": 1,
+      "sessionId": "live_tau_02_r1_12294_39820",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_full_rules (tests.test_ledger.TestLedger) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 24172,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 29440,
+          "hitRate": 0.8441819120261513,
+          "inputTokens": 34874
+        },
+        "contextTokens": 4782,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 199,
+        "llmDurationMs": 22229,
+        "quality": {
+          "steps": 11,
+          "turns": 3
+        },
+        "sessionId": "live_tau_02_r1_12294_39820",
+        "steps": 11,
+        "throughput": {
+          "llmDurationMs": 22229,
+          "tps": 99.46466327770031
+        },
+        "tokens": {
+          "cacheRead": 29440,
+          "context": 4782,
+          "input": 34874,
+          "output": 2211,
+          "total": 37085
+        },
+        "toolResults": 10,
+        "tps": 99.46466327770031,
+        "turns": 3
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 34874,
+        "output": 2211,
+        "cacheRead": 29440,
+        "uncached": 5434
+      },
+      "cacheHitRate": 0.8441819120261513,
+      "costUsd": 0.00223002,
+      "completedTurns": 3,
+      "costBreakdown": {
+        "uncachedUsd": 0.0008150999999999999,
+        "cacheReadUsd": 8.832e-05,
+        "outputUsd": 0.0013266
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 35
+      }
+    },
+    {
+      "taskId": "tb-02",
+      "split": "holdout",
+      "category": "terminal",
+      "title": "Fix Go slice aliasing and nil-map panic",
+      "run": 1,
+      "sessionId": "live_tb_02_r1_12294_50326",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "?   \texample.com/store\t[no test files]\nok  \texample.com/store/tests\t0.135s",
+      "durationMs": 38122,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 10496,
+          "hitRate": 0.7610208816705336,
+          "inputTokens": 13792
+        },
+        "contextTokens": 2545,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 131,
+        "llmDurationMs": 32542,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_tb_02_r1_12294_50326",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 32542,
+          "tps": 22.340360149960052
+        },
+        "tokens": {
+          "cacheRead": 10496,
+          "context": 2545,
+          "input": 13792,
+          "output": 727,
+          "total": 14519
+        },
+        "toolResults": 10,
+        "tps": 22.340360149960052,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 13792,
+        "output": 727,
+        "cacheRead": 10496,
+        "uncached": 3296
+      },
+      "cacheHitRate": 0.7610208816705336,
+      "costUsd": 0.0009620879999999999,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0004944,
+        "cacheReadUsd": 3.1488e-05,
+        "outputUsd": 0.0004362
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 11
+      }
+    },
+    {
+      "taskId": "tb-02",
+      "split": "holdout",
+      "category": "terminal",
+      "title": "Fix Go slice aliasing and nil-map panic",
+      "run": 2,
+      "sessionId": "live_tb_02_r2_12294_50433",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "?   \texample.com/store\t[no test files]\nok  \texample.com/store/tests\t0.139s",
+      "durationMs": 40313,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 11648,
+          "hitRate": 0.8241120701853686,
+          "inputTokens": 14134
+        },
+        "contextTokens": 2615,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 128,
+        "llmDurationMs": 34688,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_tb_02_r2_12294_50433",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 34688,
+          "tps": 23.66812730627306
+        },
+        "tokens": {
+          "cacheRead": 11648,
+          "context": 2615,
+          "input": 14134,
+          "output": 821,
+          "total": 14955
+        },
+        "toolResults": 9,
+        "tps": 23.66812730627306,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 9,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 14134,
+        "output": 821,
+        "cacheRead": 11648,
+        "uncached": 2486
+      },
+      "cacheHitRate": 0.8241120701853686,
+      "costUsd": 0.0009004439999999999,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00037289999999999996,
+        "cacheReadUsd": 3.4944e-05,
+        "outputUsd": 0.0004925999999999999
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 12
+      }
+    },
+    {
+      "taskId": "cache-01",
+      "split": "dev",
+      "category": "cache",
+      "title": "4-turn incremental string utility build measuring prefix cache stability",
+      "run": 1,
+      "sessionId": "live_cache_01_r1_12294_60314",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_cases (tests.test_strutil.TestStrUtil) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 40025,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 57088,
+          "hitRate": 0.8645636140600627,
+          "inputTokens": 66031
+        },
+        "contextTokens": 6926,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 282,
+        "llmDurationMs": 36635,
+        "quality": {
+          "steps": 16,
+          "turns": 4
+        },
+        "sessionId": "live_cache_01_r1_12294_60314",
+        "steps": 16,
+        "throughput": {
+          "llmDurationMs": 36635,
+          "tps": 100.53227787634776
+        },
+        "tokens": {
+          "cacheRead": 57088,
+          "context": 6926,
+          "input": 66031,
+          "output": 3683,
+          "total": 69714
+        },
+        "toolResults": 14,
+        "tps": 100.53227787634776,
+        "turns": 4
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 14,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 66031,
+        "output": 3683,
+        "cacheRead": 57088,
+        "uncached": 8943
+      },
+      "cacheHitRate": 0.8645636140600627,
+      "costUsd": 0.0037225139999999997,
+      "completedTurns": 4,
+      "costBreakdown": {
+        "uncachedUsd": 0.0013414499999999999,
+        "cacheReadUsd": 0.000171264,
+        "outputUsd": 0.0022098
+      },
+      "diffChurn": {
+        "filesModified": 0,
+        "linesChanged": 0
+      }
+    },
+    {
+      "taskId": "cache-01",
+      "split": "dev",
+      "category": "cache",
+      "title": "4-turn incremental string utility build measuring prefix cache stability",
+      "run": 2,
+      "sessionId": "live_cache_01_r2_12294_64003",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_cases (tests.test_strutil.TestStrUtil) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 38329,
+      "approvals": 8,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 8,
+        "approvalsDecided": 8,
+        "cache": {
+          "cacheReadTokens": 53248,
+          "hitRate": 0.874207847644065,
+          "inputTokens": 60910
+        },
+        "contextTokens": 6537,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 280,
+        "llmDurationMs": 34962,
+        "quality": {
+          "steps": 15,
+          "turns": 4
+        },
+        "sessionId": "live_cache_01_r2_12294_64003",
+        "steps": 15,
+        "throughput": {
+          "llmDurationMs": 34962,
+          "tps": 99.33642240146443
+        },
+        "tokens": {
+          "cacheRead": 53248,
+          "context": 6537,
+          "input": 60910,
+          "output": 3473,
+          "total": 64383
+        },
+        "toolResults": 13,
+        "tps": 99.33642240146443,
+        "turns": 4
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 60910,
+        "output": 3473,
+        "cacheRead": 53248,
+        "uncached": 7662
+      },
+      "cacheHitRate": 0.874207847644065,
+      "costUsd": 0.003392844,
+      "completedTurns": 4,
+      "costBreakdown": {
+        "uncachedUsd": 0.0011493,
+        "cacheReadUsd": 0.000159744,
+        "outputUsd": 0.0020838
+      },
+      "diffChurn": {
+        "filesModified": 0,
+        "linesChanged": 0
+      }
+    }
+  ]
+}
