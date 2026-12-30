@@ -298,7 +298,7 @@ def run_one(api, task, run_idx, args, pricing):
                         turn_done = True
                         completed_turns = ends
                         break
-                time.sleep(0.25)
+                time.sleep(0.10)
             if not turn_done:
                 break
         done = completed_turns >= len(turns_spec)

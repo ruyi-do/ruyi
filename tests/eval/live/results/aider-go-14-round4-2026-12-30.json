@@ -1,0 +1,1346 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "e0fd25b24fdf744675fd6877898141bef9c5e6a2",
+    "runsPerTask": 1,
+    "tasks": 14,
+    "totalRuns": 14,
+    "passedRuns": 14,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.7847,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 20361,
+      "p95": 66853,
+      "max": 66853
+    },
+    "tokens": {
+      "input": 436694,
+      "uncachedInput": 113750,
+      "cacheRead": 322944,
+      "output": 37481
+    },
+    "cacheHitRate": 0.7395,
+    "costUsd": 0.04052,
+    "costPerSolvedTask": 0.002894,
+    "costBreakdown": {
+      "uncachedUsd": 0.017063,
+      "cacheReadUsd": 0.000969,
+      "outputUsd": 0.022489,
+      "uncachedShare": 0.4211,
+      "cacheReadShare": 0.0239,
+      "outputShare": 0.555
+    },
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 14
+    },
+    "coldStarts": 0,
+    "compactions": 0,
+    "spillCount": 0,
+    "approvalsDenied": 0,
+    "loopTripped": 1,
+    "totalSteps": 94,
+    "toolCalls": 122,
+    "callsPerStep": 1.298,
+    "latencyBreakdown": {
+      "totalMs": 404709,
+      "llmMs": 322488,
+      "hostOverheadMs": 82221,
+      "hostOverheadShare": 0.2032
+    },
+    "outputPerSolvedTask": 2677.2,
+    "uncachedPerSolvedTask": 8125.0,
+    "toolErrors": 4,
+    "toolErrorRate": 0.0328,
+    "diffChurnTotalLines": 1189,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "aider-go": {
+        "runs": 14,
+        "passes": 14,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "dev": {
+        "runs": 10,
+        "passes": 10,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "holdout": {
+        "runs": 4,
+        "passes": 4,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "aider-go-book-store": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-beer-song": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-bottle-song": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-alphametics": {
+        "split": "holdout",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-connect": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-dnd-character": {
+        "split": "holdout",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-crypto-square": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-dominoes": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-bowling": {
+        "split": "holdout",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-error-handling": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-food-chain": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-forth": {
+        "split": "holdout",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-hexadecimal": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      },
+      "aider-go-kindergarten-garden": {
+        "split": "dev",
+        "category": "aider-go",
+        "runs": 1,
+        "passes": 1
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "aider-go-book-store",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: book-store",
+      "run": 1,
+      "sessionId": "live_aider_go_book_store_r1_78160_51265",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tbookstore\t0.119s",
+      "durationMs": 19634,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 14336,
+          "hitRate": 0.7506545187977799,
+          "inputTokens": 19098
+        },
+        "contextTokens": 5256,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 104,
+        "llmDurationMs": 12238,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_book_store_r1_78160_51265",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 12238,
+          "tps": 113.41722503677072
+        },
+        "tokens": {
+          "cacheRead": 14336,
+          "context": 5256,
+          "input": 19098,
+          "output": 1388,
+          "total": 20486
+        },
+        "toolResults": 7,
+        "tps": 113.41722503677072,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 7,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 19098,
+        "output": 1388,
+        "cacheRead": 14336,
+        "uncached": 4762
+      },
+      "cacheHitRate": 0.7506545187977799,
+      "costUsd": 0.0015901079999999998,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0007143,
+        "cacheReadUsd": 4.3008e-05,
+        "outputUsd": 0.0008328
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 84
+      }
+    },
+    {
+      "taskId": "aider-go-beer-song",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: beer-song",
+      "run": 1,
+      "sessionId": "live_aider_go_beer_song_r1_78160_51265",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tbeer\t0.134s",
+      "durationMs": 23081,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 28928,
+          "hitRate": 0.7688504983388704,
+          "inputTokens": 37625
+        },
+        "contextTokens": 8045,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 116,
+        "llmDurationMs": 15360,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_beer_song_r1_78160_51265",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 15360,
+          "tps": 111.84895833333334
+        },
+        "tokens": {
+          "cacheRead": 28928,
+          "context": 8045,
+          "input": 37625,
+          "output": 1718,
+          "total": 39343
+        },
+        "toolResults": 7,
+        "tps": 111.84895833333334,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 7,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 37625,
+        "output": 1718,
+        "cacheRead": 28928,
+        "uncached": 8697
+      },
+      "cacheHitRate": 0.7688504983388704,
+      "costUsd": 0.002422134,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00130455,
+        "cacheReadUsd": 8.6784e-05,
+        "outputUsd": 0.0010308
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 73
+      }
+    },
+    {
+      "taskId": "aider-go-bottle-song",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: bottle-song",
+      "run": 1,
+      "sessionId": "live_aider_go_bottle_song_r1_78160_70996",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tbottlesong\t0.141s",
+      "durationMs": 18875,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 7936,
+          "hitRate": 0.4409133840768932,
+          "inputTokens": 17999
+        },
+        "contextTokens": 4885,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 104,
+        "llmDurationMs": 14420,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_bottle_song_r1_78160_70996",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 14420,
+          "tps": 56.171983356449374
+        },
+        "tokens": {
+          "cacheRead": 7936,
+          "context": 4885,
+          "input": 17999,
+          "output": 810,
+          "total": 18809
+        },
+        "toolResults": 7,
+        "tps": 56.171983356449374,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 7,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 17999,
+        "output": 810,
+        "cacheRead": 7936,
+        "uncached": 10063
+      },
+      "cacheHitRate": 0.4409133840768932,
+      "costUsd": 0.002019258,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0015094499999999999,
+        "cacheReadUsd": 2.3808e-05,
+        "outputUsd": 0.000486
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 38
+      }
+    },
+    {
+      "taskId": "aider-go-alphametics",
+      "split": "holdout",
+      "category": "aider-go",
+      "title": "Aider go: alphametics",
+      "run": 1,
+      "sessionId": "live_aider_go_alphametics_r1_78160_51265",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \talphametics\t0.148s",
+      "durationMs": 56697,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 29184,
+          "hitRate": 0.7027716907072507,
+          "inputTokens": 41527
+        },
+        "contextTokens": 11575,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 121,
+        "llmDurationMs": 50843,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_alphametics_r1_78160_51265",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 50843,
+          "tps": 159.17628778789606
+        },
+        "tokens": {
+          "cacheRead": 29184,
+          "context": 11575,
+          "input": 41527,
+          "output": 8093,
+          "total": 49620
+        },
+        "toolResults": 8,
+        "tps": 159.17628778789606,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 8,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 41527,
+        "output": 8093,
+        "cacheRead": 29184,
+        "uncached": 12343
+      },
+      "cacheHitRate": 0.7027716907072507,
+      "costUsd": 0.006794801999999999,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00185145,
+        "cacheReadUsd": 8.7552e-05,
+        "outputUsd": 0.0048557999999999995
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 207
+      }
+    },
+    {
+      "taskId": "aider-go-connect",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: connect",
+      "run": 1,
+      "sessionId": "live_aider_go_connect_r1_78160_89959",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tconnect\t0.125s",
+      "durationMs": 20361,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 12032,
+          "hitRate": 0.669485866904073,
+          "inputTokens": 17972
+        },
+        "contextTokens": 5336,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 109,
+        "llmDurationMs": 15794,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_connect_r1_78160_89959",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 15794,
+          "tps": 127.07357224262378
+        },
+        "tokens": {
+          "cacheRead": 12032,
+          "context": 5336,
+          "input": 17972,
+          "output": 2007,
+          "total": 19979
+        },
+        "toolResults": 8,
+        "tps": 127.07357224262378,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 8,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 17972,
+        "output": 2007,
+        "cacheRead": 12032,
+        "uncached": 5940
+      },
+      "cacheHitRate": 0.669485866904073,
+      "costUsd": 0.002131296,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.000891,
+        "cacheReadUsd": 3.6096e-05,
+        "outputUsd": 0.0012041999999999999
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 68
+      }
+    },
+    {
+      "taskId": "aider-go-dnd-character",
+      "split": "holdout",
+      "category": "aider-go",
+      "title": "Aider go: dnd-character",
+      "run": 1,
+      "sessionId": "live_aider_go_dnd_character_r1_78160_10407",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tdnd-character\t0.120s",
+      "durationMs": 14608,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 13056,
+          "hitRate": 0.7167718912983805,
+          "inputTokens": 18215
+        },
+        "contextTokens": 4790,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 104,
+        "llmDurationMs": 9978,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_dnd_character_r1_78160_10407",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 9978,
+          "tps": 75.26558428542795
+        },
+        "tokens": {
+          "cacheRead": 13056,
+          "context": 4790,
+          "input": 18215,
+          "output": 751,
+          "total": 18966
+        },
+        "toolResults": 7,
+        "tps": 75.26558428542795,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 7,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 18215,
+        "output": 751,
+        "cacheRead": 13056,
+        "uncached": 5159
+      },
+      "cacheHitRate": 0.7167718912983805,
+      "costUsd": 0.001263618,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00077385,
+        "cacheReadUsd": 3.9168e-05,
+        "outputUsd": 0.0004506
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 29
+      }
+    },
+    {
+      "taskId": "aider-go-crypto-square",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: crypto-square",
+      "run": 1,
+      "sessionId": "live_aider_go_crypto_square_r1_78160_8051",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tcryptosquare\t0.123s",
+      "durationMs": 25449,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 12928,
+          "hitRate": 0.6105889576347234,
+          "inputTokens": 21173
+        },
+        "contextTokens": 4685,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 115,
+        "llmDurationMs": 20736,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_crypto_square_r1_78160_8051",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 20736,
+          "tps": 70.79475308641975
+        },
+        "tokens": {
+          "cacheRead": 12928,
+          "context": 4685,
+          "input": 21173,
+          "output": 1468,
+          "total": 22641
+        },
+        "toolResults": 7,
+        "tps": 70.79475308641975,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 7,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 21173,
+        "output": 1468,
+        "cacheRead": 12928,
+        "uncached": 8245
+      },
+      "cacheHitRate": 0.6105889576347234,
+      "costUsd": 0.002156334,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00123675,
+        "cacheReadUsd": 3.8784e-05,
+        "outputUsd": 0.0008807999999999999
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 41
+      }
+    },
+    {
+      "taskId": "aider-go-dominoes",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: dominoes",
+      "run": 1,
+      "sessionId": "live_aider_go_dominoes_r1_78160_25131",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tdominoes\t0.132s",
+      "durationMs": 16163,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 12032,
+          "hitRate": 0.6819701864762229,
+          "inputTokens": 17643
+        },
+        "contextTokens": 4954,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 108,
+        "llmDurationMs": 11600,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_dominoes_r1_78160_25131",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 11600,
+          "tps": 104.48275862068967
+        },
+        "tokens": {
+          "cacheRead": 12032,
+          "context": 4954,
+          "input": 17643,
+          "output": 1212,
+          "total": 18855
+        },
+        "toolResults": 8,
+        "tps": 104.48275862068967,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 8,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 17643,
+        "output": 1212,
+        "cacheRead": 12032,
+        "uncached": 5611
+      },
+      "cacheHitRate": 0.6819701864762229,
+      "costUsd": 0.0016049459999999999,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00084165,
+        "cacheReadUsd": 3.6096e-05,
+        "outputUsd": 0.0007272
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 73
+      }
+    },
+    {
+      "taskId": "aider-go-bowling",
+      "split": "holdout",
+      "category": "aider-go",
+      "title": "Aider go: bowling",
+      "run": 1,
+      "sessionId": "live_aider_go_bowling_r1_78160_74442",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tbowling\t0.137s",
+      "durationMs": 66853,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 1,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 38656,
+          "hitRate": 0.6995041800875827,
+          "inputTokens": 55262
+        },
+        "contextTokens": 16114,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 166,
+        "llmDurationMs": 61745,
+        "quality": {
+          "steps": 9,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_bowling_r1_78160_74442",
+        "steps": 9,
+        "throughput": {
+          "llmDurationMs": 61745,
+          "tps": 147.33176775447404
+        },
+        "tokens": {
+          "cacheRead": 38656,
+          "context": 16114,
+          "input": 55262,
+          "output": 9097,
+          "total": 64359
+        },
+        "toolResults": 14,
+        "tps": 147.33176775447404,
+        "turns": 1
+      },
+      "loopTripped": 1,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 14,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 55262,
+        "output": 9097,
+        "cacheRead": 38656,
+        "uncached": 16606
+      },
+      "cacheHitRate": 0.6995041800875827,
+      "costUsd": 0.008065068,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0024909,
+        "cacheReadUsd": 0.000115968,
+        "outputUsd": 0.0054582
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 140
+      }
+    },
+    {
+      "taskId": "aider-go-error-handling",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: error-handling",
+      "run": 1,
+      "sessionId": "live_aider_go_error_handling_r1_78160_33603",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \terratum\t0.127s",
+      "durationMs": 18179,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 13056,
+          "hitRate": 0.6976222281592306,
+          "inputTokens": 18715
+        },
+        "contextTokens": 5133,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 103,
+        "llmDurationMs": 12989,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_error_handling_r1_78160_33603",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 12989,
+          "tps": 85.99584263607667
+        },
+        "tokens": {
+          "cacheRead": 13056,
+          "context": 5133,
+          "input": 18715,
+          "output": 1117,
+          "total": 19832
+        },
+        "toolResults": 7,
+        "tps": 85.99584263607667,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 7,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 18715,
+        "output": 1117,
+        "cacheRead": 13056,
+        "uncached": 5659
+      },
+      "cacheHitRate": 0.6976222281592306,
+      "costUsd": 0.0015582179999999999,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00084885,
+        "cacheReadUsd": 3.9168e-05,
+        "outputUsd": 0.0006701999999999999
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 46
+      }
+    },
+    {
+      "taskId": "aider-go-food-chain",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: food-chain",
+      "run": 1,
+      "sessionId": "live_aider_go_food_chain_r1_78160_41394",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tfoodchain\t0.138s",
+      "durationMs": 33305,
+      "approvals": 7,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 7,
+        "approvalsDecided": 7,
+        "cache": {
+          "cacheReadTokens": 64256,
+          "hitRate": 0.8833654110530658,
+          "inputTokens": 72740
+        },
+        "contextTokens": 7411,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 259,
+        "llmDurationMs": 25380,
+        "quality": {
+          "steps": 14,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_food_chain_r1_78160_41394",
+        "steps": 14,
+        "throughput": {
+          "llmDurationMs": 25380,
+          "tps": 92.43498817966903
+        },
+        "tokens": {
+          "cacheRead": 64256,
+          "context": 7411,
+          "input": 72740,
+          "output": 2346,
+          "total": 75086
+        },
+        "toolResults": 15,
+        "tps": 92.43498817966903,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 15,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 72740,
+        "output": 2346,
+        "cacheRead": 64256,
+        "uncached": 8484
+      },
+      "cacheHitRate": 0.8833654110530658,
+      "costUsd": 0.002872968,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0012726,
+        "cacheReadUsd": 0.000192768,
+        "outputUsd": 0.0014076
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 65
+      }
+    },
+    {
+      "taskId": "aider-go-forth",
+      "split": "holdout",
+      "category": "aider-go",
+      "title": "Aider go: forth",
+      "run": 1,
+      "sessionId": "live_aider_go_forth_r1_78160_41394",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tforth\t0.142s",
+      "durationMs": 33876,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 24832,
+          "hitRate": 0.7195803993161204,
+          "inputTokens": 34509
+        },
+        "contextTokens": 8709,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 121,
+        "llmDurationMs": 26690,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_forth_r1_78160_41394",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 26690,
+          "tps": 150.05620082427876
+        },
+        "tokens": {
+          "cacheRead": 24832,
+          "context": 8709,
+          "input": 34509,
+          "output": 4005,
+          "total": 38514
+        },
+        "toolResults": 8,
+        "tps": 150.05620082427876,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 8,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 34509,
+        "output": 4005,
+        "cacheRead": 24832,
+        "uncached": 9677
+      },
+      "cacheHitRate": 0.7195803993161204,
+      "costUsd": 0.003929046,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00145155,
+        "cacheReadUsd": 7.4496e-05,
+        "outputUsd": 0.0024029999999999998
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 186
+      }
+    },
+    {
+      "taskId": "aider-go-hexadecimal",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: hexadecimal",
+      "run": 1,
+      "sessionId": "live_aider_go_hexadecimal_r1_78160_51924",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \thexadecimal\t0.144s",
+      "durationMs": 38579,
+      "approvals": 5,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 5,
+        "approvalsDecided": 5,
+        "cache": {
+          "cacheReadTokens": 37120,
+          "hitRate": 0.8566022061199059,
+          "inputTokens": 43334
+        },
+        "contextTokens": 4825,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 3,
+        "eventCount": 220,
+        "llmDurationMs": 30083,
+        "quality": {
+          "steps": 12,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_hexadecimal_r1_78160_51924",
+        "steps": 12,
+        "throughput": {
+          "llmDurationMs": 30083,
+          "tps": 75.52438254163481
+        },
+        "tokens": {
+          "cacheRead": 37120,
+          "context": 4825,
+          "input": 43334,
+          "output": 2272,
+          "total": 45606
+        },
+        "toolResults": 13,
+        "tps": 75.52438254163481,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 43334,
+        "output": 2272,
+        "cacheRead": 37120,
+        "uncached": 6214
+      },
+      "cacheHitRate": 0.8566022061199059,
+      "costUsd": 0.0024066599999999997,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0009320999999999999,
+        "cacheReadUsd": 0.00011136,
+        "outputUsd": 0.0013632
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 68
+      }
+    },
+    {
+      "taskId": "aider-go-kindergarten-garden",
+      "split": "dev",
+      "category": "aider-go",
+      "title": "Aider go: kindergarten-garden",
+      "run": 1,
+      "sessionId": "live_aider_go_kindergarten_garden_r1_78160_74787",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tkindergarten\t0.139s",
+      "durationMs": 19049,
+      "approvals": 1,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 1,
+        "approvalsDecided": 1,
+        "cache": {
+          "cacheReadTokens": 14592,
+          "hitRate": 0.6987836414136577,
+          "inputTokens": 20882
+        },
+        "contextTokens": 6012,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 99,
+        "llmDurationMs": 14632,
+        "quality": {
+          "steps": 5,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_kindergarten_garden_r1_78160_74787",
+        "steps": 5,
+        "throughput": {
+          "llmDurationMs": 14632,
+          "tps": 81.80699835975943
+        },
+        "tokens": {
+          "cacheRead": 14592,
+          "context": 6012,
+          "input": 20882,
+          "output": 1197,
+          "total": 22079
+        },
+        "toolResults": 6,
+        "tps": 81.80699835975943,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 6,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 20882,
+        "output": 1197,
+        "cacheRead": 14592,
+        "uncached": 6290
+      },
+      "cacheHitRate": 0.6987836414136577,
+      "costUsd": 0.001705476,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0009435,
+        "cacheReadUsd": 4.3776e-05,
+        "outputUsd": 0.0007182
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 71
+      }
+    }
+  ]
+}
