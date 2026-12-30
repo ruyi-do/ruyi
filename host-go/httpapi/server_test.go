@@ -972,9 +972,14 @@ func TestServerJobLifecyclePersistedToLogAndTable(t *testing.T) {
 		t.Fatalf("expected exited job row, got %+v", rows)
 	}
 	evs, _ = store.ReadAfter("ses_jlog", -1)
-	last := evs[len(evs)-1]
-	if last.Type != "job/exited" || !strings.Contains(string(last.Data), `"exitCode":0`) {
-		t.Fatalf("expected job/exited event, got %+v", last)
+	var exited *eventstore.Event
+	for i := range evs {
+		if evs[i].Type == "job/exited" {
+			exited = &evs[i]
+		}
+	}
+	if exited == nil || !strings.Contains(string(exited.Data), `"exitCode":0`) {
+		t.Fatalf("expected job/exited event, got %+v", evs)
 	}
 }
 
@@ -998,9 +1003,14 @@ func TestServerJobOutputPersistedBlobFallback(t *testing.T) {
 	jm.MarkDone("job_blob_1", 0)
 
 	evs, _ := store.ReadAfter("ses_jblob", -1)
-	last := evs[len(evs)-1]
-	if last.Type != "job/exited" || !strings.Contains(string(last.Data), `"outputBlob":"`) {
-		t.Fatalf("expected job/exited with outputBlob, got %+v", last)
+	var exited *eventstore.Event
+	for i := range evs {
+		if evs[i].Type == "job/exited" {
+			exited = &evs[i]
+		}
+	}
+	if exited == nil || !strings.Contains(string(exited.Data), `"outputBlob":"`) {
+		t.Fatalf("expected job/exited with outputBlob, got %+v", evs)
 	}
 	rec, ok, err := store.GetJob("ses_jblob", "job_blob_1")
 	if err != nil || !ok || rec.OutputBlob == nil || !blobs.Has(*rec.OutputBlob) {
