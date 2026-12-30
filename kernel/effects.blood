@@ -159,7 +159,7 @@ pub fn recovery_disposition(code: str) -> RecoveryDisposition {
 
 /// True when a tool performs only reads and cannot mutate workspace files or external state (§5.3 / I9).
 pub fn is_readonly_tool(tool_name: str) -> bool {
-    tool_name == "read" || tool_name == "lsp" || tool_name == "list_dir" || tool_name == "glob" || tool_name == "grep"
+    tool_name == "read" || tool_name == "lsp" || tool_name == "list_dir" || tool_name == "glob" || tool_name == "grep" || tool_name == "skill"
 }
 
 /// True when consecutive calls to this tool may be pipelined concurrently over EHABI.

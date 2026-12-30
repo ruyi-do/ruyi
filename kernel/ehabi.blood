@@ -112,6 +112,7 @@ struct ReadErrorJson {
 struct ReadResultJson {
     ok: bool
     path: Option<str>
+    name: Option<str>
     content: Option<str>
     size: Option<u64>
     error: Option<ReadErrorJson>
@@ -656,6 +657,21 @@ pub fn fs_webfetch_call(url: str, token_json: str, call_id: Option<str>, id: u64
     }
     let params = "{\"op\":\"webfetch\",\"url\":\"${escaped_url}\",\"token\":${token_json}${call_suffix}}"
     fs_search_call(params, id, mut pending)
+}
+
+/// Builds fs.read params for the skill load op (multiplexed over fs.read).
+pub fn fs_skill_params(name: str, token_json: str, call_id: Option<str>) -> str {
+    let escaped_name = json_escape(name)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\"",
+        .None => ""
+    }
+    "{\"op\":\"skill\",\"name\":\"${escaped_name}\",\"token\":${token_json}${call_suffix}}"
+}
+
+/// Blocking skill load multiplexed over fs.read (op=skill).
+pub fn fs_skill_call(name: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    fs_search_call(fs_skill_params(name, token_json, call_id), id, mut pending)
 }
 
 /// Reads responses until every id in `ids` has been received, returning decoded
