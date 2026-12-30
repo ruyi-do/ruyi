@@ -1,9 +1,11 @@
 package eventstore
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -489,4 +491,78 @@ func BenchmarkEventStoreAppend(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func TestAdmitInputWithSourcePersistsSourceAndIdempotency(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("ses_src", []string{"/tmp"}, "real"); err != nil {
+		t.Fatalf("OpenSession failed: %v", err)
+	}
+
+	source := map[string]any{"kind": "job-notice", "jobId": "job_1"}
+	in, dup, err := s.AdmitInputWithSource("ses_src", "queue", "system", "job-notice:job_1", map[string]any{"text": "Background job job_1 finished"}, source)
+	if err != nil || dup || in.Status != "admitted" {
+		t.Fatalf("AdmitInputWithSource failed: %+v dup=%v err=%v", in, dup, err)
+	}
+	var gotSource map[string]any
+	if err := json.Unmarshal(in.Source, &gotSource); err != nil || gotSource["kind"] != "job-notice" || gotSource["jobId"] != "job_1" {
+		t.Fatalf("expected source on returned record, got %q err=%v", string(in.Source), err)
+	}
+	if in.Source == nil {
+		t.Fatal("expected Source on returned record")
+	}
+
+	stored, found, err := s.GetInput("ses_src", in.InputID)
+	if err != nil || !found || !jsonRawEqual(stored.Source, in.Source) {
+		t.Fatalf("expected source persisted on input row, got %+v source=%q found=%v err=%v", stored, string(stored.Source), found, err)
+	}
+	var rawSource sql.NullString
+	if err := s.DB().QueryRow(`SELECT source_json FROM input WHERE session_id = ? AND input_id = ?`, "ses_src", in.InputID).Scan(&rawSource); err != nil || !rawSource.Valid || rawSource.String == "" {
+		t.Fatalf("expected source_json column populated, got valid=%v value=%q err=%v", rawSource.Valid, rawSource.String, err)
+	}
+
+	// Duplicate idempotency key returns the same record and original source.
+	dupRec, dupAgain, err := s.AdmitInputWithSource("ses_src", "queue", "system", "job-notice:job_1", map[string]any{"text": "changed"}, map[string]any{"kind": "other"})
+	if err != nil || !dupAgain || dupRec.InputID != in.InputID || !jsonRawEqual(dupRec.Source, in.Source) || !jsonRawEqual(dupRec.Content, in.Content) {
+		t.Fatalf("expected duplicate to return original record/source, got %+v dup=%v err=%v", dupRec, dupAgain, err)
+	}
+
+	listed, err := s.ListInputs("ses_src", "admitted")
+	if err != nil || len(listed) != 1 || !jsonRawEqual(listed[0].Source, in.Source) {
+		t.Fatalf("expected listed input with source, got %+v err=%v", listed, err)
+	}
+
+	// Existing callers keep nil source and the input/admitted event payload stays unchanged.
+	legacy, legacyDup, err := s.AdmitInput("ses_src", "steer", "prompt", "legacy_1", map[string]any{"text": "hi"})
+	if err != nil || legacyDup || len(legacy.Source) != 0 {
+		t.Fatalf("expected legacy AdmitInput to leave source nil, got %+v dup=%v err=%v", legacy, legacyDup, err)
+	}
+	evs, err := s.ReadAfter("ses_src", -1)
+	if err != nil || len(evs) != 2 {
+		t.Fatalf("expected 2 input/admitted events, got %+v err=%v", evs, err)
+	}
+	for _, ev := range evs {
+		if ev.Type != "input/admitted" {
+			t.Fatalf("unexpected event %+v", ev)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(ev.Data, &payload); err != nil {
+			t.Fatalf("unmarshal input/admitted payload: %v", err)
+		}
+		if _, has := payload["source"]; has {
+			t.Fatalf("input/admitted payload must not gain a source field: %s", string(ev.Data))
+		}
+	}
+}
+
+func jsonRawEqual(a, b json.RawMessage) bool {
+	var av, bv any
+	if json.Unmarshal(a, &av) != nil || json.Unmarshal(b, &bv) != nil {
+		return false
+	}
+	return reflect.DeepEqual(av, bv)
 }
