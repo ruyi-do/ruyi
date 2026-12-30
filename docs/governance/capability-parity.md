@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：71.4%**（78.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：73.2%**（80.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -12,7 +12,7 @@
 | 任务循环与规划 | 15 | 11.0 | 73.3% |
 | 委派、并行与后台作业 | 12 | 8.0 | 66.7% |
 | 工具面与执行 | 15 | 11.0 | 73.3% |
-| 扩展与自动化 | 10 | 4.0 | 40.0% |
+| 扩展与自动化 | 10 | 6.0 | 60.0% |
 | 上下文与记忆 | 10 | 9.0 | 90.0% |
 | 模型与 provider | 10 | 6.0 | 60.0% |
 | 权限与安全 | 10 | 9.0 | 90.0% |
@@ -49,7 +49,7 @@
 | `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 缺失 | read 仅 UTF-8 文本，无 notebook/PDF 工具 |
 | `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
 | `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |
-| `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 缺失 | 无用户 hook 系统 |
+| `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 已实现 | host-go/ehabi/hooks.go preTool/postTool 沙箱钩子; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md |
 | `ext.plugins` | 扩展/插件运行时与分发 | 2 | 缺失 | host-go/extensions/preview.go 仅配置校验预览 |
 | `ext.schedule` | 定时任务与自动化触发 | 1 | 缺失 | 无 cron/scheduled task |
 | `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 缺失 | 仅本地 loopback HTTP API；无 SDK/headless CLI |

@@ -279,8 +279,8 @@
       "category": "ext",
       "name": "生命周期 hooks 与命令拦截",
       "weight": 2,
-      "status": "missing",
-      "evidence": "无用户 hook 系统"
+      "status": "implemented",
+      "evidence": "host-go/ehabi/hooks.go preTool/postTool 沙箱钩子; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md"
     },
     {
       "id": "ext.plugins",
