@@ -1,0 +1,332 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "223441e3ef5b234cf390a8023c2a202f72b4e51b",
+    "runsPerTask": 1,
+    "tasks": 3,
+    "totalRuns": 3,
+    "passedRuns": 3,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.4385,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 33463,
+      "p95": 48120,
+      "max": 48120
+    },
+    "tokens": {
+      "input": 78798,
+      "uncachedInput": 29006,
+      "cacheRead": 49792,
+      "output": 8026
+    },
+    "cacheHitRate": 0.6319,
+    "costUsd": 0.009316,
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 3,
+      "series": 5
+    },
+    "compactions": 5,
+    "approvalsDenied": 0,
+    "loopTripped": 0,
+    "toolCalls": 38,
+    "toolErrors": 1,
+    "toolErrorRate": 0.0263,
+    "diffChurnTotalLines": 166,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "multiturn": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "longcontext": {
+        "runs": 1,
+        "passes": 1,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "dev": {
+        "runs": 3,
+        "passes": 3,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "mt-02": {
+        "split": "dev",
+        "category": "multiturn",
+        "runs": 1,
+        "passes": 1
+      },
+      "lc-01": {
+        "split": "dev",
+        "category": "longcontext",
+        "runs": 1,
+        "passes": 1
+      },
+      "mt-01": {
+        "split": "dev",
+        "category": "multiturn",
+        "runs": 1,
+        "passes": 1
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "mt-02",
+      "split": "dev",
+      "category": "multiturn",
+      "title": "Multi-turn CSV record parser with quoted fields and type coercion",
+      "run": 1,
+      "sessionId": "live_mt_02_r1_25697_15521",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_quoted_and_blank_lines (tests.test_parser.TestParser) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 33220,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 9600,
+          "hitRate": 0.5300353356890459,
+          "inputTokens": 18112
+        },
+        "contextTokens": 2446,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 131,
+        "llmDurationMs": 26985,
+        "quality": {
+          "steps": 7,
+          "turns": 2
+        },
+        "sessionId": "live_mt_02_r1_25697_15521",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 26985,
+          "tps": 74.74522883083195
+        },
+        "tokens": {
+          "cacheRead": 9600,
+          "context": 2446,
+          "input": 18112,
+          "output": 2017,
+          "total": 20129
+        },
+        "toolResults": 6,
+        "tps": 74.74522883083195,
+        "turns": 2
+      },
+      "loopTripped": 0,
+      "compactions": 1,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1,
+        "series": 1
+      },
+      "toolCalls": 6,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 18112,
+        "output": 2017,
+        "cacheRead": 9600,
+        "uncached": 8512
+      },
+      "cacheHitRate": 0.5300353356890459,
+      "costUsd": 0.0025158000000000003,
+      "completedTurns": 2,
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 77
+      }
+    },
+    {
+      "taskId": "lc-01",
+      "split": "dev",
+      "category": "longcontext",
+      "title": "Synthesize 4 buried pricing rules from 4,500-line spec document",
+      "run": 1,
+      "sessionId": "live_lc_01_r1_25697_15521",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_tiers (tests.test_pricing.TestPricing) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 33463,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 21248,
+          "hitRate": 0.6956521739130435,
+          "inputTokens": 30544
+        },
+        "contextTokens": 3916,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 220,
+        "llmDurationMs": 18143,
+        "quality": {
+          "steps": 10,
+          "turns": 1
+        },
+        "sessionId": "live_lc_01_r1_25697_15521",
+        "steps": 10,
+        "throughput": {
+          "llmDurationMs": 18143,
+          "tps": 92.70793143361075
+        },
+        "tokens": {
+          "cacheRead": 21248,
+          "context": 3916,
+          "input": 30544,
+          "output": 1682,
+          "total": 32226
+        },
+        "toolResults": 18,
+        "tps": 92.70793143361075,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 2,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1,
+        "series": 2
+      },
+      "toolCalls": 18,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 30544,
+        "output": 1682,
+        "cacheRead": 21248,
+        "uncached": 9296
+      },
+      "cacheHitRate": 0.6956521739130435,
+      "costUsd": 0.002467344,
+      "completedTurns": 1,
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 12
+      }
+    },
+    {
+      "taskId": "mt-01",
+      "split": "dev",
+      "category": "multiturn",
+      "title": "Multi-turn token-bucket rate limiter with evolving requirements",
+      "run": 1,
+      "sessionId": "live_mt_01_r1_25697_15521",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_atomic_burst_and_refill (tests.test_limiter.TestLimiter) ... ok\ntest_reset_and_isolation (tests.test_limiter.TestLimiter) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK",
+      "durationMs": 48120,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 18944,
+          "hitRate": 0.6284918054541835,
+          "inputTokens": 30142
+        },
+        "contextTokens": 4119,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 207,
+        "llmDurationMs": 34727,
+        "quality": {
+          "steps": 10,
+          "turns": 2
+        },
+        "sessionId": "live_mt_01_r1_25697_15521",
+        "steps": 10,
+        "throughput": {
+          "llmDurationMs": 34727,
+          "tps": 124.60045497739512
+        },
+        "tokens": {
+          "cacheRead": 18944,
+          "context": 4119,
+          "input": 30142,
+          "output": 4327,
+          "total": 34469
+        },
+        "toolResults": 14,
+        "tps": 124.60045497739512,
+        "turns": 2
+      },
+      "loopTripped": 0,
+      "compactions": 2,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1,
+        "series": 2
+      },
+      "toolCalls": 14,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 30142,
+        "output": 4327,
+        "cacheRead": 18944,
+        "uncached": 11198
+      },
+      "cacheHitRate": 0.6284918054541835,
+      "costUsd": 0.004332732,
+      "completedTurns": 2,
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 77
+      }
+    }
+  ]
+}
