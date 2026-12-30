@@ -44,7 +44,7 @@ stateDiagram-v2
 ## 验证命令
 
 ```sh
-make kernel-test          # Blood check + 64 项单元测试
+make kernel-test          # Blood check + 66 项单元测试
 make kernel-build         # 编译 .probe-out/ruyi_kernel
 cd host-go && go test -v -race -count=1 ./ehabi -run TestRunRealBloodKernelEhabiSelftest      # kernel ↔ host EHABI ↔ EventStore
 cd host-go && go test -v -race -count=1 ./ehabi -run TestRealBloodKernelServeTurnWithGoHost   # 实时多轮 + control 输入

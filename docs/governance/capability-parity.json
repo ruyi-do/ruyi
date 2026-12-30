@@ -335,8 +335,8 @@
       "category": "ctx",
       "name": "跨会话自动记忆与用户偏好学习",
       "weight": 2,
-      "status": "missing",
-      "evidence": "无记忆存储或写入工具"
+      "status": "implemented",
+      "evidence": "host-go/ehabi/memory.go project memory; systemcontext project_memory injection; kernel memory tool; live_kernel_memory_test.go"
     },
     {
       "id": "ctx.compact",
