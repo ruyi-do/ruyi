@@ -1927,7 +1927,16 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                             .Some(jid) => "started background job ${jid}"
                                             .None => ""
                                         }
-                                    let text = if simulated { shell.stdout.clone() } else if job_text.len() > 0 { job_text } else { "exit=${shell.exitCode} timedOut=${shell.timedOut}\nstdout:\n${shell.stdout}\nstderr:\n${shell.stderr}" }
+                                    let text = if simulated {
+                                        shell.stdout.clone()
+                                    } else if job_text.len() > 0 {
+                                        job_text
+                                    } else {
+                                        let hdr = if shell.timedOut { "exit=${shell.exitCode} timedOut=true" } else { "exit=${shell.exitCode}" }
+                                        let out_part = if shell.stdout.len() > 0 { "\n${shell.stdout}" } else { "" }
+                                        let err_part = if shell.stderr.len() > 0 { "\nstderr:\n${shell.stderr}" } else { "" }
+                                        "${hdr}${out_part}${err_part}"
+                                    }
                                         let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                                         next_id = next_id + 1
                                         let result_history = tool_result_history(call_id, text)
