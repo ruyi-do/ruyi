@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.7.0-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.8.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
@@ -40,7 +40,7 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 
 ### 方式一：下载 DMG（macOS 15+ Apple Silicon）
 
-从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.7.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。首次打开若被 Gatekeeper 拦截（默认 ad-hoc 签名）：
+从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.8.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。首次打开若被 Gatekeeper 拦截（默认 ad-hoc 签名）：
 
 ```sh
 xattr -cr /Applications/Ruyi.app
@@ -59,7 +59,7 @@ make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 
 # 3. 打包 Ruyi.app + DMG（内嵌 ruyi-host 与 ruyi_kernel）
-cd ../.. && bash scripts/package-macos-desktop.sh 0.7.0
+cd ../.. && bash scripts/package-macos-desktop.sh 0.8.0
 ```
 
 在桌面端 **Provider Keys** 对话框配置 API Key（写入 `~/.ruyi/auth.json`，权限 `0600`，保存后热重载），选择工作区即可开始会话。
@@ -104,18 +104,24 @@ make eval-live            # 24x5 在线 LLM 校准（需要本机 Magpie 网关�
 
 ## 评测结果
 
-2026-12-30 最新验证（commit `fab68b1`，版本 `0.7.0`）：
+2026-12-30 最新验证（版本 `0.8.0`）：
 
 | 检查项 | 结果 |
 | :--- | :--- |
-| Go 契约 / 架构守护 | 通过 |
-| `host-go` 17 个包（`-race` + `go vet`） | 通过 |
+| Go 契约 / 架构守护（`tests/go`） | 通过 |
+| `host-go` 核心包（`executil` / `ehabi` / `httpapi`，`-race` + `go vet`） | 通过 |
 | Blood 内核 check + test | 53/53 通过 |
 | Flutter 桌面端 analyze + test | 0 告警，90/90 通过 |
 | 本地 24 项 oracle 评测（`make eval`） | 24/24 通过 |
-| 在线 24 任务 × 5 次 LLM 校准（`make eval-live`，`magpie/opencode-go/deepseek-v4.1-flash`） | 120/120 通过，Wilson 95% [0.969, 1.0]，缓存命中 70.83%，估算成本 $0.116，延迟 p50/p95 10.2s/17.0s |
+| Tier-1 在线校准（`24×5`，`deepseek-v4.1-flash`） | 120/120 通过，Wilson 95% [0.969, 1.0]，缓存命中 70.83%，估算成本 $0.116，p50/p95 10.2s/17.0s |
+| Tier-2 高区分度套件（16 题：多文件、压缩、恢复、红队） | 16/16 通过，缓存命中 **80.13%**（+4.40pp），并行度 **1.44 calls/step**（+21.0%），宿主开销 **7.16%**（-33.2%），0 安全/篡改违规 |
+| Tier-3 多轮 / Go `-race` / 4,500 行 / 多轮注入（8 题） | 8/8 通过，缓存命中 80.71%，0 冷启动，估算成本 $0.0167 |
+| Tier-4 BFCL / tau-bench / 终端 / 缓存 / 效率（10 题） | 10/10 通过，费用 **-30.4%**（$0.0182 → $0.0126），uncached/solved **-25.2%**，output/solved **-34.1%**，p95 60.5s → 42.6s（**-29.5%**），工具错误率 6.31% → **1.08%** |
+| 在线压缩压测（`--context-window 6000`） | Tier-3 `3/3` 通过（5 次压缩，input **-23.8%**）；Tier-4 `2/2` 通过（7 轮仅 1 次压缩，缓存命中 79.55%） |
+| Aider Polyglot Go（21 题）vs Bare-ReAct | 均 21/21 通过且 0.0% 工具错误；Ruyi 在 output tokens（35,982 vs 41,850，**-14.0%**）和并行度（1.34 vs 1.19 calls/step）反超，总费用仅 +3.1%（$0.0451 vs $0.0437） |
+| 多模型 `pass^2`（Tier-4 核心 4×2） | `hy4-flash` 8/8（缓存 **86.89%**，$0.00143/solved，p95 114.2s） · `deepseek-v4.1-flash` 8/8（缓存 84.32%，$0.00185/solved，0% 错误，p95 **40.3s**） |
 
-在线评测集包含 16 个 dev 与 8 个 holdout 的自包含 Python 编码任务，详见 [在线评测报告](./docs/gates/iteration-51-live-eval.md) 与 [原始基线](./tests/eval/live/results/baseline-2026-12-30.json)。受控联网 `webfetch`（默认关闭）已通过真实 Magpie 模型抓取公网 `example.com` 的审批、savedRule 复用与零网络 Real → Replay 全链路验证，证据见 [iteration-51-webfetch.md](./docs/gates/iteration-51-webfetch.md)。
+所有在线评测均驱动真实 `ruyi-host` + `ruyi_kernel`，在恢复原始测试前校验防篡改哈希与哨兵泄密；详见 [tests/eval/live/README.md](./tests/eval/live/README.md)、[在线评测报告](./docs/gates/iteration-51-live-eval.md) 与 [webfetch 验证](./docs/gates/iteration-51-webfetch.md)。
 
 ## 文档导航
 

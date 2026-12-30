@@ -1,6 +1,6 @@
 # Ruyi（如意）桌面端使用指南
 
-> 对应版本：`v0.7.0`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
+> 对应版本：`v0.8.0`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
 
 ## 1. 架构与工作方式
 
@@ -52,7 +52,7 @@ flutter run -d macos
 
 # 3. 或直接打包 Ruyi.app + DMG（自动内嵌 ruyi-host 与 ruyi_kernel）
 cd ../..
-bash scripts/package-macos-desktop.sh 0.7.0
+bash scripts/package-macos-desktop.sh 0.8.0
 ```
 
 桌面端查找二进制顺序：`RUYI_HOST_BIN` / `RUYI_KERNEL_BIN` 环境变量 → `.app/Contents/Resources/bin/` → 工作区/当前目录向上查找 `.probe-out/` 或 `bin/` → `PATH`。
@@ -108,3 +108,43 @@ CGO_ENABLED=0 go build -trimpath -o .probe-out/ruyi-host ./host-go/cmd/ruyi-host
 - **审批一直不弹**：确认会话为 `real` 模式且审批策略为 `ask`；`plan` 模式会直接拒绝写/Shell。
 - **Revert 未立即生效**：Revert 需先 Stage，再 Commit（新 prompt 提交也会自动 commit 已暂存的 revert）。
 - **CI / 本地验证命令**：`make test`、`make eval`、`make goals`、`make kernel-test`、`make kernel-integration`、`make desktop-test`；原始入口为 `cd tests/go && go test -count=1 ./...`、`cd host-go && go test -race ./... && go vet ./...`。
+
+## 8. 在线评测与回归门禁（Tier-1 ~ Tier-4）
+
+仓库内置纯标准库在线评测工具链（`tests/eval/live/`），驱动真实 `ruyi-host` + `ruyi_kernel`，以**高效、便宜、高缓存命中率、高质量**为准绳：
+
+```sh
+# 1. 构建宿主与内核
+cd host-go && go build -o /tmp/ruyi-host ./cmd/ruyi-host && cd ..
+make kernel-build
+
+# 2. 跑 Tier-4（BFCL 并行 / tau-bench 策略与多轮 / Terminal / 缓存 / 效率 / 红队）
+python3 tests/eval/live/run_live_eval.py \
+  --tasks tests/eval/live/tasks_tier4.json \
+  --runs 1 --workers 4 --timeout 180 \
+  --model magpie/opencode-go/deepseek-v4.1-flash \
+  --out /tmp/tier4.json
+
+# 3. 强制低上下文窗口测试 compaction/summary 压缩保真度
+python3 tests/eval/live/run_live_eval.py \
+  --tasks tests/eval/live/tasks_tier4.json \
+  --tasks-filter cache-01,tau-02 --context-window 6000 \
+  --out /tmp/tier4-compact.json
+
+# 4. A/B 对比（含精确 McNemar p 值、bootstrap 95% CI、成本构成、宿主耗时占比、并行度）
+python3 tests/eval/live/compare_bench.py compare \
+  tests/eval/live/results/tier4-r1-base-2026-12-30.json \
+  tests/eval/live/results/tier4-r5-compact-shell-2026-12-30.json
+
+# 5. fail-closed 回归门禁（安全违规/测试篡改/pass^k/成本/p95/误用率任一超限即 exit 1）
+python3 tests/eval/live/compare_bench.py gate \
+  tests/eval/live/results/tier4-r1-base-2026-12-30.json \
+  tests/eval/live/results/tier4-r5-compact-shell-2026-12-30.json
+```
+
+最新基线摘要（`v0.8.0`，2026-12-30）：
+- **Tier-4（10 题，R1 → R5）**：`10/10` 全过，费用 **`-30.4%`**（`$0.0182 → $0.0126`），`uncached/solved` **`-25.2%`**，`output/solved` **`-34.1%`**，`p95` **`-29.5%`**，`toolErrorRate` `6.31% → 1.08%`。
+- **Aider Polyglot Go（21 题）vs Bare-ReAct**：均 `21/21` 且 `0.0%` 错误；Ruyi 在 output tokens（`-14.0%`）与并行度（`1.34 vs 1.19`）反超，总成本仅差 `+3.1%`（`$0.0451 vs $0.0437`）。
+- **多模型 `pass^2`（Tier-4 核心 4×2）**：`hy4-flash` 缓存 **`86.89%`** / `$0.00143/solved`（便宜批处理）；`deepseek-v4.1-flash` 缓存 `84.32%` / `0%` 错误 / `p95 40.3s`（均衡主力）。
+
+更多参数与外部基准导入（`import-aider` / `import-terminal` / `export-inspect`）见 [`tests/eval/live/README.md`](../tests/eval/live/README.md)。

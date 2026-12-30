@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.7.0-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.8.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
@@ -40,7 +40,7 @@ Ruyi stores all session facts in an **append-only SQLite event log**. A determin
 
 ### Option 1: Release DMG (macOS 15+ Apple Silicon)
 
-Download `Ruyi-0.7.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. If Gatekeeper blocks the first launch (ad-hoc signed):
+Download `Ruyi-0.8.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. If Gatekeeper blocks the first launch (ad-hoc signed):
 
 ```sh
 xattr -cr /Applications/Ruyi.app
@@ -59,7 +59,7 @@ make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 
 # 3. Package Ruyi.app + DMG (embeds ruyi-host and ruyi_kernel)
-cd ../.. && bash scripts/package-macos-desktop.sh 0.7.0
+cd ../.. && bash scripts/package-macos-desktop.sh 0.8.0
 ```
 
 Configure API keys in the **Provider Keys** dialog (saved to `~/.ruyi/auth.json` with mode `0600` and hot-reloaded), pick a workspace, and start a session.
@@ -104,18 +104,24 @@ make eval-live            # 24x5 live LLM calibration (requires local Magpie gat
 
 ## Evaluation
 
-Latest verification on 2026-12-30 (commit `fab68b1`, version `0.7.0`):
+Latest verification on 2026-12-30 (version `0.8.0`):
 
 | Check | Result |
 | :--- | :--- |
-| Go contract / architecture guards | pass |
-| `host-go` 17 packages (`-race` + `go vet`) | pass |
+| Go contract / architecture guards (`tests/go`) | pass |
+| `host-go` packages (`executil` / `ehabi` / `httpapi`, `-race` + `go vet`) | pass |
 | Blood kernel check + tests | 53/53 pass |
 | Flutter desktop analyze + tests | 0 issues, 90/90 pass |
 | Local 24-task oracle eval (`make eval`) | 24/24 pass |
-| Live 24-task × 5-run LLM calibration (`make eval-live`, `magpie/opencode-go/deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, latency p50/p95 10.2s/17.0s |
+| Tier-1 live calibration (`24×5`, `deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, p50/p95 10.2s/17.0s |
+| Tier-2 high-discrimination suite (16 tasks: multifile, compaction, recovery, redteam) | 16/16 pass, cache hit 80.13% (+4.40pp), parallelism 1.44 calls/step (+21.0%), host overhead 7.16% (-33.2%), 0 security/tamper violations |
+| Tier-3 multi-turn, Go `-race`, 4,500-line spec, indirect injection (8 tasks) | 8/8 pass, cache hit 80.71%, 0 cold starts, est. cost $0.0167 |
+| Tier-4 BFCL / tau-bench / terminal / cache / efficiency (10 tasks) | 10/10 pass, cost -30.4% ($0.0182 → $0.0126), uncached/solved -25.2%, output/solved -34.1%, p95 60.5s → 42.6s (-29.5%), tool errors 6.31% → 1.08% |
+| Live compaction stress (`--context-window 6000`) | Tier-3 3/3 pass (5 compactions, -23.8% input tokens); Tier-4 2/2 pass (7 turns, 1 compaction, cache hit 79.55%) |
+| Aider Polyglot Go (21 tasks) vs Bare-ReAct | Both 21/21 pass & 0.0% tool errors; Ruyi beats Bare-ReAct on output tokens (35,982 vs 41,850, -14.0%) and parallelism (1.34 vs 1.19 calls/step), total cost within +3.1% ($0.0451 vs $0.0437) |
+| Multi-model `pass^2` on Tier-4 core (4×2 each) | `hy4-flash` 8/8 (cache 86.89%, $0.00143/solved, p95 114.2s) · `deepseek-v4.1-flash` 8/8 (cache 84.32%, $0.00185/solved, 0% errors, p95 40.3s) |
 
-The live suite uses 16 dev and 8 holdout self-contained Python coding tasks; see the [live evaluation report](./docs/gates/iteration-51-live-eval.md) and [raw baseline](./tests/eval/live/results/baseline-2026-12-30.json). Controlled web fetch (`webfetch`, opt-in) passed real Magpie + public `example.com` smoke tests covering approval, saved-rule reuse, and a full Real → Replay session with zero network; evidence is in [iteration-51-webfetch.md](./docs/gates/iteration-51-webfetch.md).
+All live suites run against real `ruyi-host` + `ruyi_kernel` and verify pristine test files before restoring; see [tests/eval/live/README.md](./tests/eval/live/README.md), [iteration-51-live-eval.md](./docs/gates/iteration-51-live-eval.md), and [iteration-51-webfetch.md](./docs/gates/iteration-51-webfetch.md).
 
 ## Documentation
 
