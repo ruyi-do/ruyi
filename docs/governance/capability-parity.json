@@ -463,8 +463,8 @@
       "category": "sec",
       "name": "Prompt injection 标注与不可信内容处理",
       "weight": 1,
-      "status": "partial",
-      "evidence": "基础提示与 webfetch 标注不可信；无模型级检测"
+      "status": "implemented",
+      "evidence": "kernel webfetch/websearch 结果统一 <untrusted_external_content> 包裹+警示；基础提示要求将外部内容视为数据"
     },
     {
       "id": "sec.secrets",
