@@ -360,3 +360,81 @@ test "memory tool schema, params, result text, and prompt mention are pure-testa
     assert prompt.contains("user preferences")
 }
 
+test "subagent args validation and defaults" {
+    assert subagent_task_valid("inspect the codebase")
+    assert subagent_task_valid("  x  ")
+    assert !subagent_task_valid("")
+    assert !subagent_task_valid("   ")
+    assert subagent_task_valid(std.text.repeat("a", 8000))
+    assert !subagent_task_valid(std.text.repeat("a", 8001))
+    assert subagent_max_steps_valid(1)
+    assert subagent_max_steps_valid(16)
+    assert !subagent_max_steps_valid(0)
+    assert !subagent_max_steps_valid(17)
+    assert subagent_max_steps(.None) == 8
+    assert subagent_max_steps(.Some(3)) == 3
+    let parsed = decode_args<SubagentArgs>("{\"task\":\"find it\",\"maxSteps\":4}") ?? SubagentArgs { task: "".clone(), maxSteps: .None }
+    assert parsed.task == "find it"
+    assert subagent_max_steps(parsed.maxSteps) == 4
+    let defaulted = decode_args<SubagentArgs>("{\"task\":\"find it\"}") ?? SubagentArgs { task: "".clone(), maxSteps: .None }
+    assert subagent_max_steps(defaulted.maxSteps) == 8
+    assert decode_args<SubagentArgs>("{}").is_none()
+    assert decode_args<SubagentArgs>("not json").is_none()
+}
+
+test "subagent tool schema and prompts advertise read-only delegation" {
+    let schema = subagent_tool_json()
+    assert schema.contains("\"name\":\"subagent\"")
+    assert schema.contains("\"required\":[\"task\"]")
+    assert schema.contains("\"maxSteps\"")
+    assert schema.contains("\"minimum\":1")
+    assert schema.contains("\"maximum\":16")
+    assert schema.contains("read-only")
+    assert schema.contains("findings")
+    let prompt = base_system_prompt()
+    assert prompt.contains("subagent tool")
+    assert prompt.contains("self-contained")
+    let child_prompt = subagent_system_prompt()
+    assert child_prompt.contains("read-only research subagent")
+    assert child_prompt.contains("list_dir")
+    assert child_prompt.contains("findings report")
+}
+
+test "subagent child tool allowlist and schema omit mutating tools" {
+    assert subagent_child_tool_allowed("read")
+    assert subagent_child_tool_allowed("list_dir")
+    assert subagent_child_tool_allowed("glob")
+    assert subagent_child_tool_allowed("grep")
+    assert subagent_child_tool_allowed("skill")
+    assert !subagent_child_tool_allowed("write")
+    assert !subagent_child_tool_allowed("edit")
+    assert !subagent_child_tool_allowed("shell")
+    assert !subagent_child_tool_allowed("subagent")
+    assert !subagent_child_tool_allowed("memory")
+    assert !subagent_child_tool_allowed("question")
+    let tools = subagent_child_tools_json()
+    assert tools.starts_with("[")
+    assert tools.ends_with("]")
+    assert tools.contains("\"name\":\"read\"")
+    assert tools.contains("\"name\":\"list_dir\"")
+    assert tools.contains("\"name\":\"glob\"")
+    assert tools.contains("\"name\":\"grep\"")
+    assert tools.contains("\"name\":\"skill\"")
+    assert !tools.contains("\"name\":\"write\"")
+    assert !tools.contains("\"name\":\"edit\"")
+    assert !tools.contains("\"name\":\"shell\"")
+    assert !tools.contains("\"name\":\"subagent\"")
+    assert !tools.contains("\"name\":\"memory\"")
+    assert !tools.contains("\"name\":\"question\"")
+    assert subagent_disallowed_tool_text("write") == "tool write is not allowed in read-only subagent"
+}
+
+test "subagent text block extraction reads only text blocks" {
+    let blocks = "[{\"type\":\"reasoning\",\"thinking\":\"secret\"},{\"type\":\"text\",\"text\":\"first line\"},{\"type\":\"tool-call\",\"id\":\"c1\",\"name\":\"read\",\"argumentsRaw\":\"{}\"},{\"type\":\"text\",\"text\":\"second\\nline\"}]"
+    assert subagent_blocks_text(blocks) == "first line\nsecond\nline"
+    assert subagent_blocks_text("[]") == ""
+    assert subagent_blocks_text("[{\"type\":\"text\",\"text\":\"\"}]") == ""
+    assert subagent_blocks_text("[{\"type\":\"text\"}]") == ""
+    assert subagent_blocks_text("not json") == ""
+    assert subagent_blocks_text("{\"type\":\"text\"}") == ""
+}
