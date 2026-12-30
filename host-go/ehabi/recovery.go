@@ -364,9 +364,9 @@ func RecoverSessionWithOptions(store *eventstore.Store, sessionID string, snaps 
 	if report.ClosedTurn != nil {
 		noticeText += fmt.Sprintf(", turn %d closed as interrupted", *report.ClosedTurn)
 	}
-	in, _, admErr := store.AdmitInput(sessionID, "queue", "system", fmt.Sprintf("recovery:%s:%d", sessionID, lastSeq), map[string]string{
+	in, _, admErr := store.AdmitInputWithSource(sessionID, "queue", "system", fmt.Sprintf("recovery:%s:%d", sessionID, lastSeq), map[string]string{
 		"text": noticeText,
-	})
+	}, map[string]string{"kind": "recovery-notice"})
 	if admErr == nil {
 		report.NoticeInputID = in.InputID
 	}

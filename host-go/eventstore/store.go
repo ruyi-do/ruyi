@@ -873,7 +873,16 @@ func nullableJSON(raw json.RawMessage) any {
 	return string(raw)
 }
 
+// AdmitInput admits a session input without a source descriptor.
+// Existing callers keep their behavior; use AdmitInputWithSource to persist one.
 func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, content any) (InputRecord, bool, error) {
+	return s.AdmitInputWithSource(sessionID, delivery, kind, idempotencyKey, content, nil)
+}
+
+// AdmitInputWithSource admits a session input and persists the optional source
+// descriptor in source_json. A duplicate idempotency key returns the existing
+// record (including its original source) with dup=true.
+func (s *Store) AdmitInputWithSource(sessionID, delivery, kind, idempotencyKey string, content any, source any) (InputRecord, bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return InputRecord{}, false, err
@@ -902,16 +911,30 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 	if err != nil {
 		return InputRecord{}, false, err
 	}
+	sourceJSON := ""
+	if source != nil {
+		sourceBytes, err := json.Marshal(source)
+		if err != nil {
+			return InputRecord{}, false, err
+		}
+		if trimmed := strings.TrimSpace(string(sourceBytes)); trimmed != "" && trimmed != "null" {
+			sourceJSON = trimmed
+		}
+	}
 	var existing InputRecord
 	var existingContent string
+	var existingSource sql.NullString
 	var admSeq, promSeq sql.NullInt64
 	var reason sql.NullString
 	err = tx.QueryRow(
-		`SELECT input_id, session_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq, promoted_seq, reason FROM input WHERE session_id = ? AND idempotency_key = ?`,
+		`SELECT input_id, session_id, delivery, kind, idempotency_key, content_json, source_json, status, admitted_at, admitted_seq, promoted_seq, reason FROM input WHERE session_id = ? AND idempotency_key = ?`,
 		sessionID, idempotencyKey,
-	).Scan(&existing.InputID, &existing.SessionID, &existing.Delivery, &existing.Kind, &existing.IdempotencyKey, &existingContent, &existing.Status, &existing.AdmittedAt, &admSeq, &promSeq, &reason)
+	).Scan(&existing.InputID, &existing.SessionID, &existing.Delivery, &existing.Kind, &existing.IdempotencyKey, &existingContent, &existingSource, &existing.Status, &existing.AdmittedAt, &admSeq, &promSeq, &reason)
 	if err == nil {
 		existing.Content = json.RawMessage(existingContent)
+		if existingSource.Valid && existingSource.String != "" {
+			existing.Source = json.RawMessage(existingSource.String)
+		}
 		if admSeq.Valid {
 			v := int(admSeq.Int64)
 			existing.AdmittedSeq = &v
@@ -959,9 +982,13 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 	); err != nil {
 		return InputRecord{}, false, err
 	}
+	var sourceArg any
+	if sourceJSON != "" {
+		sourceArg = sourceJSON
+	}
 	if _, err := tx.Exec(
-		`INSERT INTO input (session_id, input_id, delivery, kind, idempotency_key, content_json, status, admitted_at, admitted_seq) VALUES (?, ?, ?, ?, ?, ?, 'admitted', ?, ?)`,
-		sessionID, inputID, delivery, kind, idempotencyKey, string(contentBytes), now, seq,
+		`INSERT INTO input (session_id, input_id, delivery, kind, idempotency_key, content_json, source_json, status, admitted_at, admitted_seq) VALUES (?, ?, ?, ?, ?, ?, ?, 'admitted', ?, ?)`,
+		sessionID, inputID, delivery, kind, idempotencyKey, string(contentBytes), sourceArg, now, seq,
 	); err != nil {
 		return InputRecord{}, false, err
 	}
@@ -977,6 +1004,10 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 		Type: "input/admitted",
 		Data: json.RawMessage(evPayload),
 	})
+	var returnedSource json.RawMessage
+	if sourceJSON != "" {
+		returnedSource = json.RawMessage(sourceJSON)
+	}
 	return InputRecord{
 		InputID:        inputID,
 		SessionID:      sessionID,
@@ -984,6 +1015,7 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 		Kind:           kind,
 		IdempotencyKey: idempotencyKey,
 		Content:        json.RawMessage(contentBytes),
+		Source:         returnedSource,
 		Status:         "admitted",
 		AdmittedAt:     now,
 		AdmittedSeq:    &seq,

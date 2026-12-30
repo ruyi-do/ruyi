@@ -1,12 +1,28 @@
 package ehabi
 
 import (
+	"fmt"
 	"time"
 
 	"ruyi.local/host/blob"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
 )
+
+func jobNoticeKey(jobID, status string) string {
+	return "job-notice:" + jobID + ":" + status
+}
+
+func jobNoticeText(jobID, status string, exitCode *int, outputBlob string) string {
+	text := fmt.Sprintf("Background job %s finished with status %s", jobID, status)
+	if exitCode != nil {
+		text += fmt.Sprintf(" (exit code %d)", *exitCode)
+	}
+	if outputBlob != "" {
+		text += fmt.Sprintf("; output: blob://%s", outputBlob)
+	}
+	return text
+}
 
 // AttachJobHooks persists background job lifecycle transitions and final output blobs.
 func AttachJobHooks(store *eventstore.Store, m *jobs.Manager, blobs *blob.Store) {
@@ -64,6 +80,16 @@ func AttachJobHooks(store *eventstore.Store, m *jobs.Manager, blobs *blob.Store)
 			if err == nil && outputBlob != "" && len(appended) > 0 {
 				_ = store.RecordBlobRef(sum.SessionID, appended[0].Seq, outputBlob, int64(len(outBytes)), "job-output")
 			}
+			// Best-effort completion notice so the model sees the finished job on its next step.
+			noticeText := jobNoticeText(sum.JobID, status, sum.ExitCode, outputBlob)
+			_, _, _ = store.AdmitInputWithSource(
+				sum.SessionID,
+				"queue",
+				"system",
+				jobNoticeKey(sum.JobID, status),
+				map[string]string{"text": noticeText},
+				map[string]string{"kind": "job-notice", "jobId": sum.JobID},
+			)
 		}
 	})
 }
