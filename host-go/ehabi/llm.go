@@ -134,6 +134,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		AuthOptional:   def.AuthOptional,
 		Headers:        s.providers.ResolveHeaders(def.ID),
 		ThinkingFormat: def.ThinkingFormat,
+		PromptCacheKey: "ruyi-" + sessionID,
 	}
 	var textBuf, reasonBuf strings.Builder
 	var assembledCalls []adapter.AssembledToolCall

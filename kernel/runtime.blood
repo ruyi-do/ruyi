@@ -544,7 +544,7 @@ fn attachments_content_json(attachments: Vec<AttachmentJson>) -> str {
 }
 
 fn base_system_prompt() -> str {
-    "You are ruyi. Batch independent read/grep/list_dir calls in one step, prefer simple single shell commands over chained pipes/&&, and read a file before calling edit. Do not narrate intermediate steps; emit tool calls directly and give a 1-2 line final summary."
+    "You are ruyi. Always batch independent read/grep/glob/list_dir calls in a single turn. Prefer simple single shell commands over chained pipes/&&, and read a file before calling edit. Keep tool calls direct with zero narration and end with a 1-2 line final summary."
 }
 
 fn default_system_history_json() -> str {
@@ -552,16 +552,17 @@ fn default_system_history_json() -> str {
     "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${base}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"${base}\"}]}}"
 }
 
-// The full system history for a session: the base prompt plus the host-provided
-// static context (workspace root, OS, AGENTS.md excerpt, skill index) as one
-// additional text block. Empty context degrades to the base prompt alone.
+// The full system history for a session: keep the base prompt in its own static
+// text block so prefix caches can share it across sessions/workspaces, and put
+// host-provided dynamic context (workspace root, OS, AGENTS.md excerpt, skill index)
+// in a separate trailing text block.
 fn system_history_json(system_context: str) -> str {
     if system_context.len() == 0 {
         default_system_history_json()
     } else {
         let base = json_escape(base_system_prompt())
         let ctx_esc = json_escape(system_context)
-        "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${base}\\n\\n${ctx_esc}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"${base}\"},{\"name\":\"context\",\"text\":\"${ctx_esc}\"}]}}"
+        "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${base}\"},{\"type\":\"text\",\"text\":\"${ctx_esc}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"${base}\"},{\"name\":\"context\",\"text\":\"${ctx_esc}\"}]}}"
     }
 }
 

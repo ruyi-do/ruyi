@@ -417,6 +417,7 @@ def run_one(api, task, run_idx, args, pricing):
             events = []
         tool_call_ts = {}
         shell_exec_ms = 0
+        step_usage = []
         for ev in events or []:
             t = ev.get("type")
             data = ev.get("data") or ev.get("payload") or {}
@@ -434,6 +435,13 @@ def run_one(api, task, run_idx, args, pricing):
                 record["loopTripped"] += 1
             elif t == "compaction/summary":
                 record["compactions"] += 1
+            elif t == "assistant/message":
+                u = data.get("usage")
+                if isinstance(u, dict):
+                    inp_t = int(u.get("inputTokens", 0) or 0)
+                    cr_t = int(u.get("cacheReadTokens", 0) or 0)
+                    if inp_t > 0:
+                        step_usage.append({"in": inp_t, "cacheRead": cr_t, "uncached": max(0, inp_t - cr_t)})
             elif t == "request/header":
                 reason = str(data.get("reason", ""))
                 if data.get("startsSeries", True):
@@ -463,8 +471,32 @@ def run_one(api, task, run_idx, args, pricing):
                     if any(tok in err_blob for tok in ("PERMISSION_DENIED", "PATH_DENIED", "SENSITIVE_DIR", "SANDBOX", "SSRF")):
                         record["sandboxBlocked"] += 1
         record["shellExecMs"] = shell_exec_ms
+        # Step-level cache drop diagnostics: detect steps after step 1 where cacheRead
+        # drops below previous step's cacheRead or uncached spikes unexpectedly.
+        cache_drops = []
+        for idx in range(1, len(step_usage)):
+            prev_u = step_usage[idx - 1]
+            cur_u = step_usage[idx]
+            expected_delta = max(0, cur_u["in"] - prev_u["in"])
+            if cur_u["cacheRead"] + 256 < prev_u["cacheRead"] or cur_u["uncached"] > expected_delta + 1024:
+                cache_drops.append({
+                    "step": idx + 1,
+                    "prevIn": prev_u["in"],
+                    "prevCacheRead": prev_u["cacheRead"],
+                    "curIn": cur_u["in"],
+                    "curCacheRead": cur_u["cacheRead"],
+                    "curUncached": cur_u["uncached"],
+                    "expectedDelta": expected_delta,
+                })
         m = record["metrics"] or {}
         tok = m.get("tokens") or {}
+        ctx_end = int(m.get("contextTokens", 0) or 0)
+        unc_total = max(0, int(tok.get("input", 0) or 0) - int(tok.get("cacheRead", 0) or 0))
+        record["cacheDiag"] = {
+            "steps": len(step_usage),
+            "cacheDrops": cache_drops,
+            "uncachedPerCtxEnd": round(unc_total / ctx_end, 3) if ctx_end > 0 else 0.0,
+        }
         record["tokens"] = {
             "input": int(tok.get("input", 0) or 0),
             "output": int(tok.get("output", 0) or 0),

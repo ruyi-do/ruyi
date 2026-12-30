@@ -81,6 +81,7 @@ type RequestBody struct {
 	ReasoningEffort string  `json:"reasoning_effort,omitempty"`
 	MaxTokens       int     `json:"max_tokens,omitempty"`
 	Temperature     float64 `json:"temperature,omitempty"`
+	PromptCacheKey  string  `json:"prompt_cache_key,omitempty"`
 }
 
 type StreamChunk struct {
@@ -157,6 +158,7 @@ type Client struct {
 	AuthOptional   bool
 	Headers        map[string]string
 	ThinkingFormat provider.ThinkingFormat
+	PromptCacheKey string
 	HTTPClient     *http.Client
 }
 
@@ -267,6 +269,9 @@ func (c *Client) BuildBody(model string, messages []Message, thinkingMode string
 	}
 	if len(tools) > 0 {
 		body.Tools = tools
+	}
+	if key := strings.TrimSpace(c.PromptCacheKey); key != "" {
+		body.PromptCacheKey = key
 	}
 	// Thinking contract: map every accepted level onto the provider wire format
 	// via the single source of truth in provider.ResolveThinking. No accepted level
