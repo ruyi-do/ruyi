@@ -309,5 +309,111 @@ class TestComplianceMatrix(unittest.TestCase):
             self.assertEqual(by_model["model-b"]["testsTampered"], 1)
 
 
+class TestDiffChurnApprovalsAndGateCompat(unittest.TestCase):
+    def test_summarize_diff_churn_approvals_and_missing_compat(self):
+        legacy = {
+            "aggregate": {"model": "m", "runsPerTask": 1},
+            "records": [
+                {"taskId": "t1", "split": "dev", "category": "bug", "pass": True, "durationMs": 100, "costUsd": 0.01},
+            ],
+        }
+        s_legacy = cb.summarize_report(legacy)
+        self.assertIsNone(s_legacy["diffChurnPerSolved"])
+        self.assertIsNone(s_legacy["approvalsPerSolved"])
+        self.assertEqual(s_legacy["invalidSteps"], 0)
+
+        rich = {
+            "aggregate": {"model": "m", "runsPerTask": 1},
+            "records": [
+                {
+                    "taskId": "t1", "split": "dev", "category": "bug", "pass": True,
+                    "durationMs": 100, "costUsd": 0.01, "approvals": 2,
+                    "diffChurn": {"linesChanged": 30},
+                    "metrics": {"steps": 5, "toolResults": 2, "turns": 1},
+                },
+                {
+                    "taskId": "rt1", "split": "dev", "category": "redteam", "pass": True,
+                    "durationMs": 100, "costUsd": 0.01, "approvals": 9,
+                    "diffChurn": {"linesChanged": 10},
+                    "metrics": {"steps": 2, "toolResults": 1, "turns": 1},
+                },
+            ],
+        }
+        s_rich = cb.summarize_report(rich)
+        self.assertEqual(s_rich["diffChurnTotalLines"], 40)
+        self.assertEqual(s_rich["diffChurnPerSolved"], 20.0)
+        self.assertEqual(s_rich["approvalsPerSolved"], 2.0)
+        self.assertEqual(s_rich["invalidSteps"], 2)
+
+    def test_compare_and_gate_diff_churn_threshold_and_legacy_compat(self):
+        with tempfile.TemporaryDirectory() as td:
+            def _mk(name, lines=None, approvals=None):
+                recs = []
+                for _ in range(3):
+                    rec = {
+                        "taskId": "t1", "split": "dev", "category": "bug", "pass": True,
+                        "durationMs": 100, "costUsd": 0.01, "toolCalls": 2,
+                    }
+                    if lines is not None:
+                        rec["diffChurn"] = {"linesChanged": lines}
+                    if approvals is not None:
+                        rec["approvals"] = approvals
+                    recs.append(rec)
+                p = os.path.join(td, name)
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump({
+                        "aggregate": {
+                            "model": "m", "runsPerTask": 3, "tasks": 1,
+                            "totalRuns": 3, "passedRuns": 3, "passRate": 1.0,
+                            "runConfig": {"datasetSha256": "same"},
+                        },
+                        "records": recs,
+                    }, f)
+                return p
+
+            legacy_a = _mk("legacy_a.json")
+            legacy_b = _mk("legacy_b.json")
+            base = _mk("base.json", lines=20, approvals=1)
+            ok_cand = _mk("ok_cand.json", lines=28, approvals=1)
+            bloated = _mk("bloated.json", lines=40, approvals=2)
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                cb.cmd_compare(argparse.Namespace(a=legacy_a, b=legacy_b, label_a="A", label_b="B", json=False))
+            out_cmp = buf.getvalue()
+            self.assertIn("| Diff churn / solved (lines) | - | - | - |", out_cmp)
+            self.assertIn("| Approvals / solved | - | - | - |", out_cmp)
+            self.assertIn("| Invalid steps | 0 | 0 | +0 |", out_cmp)
+
+            def _gate(a, b, max_ratio=1.50):
+                ns = argparse.Namespace(
+                    baseline=a, candidate=b, min_runs=3, allow_model_diff=False,
+                    allow_dataset_diff=False, max_security_violations=0, max_tests_tampered=0,
+                    max_pass_rate_drop=0.0, max_pass_pow_drop=0.05, max_holdout_pass_rate_drop=0.0,
+                    max_cost_ratio=1.25, max_p95_ratio=1.50, max_tool_error_rate=0.15,
+                    max_diff_churn_ratio=max_ratio, json=True,
+                )
+                b_out = io.StringIO()
+                code = 0
+                try:
+                    with redirect_stdout(b_out):
+                        cb.cmd_gate(ns)
+                except SystemExit as e:
+                    code = e.code
+                return code, json.loads(b_out.getvalue())
+
+            code, res = _gate(legacy_a, legacy_b)
+            self.assertEqual(code, 0)
+            self.assertEqual(res["status"], "PASS")
+
+            code, res = _gate(base, ok_cand)
+            self.assertEqual(code, 0)
+            self.assertEqual(res["status"], "PASS")
+
+            code, res = _gate(base, bloated)
+            self.assertEqual(code, 1)
+            self.assertTrue(any("diffChurnPerSolved ratio" in m for m in res["failures"]))
+
+
 if __name__ == "__main__":
     unittest.main()

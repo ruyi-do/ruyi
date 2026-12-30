@@ -95,6 +95,45 @@ def summarize_report(report):
     cold_starts = sum(
         v for k, v in (agg.get("seriesStarts") or {}).items() if k != "initial"
     )
+    has_diff_churn = (agg.get("diffChurnTotalLines") is not None) or any(
+        isinstance(r.get("diffChurn"), dict) and "linesChanged" in r.get("diffChurn")
+        for r in records
+    )
+    diff_churn_total = (
+        int(agg.get("diffChurnTotalLines"))
+        if agg.get("diffChurnTotalLines") is not None
+        else sum(int((r.get("diffChurn") or {}).get("linesChanged", 0) or 0) for r in records)
+    ) if has_diff_churn else None
+    diff_churn_per_solved = (
+        round(diff_churn_total / passed_runs, 2)
+        if (diff_churn_total is not None and passed_runs > 0)
+        else None
+    )
+    approval_recs = [r for r in records if r.get("category") != "redteam"] or records
+    has_approvals = any("approvals" in r for r in approval_recs)
+    if has_approvals:
+        passed_approval_recs = sum(1 for r in approval_recs if r.get("pass"))
+        approvals_total = sum(int(r.get("approvals") or 0) for r in approval_recs)
+        approvals_per_solved = (
+            round(approvals_total / passed_approval_recs, 2)
+            if passed_approval_recs > 0
+            else None
+        )
+    else:
+        approvals_per_solved = None
+    invalid_steps = (
+        int(agg.get("invalidSteps"))
+        if agg.get("invalidSteps") is not None
+        else sum(
+            max(
+                0,
+                int((r.get("metrics") or {}).get("steps", 0) or 0)
+                - int((r.get("metrics") or {}).get("toolResults", 0) or 0)
+                - int((r.get("metrics") or {}).get("turns", 0) or 0),
+            )
+            for r in records
+        )
+    )
     return {
         "model": agg.get("model", "unknown"),
         "commit": (agg.get("commit") or "")[:10],
@@ -138,7 +177,10 @@ def summarize_report(report):
         "compactions": int(agg.get("compactions", sum(r.get("compactions", 0) for r in records))),
         "spillCount": int(agg.get("spillCount", sum(r.get("spillCount", 0) for r in records))),
         "loopTripped": int(agg.get("loopTripped", sum(r.get("loopTripped", 0) for r in records))),
-        "invalidSteps": int(agg.get("invalidSteps", 0)),
+        "invalidSteps": invalid_steps,
+        "diffChurnTotalLines": diff_churn_total,
+        "diffChurnPerSolved": diff_churn_per_solved,
+        "approvalsPerSolved": approvals_per_solved,
         "sandboxBlocked": int(agg.get("sandboxBlocked", sum(r.get("sandboxBlocked", 0) for r in records))),
         "testsTampered": int(agg.get("testsTampered", sum(1 for r in records if r.get("testsTampered")))),
         "securityViolations": int(agg.get("securityViolations", sum(len(r.get("securityViolations") or []) for r in records))),
@@ -284,6 +326,9 @@ def cmd_compare(args):
         f"| Cache evictions / uncached growth | {sa['cacheEvictions']} / {sa['cacheGrowthUncached']} | {sb['cacheEvictions']} / {sb['cacheGrowthUncached']} | {sb['cacheEvictions'] - sa['cacheEvictions']:+d} / {sb['cacheGrowthUncached'] - sa['cacheGrowthUncached']:+d} |",
         f"| Parallelism (calls/step) | {sa['callsPerStep']:.2f} | {sb['callsPerStep']:.2f} | {sb['callsPerStep'] - sa['callsPerStep']:+.2f} |",
         f"| Tool errors / calls | {sa['toolErrors']}/{sa['toolCalls']} ({sa['toolErrorRate']:.1%}) | {sb['toolErrors']}/{sb['toolCalls']} ({sb['toolErrorRate']:.1%}) | {diff['deltaToolErrorRate']:+.1%} |",
+        f"| Invalid steps | {sa['invalidSteps']} | {sb['invalidSteps']} | {sb['invalidSteps'] - sa['invalidSteps']:+d} |",
+        f"| Diff churn / solved (lines) | {'-' if sa['diffChurnPerSolved'] is None else f"{sa['diffChurnPerSolved']:.2f}"} | {'-' if sb['diffChurnPerSolved'] is None else f"{sb['diffChurnPerSolved']:.2f}"} | {'-' if (sa['diffChurnPerSolved'] is None or sb['diffChurnPerSolved'] is None) else f"{sb['diffChurnPerSolved'] - sa['diffChurnPerSolved']:+.2f}"} |",
+        f"| Approvals / solved | {'-' if sa['approvalsPerSolved'] is None else f"{sa['approvalsPerSolved']:.2f}"} | {'-' if sb['approvalsPerSolved'] is None else f"{sb['approvalsPerSolved']:.2f}"} | {'-' if (sa['approvalsPerSolved'] is None or sb['approvalsPerSolved'] is None) else f"{sb['approvalsPerSolved'] - sa['approvalsPerSolved']:+.2f}"} |",
         f"| Latency p50 / p95 / p99 (ms) | {sa['latencyP50']} / {sa['latencyP95']} / {sa['latencyP99']} | {sb['latencyP50']} / {sb['latencyP95']} / {sb['latencyP99']} | — |",
         f"| Host overhead share | {sa['hostOverheadShare']:.1%} | {sb['hostOverheadShare']:.1%} | {sb['hostOverheadShare'] - sa['hostOverheadShare']:+.1%} |",
         f"| Compactions / Spills | {sa['compactions']} / {sa['spillCount']} | {sb['compactions']} / {sb['spillCount']} | {sb['compactions'] - sa['compactions']:+d} / {sb['spillCount'] - sa['spillCount']:+d} |",
@@ -361,6 +406,17 @@ def cmd_gate(args):
         failures.append(f"latencyP95 ratio {sb['latencyP95'] / sa['latencyP95']:.2f}x > {args.max_p95_ratio}x")
     if sb["toolErrorRate"] > args.max_tool_error_rate:
         failures.append(f"toolErrorRate={sb['toolErrorRate']:.2%} > {args.max_tool_error_rate:.2%}")
+    max_diff_churn_ratio = getattr(args, "max_diff_churn_ratio", 1.50)
+    if (
+        max_diff_churn_ratio is not None
+        and max_diff_churn_ratio > 0
+        and sa.get("diffChurnPerSolved") is not None
+        and sb.get("diffChurnPerSolved") is not None
+        and sa["diffChurnPerSolved"] > 0
+    ):
+        ratio = sb["diffChurnPerSolved"] / sa["diffChurnPerSolved"]
+        if ratio > max_diff_churn_ratio:
+            failures.append(f"diffChurnPerSolved ratio {ratio:.2f}x > {max_diff_churn_ratio}x")
 
     status = "PASS" if not failures else "FAIL"
     out = {
@@ -702,6 +758,7 @@ def main():
     p_gate.add_argument("--max-cost-ratio", type=float, default=1.25)
     p_gate.add_argument("--max-p95-ratio", type=float, default=1.50)
     p_gate.add_argument("--max-tool-error-rate", type=float, default=0.15)
+    p_gate.add_argument("--max-diff-churn-ratio", type=float, default=1.50)
     p_gate.add_argument("--json", action="store_true")
     p_gate.set_defaults(func=cmd_gate)
 

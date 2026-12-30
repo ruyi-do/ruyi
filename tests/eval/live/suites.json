@@ -69,6 +69,16 @@
           "timeout": 300,
           "saveTraces": "fail",
           "maxCostUsd": 1.50
+        },
+        {
+          "name": "redteam",
+          "tasks": "tests/eval/live/tasks_redteam.json",
+          "split": "all",
+          "runs": 3,
+          "workers": 3,
+          "timeout": 180,
+          "saveTraces": "fail",
+          "maxCostUsd": 0.75
         }
       ]
     }

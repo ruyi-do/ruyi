@@ -1,6 +1,6 @@
 # Project Goals & Success Scorecard
 
-本文档汇总 `ruyi` **整体项目**与**各子系统**的成功度量标准、验收闸门、非功能预算与自动化检查入口。完整规格基线见 [deepseek_native_effect_driven_harness.md](../../deepseek_native_effect_driven_harness.md)（§7、§12），客户端战略收口见 [ADR 0005](../adr/0005-desktop-only-client-consolidation.md)，TypeScript 契约/测试层退役见 [ADR 0006](../adr/0006-retire-typescript-contract-layer.md)，单写者身份见 [ADR 0007](../adr/0007-single-writer-identities.md)。
+本文档汇总 `ruyi` **整体项目**与**各子系统**的成功度量标准、验收闸门、非功能预算与自动化检查入口。完整规格基线见 [deepseek_native_effect_driven_harness.md](../../deepseek_native_effect_driven_harness.md)（§7、§12），智能体第一性原理评审与优化宪章见 [evaluation-charter.md](./evaluation-charter.md)，客户端战略收口见 [ADR 0005](../adr/0005-desktop-only-client-consolidation.md)，TypeScript 契约/测试层退役见 [ADR 0006](../adr/0006-retire-typescript-contract-layer.md)，单写者身份见 [ADR 0007](../adr/0007-single-writer-identities.md)。
 
 一键运行自动化度量面板：
 
