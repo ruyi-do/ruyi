@@ -94,6 +94,41 @@ func RuyiStateDir(getenv func(string) string) string {
 	return ".ruyi"
 }
 
+// sensitiveCredentialPaths lists home-level credential files and directories
+// beyond the fixed sensitive dirs. dirByDefault only classifies paths that do
+// not exist yet; an existing path's real filesystem type wins.
+var sensitiveCredentialPaths = []struct {
+	sub          string
+	dirByDefault bool
+}{
+	{".netrc", false},
+	{".npmrc", false},
+	{".pypirc", false},
+	{".git-credentials", false},
+	{".docker", true},
+	{filepath.Join(".config", "gh"), true},
+	{filepath.Join("Library", "Keychains"), true},
+}
+
+func classifyHomeCredentialPaths(realHome string) (dirs, files []string) {
+	if realHome == "" {
+		return nil, nil
+	}
+	for _, c := range sensitiveCredentialPaths {
+		p := filepath.Join(realHome, c.sub)
+		isDir := c.dirByDefault
+		if info, err := os.Stat(p); err == nil {
+			isDir = info.IsDir()
+		}
+		if isDir {
+			dirs = append(dirs, p)
+		} else {
+			files = append(files, p)
+		}
+	}
+	return dirs, files
+}
+
 // SensitiveReadDirs returns the absolute sensitive directories that a sandboxed
 // shell must never be able to read: credential directories under the real home
 // plus Ruyi's own state directory (~/.ruyi: auth.json, sessions.db, ...).
@@ -103,6 +138,8 @@ func SensitiveReadDirs(realHome string) []string {
 		for _, sub := range []string{".ssh", ".aws", ".gnupg", ".kube", filepath.Join(".config", "gcloud")} {
 			dirs = append(dirs, filepath.Join(realHome, sub))
 		}
+		credDirs, _ := classifyHomeCredentialPaths(realHome)
+		dirs = append(dirs, credDirs...)
 	}
 	if ruyi := RuyiStateDir(os.Getenv); ruyi != "" {
 		if abs, err := filepath.Abs(ruyi); err == nil {
@@ -131,10 +168,39 @@ func SensitiveReadDirs(realHome string) []string {
 	return out
 }
 
+// SensitiveReadFiles returns the absolute home-level credential files that a
+// sandboxed shell must never be able to read (e.g. ~/.netrc, ~/.npmrc). Paths
+// that exist as directories are reported by SensitiveReadDirs instead; absent
+// paths fall back to their conventional kind so the Seatbelt literal deny is
+// still emitted.
+func SensitiveReadFiles(realHome string) []string {
+	_, files := classifyHomeCredentialPaths(realHome)
+	seen := map[string]bool{}
+	out := make([]string, 0, len(files)*2)
+	add := func(f string) {
+		f = filepath.Clean(f)
+		if f == "" || seen[f] {
+			return
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	for _, f := range files {
+		add(f)
+		// Seatbelt matches canonical paths; resolve parent symlinks (e.g.
+		// /var -> /private/var) without following a credential symlink target.
+		if parent, err := filepath.EvalSymlinks(filepath.Dir(f)); err == nil && parent != "" {
+			add(filepath.Join(parent, filepath.Base(f)))
+		}
+	}
+	return out
+}
+
 // seatbeltDenyReads returns the Seatbelt "deny file-read*" clause listing every
-// sensitive directory (credential dirs + Ruyi state dir). When shellHome is
-// nested inside a sensitive dir, only the sensitive files are denied so the
-// per-command temp HOME stays usable.
+// sensitive directory (credential dirs + Ruyi state dir) and every sensitive
+// credential file as a literal. When shellHome is nested inside a sensitive
+// dir, only the sensitive files are denied so the per-command temp HOME stays
+// usable.
 func seatbeltDenyReads(realHome, shellHome string) string {
 	var denyReads strings.Builder
 	shellHomeAbs, _ := filepath.Abs(shellHome)
@@ -147,12 +213,16 @@ func seatbeltDenyReads(realHome, shellHome string) string {
 		}
 		fmt.Fprintf(&denyReads, `(subpath "%s") `, sandboxEscape(dir))
 	}
+	for _, file := range SensitiveReadFiles(realHome) {
+		fmt.Fprintf(&denyReads, `(literal "%s") `, sandboxEscape(file))
+	}
 	denyReads.WriteString(`(literal "/etc/shadow")`)
 	return denyReads.String()
 }
 
-// linuxMaskArgs returns the "--tmpfs <dir>" bwrap arguments masking every
-// sensitive directory that exists on the host. exists may be nil (os.Stat).
+// linuxMaskArgs returns the bwrap arguments masking every sensitive path that
+// exists on the host: "--tmpfs <dir>" for directories and
+// "--ro-bind /dev/null <file>" for credential files. exists may be nil (os.Stat).
 func linuxMaskArgs(realHome string, exists func(string) bool) []string {
 	if exists == nil {
 		exists = func(p string) bool {
@@ -164,6 +234,11 @@ func linuxMaskArgs(realHome string, exists func(string) bool) []string {
 	for _, dir := range SensitiveReadDirs(realHome) {
 		if exists(dir) {
 			args = append(args, "--tmpfs", dir)
+		}
+	}
+	for _, file := range SensitiveReadFiles(realHome) {
+		if exists(file) {
+			args = append(args, "--ro-bind", "/dev/null", file)
 		}
 	}
 	return args

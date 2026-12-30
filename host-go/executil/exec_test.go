@@ -276,3 +276,191 @@ func TestBuildSandboxCmdOptInGoCache(t *testing.T) {
 		t.Fatalf("expected Seatbelt profile to allow opt-in GOCACHE %q: %s", want, profile)
 	}
 }
+
+func TestSensitiveReadCredentialPathsClassifiedByFilesystem(t *testing.T) {
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	home := t.TempDir()
+	files := []string{".netrc", ".npmrc", ".pypirc", ".git-credentials"}
+	dirs := []string{".docker", filepath.Join(".config", "gh"), filepath.Join("Library", "Keychains")}
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(home, f), []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fileSet := map[string]bool{}
+	for _, f := range SensitiveReadFiles(home) {
+		fileSet[f] = true
+	}
+	dirSet := map[string]bool{}
+	for _, d := range SensitiveReadDirs(home) {
+		dirSet[d] = true
+	}
+	for _, f := range files {
+		p := filepath.Join(home, f)
+		real, _ := filepath.EvalSymlinks(p)
+		if !fileSet[p] && !fileSet[real] {
+			t.Fatalf("SensitiveReadFiles missing %q: %v", p, SensitiveReadFiles(home))
+		}
+		if dirSet[p] || dirSet[real] {
+			t.Fatalf("SensitiveReadDirs must not include credential file %q: %v", p, SensitiveReadDirs(home))
+		}
+	}
+	for _, d := range dirs {
+		p := filepath.Join(home, d)
+		real, _ := filepath.EvalSymlinks(p)
+		if !dirSet[p] && !dirSet[real] {
+			t.Fatalf("SensitiveReadDirs missing credential dir %q: %v", p, SensitiveReadDirs(home))
+		}
+		if fileSet[p] || fileSet[real] {
+			t.Fatalf("SensitiveReadFiles must not include credential dir %q: %v", p, SensitiveReadFiles(home))
+		}
+	}
+
+	// When the real filesystem disagrees with the default kind, the filesystem wins.
+	swapHome := t.TempDir()
+	dockerFile := filepath.Join(swapHome, ".docker")
+	if err := os.WriteFile(dockerFile, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	netrcDir := filepath.Join(swapHome, ".netrc")
+	if err := os.MkdirAll(netrcDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	swapFiles := SensitiveReadFiles(swapHome)
+	swapDirs := SensitiveReadDirs(swapHome)
+	if !strings.Contains(strings.Join(swapFiles, "\n"), dockerFile) {
+		t.Fatalf("SensitiveReadFiles must follow filesystem for file-typed .docker: %v", swapFiles)
+	}
+	if !strings.Contains(strings.Join(swapDirs, "\n"), netrcDir) {
+		t.Fatalf("SensitiveReadDirs must follow filesystem for dir-typed .netrc: %v", swapDirs)
+	}
+}
+
+func TestSeatbeltDenyReadsIncludesCredentialFiles(t *testing.T) {
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	home := t.TempDir()
+	files := []string{".netrc", ".npmrc", ".pypirc", ".git-credentials"}
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(home, f), []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs := []string{".docker", filepath.Join(".config", "gh"), filepath.Join("Library", "Keychains")}
+	for _, d := range dirs {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deny := seatbeltDenyReads(home, "")
+	for _, f := range files {
+		want := "(literal \"" + sandboxEscape(filepath.Join(home, f)) + "\")"
+		if !strings.Contains(deny, want) {
+			t.Fatalf("seatbelt denyReads missing credential literal %s: %s", want, deny)
+		}
+	}
+	for _, d := range dirs {
+		p := filepath.Join(home, d)
+		real, _ := filepath.EvalSymlinks(p)
+		ok := strings.Contains(deny, "(subpath \""+sandboxEscape(p)+"\")") ||
+			strings.Contains(deny, "(subpath \""+sandboxEscape(real)+"\")")
+		if !ok {
+			t.Fatalf("seatbelt denyReads missing credential dir subpath %q: %s", p, deny)
+		}
+	}
+}
+
+func TestLinuxMaskArgsMasksExistingCredentialFilesAndDirs(t *testing.T) {
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	home := t.TempDir()
+	netrc := filepath.Join(home, ".netrc")
+	if err := os.WriteFile(netrc, []byte("machine example.invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ghDir := filepath.Join(home, ".config", "gh")
+	if err := os.MkdirAll(ghDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dockerDir := filepath.Join(home, ".docker")
+	if err := os.MkdirAll(dockerDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	args := linuxMaskArgs(home, nil)
+	maskedDirs := map[string]bool{}
+	maskedFiles := map[string]bool{}
+	for i := 0; i < len(args); {
+		switch args[i] {
+		case "--tmpfs":
+			if i+1 >= len(args) {
+				t.Fatalf("truncated --tmpfs in %v", args)
+			}
+			maskedDirs[args[i+1]] = true
+			i += 2
+		case "--ro-bind":
+			if i+2 >= len(args) || args[i+1] != "/dev/null" {
+				t.Fatalf("unexpected --ro-bind shape in %v", args)
+			}
+			maskedFiles[args[i+2]] = true
+			i += 3
+		default:
+			t.Fatalf("unexpected linuxMaskArgs token %q in %v", args[i], args)
+		}
+	}
+	netrcDirReal, err := filepath.EvalSymlinks(filepath.Dir(netrc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	netrcCanonical := filepath.Join(netrcDirReal, filepath.Base(netrc))
+	if !maskedFiles[netrc] && !maskedFiles[netrcCanonical] {
+		t.Fatalf("linuxMaskArgs missing --ro-bind /dev/null for %q: %v", netrc, args)
+	}
+	for _, d := range []string{ghDir, dockerDir} {
+		real, _ := filepath.EvalSymlinks(d)
+		if !maskedDirs[d] && !maskedDirs[real] {
+			t.Fatalf("linuxMaskArgs missing --tmpfs for %q: %v", d, args)
+		}
+	}
+	missing := filepath.Join(home, ".npmrc")
+	if maskedFiles[missing] {
+		t.Fatalf("linuxMaskArgs must skip nonexistent credential file %q: %v", missing, args)
+	}
+	if strings.Contains(strings.Join(args, " "), ".npmrc") {
+		t.Fatalf("linuxMaskArgs must not reference nonexistent .npmrc: %v", args)
+	}
+}
+
+func TestRunSandboxedDeniesHomeCredentialFiles(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping sandbox exec test in short mode")
+	}
+	realHome := t.TempDir()
+	netrc := filepath.Join(realHome, ".netrc")
+	if err := os.WriteFile(netrc, []byte("machine example.invalid login sk-MUST-NOT-LEAK"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", realHome)
+	t.Setenv("RUYI_HOME", t.TempDir())
+	root := t.TempDir()
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := "cat " + netrc + " 2>/dev/null; echo NETRC_RC=$?"
+	res, err := RunSandboxed(context.Background(), []string{realRoot}, realRoot, cmd, 5*time.Second, 4096)
+	if err != nil {
+		t.Skipf("sandbox unavailable on this runner: %v", err)
+	}
+	if strings.Contains(res.Stdout, "sk-MUST-NOT-LEAK") {
+		t.Fatalf("sandbox leaked ~/.netrc: %+v", res)
+	}
+	if !strings.Contains(res.Stdout, "NETRC_RC=1") {
+		t.Fatalf("expected ~/.netrc read to fail: %q", res.Stdout)
+	}
+}
