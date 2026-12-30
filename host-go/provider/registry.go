@@ -46,6 +46,9 @@ type ModelDefinition struct {
 	Pricing *ModelPricing `json:"pricing,omitempty"`
 }
 
+// ProviderDefinition describes one provider preset or custom provider. Protocol
+// selects the wire protocol: empty means OpenAI-compatible chat completions;
+// "anthropic" selects the native Anthropic Messages API.
 type ProviderDefinition struct {
 	ID             string                     `json:"id"`
 	Name           string                     `json:"name"`
@@ -54,6 +57,7 @@ type ProviderDefinition struct {
 	APIKey         string                     `json:"apiKey,omitempty"`
 	Headers        map[string]string          `json:"headers,omitempty"`
 	AuthOptional   bool                       `json:"authOptional,omitempty"`
+	Protocol       string                     `json:"protocol,omitempty"`
 	ThinkingFormat ThinkingFormat             `json:"thinkingFormat"`
 	Enabled        *bool                      `json:"enabled,omitempty"`
 	Models         map[string]ModelDefinition `json:"models"`
@@ -68,6 +72,7 @@ type ProviderSummary struct {
 	Configured     bool           `json:"configured"`
 	AuthSource     string         `json:"authSource"`
 	AuthOptional   bool           `json:"authOptional"`
+	Protocol       string         `json:"protocol,omitempty"`
 	ThinkingFormat ThinkingFormat `json:"thinkingFormat"`
 	ModelCount     int            `json:"modelCount"`
 	Source         string         `json:"source"`
@@ -149,6 +154,14 @@ func builtinProviders(getenv func(string) string) map[string]ProviderDefinition 
 			ID: "magpie", Name: "Magpie", BaseURL: magpieBaseURL,
 			Env: []string{"MAGPIE_API_KEY"}, AuthOptional: true, ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
 			Models: map[string]ModelDefinition{},
+		},
+		"anthropic": {
+			ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com",
+			Env: []string{"ANTHROPIC_API_KEY"}, Protocol: "anthropic", ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
+			Models: map[string]ModelDefinition{
+				"claude-sonnet-4-5": {ID: "claude-sonnet-4-5", Name: "Claude Sonnet 4.5", ContextLimit: 200000, OutputLimit: 64000, Reasoning: true, ToolCall: true, Vision: true},
+				"claude-opus-4-1":   {ID: "claude-opus-4-1", Name: "Claude Opus 4.1", ContextLimit: 200000, OutputLimit: 32000, Reasoning: true, ToolCall: true, Vision: true},
+			},
 		},
 	}
 }
@@ -445,6 +458,9 @@ func (r *Registry) ApplyConfigFile(path string) error {
 		if patch.ThinkingFormat != "" {
 			existing.ThinkingFormat = patch.ThinkingFormat
 		}
+		if patch.Protocol != "" {
+			existing.Protocol = patch.Protocol
+		}
 		if patch.Enabled != nil {
 			existing.Enabled = patch.Enabled
 		}
@@ -556,6 +572,7 @@ func (r *Registry) ListProviders() []ProviderSummary {
 			Configured:     cfg,
 			AuthSource:     src,
 			AuthOptional:   def.AuthOptional,
+			Protocol:       def.Protocol,
 			ThinkingFormat: def.ThinkingFormat,
 			ModelCount:     len(def.Models),
 			Source:         def.Source,

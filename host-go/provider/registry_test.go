@@ -11,23 +11,42 @@ import (
 	"testing"
 )
 
-func TestBuiltinProvidersOnlyDeepSeekAndMagpie(t *testing.T) {
+func TestBuiltinProvidersIncludeDeepSeekMagpieAndAnthropic(t *testing.T) {
 	r := NewRegistry(RegistryOptions{
 		Env:          map[string]string{},
 		AuthFilePath: filepath.Join(t.TempDir(), "auth.json"),
 	})
 	ps := r.ListProviders()
-	if len(ps) != 2 {
-		t.Fatalf("expected exactly 2 builtin providers, got %d: %+v", len(ps), ps)
+	if len(ps) != 3 {
+		t.Fatalf("expected exactly 3 builtin providers, got %d: %+v", len(ps), ps)
 	}
-	if ps[0].ID != "deepseek" || ps[1].ID != "magpie" {
+	if ps[0].ID != "anthropic" || ps[1].ID != "deepseek" || ps[2].ID != "magpie" {
 		t.Fatalf("unexpected builtin providers: %+v", ps)
 	}
-	if ps[1].BaseURL != "http://127.0.0.1:3425/v1" {
-		t.Fatalf("unexpected magpie default baseURL: %q", ps[1].BaseURL)
+	if ps[2].BaseURL != "http://127.0.0.1:3425/v1" {
+		t.Fatalf("unexpected magpie default baseURL: %q", ps[2].BaseURL)
 	}
-	if !ps[1].AuthOptional {
+	if !ps[2].AuthOptional {
 		t.Fatal("expected magpie AuthOptional=true")
+	}
+	if ps[1].Protocol != "" || ps[2].Protocol != "" {
+		t.Fatalf("deepseek and magpie must stay on the OpenAI-compatible protocol, got %+v", ps)
+	}
+	anthropic := ps[0]
+	if anthropic.Protocol != "anthropic" {
+		t.Fatalf("expected builtin anthropic protocol=anthropic, got %q", anthropic.Protocol)
+	}
+	if anthropic.BaseURL != "https://api.anthropic.com" {
+		t.Fatalf("unexpected anthropic baseURL: %q", anthropic.BaseURL)
+	}
+	if anthropic.AuthOptional {
+		t.Fatal("builtin anthropic must require an API key")
+	}
+	if len(anthropic.Env) != 1 || anthropic.Env[0] != "ANTHROPIC_API_KEY" {
+		t.Fatalf("unexpected anthropic env: %+v", anthropic.Env)
+	}
+	if anthropic.ModelCount == 0 {
+		t.Fatal("builtin anthropic must ship model definitions")
 	}
 
 	// MAGPIE_BASE_URL without /v1 should be normalized automatically.
@@ -37,6 +56,91 @@ func TestBuiltinProvidersOnlyDeepSeekAndMagpie(t *testing.T) {
 	})
 	if def, ok := rNorm.GetProvider("magpie"); !ok || def.BaseURL != "http://127.0.0.1:4000/v1" {
 		t.Fatalf("expected normalized magpie baseURL http://127.0.0.1:4000/v1, got %+v ok=%v", def, ok)
+	}
+}
+
+func TestBuiltinAnthropicModelsAreDeclared(t *testing.T) {
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: filepath.Join(t.TempDir(), "auth.json"),
+	})
+	def, ok := r.GetProvider("anthropic")
+	if !ok {
+		t.Fatal("anthropic provider missing")
+	}
+	for _, id := range []string{"claude-sonnet-4-5", "claude-opus-4-1"} {
+		m, ok := def.Models[id]
+		if !ok {
+			t.Fatalf("builtin anthropic model %q missing", id)
+		}
+		if m.ContextLimit <= 0 || m.OutputLimit <= 0 {
+			t.Fatalf("builtin anthropic model %q must declare context/output limits: %+v", id, m)
+		}
+		if !m.Vision || !m.ToolCall || !m.Reasoning {
+			t.Fatalf("builtin anthropic model %q must declare vision, toolCall and reasoning: %+v", id, m)
+		}
+	}
+	if _, _, configured := r.ResolveAuth("anthropic"); configured {
+		t.Fatal("anthropic must not be configured without ANTHROPIC_API_KEY")
+	}
+}
+
+func TestCustomProviderConfigMergesProtocol(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	_ = os.WriteFile(cfgPath, []byte(`{
+		"providers": {
+			"gateway": {
+				"name": "Anthropic Gateway",
+				"baseUrl": "https://gw.example.com",
+				"protocol": "anthropic",
+				"env": ["GW_ANTHROPIC_KEY"],
+				"models": {"claude-custom": {"contextLimit": 200000, "vision": true, "toolCall": true, "reasoning": true}}
+			}
+		}
+	}`), 0o600)
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{cfgPath},
+	})
+	def, ok := r.GetProvider("gateway")
+	if !ok || def.Protocol != "anthropic" {
+		t.Fatalf("expected custom provider protocol=anthropic, got %+v ok=%v", def, ok)
+	}
+	if def.BaseURL != "https://gw.example.com" {
+		t.Fatalf("unexpected custom provider baseURL: %q", def.BaseURL)
+	}
+	found := false
+	for _, ps := range r.ListProviders() {
+		if ps.ID == "gateway" {
+			found = true
+			if ps.Protocol != "anthropic" {
+				t.Fatalf("expected gateway summary protocol=anthropic, got %q", ps.Protocol)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("gateway provider missing from ListProviders")
+	}
+	// A custom provider without protocol must keep the default OpenAI-compatible protocol.
+	if plain, ok := r.GetProvider("deepseek"); !ok || plain.Protocol != "" {
+		t.Fatalf("deepseek protocol must remain empty, got %+v ok=%v", plain, ok)
+	}
+}
+
+func TestConfigPatchOverridesProtocolOnBuiltin(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	_ = os.WriteFile(cfgPath, []byte(`{"providers":{"anthropic":{"baseUrl":"http://127.0.0.1:9999","protocol":"anthropic"}}}`), 0o600)
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{cfgPath},
+	})
+	def, ok := r.GetProvider("anthropic")
+	if !ok || def.Protocol != "anthropic" || def.BaseURL != "http://127.0.0.1:9999" {
+		t.Fatalf("unexpected patched anthropic provider: %+v ok=%v", def, ok)
 	}
 }
 

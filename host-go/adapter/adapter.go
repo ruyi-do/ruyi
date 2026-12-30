@@ -160,14 +160,21 @@ func (a *ToolCallAssembler) Result() []AssembledToolCall {
 }
 
 type Client struct {
-	ProviderName   string
-	BaseURL        string
-	APIKey         string
-	AuthOptional   bool
-	Headers        map[string]string
+	ProviderName string
+	BaseURL      string
+	APIKey       string
+	AuthOptional bool
+	Headers      map[string]string
+	// Protocol selects the provider wire protocol: "anthropic" speaks the native
+	// Anthropic Messages API (/v1/messages); empty or any other value keeps the
+	// OpenAI-compatible /chat/completions path.
+	Protocol       string
 	ThinkingFormat provider.ThinkingFormat
 	PromptCacheKey string
-	HTTPClient     *http.Client
+	// MaxTokens overrides the default output token budget for protocols that
+	// require an explicit limit (currently Anthropic; default 8192).
+	MaxTokens  int
+	HTTPClient *http.Client
 	// StreamIdleTimeout bounds the wait for each next SSE line after response
 	// headers arrive. Zero uses defaultStreamIdleTimeout (60s).
 	StreamIdleTimeout time.Duration
@@ -277,6 +284,119 @@ func (c *Client) streamIdleTimeout() time.Duration {
 		return c.StreamIdleTimeout
 	}
 	return defaultStreamIdleTimeout
+}
+
+func (c *Client) ensureAPIKey() error {
+	if strings.TrimSpace(c.APIKey) == "" && !c.AuthOptional {
+		return &StreamError{Code: "AUTH", Message: fmt.Sprintf("%s API key is not configured", c.ProviderName)}
+	}
+	return nil
+}
+
+func (c *Client) httpClient() *http.Client {
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+	return defaultHTTPClient
+}
+
+// sseStream owns one streaming HTTP response and its idle watchdog.
+type sseStream struct {
+	ctx          context.Context
+	resp         *http.Response
+	scanner      *bufio.Scanner
+	cancel       context.CancelFunc
+	timer        *time.Timer
+	idle         time.Duration
+	idleTimedOut atomic.Bool
+}
+
+// openStream issues a streaming POST and returns a scanner over the response
+// body. Failure classification, header handling and the idle timeout watchdog
+// are shared by every wire protocol.
+func (c *Client) openStream(ctx context.Context, endpoint string, payload []byte, applyAuth func(*http.Request)) (*sseStream, error) {
+	streamCtx, cancelStream := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(streamCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		cancelStream()
+		return nil, err
+	}
+	for k, v := range c.Headers {
+		req.Header.Set(k, v)
+	}
+	if applyAuth != nil {
+		applyAuth(req)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("User-Agent", "ruyi-host-go/0.9.1")
+
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		cancelStream()
+		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		code := "TRANSPORT"
+		if isTimeoutError(err) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			code = "TIMEOUT"
+		}
+		return nil, &StreamError{Code: code, Message: sanitizeErrorSnippet(err.Error(), 512)}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		cancelStream()
+		msg := sanitizeErrorSnippet(string(body), 512)
+		retryAfter := ""
+		if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" {
+			retryAfter = sanitizeErrorSnippet(ra, 64)
+		}
+		return nil, classifyHTTPError(resp.StatusCode, retryAfter, string(body), msg)
+	}
+
+	idle := c.streamIdleTimeout()
+	s := &sseStream{ctx: ctx, resp: resp, cancel: cancelStream, idle: idle}
+	s.scanner = bufio.NewScanner(resp.Body)
+	s.scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	s.timer = time.AfterFunc(idle, func() {
+		s.idleTimedOut.Store(true)
+		cancelStream()
+	})
+	return s, nil
+}
+
+func (s *sseStream) Close() {
+	s.timer.Stop()
+	s.cancel()
+	_ = s.resp.Body.Close()
+}
+
+func (s *sseStream) Scan() bool {
+	ok := s.scanner.Scan()
+	if ok {
+		s.timer.Reset(s.idle)
+	}
+	return ok
+}
+
+// Err classifies the scanner failure using the existing StreamError vocabulary.
+func (s *sseStream) Err() error {
+	err := s.scanner.Err()
+	if err == nil {
+		return nil
+	}
+	if errors.Is(s.ctx.Err(), context.Canceled) {
+		return s.ctx.Err()
+	}
+	if s.idleTimedOut.Load() && s.ctx.Err() == nil {
+		return &StreamError{Code: "TIMEOUT", Message: fmt.Sprintf("stream idle timeout after %s", s.idle)}
+	}
+	code := "TRANSPORT"
+	if isTimeoutError(err) || errors.Is(s.ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		code = "TIMEOUT"
+	}
+	return &StreamError{Code: code, Message: sanitizeErrorSnippet(err.Error(), 512)}
 }
 
 func normalizeMessages(messages []Message) []Message {
@@ -416,75 +536,41 @@ func (c *Client) BuildBody(model string, messages []Message, thinkingMode string
 	return body
 }
 
-// Stream sends a streaming /chat/completions request and invokes onChunk for each SSE delta.
+// Stream sends a streaming request to the provider and invokes onChunk for each
+// SSE delta. Protocol "anthropic" uses the native Anthropic Messages API; every
+// other value uses the OpenAI-compatible /chat/completions endpoint.
 func (c *Client) Stream(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
-	if strings.TrimSpace(c.APIKey) == "" && !c.AuthOptional {
-		return &StreamError{Code: "AUTH", Message: fmt.Sprintf("%s API key is not configured", c.ProviderName)}
+	if strings.EqualFold(strings.TrimSpace(c.Protocol), "anthropic") {
+		return c.streamAnthropic(ctx, model, messages, thinkingMode, onChunk, tools...)
+	}
+	return c.streamOpenAI(ctx, model, messages, thinkingMode, onChunk, tools...)
+}
+
+func (c *Client) streamOpenAI(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
+	if err := c.ensureAPIKey(); err != nil {
+		return err
 	}
 	payload, err := json.Marshal(c.BuildBody(model, messages, thinkingMode, tools...))
 	if err != nil {
 		return err
 	}
-	streamCtx, cancelStream := context.WithCancel(ctx)
-	defer cancelStream()
 	endpoint := strings.TrimRight(c.BaseURL, "/") + "/chat/completions"
-	req, err := http.NewRequestWithContext(streamCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	stream, err := c.openStream(ctx, endpoint, payload, func(req *http.Request) {
+		if strings.TrimSpace(c.APIKey) != "" {
+			req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		}
+	})
 	if err != nil {
 		return err
 	}
-	for k, v := range c.Headers {
-		req.Header.Set(k, v)
-	}
-	if strings.TrimSpace(c.APIKey) != "" {
-		req.Header.Set("Authorization", "Bearer "+c.APIKey)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("User-Agent", "ruyi-host-go/0.9.1")
+	defer stream.Close()
 
-	hc := c.HTTPClient
-	if hc == nil {
-		hc = defaultHTTPClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
-			return err
-		}
-		code := "TRANSPORT"
-		if isTimeoutError(err) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			code = "TIMEOUT"
-		}
-		return &StreamError{Code: code, Message: sanitizeErrorSnippet(err.Error(), 512)}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		msg := sanitizeErrorSnippet(string(body), 512)
-		retryAfter := ""
-		if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" {
-			retryAfter = sanitizeErrorSnippet(ra, 64)
-		}
-		return classifyHTTPError(resp.StatusCode, retryAfter, string(body), msg)
-	}
-
-	idle := c.streamIdleTimeout()
-	var idleTimedOut atomic.Bool
-	timer := time.AfterFunc(idle, func() {
-		idleTimedOut.Store(true)
-		cancelStream()
-	})
-	defer timer.Stop()
-
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	assembler := NewToolCallAssembler()
 	emittedDone := false
 	dataPrefix := []byte("data:")
 	doneToken := []byte("[DONE]")
-	for scanner.Scan() {
-		timer.Reset(idle)
-		line := bytes.TrimSpace(scanner.Bytes())
+	for stream.Scan() {
+		line := bytes.TrimSpace(stream.scanner.Bytes())
 		if !bytes.HasPrefix(line, dataPrefix) {
 			continue
 		}
@@ -534,7 +620,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 			if msg == "" {
 				msg = sanitizeErrorSnippet(strings.TrimSpace(body), 512)
 			}
-			return &StreamError{Code: classifyBodyCode(body), StatusCode: resp.StatusCode, Message: msg}
+			return &StreamError{Code: classifyBodyCode(body), StatusCode: stream.resp.StatusCode, Message: msg}
 		}
 		var chunk StreamChunk
 		hasData := false
@@ -582,18 +668,8 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 			onChunk(chunk)
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return ctx.Err()
-		}
-		if idleTimedOut.Load() && ctx.Err() == nil {
-			return &StreamError{Code: "TIMEOUT", Message: fmt.Sprintf("stream idle timeout after %s", idle)}
-		}
-		code := "TRANSPORT"
-		if isTimeoutError(err) || errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-			code = "TIMEOUT"
-		}
-		return &StreamError{Code: code, Message: sanitizeErrorSnippet(err.Error(), 512)}
+	if err := stream.Err(); err != nil {
+		return err
 	}
 	if !emittedDone {
 		onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})

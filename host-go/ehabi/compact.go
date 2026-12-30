@@ -121,6 +121,7 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 					APIKey:         keyAuth,
 					AuthOptional:   def.AuthOptional,
 					Headers:        s.providers.ResolveHeaders(def.ID),
+					Protocol:       def.Protocol,
 					ThinkingFormat: def.ThinkingFormat,
 				}
 				joined := truncateUTF8Bytes(strings.Join(p.Texts, "\n---\n"), maxCompactPromptBytes)
