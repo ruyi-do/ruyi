@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strings"
 	"testing"
 
 	"ruyi.local/host/ehabi"
@@ -183,10 +184,20 @@ func TestContractsCatalogs(t *testing.T) {
 		if _, ok := params["op"]; !ok {
 			t.Fatal("methods.json fs.read params missing op for list_dir/glob/grep")
 		}
+		if op, _ := params["op"].(string); !strings.Contains(op, "skill") {
+			t.Fatal("methods.json fs.read op missing skill")
+		}
 		for _, f := range []string{"pattern", "glob", "depth", "caseSensitive", "maxResults"} {
 			if _, ok := params[f]; !ok {
 				t.Fatalf("methods.json fs.read params missing %s", f)
 			}
+		}
+		if _, ok := params["name"]; !ok {
+			t.Fatal("methods.json fs.read params missing name for skill op")
+		}
+		result, _ := fr["result"].(map[string]any)
+		if _, ok := result["name"]; !ok {
+			t.Fatal("methods.json fs.read result missing name for skill op")
 		}
 	} else {
 		t.Fatal("methods.json fs.read entry missing")

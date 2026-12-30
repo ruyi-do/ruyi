@@ -42,7 +42,14 @@ func TestBuildSystemContextIncludesAgentsAndSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := BuildSystemContext(ws)
-	for _, want := range []string{"workspaceRoot: " + ws, "os: ", "# Repo rules", "Always run tests.", "demo-skill: Demo skill description"} {
+	for _, want := range []string{
+		"workspaceRoot: " + ws,
+		"os: ",
+		"# Repo rules",
+		"Always run tests.",
+		"demo-skill: Demo skill description",
+		"Enabled skills (load with the skill tool by exact name; users can also type /<name> in a prompt):",
+	} {
 		if !strings.Contains(ctx, want) {
 			t.Fatalf("system context missing %q:\n%s", want, ctx)
 		}
