@@ -168,6 +168,16 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 		}
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.write outcome"}})
 	}
+	// The project-memory op is multiplexed over fs.write (the EHABI method
+	// count stays unchanged). It only touches the hashed memory file under
+	// RuyiHome, never a caller-supplied path.
+	var opProbe struct {
+		Op string `json:"op"`
+	}
+	_ = json.Unmarshal(rawParams, &opProbe)
+	if opProbe.Op == "memory" {
+		return s.handleMemory(id, rawParams, sessionID, key)
+	}
 	var p struct {
 		Path    string            `json:"path"`
 		Content string            `json:"content"`

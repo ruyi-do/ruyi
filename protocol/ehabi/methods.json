@@ -45,8 +45,8 @@
       "result": { "ok": "boolean", "path": "string?", "name": "string?", "url": "string?", "status": "number?", "contentType": "string?", "content": "string?", "size": "number?", "error": "EhabiOpError?", "truncated": "boolean?", "spilled": "boolean?", "blobHash": "string?", "simulated": "boolean?" }
     },
     "fs.write": {
-      "params": { "path": "string", "content": "string", "token": "CapabilityToken" },
-      "result": { "ok": "boolean", "path": "string?", "size": "number?", "contentHash": "string?", "error": "EhabiOpError?" }
+      "params": { "path": "string?", "content": "string?", "token": "CapabilityToken", "callId": "CallId?", "op": "write|memory?", "action": "add|replace|clear?" },
+      "result": { "ok": "boolean", "path": "string?", "action": "string?", "content": "string?", "size": "number?", "contentHash": "string?", "simulated": "boolean?", "error": "EhabiOpError?" }
     },
     "fs.edit": {
       "params": { "path": "string", "oldString": "string", "newString": "string", "replaceAll": "boolean?", "token": "CapabilityToken" },

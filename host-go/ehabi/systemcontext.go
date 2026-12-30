@@ -344,6 +344,12 @@ func BuildSystemContext(workspaceRoot string) string {
 		b.WriteString("\n</workspace_rules>")
 	}
 
+	if mem := readProjectMemory(workspaceRoot); mem != "" {
+		b.WriteString("\n\n<project_memory source=\"" + memoryDisplayPath(workspaceRoot) + "\">\n")
+		b.WriteString(mem)
+		b.WriteString("\n</project_memory>")
+	}
+
 	b.WriteString("\n\n<environment>\n")
 	b.WriteString("workspaceRoot: " + strings.TrimSpace(workspaceRoot) + "\n")
 	b.WriteString("</environment>")
