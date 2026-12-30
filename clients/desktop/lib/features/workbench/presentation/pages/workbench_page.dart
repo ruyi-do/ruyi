@@ -160,6 +160,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     }
     _history.add(sessionId);
     _historyIndex = _history.length - 1;
+    unawaited(_restoreInspectorSessionPrefs(sessionId));
     setState(() {});
   }
 
@@ -181,8 +182,47 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     context.read<WorkbenchBloc>().add(WorkbenchSelectSessionRequested(sid));
   }
 
+  void _toggleInspector() {
+    final wb = context.read<WorkbenchBloc>();
+    final nextOpen = !wb.state.inspectorOpen;
+    wb.add(const WorkbenchInspectorToggled());
+    unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, open: nextOpen));
+  }
+
   void _openInspectorTab(int tab) {
-    context.read<WorkbenchBloc>().add(WorkbenchInspectorTabSelected(tab));
+    final wb = context.read<WorkbenchBloc>();
+    wb.add(WorkbenchInspectorTabSelected(tab));
+    unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, tab: tab, open: true));
+  }
+
+  Future<void> _saveInspectorSessionPrefs(
+    String? sessionId, {
+    int? tab,
+    bool? open,
+  }) async {
+    if (sessionId == null || sessionId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (tab != null) await prefs.setInt('ruyi_inspector_tab_$sessionId', tab);
+      if (open != null) await prefs.setBool('ruyi_inspector_open_$sessionId', open);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreInspectorSessionPrefs(String sessionId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      final wb = context.read<WorkbenchBloc>();
+      if (wb.state.activeSessionId != sessionId) return;
+      final savedTab = prefs.getInt('ruyi_inspector_tab_$sessionId');
+      final savedOpen = prefs.getBool('ruyi_inspector_open_$sessionId');
+      if (savedTab != null && savedTab >= 0 && savedTab <= 4 && savedTab != wb.state.inspectorTab) {
+        wb.add(WorkbenchInspectorTabSelected(savedTab));
+      }
+      if (savedOpen != null && savedOpen != wb.state.inspectorOpen) {
+        wb.add(const WorkbenchInspectorToggled());
+      }
+    } catch (_) {}
   }
 
   void _submitPrompt([List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[]]) {
@@ -295,7 +335,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       ('⌘O', l10n.openWorkspace),
       ('⌘,', l10n.preferencesMenu),
       ('⇧⌘K', l10n.providerKeysMenu),
-      ('⌘1 / ⌘2 / ⌘3 / ⌘4', tr(context, en: 'Inspector: Overview / Diff / Jobs / Files', zh: '检查器：概览 / Diff / 任务 / 文件')),
+      ('⌘1–⌘5', tr(context, en: 'Inspector: Info / Diff / Terminal / Files / Preview', zh: '检查器：概览 / Diff / 终端 / 文件 / 预览')),
       ('⌘\\', l10n.toggleSidebar),
       ('⇧⌘I', l10n.toggleInspector),
       ('⌘J', tr(context, en: 'Toggle inspector', zh: '切换检查器')),
@@ -739,7 +779,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                   meta: true,
                   shift: true,
                 ),
-                onSelected: () => wbBloc.add(const WorkbenchInspectorToggled()),
+                onSelected: _toggleInspector,
               ),
             ],
           ),
@@ -759,6 +799,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 _openInspectorTab(2),
             const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
                 _openInspectorTab(3),
+            const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
+                _openInspectorTab(4),
             const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () => _openCommandPalette(),
             const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () {
               _openCommandPalette();
@@ -766,8 +808,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
             const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () {
               _openNewSessionDialog();
             },
-            const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): () =>
-                wbBloc.add(const WorkbenchInspectorToggled()),
+            const SingleActivator(LogicalKeyboardKey.keyJ, meta: true):
+                _toggleInspector,
             const SingleActivator(LogicalKeyboardKey.slash, meta: true): () =>
                 _showShortcutsHelp(),
             const SingleActivator(LogicalKeyboardKey.keyA, alt: true): () {
@@ -957,9 +999,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                               InspectorPane(
                                                 width: _inspectorWidth,
                                                 selectedTab: inspector.tab,
-                                                onSelectTab: (idx) => context
-                                                    .read<WorkbenchBloc>()
-                                                    .add(WorkbenchInspectorTabSelected(idx)),
+                                                onSelectTab: _openInspectorTab,
                                               ),
                                               Positioned(
                                                 left: -3,
@@ -1714,7 +1754,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                               ButtonSegment(
                                 value: 'never',
                                 label: Text(
-                                  tr(context, en: 'Auto', zh: '自动'),
+                                  tr(context, en: 'Deny', zh: '不询问'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -1724,6 +1764,21 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                             onSelectionChanged: (sel) {
                               if (sel.isNotEmpty) setState(() => _approval = sel.first);
                             },
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _approval == 'never'
+                                ? tr(
+                                    context,
+                                    en: 'Approval-required actions are rejected without prompting.',
+                                    zh: '需审批的操作会直接拒绝，不弹窗。',
+                                  )
+                                : tr(
+                                    context,
+                                    en: 'Sensitive actions ask for confirmation.',
+                                    zh: '敏感操作前会弹窗请求确认。',
+                                  ),
+                            style: TextStyle(fontSize: 11, color: palette.textMuted),
                           ),
                         ],
                       ),

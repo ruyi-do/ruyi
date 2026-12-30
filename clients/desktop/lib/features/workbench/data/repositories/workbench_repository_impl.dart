@@ -559,6 +559,74 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Future<void> createWorkspaceFile({
+    String? root,
+    required String path,
+    bool isDir = false,
+    String content = '',
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/workspace/files/create',
+      body: <String, dynamic>{
+        if (root != null && root.isNotEmpty) 'root': root,
+        'path': path,
+        'isDir': isDir,
+        'content': content,
+      },
+    );
+  }
+
+  @override
+  Future<void> writeWorkspaceFile({
+    String? root,
+    required String path,
+    required String content,
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'PUT',
+      '/workspace/files/write',
+      body: <String, dynamic>{
+        if (root != null && root.isNotEmpty) 'root': root,
+        'path': path,
+        'content': content,
+      },
+    );
+  }
+
+  @override
+  Future<void> renameWorkspaceFile({
+    String? root,
+    required String from,
+    required String to,
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/workspace/files/rename',
+      body: <String, dynamic>{
+        if (root != null && root.isNotEmpty) 'root': root,
+        'from': from,
+        'to': to,
+      },
+    );
+  }
+
+  @override
+  Future<void> deleteWorkspaceFile({
+    String? root,
+    required String path,
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/workspace/files/delete',
+      body: <String, dynamic>{
+        if (root != null && root.isNotEmpty) 'root': root,
+        'path': path,
+      },
+    );
+  }
+
+  @override
   Future<GitStatusEntity> getWorkspaceGitStatus({String? root}) async {
     final qs = (root != null && root.isNotEmpty)
         ? '?root=${Uri.encodeQueryComponent(root)}'
@@ -566,11 +634,98 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     final data = await _apiManager
         .requireClient()
         .requestJson('GET', '/workspace/git/status$qs');
+    final rawFiles = data['files'] as List<dynamic>? ?? const [];
+    final files = rawFiles
+        .whereType<Map>()
+        .map((e) => GitStatusFileEntity(
+              path: (e['path'] as String?) ?? '',
+              status: (e['status'] as String?) ?? '',
+            ))
+        .where((f) => f.path.isNotEmpty)
+        .toList(growable: false);
     return GitStatusEntity(
       isRepo: data['isRepo'] == true,
       branch: (data['branch'] as String?) ?? '',
       dirty: data['dirty'] == true,
       changedCount: (data['changedCount'] as num?)?.toInt() ?? 0,
+      files: files,
+    );
+  }
+
+  @override
+  Future<TerminalSessionEntity> createOrReuseTerminal(
+    String sessionId, {
+    String? cwd,
+    int cols = 80,
+    int rows = 24,
+    bool forceNew = false,
+  }) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/terminal',
+      body: <String, dynamic>{
+        if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+        'cols': cols,
+        'rows': rows,
+        'new': forceNew,
+      },
+    );
+    return TerminalSessionEntity(
+      terminalId: (data['terminalId'] as String?) ?? '',
+      sessionId: (data['sessionId'] as String?) ?? sessionId,
+      shell: (data['shell'] as String?) ?? '',
+      cwd: (data['cwd'] as String?) ?? '',
+      cols: (data['cols'] as num?)?.toInt() ?? cols,
+      rows: (data['rows'] as num?)?.toInt() ?? rows,
+      running: data['running'] == true,
+      exitCode: (data['exitCode'] as num?)?.toInt() ?? 0,
+      startedAt: (data['startedAt'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
+  Stream<({String event, Map<String, dynamic> data})> subscribeTerminalStream(
+    String sessionId,
+    String terminalId,
+  ) {
+    return _apiManager.requireClient().subscribeSse(
+          '/sessions/${Uri.encodeComponent(sessionId)}/terminal/${Uri.encodeComponent(terminalId)}/stream',
+        );
+  }
+
+  @override
+  Future<void> sendTerminalInput(
+    String sessionId,
+    String terminalId,
+    String data,
+  ) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/terminal/${Uri.encodeComponent(terminalId)}/input',
+      body: <String, dynamic>{'data': data},
+    );
+  }
+
+  @override
+  Future<void> resizeTerminal(
+    String sessionId,
+    String terminalId, {
+    required int cols,
+    required int rows,
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/terminal/${Uri.encodeComponent(terminalId)}/resize',
+      body: <String, dynamic>{'cols': cols, 'rows': rows},
+    );
+  }
+
+  @override
+  Future<void> killTerminal(String sessionId, String terminalId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/terminal/${Uri.encodeComponent(terminalId)}/kill',
+      body: const <String, dynamic>{},
     );
   }
 

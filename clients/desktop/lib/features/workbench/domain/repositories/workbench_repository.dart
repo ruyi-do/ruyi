@@ -85,7 +85,25 @@ abstract interface class WorkbenchRepository {
   Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1});
   Stream<List<SessionSummaryEntity>> subscribeSummaries();
   Future<List<WorkspaceFileEntity>> listWorkspaceFiles({String? root, String? query, int limit = 40});
+  Future<void> createWorkspaceFile({String? root, required String path, bool isDir = false, String content = ''});
+  Future<void> writeWorkspaceFile({String? root, required String path, required String content});
+  Future<void> renameWorkspaceFile({String? root, required String from, required String to});
+  Future<void> deleteWorkspaceFile({String? root, required String path});
   Future<GitStatusEntity> getWorkspaceGitStatus({String? root});
+  Future<TerminalSessionEntity> createOrReuseTerminal(
+    String sessionId, {
+    String? cwd,
+    int cols = 80,
+    int rows = 24,
+    bool forceNew = false,
+  });
+  Stream<({String event, Map<String, dynamic> data})> subscribeTerminalStream(
+    String sessionId,
+    String terminalId,
+  );
+  Future<void> sendTerminalInput(String sessionId, String terminalId, String data);
+  Future<void> resizeTerminal(String sessionId, String terminalId, {required int cols, required int rows});
+  Future<void> killTerminal(String sessionId, String terminalId);
   Future<({bool runtimeAttached, List<McpServerStatusEntity> servers})> listMcpServers();
   Future<List<SkillEntity>> listSkills({String? root});
   Future<Map<String, dynamic>> checkHealth();

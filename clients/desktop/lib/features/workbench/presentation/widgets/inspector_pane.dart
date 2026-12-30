@@ -22,6 +22,9 @@ import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 import '../../data/services/review_comments_store.dart';
 import 'file_preview_dialog.dart';
+import 'inspector_file_viewer.dart';
+import 'inspector_preview_tab.dart';
+import 'inspector_terminal_tab.dart';
 
 class InspectorPane extends StatelessWidget {
   const InspectorPane({
@@ -39,6 +42,19 @@ class InspectorPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
+    final dirtyCount = context.select<WorkbenchBloc, int>(
+      (b) => b.state.gitStatus?.changedCount ?? 0,
+    );
+    final jobsCount = context.select<WorkbenchBloc, int>(
+      (b) => b.state.jobs.where((j) => j.status == 'running').length,
+    );
+    final tabs = [
+      (0, tr(context, en: 'Overview', zh: '概览'), HugeIcons.strokeRoundedSparkles, 0),
+      (1, l10n.diffTab, HugeIcons.strokeRoundedFileDiff, dirtyCount),
+      (2, tr(context, en: 'Term', zh: '终端'), HugeIcons.strokeRoundedCommandLine, jobsCount),
+      (3, tr(context, en: 'Files', zh: '文件'), HugeIcons.strokeRoundedFolder01, 0),
+      (4, tr(context, en: 'Web', zh: '预览'), HugeIcons.strokeRoundedGlobe02, 0),
+    ];
     return SizedBox(
       width: width,
       child: Material(
@@ -54,58 +70,96 @@ class InspectorPane extends StatelessWidget {
           child: Column(
             children: [
               Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                      child: Row(
-                        children: [
-                          for (final entry in [
-                            (0, tr(context, en: 'Overview', zh: '概览')),
-                            (1, l10n.diffTab),
-                            (2, l10n.jobsTab),
-                            (3, tr(context, en: 'Files', zh: '文件')),
-                          ])
-                            Expanded(
-                              child: InkWell(
-                                onTap: () => onSelectTab(entry.$1),
-                                borderRadius: BorderRadius.circular(6),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 5),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: selectedTab == entry.$1
-                                        ? palette.bgSubtle
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                child: Row(
+                  children: [
+                    for (final entry in tabs)
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => onSelectTab(entry.$1),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: selectedTab == entry.$1
+                                  ? palette.bgSubtle
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                HugeIcon(
+                                  icon: entry.$3,
+                                  size: 12.5,
+                                  color: selectedTab == entry.$1
+                                      ? palette.accent
+                                      : palette.textMuted,
+                                ),
+                                const SizedBox(width: 3),
+                                Flexible(
                                   child: Text(
                                     entry.$2,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: selectedTab == entry.$1 ? FontWeight.w600 : FontWeight.w400,
+                                    style: RuyiTextStyles.caption.copyWith(
+                                      fontWeight: selectedTab == entry.$1
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
                                       color: selectedTab == entry.$1
                                           ? palette.textPrimary
                                           : palette.textSecondary,
                                     ),
                                   ),
                                 ),
-                              ),
+                                if (entry.$4 > 0) ...[
+                                  const SizedBox(width: 3),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                                    decoration: BoxDecoration(
+                                      color: entry.$1 == 1
+                                          ? palette.warningBg
+                                          : palette.accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${entry.$4}',
+                                      style: RuyiTextStyles.caption.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: entry.$1 == 1
+                                            ? palette.warning
+                                            : palette.accent,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                        ],
+                          ),
+                        ),
                       ),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: selectedTab == 0
-                          ? _OverviewInspector(onSelectTab: onSelectTab)
-                          : selectedTab == 2
-                              ? const _JobsInspector()
-                              : selectedTab == 3
-                                  ? const _FilesInspector()
-                                  : const _DiffInspector(),
-                    ),
                   ],
                 ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: IndexedStack(
+                  index: selectedTab.clamp(0, 4),
+                  children: [
+                    _OverviewInspector(onSelectTab: onSelectTab),
+                    const _DiffInspector(),
+                    InspectorTerminalTab(
+                      jobsBuilder: (_) => const _JobsInspector(),
+                    ),
+                    const _FilesInspector(),
+                    const InspectorPreviewTab(),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2097,6 +2151,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
   bool _everLoaded = false;
   String? _error;
   String _loadedRoot = '';
+  String? _openedFile;
   final Set<String> _collapsedDirs = <String>{};
 
   @override
@@ -2142,6 +2197,104 @@ class _FilesInspectorState extends State<_FilesInspector> {
     }
   }
 
+  Future<String?> _promptPath(
+    String title, {
+    String initial = '',
+    String hint = '',
+  }) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _PathPromptDialog(
+        title: title,
+        initial: initial,
+        hint: hint,
+      ),
+    );
+    return (result == null || result.isEmpty) ? null : result;
+  }
+
+  Future<void> _createEntry(String root, {required bool isDir}) async {
+    final rel = await _promptPath(
+      isDir
+          ? tr(context, en: 'New folder', zh: '新建文件夹')
+          : tr(context, en: 'New file', zh: '新建文件'),
+      hint: isDir ? 'src/components' : 'src/example.dart',
+    );
+    if (rel == null || !mounted) return;
+    try {
+      await sl<WorkbenchRepository>().createWorkspaceFile(
+        root: root,
+        path: rel,
+        isDir: isDir,
+      );
+      if (!mounted) return;
+      await _load(root);
+      if (!isDir && mounted) setState(() => _openedFile = rel);
+    } catch (e) {
+      if (!mounted) return;
+      RuyiToast.show(context, '$e', kind: RuyiToastKind.error);
+    }
+  }
+
+  Future<void> _renameEntry(String root, String fromPath) async {
+    final toPath = await _promptPath(
+      tr(context, en: 'Rename / move', zh: '重命名 / 移动'),
+      initial: fromPath,
+    );
+    if (toPath == null || toPath == fromPath || !mounted) return;
+    try {
+      await sl<WorkbenchRepository>().renameWorkspaceFile(
+        root: root,
+        from: fromPath,
+        to: toPath,
+      );
+      if (!mounted) return;
+      if (_openedFile == fromPath) setState(() => _openedFile = toPath);
+      await _load(root);
+    } catch (e) {
+      if (!mounted) return;
+      RuyiToast.show(context, '$e', kind: RuyiToastKind.error);
+    }
+  }
+
+  Future<void> _deleteEntry(String root, String relPath) async {
+    final ok = await showRuyiConfirmDialog(
+      context,
+      title: tr(context, en: 'Delete "$relPath"?', zh: '删除“$relPath”？'),
+      message: tr(
+        context,
+        en: 'This permanently removes the file or directory from the workspace.',
+        zh: '这将从工作区永久删除该文件或文件夹。',
+      ),
+      confirmLabel: context.l10n.deleteAction,
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await sl<WorkbenchRepository>().deleteWorkspaceFile(root: root, path: relPath);
+      if (!mounted) return;
+      if (_openedFile == relPath) setState(() => _openedFile = null);
+      await _load(root);
+    } catch (e) {
+      if (!mounted) return;
+      RuyiToast.show(context, '$e', kind: RuyiToastKind.error);
+    }
+  }
+
+  Color _gitBadgeColor(RuyiPalette palette, String status) {
+    if (status.contains('D')) return palette.error;
+    if (status.contains('A') || status.contains('?')) return palette.success;
+    return palette.warning;
+  }
+
+  String _gitBadgeLetter(String status) {
+    if (status.contains('?')) return 'U';
+    if (status.contains('A')) return 'A';
+    if (status.contains('D')) return 'D';
+    if (status.contains('M')) return 'M';
+    return status.isEmpty ? '' : status.substring(0, 1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -2153,10 +2306,24 @@ class _FilesInspectorState extends State<_FilesInspector> {
       }
       return null;
     });
+    final gitFiles = context.select<WorkbenchBloc, Map<String, String>>((b) {
+      final status = b.state.gitStatus;
+      if (status == null || status.files.isEmpty) return const <String, String>{};
+      return {for (final f in status.files) f.path: f.status};
+    });
     final hostRoot = context.select((HostBloc b) => b.state.workspaceRoot);
     final root = activeSession != null && activeSession.workspaceRoots.isNotEmpty
         ? activeSession.workspaceRoots.first
         : hostRoot;
+
+    if (_openedFile != null) {
+      return InspectorFileViewer(
+        workspaceRoot: root,
+        relativePath: _openedFile!,
+        onBack: () => setState(() => _openedFile = null),
+      );
+    }
+
     if ((!_everLoaded || root != _loadedRoot) && !_loading) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _load(root);
@@ -2165,40 +2332,65 @@ class _FilesInspectorState extends State<_FilesInspector> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: TextField(
-            controller: _searchCtrl,
-            onChanged: (_) => _scheduleLoad(root),
-            style: const TextStyle(fontSize: 12),
-            decoration: InputDecoration(
-              hintText: tr(context, en: 'Filter files…', zh: '筛选文件…'),
-              isDense: true,
-            ),
+          padding: const EdgeInsets.fromLTRB(10, 8, 6, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (_) => _scheduleLoad(root),
+                  style: RuyiTextStyles.caption,
+                  decoration: InputDecoration(
+                    hintText: tr(context, en: 'Filter files…', zh: '筛选文件…'),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              IconButton(
+                tooltip: tr(context, en: 'New file', zh: '新建文件'),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                padding: EdgeInsets.zero,
+                icon: HugeIcon(icon: HugeIcons.strokeRoundedFileAdd, size: 14, color: palette.textMuted),
+                onPressed: root.isEmpty ? null : () => _createEntry(root, isDir: false),
+              ),
+              IconButton(
+                tooltip: tr(context, en: 'New folder', zh: '新建文件夹'),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                padding: EdgeInsets.zero,
+                icon: HugeIcon(icon: HugeIcons.strokeRoundedFolderAdd, size: 14, color: palette.textMuted),
+                onPressed: root.isEmpty ? null : () => _createEntry(root, isDir: true),
+              ),
+              IconButton(
+                tooltip: tr(context, en: 'Refresh', zh: '刷新'),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                padding: EdgeInsets.zero,
+                icon: HugeIcon(icon: HugeIcons.strokeRoundedRefresh, size: 13.5, color: palette.textMuted),
+                onPressed: () => _load(root),
+              ),
+            ],
           ),
         ),
         if (root.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
-                    root,
+                    p.basename(root).isEmpty ? root : p.basename(root),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+                    style: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600, color: palette.textMuted),
                   ),
                 ),
-                InkWell(
-                  onTap: () => _load(root),
-                  borderRadius: BorderRadius.circular(4),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: Text(
-                      tr(context, en: 'Refresh', zh: '刷新'),
-                      style: TextStyle(fontSize: 10.5, color: palette.textSecondary),
-                    ),
-                  ),
+                Text(
+                  '${_files.length}',
+                  style: RuyiTextStyles.mono.copyWith(color: palette.textMuted),
                 ),
               ],
             ),
@@ -2235,12 +2427,13 @@ class _FilesInspectorState extends State<_FilesInspector> {
                               hasQuery ? const <String>{} : _collapsedDirs,
                             );
                             return ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                              padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
                               itemCount: entries.length,
                               itemBuilder: (context, i) {
                                 final entry = entries[i];
                                 final node = entry.node;
                                 final collapsed = _collapsedDirs.contains(node.path);
+                                final gitStatus = node.isDir ? null : gitFiles[node.path];
                                 return InkWell(
                                   borderRadius: BorderRadius.circular(6),
                                   onTap: node.isDir
@@ -2249,17 +2442,13 @@ class _FilesInspectorState extends State<_FilesInspector> {
                                               _collapsedDirs.add(node.path);
                                             }
                                           })
-                                      : () => showRuyiFilePreview(
-                                            context,
-                                            workspaceRoot: root,
-                                            relativePath: node.path,
-                                          ),
+                                      : () => setState(() => _openedFile = node.path),
                                   child: Padding(
                                     padding: EdgeInsets.fromLTRB(
                                       6 + entry.depth * 12.0,
-                                      5,
+                                      4,
                                       2,
-                                      5,
+                                      4,
                                     ),
                                     child: Row(
                                       children: [
@@ -2270,7 +2459,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                                                   : HugeIcons.strokeRoundedArrowDown01)
                                               : HugeIcons.strokeRoundedFile02,
                                           size: 12,
-                                          color: palette.textMuted,
+                                          color: node.isDir ? palette.textMuted : palette.textSecondary,
                                         ),
                                         const SizedBox(width: 5),
                                         Expanded(
@@ -2285,13 +2474,26 @@ class _FilesInspectorState extends State<_FilesInspector> {
                                                 fontWeight: node.isDir
                                                     ? FontWeight.w600
                                                     : FontWeight.w400,
-                                                color: node.isDir
-                                                    ? palette.textSecondary
-                                                    : palette.textPrimary,
+                                                color: gitStatus != null
+                                                    ? _gitBadgeColor(palette, gitStatus)
+                                                    : (node.isDir
+                                                        ? palette.textSecondary
+                                                        : palette.textPrimary),
                                               ),
                                             ),
                                           ),
                                         ),
+                                        if (gitStatus != null)
+                                          Padding(
+                                            padding: const EdgeInsets.only(right: 4),
+                                            child: Text(
+                                              _gitBadgeLetter(gitStatus),
+                                              style: RuyiTextStyles.mono.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color: _gitBadgeColor(palette, gitStatus),
+                                              ),
+                                            ),
+                                          ),
                                         if (!node.isDir)
                                           Tooltip(
                                             message: tr(
@@ -2316,11 +2518,10 @@ class _FilesInspectorState extends State<_FilesInspector> {
                                                 );
                                               },
                                               child: Padding(
-                                                padding: const EdgeInsets.all(3),
+                                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                                                 child: Text(
                                                   '@',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
+                                                  style: RuyiTextStyles.caption.copyWith(
                                                     fontWeight: FontWeight.w600,
                                                     color: palette.accent,
                                                   ),
@@ -2328,6 +2529,32 @@ class _FilesInspectorState extends State<_FilesInspector> {
                                               ),
                                             ),
                                           ),
+                                        PopupMenuButton<String>(
+                                          tooltip: tr(context, en: 'Actions', zh: '操作'),
+                                          padding: EdgeInsets.zero,
+                                          iconSize: 13,
+                                          constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                                          itemBuilder: (_) => [
+                                            PopupMenuItem(
+                                              value: 'rename',
+                                              child: Text(tr(context, en: 'Rename / move', zh: '重命名 / 移动')),
+                                            ),
+                                            PopupMenuItem(
+                                              value: 'delete',
+                                              child: Text(
+                                                context.l10n.deleteAction,
+                                                style: TextStyle(color: palette.error),
+                                              ),
+                                            ),
+                                          ],
+                                          onSelected: (act) {
+                                            if (act == 'rename') {
+                                              _renameEntry(root, node.path);
+                                            } else if (act == 'delete') {
+                                              _deleteEntry(root, node.path);
+                                            }
+                                          },
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -2341,6 +2568,61 @@ class _FilesInspectorState extends State<_FilesInspector> {
     );
   }
 }
+class _PathPromptDialog extends StatefulWidget {
+  const _PathPromptDialog({
+    required this.title,
+    this.initial = '',
+    this.hint = '',
+  });
+
+  final String title;
+  final String initial;
+  final String hint;
+
+  @override
+  State<_PathPromptDialog> createState() => _PathPromptDialogState();
+}
+
+class _PathPromptDialogState extends State<_PathPromptDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initial);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title, style: RuyiTextStyles.section),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        style: RuyiTextStyles.mono,
+        decoration: InputDecoration(hintText: widget.hint, isDense: true),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: Text(context.l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
 class _CommitMessageDialog extends StatefulWidget {
   const _CommitMessageDialog();
 

@@ -228,8 +228,9 @@ void main() {
     final h = await _pumpWorkbench(tester, repo);
     expect(find.text('Overview'), findsOneWidget);
     expect(find.text('Diff'), findsWidgets);
-    expect(find.text('Jobs'), findsOneWidget);
+    expect(find.text('Term'), findsOneWidget);
     expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Web'), findsOneWidget);
     await tester.tap(find.text('Diff').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -245,6 +246,14 @@ void main() {
     await tester.tap(find.text('New Session'));
     await tester.pumpAndSettle();
     expect(find.text('Worktree isolation'), findsOneWidget);
+    // approval=never is fail-closed in the host: the UI must not present it
+    // as an auto-approve mode.
+    expect(find.text('Deny'), findsOneWidget);
+    expect(find.text('Auto'), findsNothing);
+    expect(find.text('Sensitive actions ask for confirmation.'), findsOneWidget);
+    await tester.tap(find.text('Deny'));
+    await tester.pump();
+    expect(find.text('Approval-required actions are rejected without prompting.'), findsOneWidget);
     await _tearDownHarness(tester, h);
   });
 
@@ -283,12 +292,12 @@ void main() {
     expect(find.text('README.md'), findsWidgets);
     await tester.tap(find.text('README.md').first);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 6; i++) {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pump(const Duration(milliseconds: 50));
+      if (find.text('Release Notes').evaluate().isNotEmpty) break;
     }
     expect(find.text('Release Notes'), findsOneWidget);
     expect(find.text('Body text'), findsOneWidget);

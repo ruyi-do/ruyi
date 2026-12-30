@@ -837,21 +837,63 @@ class WorkspaceFileEntity extends Equatable {
   List<Object?> get props => [path, name];
 }
 
+class GitStatusFileEntity extends Equatable {
+  const GitStatusFileEntity({
+    required this.path,
+    required this.status,
+  });
+
+  final String path;
+  final String status;
+
+  @override
+  List<Object?> get props => [path, status];
+}
+
 class GitStatusEntity extends Equatable {
   const GitStatusEntity({
     this.isRepo = false,
     this.branch = '',
     this.dirty = false,
     this.changedCount = 0,
+    this.files = const <GitStatusFileEntity>[],
   });
 
   final bool isRepo;
   final String branch;
   final bool dirty;
   final int changedCount;
+  final List<GitStatusFileEntity> files;
 
   @override
-  List<Object?> get props => [isRepo, branch, dirty, changedCount];
+  List<Object?> get props => [isRepo, branch, dirty, changedCount, files];
+}
+
+class TerminalSessionEntity extends Equatable {
+  const TerminalSessionEntity({
+    required this.terminalId,
+    required this.sessionId,
+    required this.shell,
+    required this.cwd,
+    required this.cols,
+    required this.rows,
+    required this.running,
+    this.exitCode = 0,
+    this.startedAt = 0,
+  });
+
+  final String terminalId;
+  final String sessionId;
+  final String shell;
+  final String cwd;
+  final int cols;
+  final int rows;
+  final bool running;
+  final int exitCode;
+  final int startedAt;
+
+  @override
+  List<Object?> get props => [terminalId, sessionId, shell, cwd, cols, rows, running, exitCode, startedAt];
 }
 
 class WorktreeStatusEntity extends Equatable {

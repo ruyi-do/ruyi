@@ -46,6 +46,8 @@ dependencies:
   url_launcher: ^6.3.3
   file_selector: ^1.1.0
   hugeicons: ^4.5.0
+  xterm_plus: ^4.2.0
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:
