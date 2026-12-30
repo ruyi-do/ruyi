@@ -180,6 +180,17 @@ func BuildSandboxPTYCmd(ctx context.Context, roots []string, workdir, command, s
 	return buildSandboxCmd(ctx, roots, workdir, command, shellHome, true)
 }
 
+func optInGoCacheDir() string {
+	raw := strings.TrimSpace(os.Getenv("RUYI_SANDBOX_GOCACHE"))
+	if raw == "" || !filepath.IsAbs(raw) {
+		return ""
+	}
+	if err := os.MkdirAll(raw, 0o700); err != nil {
+		return ""
+	}
+	return canonicalPath(raw)
+}
+
 func canonicalPath(p string) string {
 	if p == "" {
 		return ""
@@ -197,9 +208,14 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 			return nil, fmt.Errorf("%w: sandbox-exec missing", ErrSandboxUnavailable)
 		}
 		shellHomeResolved := canonicalPath(shellHome)
+		goCacheResolved := optInGoCacheDir()
 		var writes strings.Builder
 		seen := map[string]bool{}
-		for _, r := range append(append([]string(nil), roots...), shellHomeResolved) {
+		writeRoots := append(append([]string(nil), roots...), shellHomeResolved)
+		if goCacheResolved != "" {
+			writeRoots = append(writeRoots, goCacheResolved)
+		}
+		for _, r := range writeRoots {
 			cr := canonicalPath(r)
 			if cr == "" || seen[cr] {
 				continue
@@ -225,7 +241,11 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		}
 		cmd := exec.CommandContext(ctx, DefaultSandboxExec, args...)
 		cmd.Dir = workdir
-		cmd.Env = ScrubEnv(map[string]string{"HOME": shellHomeResolved, "TMPDIR": shellHomeResolved})
+		envOverrides := map[string]string{"HOME": shellHomeResolved, "TMPDIR": shellHomeResolved}
+		if goCacheResolved != "" {
+			envOverrides["GOCACHE"] = goCacheResolved
+		}
+		cmd.Env = ScrubEnv(envOverrides)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		return cmd, nil
 
@@ -236,6 +256,10 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		args := []string{"--ro-bind", "/", "/"}
 		for _, r := range roots {
 			args = append(args, "--bind", r, r)
+		}
+		goCacheResolved := optInGoCacheDir()
+		if goCacheResolved != "" {
+			args = append(args, "--bind", goCacheResolved, goCacheResolved)
 		}
 		args = append(args, "--bind", shellHome, shellHome, "--dev-bind", "/dev", "/dev", "--unshare-net", "--chdir", workdir)
 		// Mask sensitive directories that exist on the host with an empty tmpfs.
@@ -253,7 +277,11 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		}
 		cmd := exec.CommandContext(ctx, DefaultBwrap, args...)
 		cmd.Dir = workdir
-		cmd.Env = ScrubEnv(map[string]string{"HOME": shellHome})
+		envOverrides := map[string]string{"HOME": shellHome}
+		if goCacheResolved != "" {
+			envOverrides["GOCACHE"] = goCacheResolved
+		}
+		cmd.Env = ScrubEnv(envOverrides)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		return cmd, nil
 

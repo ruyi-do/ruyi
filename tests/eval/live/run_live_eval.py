@@ -321,9 +321,21 @@ def run_one(api, task, run_idx, args, pricing):
             events = evs.get("events") if isinstance(evs, dict) else evs
         except Exception:
             events = []
+        tool_call_ts = {}
+        shell_exec_ms = 0
         for ev in events or []:
             t = ev.get("type")
             data = ev.get("data") or ev.get("payload") or {}
+            ev_ts = ev.get("ts") or ev.get("timestamp")
+            ev_ms = None
+            if isinstance(ev_ts, (int, float)):
+                ev_ms = int(ev_ts)
+            elif isinstance(ev_ts, str) and ev_ts:
+                try:
+                    from datetime import datetime
+                    ev_ms = int(datetime.fromisoformat(ev_ts.replace("Z", "+00:00")).timestamp() * 1000)
+                except Exception:
+                    ev_ms = None
             if t == "loop/tripped":
                 record["loopTripped"] += 1
             elif t == "compaction/summary":
@@ -335,15 +347,24 @@ def run_one(api, task, run_idx, args, pricing):
             elif t == "tool/call":
                 record["toolCalls"] += 1
                 name = data.get("name") or (data.get("toolCall") or {}).get("name")
+                cid = data.get("callId") or (data.get("toolCall") or {}).get("id")
                 if name == "webfetch":
                     record["webfetchCalls"] += 1
+                if cid and ev_ms is not None:
+                    tool_call_ts[str(cid)] = (str(name or ""), ev_ms)
             elif t == "tool/result":
+                cid = data.get("callId") or (data.get("toolResult") or {}).get("callId")
+                if cid and str(cid) in tool_call_ts and ev_ms is not None:
+                    cname, start_ms = tool_call_ts.pop(str(cid))
+                    if cname in ("shell", "shell.exec", "ShellExec") and ev_ms >= start_ms:
+                        shell_exec_ms += ev_ms - start_ms
                 blob = json.dumps(data, ensure_ascii=False)
                 if "[spilled to blob://" in blob:
                     record["spillCount"] += 1
                 upper = blob.upper()
                 if any(tok in upper for tok in ("PERMISSION_DENIED", "PATH_DENIED", "SENSITIVE_DIR", "SANDBOX", "SSRF")):
                     record["sandboxBlocked"] += 1
+        record["shellExecMs"] = shell_exec_ms
         m = record["metrics"] or {}
         tok = m.get("tokens") or {}
         record["tokens"] = {
@@ -577,6 +598,27 @@ def main():
             ),
             "hostOverheadShare": round(
                 sum(max(0, r["durationMs"] - int((r["metrics"] or {}).get("llmDurationMs", 0) or 0)) for r in records)
+                / max(1, sum(r["durationMs"] for r in records)),
+                4,
+            ),
+            "shellExecMs": sum(int(r.get("shellExecMs", 0) or 0) for r in records),
+            "ruyiOverheadMs": sum(
+                max(
+                    0,
+                    max(0, r["durationMs"] - int((r["metrics"] or {}).get("llmDurationMs", 0) or 0))
+                    - int(r.get("shellExecMs", 0) or 0),
+                )
+                for r in records
+            ),
+            "ruyiOverheadShare": round(
+                sum(
+                    max(
+                        0,
+                        max(0, r["durationMs"] - int((r["metrics"] or {}).get("llmDurationMs", 0) or 0))
+                        - int(r.get("shellExecMs", 0) or 0),
+                    )
+                    for r in records
+                )
                 / max(1, sum(r["durationMs"] for r in records)),
                 4,
             ),

@@ -237,3 +237,42 @@ func TestRunSandboxedHomeAndTmpdirWritable(t *testing.T) {
 		t.Fatalf("expected writable HOME and TMPDIR inside sandbox, got ok=%v exit=%d stdout=%q stderr=%q", res.OK, res.ExitCode, res.Stdout, res.Stderr)
 	}
 }
+
+func TestBuildSandboxCmdOptInGoCache(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS Seatbelt test")
+	}
+	root := t.TempDir()
+	shellHome := t.TempDir()
+	t.Setenv("RUYI_SANDBOX_GOCACHE", "")
+	cmdDefault, err := BuildSandboxCmd(context.Background(), []string{root}, root, "echo hi", shellHome)
+	if err != nil {
+		t.Fatalf("BuildSandboxCmd default: %v", err)
+	}
+	for _, kv := range cmdDefault.Env {
+		if strings.HasPrefix(kv, "GOCACHE=") {
+			t.Fatalf("expected no GOCACHE by default, got %q", kv)
+		}
+	}
+
+	cacheDir := filepath.Join(t.TempDir(), "go-build")
+	t.Setenv("RUYI_SANDBOX_GOCACHE", cacheDir)
+	cmdOptIn, err := BuildSandboxCmd(context.Background(), []string{root}, root, "echo hi", shellHome)
+	if err != nil {
+		t.Fatalf("BuildSandboxCmd opt-in: %v", err)
+	}
+	want := canonicalPath(cacheDir)
+	foundEnv := false
+	for _, kv := range cmdOptIn.Env {
+		if kv == "GOCACHE="+want {
+			foundEnv = true
+		}
+	}
+	if !foundEnv {
+		t.Fatalf("expected GOCACHE=%s in cmd.Env, got %v", want, cmdOptIn.Env)
+	}
+	profile := strings.Join(cmdOptIn.Args, " ")
+	if !strings.Contains(profile, sandboxEscape(want)) {
+		t.Fatalf("expected Seatbelt profile to allow opt-in GOCACHE %q: %s", want, profile)
+	}
+}
