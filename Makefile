@@ -33,12 +33,12 @@ eval-live:
 eval-live-dev:
 	cd host-go && $(GO) build -o /tmp/ruyi-host ./cmd/ruyi-host
 	$(MAKE) kernel-build
-	python3 -c 'import json, subprocess, sys; s=json.load(open("tests/eval/live/suites.json"))["suites"]["dev-fast"]["entries"]; [subprocess.check_call([sys.executable, "tests/eval/live/run_live_eval.py", "--tasks", e["tasks"], "--split", e["split"], "--runs", str(e["runs"]), "--workers", str(e["workers"]), "--timeout", str(e["timeout"]), "--save-traces", e["saveTraces"], "--max-cost-usd", str(e["maxCostUsd"]), "--out", f"tests/eval/live/results/{e[\"name\"]}-latest.json"]) for e in s]'
+	python3 -c 'import json, subprocess, sys; s=json.load(open("tests/eval/live/suites.json"))["suites"]["dev-fast"]["entries"]; [subprocess.check_call([sys.executable, "tests/eval/live/run_live_eval.py", "--tasks", e["tasks"], "--split", e["split"], "--runs", str(e["runs"]), "--workers", str(e["workers"]), "--timeout", str(e["timeout"]), "--save-traces", e["saveTraces"], "--max-cost-usd", str(e["maxCostUsd"]), "--out", "tests/eval/live/results/" + e["name"] + "-latest.json"]) for e in s]'
 
 eval-live-gate:
 	cd host-go && $(GO) build -o /tmp/ruyi-host ./cmd/ruyi-host
 	$(MAKE) kernel-build
-	python3 -c 'import json, subprocess, sys; s=json.load(open("tests/eval/live/suites.json"))["suites"]["release-gate"]["entries"]; [subprocess.check_call([sys.executable, "tests/eval/live/run_live_eval.py", "--tasks", e["tasks"], "--split", e["split"], "--runs", str(e["runs"]), "--workers", str(e["workers"]), "--timeout", str(e["timeout"]), "--save-traces", e["saveTraces"], "--max-cost-usd", str(e["maxCostUsd"]), "--out", f"tests/eval/live/results/{e[\"name\"]}-latest.json"]) for e in s]'
+	python3 -c 'import json, subprocess, sys; s=json.load(open("tests/eval/live/suites.json"))["suites"]["release-gate"]["entries"]; [subprocess.check_call([sys.executable, "tests/eval/live/run_live_eval.py", "--tasks", e["tasks"], "--split", e["split"], "--runs", str(e["runs"]), "--workers", str(e["workers"]), "--timeout", str(e["timeout"]), "--save-traces", e["saveTraces"], "--max-cost-usd", str(e["maxCostUsd"]), "--out", "tests/eval/live/results/" + e["name"] + "-latest.json"]) for e in s]'
 
 goals:
 	cd tests/go && $(GO) run ./cmd/ruyi-goals
