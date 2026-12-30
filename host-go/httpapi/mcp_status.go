@@ -13,6 +13,7 @@ import (
 
 	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/skills"
 )
 
 type mcpServerStatus struct {
@@ -420,17 +421,7 @@ func parseSkillDisabled(raw string) bool {
 }
 
 func skillBody(raw string) string {
-	norm := strings.ReplaceAll(raw, "\r\n", "\n")
-	if !strings.HasPrefix(norm, "---\n") {
-		return strings.TrimSpace(norm)
-	}
-	rest := norm[4:]
-	idx := strings.Index(rest, "\n---")
-	if idx < 0 {
-		return strings.TrimSpace(norm)
-	}
-	body := rest[idx+4:]
-	return strings.TrimSpace(body)
+	return skills.Body(raw)
 }
 
 func setSkillFrontmatterDisabled(raw string, disabled bool, fallbackName string) string {

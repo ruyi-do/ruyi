@@ -4,6 +4,7 @@
 package skills
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,6 +12,14 @@ import (
 
 	"ruyi.local/host/provider"
 )
+
+// ErrNotFound is returned when no skill matching the requested exact name
+// exists in any root for the workspace.
+var ErrNotFound = errors.New("skill not found")
+
+// ErrDisabled is returned when the matching skill's frontmatter disables it.
+// Callers must not receive or forward the body of a disabled skill.
+var ErrDisabled = errors.New("skill disabled")
 
 // Root is a directory searched for <name>/SKILL.md entries.
 type Root struct {
@@ -101,6 +110,67 @@ func Disabled(raw string) bool {
 		}
 	}
 	return false
+}
+
+// Body returns the SKILL.md body without its YAML frontmatter, trimmed of
+// surrounding whitespace. It mirrors the skill expansion used by the HTTP
+// slash-command path.
+func Body(raw string) string {
+	norm := strings.ReplaceAll(raw, "\r\n", "\n")
+	if !strings.HasPrefix(norm, "---\n") {
+		return strings.TrimSpace(norm)
+	}
+	rest := norm[4:]
+	idx := strings.Index(rest, "\n---")
+	if idx < 0 {
+		return strings.TrimSpace(norm)
+	}
+	return strings.TrimSpace(rest[idx+4:])
+}
+
+// ReadBody resolves the first skill whose exact name matches in Roots order
+// (workspace-local before user-level), reads its SKILL.md, and returns the
+// summary with the body without frontmatter. A matching disabled skill is
+// rejected with ErrDisabled and never returns a body.
+func ReadBody(workspaceRoot, name string) (Summary, string, error) {
+	if name == "" {
+		return Summary{}, "", ErrNotFound
+	}
+	for _, sr := range Roots(workspaceRoot) {
+		entries, err := os.ReadDir(sr.Dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			skillPath := filepath.Join(sr.Dir, entry.Name(), "SKILL.md")
+			raw, err := os.ReadFile(skillPath)
+			if err != nil {
+				continue
+			}
+			skillName, desc := ParseFrontmatter(string(raw))
+			if skillName == "" {
+				skillName = entry.Name()
+			}
+			if skillName != name {
+				continue
+			}
+			summary := Summary{
+				Name:        skillName,
+				Description: desc,
+				Source:      sr.Label,
+				Path:        skillPath,
+				Enabled:     !Disabled(string(raw)),
+			}
+			if !summary.Enabled {
+				return summary, "", ErrDisabled
+			}
+			return summary, Body(string(raw)), nil
+		}
+	}
+	return Summary{}, "", ErrNotFound
 }
 
 // List scans the skill roots for a workspace and returns the skill summaries

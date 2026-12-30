@@ -135,7 +135,7 @@ func BuildSystemContext(workspaceRoot string) string {
 
 	if index := buildSkillIndex(workspaceRoot); index != "" {
 		b.WriteString("\n\n<skills>\n")
-		b.WriteString("Enabled skills (invoke with /<name> in a prompt):\n")
+		b.WriteString("Enabled skills (load with the skill tool by exact name; users can also type /<name> in a prompt):\n")
 		b.WriteString(index)
 		b.WriteString("\n</skills>")
 	}
