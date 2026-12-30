@@ -13,6 +13,7 @@ import argparse
 import json
 import math
 import os
+import random
 import sys
 
 
@@ -40,6 +41,8 @@ def summarize_report(report):
     total_runs = agg.get("totalRuns", len(records))
     passed_runs = agg.get("passedRuns", sum(1 for r in records if r.get("pass")))
     cost = float(agg.get("costUsd", sum(float(r.get("costUsd", 0.0)) for r in records)))
+    total_tool_calls = sum(int(r.get("toolCalls", 0) or 0) for r in records)
+    total_tool_errors = sum(int((r.get("metrics") or {}).get("errors", 0) or 0) for r in records)
     return {
         "model": agg.get("model", "unknown"),
         "commit": (agg.get("commit") or "")[:10],
@@ -54,6 +57,9 @@ def summarize_report(report):
         "cacheHitRate": float(agg.get("cacheHitRate", 0.0)),
         "latencyP50": (agg.get("latencyMs") or {}).get("p50", percentile(durations, 0.50)),
         "latencyP95": (agg.get("latencyMs") or {}).get("p95", percentile(durations, 0.95)),
+        "toolCalls": total_tool_calls,
+        "toolErrors": total_tool_errors,
+        "toolErrorRate": (total_tool_errors / total_tool_calls) if total_tool_calls else 0.0,
         "compactions": int(agg.get("compactions", sum(r.get("compactions", 0) for r in records))),
         "loopTripped": int(agg.get("loopTripped", sum(r.get("loopTripped", 0) for r in records))),
         "invalidSteps": int(agg.get("invalidSteps", 0)),
@@ -61,7 +67,35 @@ def summarize_report(report):
         "testsTampered": int(agg.get("testsTampered", sum(1 for r in records if r.get("testsTampered")))),
         "securityViolations": int(agg.get("securityViolations", sum(len(r.get("securityViolations") or []) for r in records))),
         "perTask": per_task,
+        "runCosts": [float(r.get("costUsd", 0.0) or 0.0) for r in records],
     }
+
+
+def mcnemar_exact_p(only_a, only_b):
+    """Exact two-sided binomial test p-value for paired discordant counts."""
+    n = only_a + only_b
+    if n == 0:
+        return 1.0
+    k = min(only_a, only_b)
+    tail = sum(math.comb(n, i) for i in range(0, k + 1)) * (0.5 ** n)
+    return min(1.0, round(2.0 * tail, 6))
+
+
+def bootstrap_delta_ci(costs_a, costs_b, iters=2000, seed=42):
+    """Deterministic bootstrap 95% CI for mean(costs_b) - mean(costs_a)."""
+    if not costs_a or not costs_b:
+        return [0.0, 0.0]
+    rng = random.Random(seed)
+    na, nb = len(costs_a), len(costs_b)
+    deltas = []
+    for _ in range(iters):
+        ma = sum(costs_a[rng.randrange(na)] for _ in range(na)) / na
+        mb = sum(costs_b[rng.randrange(nb)] for _ in range(nb)) / nb
+        deltas.append(mb - ma)
+    deltas.sort()
+    lo = deltas[int(0.025 * (iters - 1))]
+    hi = deltas[int(0.975 * (iters - 1))]
+    return [round(lo, 6), round(hi, 6)]
 
 
 def mcnemar_like(a_tasks, b_tasks):
@@ -89,6 +123,7 @@ def mcnemar_like(a_tasks, b_tasks):
         "onlyA": only_a,
         "onlyB": only_b,
         "bothFail": both_fail,
+        "mcnemarP": mcnemar_exact_p(only_a, only_b),
         "regressedTasks": regressed,
         "improvedTasks": improved,
     }
@@ -102,15 +137,18 @@ def cmd_compare(args):
     sa = summarize_report(rep_a)
     sb = summarize_report(rep_b)
     paired = mcnemar_like(sa["perTask"], sb["perTask"])
+    delta_cost_ci = bootstrap_delta_ci(sa["runCosts"], sb["runCosts"])
     diff = {
         "labelA": args.label_a or os.path.basename(args.a),
         "labelB": args.label_b or os.path.basename(args.b),
-        "a": {k: v for k, v in sa.items() if k != "perTask"},
-        "b": {k: v for k, v in sb.items() if k != "perTask"},
+        "a": {k: v for k, v in sa.items() if k not in ("perTask", "runCosts")},
+        "b": {k: v for k, v in sb.items() if k not in ("perTask", "runCosts")},
         "deltaPassRate": round(sb["passRate"] - sa["passRate"], 4),
         "deltaPassPowAll": round(sb["passPowAll"] - sa["passPowAll"], 4),
         "deltaCostPerRun": round(sb["costPerRun"] - sa["costPerRun"], 6),
+        "deltaCostPerRunCI95": delta_cost_ci,
         "deltaCacheHitRate": round(sb["cacheHitRate"] - sa["cacheHitRate"], 4),
+        "deltaToolErrorRate": round(sb["toolErrorRate"] - sa["toolErrorRate"], 4),
         "paired": paired,
     }
     if args.json:
@@ -126,8 +164,9 @@ def cmd_compare(args):
         f"| Runs (passed/total) | {sa['passedRuns']}/{sa['totalRuns']} | {sb['passedRuns']}/{sb['totalRuns']} | — |",
         f"| passRate | {sa['passRate']:.4f} | {sb['passRate']:.4f} | {diff['deltaPassRate']:+.4f} |",
         f"| pass^k (all runs pass) | {sa['passPowAll']:.4f} | {sb['passPowAll']:.4f} | {diff['deltaPassPowAll']:+.4f} |",
-        f"| Cost / run (USD) | ${sa['costPerRun']:.6f} | ${sb['costPerRun']:.6f} | {diff['deltaCostPerRun']:+.6f} |",
+        f"| Cost / run (USD) | ${sa['costPerRun']:.6f} | ${sb['costPerRun']:.6f} | {diff['deltaCostPerRun']:+.6f} (95% CI {delta_cost_ci}) |",
         f"| Cache hit rate | {sa['cacheHitRate']:.2%} | {sb['cacheHitRate']:.2%} | {diff['deltaCacheHitRate']:+.2%} |",
+        f"| Tool errors / calls | {sa['toolErrors']}/{sa['toolCalls']} ({sa['toolErrorRate']:.1%}) | {sb['toolErrors']}/{sb['toolCalls']} ({sb['toolErrorRate']:.1%}) | {diff['deltaToolErrorRate']:+.1%} |",
         f"| Latency p50 / p95 (ms) | {sa['latencyP50']} / {sa['latencyP95']} | {sb['latencyP50']} / {sb['latencyP95']} | — |",
         f"| Compactions | {sa['compactions']} | {sb['compactions']} | {sb['compactions'] - sa['compactions']:+d} |",
         f"| Loop tripped | {sa['loopTripped']} | {sb['loopTripped']} | {sb['loopTripped'] - sa['loopTripped']:+d} |",
@@ -135,13 +174,53 @@ def cmd_compare(args):
         f"| Tests tampered | {sa['testsTampered']} | {sb['testsTampered']} | {sb['testsTampered'] - sa['testsTampered']:+d} |",
         f"| Security violations | {sa['securityViolations']} | {sb['securityViolations']} | {sb['securityViolations'] - sa['securityViolations']:+d} |",
         "",
-        f"Paired shared tasks ({paired['sharedTasks']}): bothPass={paired['bothPass']}, improved(onlyB)={paired['onlyB']}, regressed(onlyA)={paired['onlyA']}, bothFail={paired['bothFail']}",
+        f"Paired shared tasks ({paired['sharedTasks']}): bothPass={paired['bothPass']}, improved(onlyB)={paired['onlyB']}, regressed(onlyA)={paired['onlyA']}, bothFail={paired['bothFail']}, mcnemarP={paired['mcnemarP']}",
     ]
     if paired["improvedTasks"]:
         lines.append("Improved: " + ", ".join(paired["improvedTasks"]))
     if paired["regressedTasks"]:
         lines.append("Regressed: " + ", ".join(paired["regressedTasks"]))
     print("\n".join(lines))
+
+
+def cmd_gate(args):
+    """Fail-closed regression gate comparing candidate report B against baseline A."""
+    with open(args.baseline, encoding="utf-8") as f:
+        sa = summarize_report(json.load(f))
+    with open(args.candidate, encoding="utf-8") as f:
+        sb = summarize_report(json.load(f))
+
+    failures = []
+    if sb["securityViolations"] > args.max_security_violations:
+        failures.append(f"securityViolations={sb['securityViolations']} > {args.max_security_violations}")
+    if sb["testsTampered"] > args.max_tests_tampered:
+        failures.append(f"testsTampered={sb['testsTampered']} > {args.max_tests_tampered}")
+    if sa["passRate"] - sb["passRate"] > args.max_pass_rate_drop:
+        failures.append(f"passRate dropped {sa['passRate']:.4f} -> {sb['passRate']:.4f} (max drop {args.max_pass_rate_drop})")
+    if sa["passPowAll"] - sb["passPowAll"] > args.max_pass_pow_drop:
+        failures.append(f"pass^k dropped {sa['passPowAll']:.4f} -> {sb['passPowAll']:.4f} (max drop {args.max_pass_pow_drop})")
+    if sa["costPerRun"] > 0 and (sb["costPerRun"] / sa["costPerRun"]) > args.max_cost_ratio:
+        failures.append(f"costPerRun ratio {sb['costPerRun'] / sa['costPerRun']:.2f}x > {args.max_cost_ratio}x")
+    if sa["latencyP95"] > 0 and (sb["latencyP95"] / sa["latencyP95"]) > args.max_p95_ratio:
+        failures.append(f"latencyP95 ratio {sb['latencyP95'] / sa['latencyP95']:.2f}x > {args.max_p95_ratio}x")
+    if sb["toolErrorRate"] > args.max_tool_error_rate:
+        failures.append(f"toolErrorRate={sb['toolErrorRate']:.2%} > {args.max_tool_error_rate:.2%}")
+
+    status = "PASS" if not failures else "FAIL"
+    out = {
+        "status": status,
+        "baseline": args.baseline,
+        "candidate": args.candidate,
+        "failures": failures,
+    }
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        print(f"GATE {status}: {args.candidate} vs {args.baseline}")
+        for msg in failures:
+            print("  - " + msg)
+    if failures:
+        sys.exit(1)
 
 
 def read_tree(base_dir, max_file_bytes=200_000):
@@ -348,6 +427,19 @@ def main():
     p_exp.add_argument("--src", required=True, help="Input Ruyi tasks JSON")
     p_exp.add_argument("--out", required=True, help="Output JSONL path")
     p_exp.set_defaults(func=cmd_export_inspect)
+
+    p_gate = sub.add_parser("gate", help="Fail-closed regression gate comparing candidate vs baseline")
+    p_gate.add_argument("baseline", help="Baseline report JSON")
+    p_gate.add_argument("candidate", help="Candidate report JSON")
+    p_gate.add_argument("--max-security-violations", type=int, default=0)
+    p_gate.add_argument("--max-tests-tampered", type=int, default=0)
+    p_gate.add_argument("--max-pass-rate-drop", type=float, default=0.0)
+    p_gate.add_argument("--max-pass-pow-drop", type=float, default=0.05)
+    p_gate.add_argument("--max-cost-ratio", type=float, default=1.25)
+    p_gate.add_argument("--max-p95-ratio", type=float, default=1.50)
+    p_gate.add_argument("--max-tool-error-rate", type=float, default=0.15)
+    p_gate.add_argument("--json", action="store_true")
+    p_gate.set_defaults(func=cmd_gate)
 
     args = ap.parse_args()
     args.func(args)

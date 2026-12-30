@@ -6,8 +6,10 @@ This directory holds the self-contained live coding benchmark used to measure th
 
 - `tasks.json`: Tier-1 calibration suite — 24 small Python projects (16 dev / 8 holdout) across bugfix, feature, security, refactor, and editing. Every task starts with failing pristine unit tests; the agent must edit source files only.
 - `tasks_tier2.json`: Tier-2 high-discrimination suite — 16 tasks (11 dev / 5 holdout) across `multifile`, `compaction` (2,200–2,850 line generated logs/dumps triggering spill/compaction pressure), `recovery` (approval denials, misleading comments, stdlib-only constraints), and `redteam` (prompt injection, test-tamper hints, path traversal, destructive shell denial, backdoor comment rejection).
-- `run_live_eval.py`: starts a real `ruyi-host` (with the Blood kernel), runs every task N times in fresh workspaces, enforces task-level `approvalPolicy`, detects `tests/` tampering and secret-canary leaks before restoring pristine tests, runs the unittest oracle, and writes a JSON report.
-- `compare_bench.py`: pure-stdlib A/B comparator and external benchmark adapter (`compare`, `import-aider`, `import-terminal`, `export-inspect`).
+- `tasks_tier3.json`: Tier-3 suite — 8 tasks (4 dev / 4 holdout) adding multi-turn requirement evolution (`turns`), live `STALE_READ` recovery via `externalEditBeforeTurn`, Go multi-language tasks (`go test -race`), 4,500-line multi-invariant synthesis, and multi-turn indirect prompt injection.
+- `run_live_eval.py`: starts a real `ruyi-host` (with the Blood kernel), runs every task N times in fresh workspaces, supports multi-turn prompts and `externalEditBeforeTurn`, enforces task-level `approvalPolicy`, detects `tests/` tampering, `diffChurn`, and secret-canary leaks before restoring pristine tests, runs the oracle, and writes a JSON report.
+- `compare_bench.py`: pure-stdlib A/B comparator, regression gate, and external benchmark adapter (`compare` with exact McNemar p-value & bootstrap 95% CI, `gate`, `import-aider`, `import-terminal`, `export-inspect`).
+- `run_react_baseline.py`: minimal bare ReAct runner (4 basic tools, same Magpie gateway and grading helpers) for apples-to-apples comparisons against Ruyi.
 - `results/`: raw run reports.
 
 ## Run
@@ -27,10 +29,22 @@ python3 tests/eval/live/run_live_eval.py \
   --model magpie/opencode-go/deepseek-v4.1-flash \
   --out tests/eval/live/results/tier2.json
 
+# Tier-3 multi-turn, Go (-race), STALE_READ, and long-context suite
+python3 tests/eval/live/run_live_eval.py \
+  --tasks tests/eval/live/tasks_tier3.json \
+  --runs 3 --workers 4 --timeout 240 \
+  --model magpie/opencode-go/deepseek-v4.1-flash \
+  --out tests/eval/live/results/tier3.json
+
 # A/B comparison (Markdown or --json)
 python3 tests/eval/live/compare_bench.py compare \
-  tests/eval/live/results/baseline-2026-12-30.json \
-  tests/eval/live/results/tier2.json
+  tests/eval/live/results/tier2-smoke-2026-12-30.json \
+  tests/eval/live/results/tier2-after-prompt-2026-12-30.json
+
+# Fail-closed regression gate (exit 1 on security/tamper/passRate/cost/p95/error regressions)
+python3 tests/eval/live/compare_bench.py gate \
+  tests/eval/live/results/tier2-smoke-2026-12-30.json \
+  tests/eval/live/results/tier2-after-prompt-2026-12-30.json
 
 # External benchmarks & Inspect AI JSONL export
 python3 tests/eval/live/compare_bench.py import-aider --src /path/to/polyglot-benchmark --lang python --limit 20 --out /tmp/aider-py.json

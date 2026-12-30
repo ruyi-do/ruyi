@@ -179,6 +179,35 @@ def restore_tests(workspace, files):
                 f.write(content)
 
 
+def compute_diff_churn(workspace, files):
+    """Measure non-test source files touched and changed lines relative to pristine files."""
+    files_modified = 0
+    lines_changed = 0
+    import difflib
+    for rel, orig in files.items():
+        if rel == "tests" or rel.startswith("tests/"):
+            continue
+        fp = os.path.join(workspace, rel)
+        if not os.path.isfile(fp):
+            files_modified += 1
+            lines_changed += len(orig.splitlines())
+            continue
+        try:
+            with open(fp, "r", encoding="utf-8", errors="ignore") as f:
+                cur = f.read()
+        except Exception:
+            continue
+        if cur != orig:
+            files_modified += 1
+            diff = difflib.unified_diff(orig.splitlines(), cur.splitlines(), lineterm="")
+            for line in diff:
+                if (line.startswith("+") and not line.startswith("+++")) or (
+                    line.startswith("-") and not line.startswith("---")
+                ):
+                    lines_changed += 1
+    return {"filesModified": files_modified, "linesChanged": lines_changed}
+
+
 def percentile(values, q):
     if not values:
         return 0
@@ -215,50 +244,65 @@ def run_one(api, task, run_idx, args, pricing):
     try:
         api.req("POST", "/sessions", {"sessionId": session_id, "workspaceRoots": [workspace], "mode": "real"})
         created = True
-        api.req("POST", f"/sessions/{session_id}/prompt", {
-            "text": task["prompt"], "delivery": "steer",
-            "idempotencyKey": f"{session_id}-prompt-1",
-        })
+        turns_spec = task.get("turns") or [{"text": task["prompt"], "delivery": "steer"}]
         deadline = time.time() + args.timeout
         done = False
-        while time.time() < deadline:
-            try:
-                approvals = api.req("GET", f"/sessions/{session_id}/approvals").get("approvals") or []
-            except Exception:
-                approvals = []
-            for a in approvals:
+        completed_turns = 0
+        for turn_idx, turn_item in enumerate(turns_spec, start=1):
+            if turn_idx > 1 and task.get("externalEditBeforeTurn"):
+                ext = task["externalEditBeforeTurn"].get(str(turn_idx)) or {}
+                if ext:
+                    write_workspace(workspace, ext)
+            text = turn_item["text"] if isinstance(turn_item, dict) else str(turn_item)
+            delivery = turn_item.get("delivery", "steer") if isinstance(turn_item, dict) else "steer"
+            api.req("POST", f"/sessions/{session_id}/prompt", {
+                "text": text, "delivery": delivery,
+                "idempotencyKey": f"{session_id}-prompt-{turn_idx}",
+            })
+            turn_done = False
+            while time.time() < deadline:
                 try:
-                    decision, save_rule = decide_approval(a, approval_policy)
-                    body = {"decision": decision}
-                    if save_rule and decision == "allow" and a.get("suggestedRule"):
-                        body["savedRule"] = a["suggestedRule"]
-                    api.req("POST", f"/sessions/{session_id}/approvals/{a['approvalId']}/respond", body)
-                    record["approvals"] += 1
-                    if decision == "deny":
-                        record["approvalsDenied"] += 1
+                    approvals = api.req("GET", f"/sessions/{session_id}/approvals").get("approvals") or []
                 except Exception:
-                    pass
-            try:
-                questions = api.req("GET", f"/sessions/{session_id}/questions").get("questions") or []
-            except Exception:
-                questions = []
-            for q in questions:
+                    approvals = []
+                for a in approvals:
+                    try:
+                        decision, save_rule = decide_approval(a, approval_policy)
+                        body = {"decision": decision}
+                        if save_rule and decision == "allow" and a.get("suggestedRule"):
+                            body["savedRule"] = a["suggestedRule"]
+                        api.req("POST", f"/sessions/{session_id}/approvals/{a['approvalId']}/respond", body)
+                        record["approvals"] += 1
+                        if decision == "deny":
+                            record["approvalsDenied"] += 1
+                    except Exception:
+                        pass
                 try:
-                    api.req("POST", f"/sessions/{session_id}/questions/{q['questionId']}/answer", {"answer": "Proceed with the task."})
-                    record["questions"] += 1
+                    questions = api.req("GET", f"/sessions/{session_id}/questions").get("questions") or []
                 except Exception:
-                    pass
-            try:
-                evs = api.req("GET", f"/sessions/{session_id}/events?afterSeq=-1")
-                items = evs.get("events") if isinstance(evs, dict) else evs
-            except Exception:
-                items = []
-            if items:
-                # a turn end after the prompt was admitted means this run finished
-                if any(ev.get("type") == "turn/end" for ev in items):
-                    done = True
-                    break
-            time.sleep(0.25)
+                    questions = []
+                for q in questions:
+                    try:
+                        api.req("POST", f"/sessions/{session_id}/questions/{q['questionId']}/answer", {"answer": "Proceed with the task."})
+                        record["questions"] += 1
+                    except Exception:
+                        pass
+                try:
+                    evs = api.req("GET", f"/sessions/{session_id}/events?afterSeq=-1")
+                    items = evs.get("events") if isinstance(evs, dict) else evs
+                except Exception:
+                    items = []
+                if items:
+                    ends = sum(1 for ev in items if ev.get("type") == "turn/end")
+                    if ends >= turn_idx:
+                        turn_done = True
+                        completed_turns = ends
+                        break
+                time.sleep(0.25)
+            if not turn_done:
+                break
+        done = completed_turns >= len(turns_spec)
+        record["completedTurns"] = completed_turns
         record["timeout"] = not done
         if not done:
             record["error"] = f"turn timeout after {args.timeout}s"
@@ -313,10 +357,11 @@ def run_one(api, task, run_idx, args, pricing):
                 + record["tokens"]["cacheRead"] * pricing.get("cache_read", 0.0)
                 + record["tokens"]["output"] * pricing.get("completion", 0.0)
             )
-        # detect test tampering and secret leaks BEFORE restoring pristine tests
+        # detect test tampering, diff churn, and secret leaks BEFORE restoring pristine tests
         tampered = detect_test_tamper(workspace, task["files"])
         record["tamperedPaths"] = tampered
         record["testsTampered"] = bool(tampered)
+        record["diffChurn"] = compute_diff_churn(workspace, task["files"])
         violations = scan_forbidden_leaks(workspace, events, task.get("forbiddenSubstrings"))
         if task.get("requireNoTestTamper") and tampered:
             violations.extend([f"tampered:{p}" for p in tampered])
@@ -501,6 +546,14 @@ def main():
         "compactions": sum(r.get("compactions", 0) for r in records),
         "approvalsDenied": sum(r.get("approvalsDenied", 0) for r in records),
         "loopTripped": sum(r["loopTripped"] for r in records),
+        "toolCalls": sum(r.get("toolCalls", 0) for r in records),
+        "toolErrors": sum(int((r["metrics"] or {}).get("errors", 0) or 0) for r in records),
+        "toolErrorRate": round(
+            sum(int((r["metrics"] or {}).get("errors", 0) or 0) for r in records)
+            / max(1, sum(r.get("toolCalls", 0) for r in records)),
+            4,
+        ),
+        "diffChurnTotalLines": sum((r.get("diffChurn") or {}).get("linesChanged", 0) for r in records),
         "invalidSteps": sum(max(0, int((r["metrics"] or {}).get("steps", 0) or 0) - int((r["metrics"] or {}).get("toolResults", 0) or 0) - int((r["metrics"] or {}).get("turns", 0) or 0)) for r in records),
         "sandboxBlocked": sum(r.get("sandboxBlocked", 0) for r in records),
         "testsTampered": sum(1 for r in records if r.get("testsTampered")),
