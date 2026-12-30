@@ -193,7 +193,10 @@ func TestContractsCatalogs(t *testing.T) {
 		if op, _ := params["op"].(string); !strings.Contains(op, "skill") {
 			t.Fatal("methods.json fs.read op missing skill")
 		}
-		for _, f := range []string{"pattern", "glob", "depth", "caseSensitive", "maxResults"} {
+		if op, _ := params["op"].(string); !strings.Contains(op, "websearch") {
+			t.Fatal("methods.json fs.read op missing websearch")
+		}
+		for _, f := range []string{"pattern", "glob", "depth", "caseSensitive", "maxResults", "query"} {
 			if _, ok := params[f]; !ok {
 				t.Fatalf("methods.json fs.read params missing %s", f)
 			}
@@ -204,6 +207,11 @@ func TestContractsCatalogs(t *testing.T) {
 		result, _ := fr["result"].(map[string]any)
 		if _, ok := result["name"]; !ok {
 			t.Fatal("methods.json fs.read result missing name for skill op")
+		}
+		for _, f := range []string{"query", "results", "count"} {
+			if _, ok := result[f]; !ok {
+				t.Fatalf("methods.json fs.read result missing %s for websearch op", f)
+			}
 		}
 	} else {
 		t.Fatal("methods.json fs.read entry missing")

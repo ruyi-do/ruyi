@@ -46,6 +46,7 @@ type Options struct {
 	Fixtures             *FixtureStore
 	PatchEnabled         bool
 	WebfetchEnabled      bool
+	WebSearchEndpoint    string
 	AutoRestoreSnapshots bool
 	WorkspaceRoots       []string
 	ContextWindow        int
@@ -65,6 +66,7 @@ type Server struct {
 	fixtures             *FixtureStore
 	patchEnabled         bool
 	webfetchEnabled      bool
+	webSearchEndpoint    string
 	webFetchResolver     webFetchResolver
 	webFetchDial         webFetchDialFunc
 	autoRestoreSnapshots bool
@@ -173,6 +175,7 @@ func NewServer(opts Options) *Server {
 		fixtures:             opts.Fixtures,
 		patchEnabled:         opts.PatchEnabled,
 		webfetchEnabled:      opts.WebfetchEnabled,
+		webSearchEndpoint:    opts.WebSearchEndpoint,
 		autoRestoreSnapshots: opts.AutoRestoreSnapshots,
 		verifier:             capability.NewVerifier(),
 		roots:                roots,

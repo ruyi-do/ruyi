@@ -41,8 +41,8 @@
       "result": { "finishReason": "stop|tool_calls|length|error|aborted", "blocks": "ContentBlock[]", "usage": "TokenUsage?", "failure": "LlmFailure?" }
     },
     "fs.read": {
-      "params": { "path": "string?", "token": "CapabilityToken", "callId": "CallId?", "offset": "number?", "limit": "number?", "op": "read|list_dir|glob|grep|webfetch|skill?", "name": "string?", "url": "string?", "pattern": "string?", "glob": "string?", "depth": "number?", "caseSensitive": "boolean?", "maxResults": "number?" },
-      "result": { "ok": "boolean", "path": "string?", "name": "string?", "url": "string?", "status": "number?", "contentType": "string?", "content": "string?", "size": "number?", "error": "EhabiOpError?", "truncated": "boolean?", "spilled": "boolean?", "blobHash": "string?", "simulated": "boolean?" }
+      "params": { "path": "string?", "token": "CapabilityToken", "callId": "CallId?", "offset": "number?", "limit": "number?", "op": "read|list_dir|glob|grep|webfetch|websearch|skill?", "name": "string?", "url": "string?", "query": "string?", "pattern": "string?", "glob": "string?", "depth": "number?", "caseSensitive": "boolean?", "maxResults": "number?" },
+      "result": { "ok": "boolean", "path": "string?", "name": "string?", "url": "string?", "status": "number?", "contentType": "string?", "content": "string?", "query": "string?", "results": "{title,url,snippet}[]?", "count": "number?", "size": "number?", "error": "EhabiOpError?", "truncated": "boolean?", "spilled": "boolean?", "blobHash": "string?", "simulated": "boolean?" }
     },
     "fs.write": {
       "params": { "path": "string?", "content": "string?", "token": "CapabilityToken", "callId": "CallId?", "op": "write|memory?", "action": "add|replace|clear?" },

@@ -33,6 +33,7 @@ type SessionManager struct {
 	Fixtures             *FixtureStore
 	PatchEnabled         bool
 	WebfetchEnabled      bool
+	WebSearchEndpoint    string
 	AutoRestoreSnapshots bool
 	ContextWindow        int
 	KernelBinary         string
@@ -118,6 +119,7 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		Fixtures:             m.Fixtures,
 		PatchEnabled:         m.PatchEnabled,
 		WebfetchEnabled:      m.WebfetchEnabled,
+		WebSearchEndpoint:    m.WebSearchEndpoint,
 		AutoRestoreSnapshots: m.AutoRestoreSnapshots,
 		ContextWindow:        m.ContextWindow,
 		WorkspaceRoots:       roots,

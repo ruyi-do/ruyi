@@ -97,6 +97,7 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 	cfgPath := filepath.Join(dir, "ruyi.json")
 	content := `{
 		"enablePatch": true,
+		"webSearchEndpoint": "https://search.example/find?q={query}",
 		"lsp": [
 			{"command": ["gopls"], "extensions": [".go"]},
 			{"command": []}
@@ -108,6 +109,9 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 	cfg := loadHostRuntimeConfig([]string{filepath.Join(dir, "missing.json"), cfgPath})
 	if !cfg.EnablePatch {
 		t.Fatal("expected EnablePatch=true")
+	}
+	if cfg.WebSearchEndpoint != "https://search.example/find?q={query}" {
+		t.Fatalf("expected WebSearchEndpoint loaded, got %q", cfg.WebSearchEndpoint)
 	}
 	if len(cfg.LSPServers) != 1 || cfg.LSPServers[0].Command[0] != "gopls" {
 		t.Fatalf("expected 1 valid LSP server (gopls), got %+v", cfg.LSPServers)

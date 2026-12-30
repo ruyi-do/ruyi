@@ -43,6 +43,8 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		return s.handleFsSearch(id, rawParams, sessionID, key)
 	case "webfetch":
 		return s.handleWebFetch(id, rawParams, sessionID, key)
+	case "websearch":
+		return s.handleWebSearch(id, rawParams, sessionID, key)
 	case "skill":
 		return s.handleFsSkill(id, rawParams, sessionID, key)
 	case "", "read":

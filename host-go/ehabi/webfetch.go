@@ -368,6 +368,16 @@ func (c *webFetchClient) newHTTPClient(resolver webFetchResolver, first *url.URL
 }
 
 func (c *webFetchClient) fetch(ctx context.Context, rawURL string) (webFetchResult, error) {
+	return c.fetchWith(ctx, rawURL, true)
+}
+
+// fetchHTML fetches a URL and returns the raw body without extracting HTML text.
+// It shares the same URL/host validation, timeout, redirect, and byte-cap rules as fetch.
+func (c *webFetchClient) fetchHTML(ctx context.Context, rawURL string) (webFetchResult, error) {
+	return c.fetchWith(ctx, rawURL, false)
+}
+
+func (c *webFetchClient) fetchWith(ctx context.Context, rawURL string, extractHTML bool) (webFetchResult, error) {
 	resolver := c.resolver
 	if resolver == nil {
 		resolver = net.DefaultResolver
@@ -424,7 +434,7 @@ func (c *webFetchClient) fetch(ctx context.Context, rawURL string) (webFetchResu
 		body = body[:maxBytes]
 	}
 	text := string(body)
-	if mediaType == "text/html" || mediaType == "application/xhtml+xml" {
+	if extractHTML && (mediaType == "text/html" || mediaType == "application/xhtml+xml") {
 		text = extractHTMLText(text)
 	} else {
 		text = strings.ToValidUTF8(text, "\uFFFD")

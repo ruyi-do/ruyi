@@ -701,6 +701,21 @@ pub fn fs_webfetch_call(url: str, token_json: str, call_id: Option<str>, id: u64
     fs_search_call(params, id, mut pending)
 }
 
+/// Builds fs.read params for the websearch op (multiplexed over fs.read).
+pub fn fs_websearch_params(query: str, max_results: u64, token_json: str, call_id: Option<str>) -> str {
+    let escaped_query = json_escape(query)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    "{\"op\":\"websearch\",\"query\":\"${escaped_query}\",\"maxResults\":${max_results},\"token\":${token_json}${call_suffix}}"
+}
+
+/// Blocking websearch call multiplexed over fs.read (op=websearch).
+pub fn fs_websearch_call(query: str, max_results: u64, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    fs_search_call(fs_websearch_params(query, max_results, token_json, call_id), id, mut pending)
+}
+
 /// Builds fs.read params for the skill load op (multiplexed over fs.read).
 pub fn fs_skill_params(name: str, token_json: str, call_id: Option<str>) -> str {
     let escaped_name = json_escape(name)

@@ -160,6 +160,12 @@ func validateSavedRule(rule SavedRule, requestedAction string, suggested *SavedR
 		}
 		return nil
 	}
+	if action == "websearch" {
+		if resource != "websearch" {
+			return fmt.Errorf("%w: websearch savedRule must be websearch", ErrInvalidRule)
+		}
+		return nil
+	}
 	if resource == "*" || resource == "**" {
 		return fmt.Errorf("%w: bare wildcard savedRule rejected", ErrInvalidRule)
 	}
