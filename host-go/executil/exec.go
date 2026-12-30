@@ -207,8 +207,9 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 			seen[cr] = true
 			fmt.Fprintf(&writes, `(allow file-write* (subpath "%s"))`, sandboxEscape(cr))
 		}
+		writes.WriteString(`(allow file-write* (literal "/dev/null"))`)
 		if pty {
-			writes.WriteString(`(allow file-write* (literal "/dev/null") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))`)
+			writes.WriteString(`(allow file-write* (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))`)
 		}
 		realHome := os.Getenv("HOME")
 		denyReads := seatbeltDenyReads(realHome, shellHomeResolved)

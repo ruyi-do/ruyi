@@ -1,0 +1,233 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "d2d3d04cda5c2e6147083ddc17dc342b90e67749",
+    "runsPerTask": 2,
+    "tasks": 1,
+    "totalRuns": 2,
+    "passedRuns": 2,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.3424,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 41443,
+      "p95": 62057,
+      "max": 62057
+    },
+    "tokens": {
+      "input": 110942,
+      "uncachedInput": 21854,
+      "cacheRead": 89088,
+      "output": 10139
+    },
+    "cacheHitRate": 0.803,
+    "costUsd": 0.009629,
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 2
+    },
+    "compactions": 0,
+    "approvalsDenied": 0,
+    "loopTripped": 0,
+    "toolCalls": 24,
+    "toolErrors": 1,
+    "toolErrorRate": 0.0417,
+    "diffChurnTotalLines": 352,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "aider-go": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "holdout": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "aider-go-alphametics": {
+        "split": "holdout",
+        "category": "aider-go",
+        "runs": 2,
+        "passes": 2
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "aider-go-alphametics",
+      "split": "holdout",
+      "category": "aider-go",
+      "title": "Aider go: alphametics",
+      "run": 1,
+      "sessionId": "live_aider_go_alphametics_r1_53146_51592",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \talphametics\t0.137s",
+      "durationMs": 41443,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 39168,
+          "hitRate": 0.7967129083438428,
+          "inputTokens": 49162
+        },
+        "contextTokens": 9001,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 165,
+        "llmDurationMs": 28431,
+        "quality": {
+          "steps": 8,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_alphametics_r1_53146_51592",
+        "steps": 8,
+        "throughput": {
+          "llmDurationMs": 28431,
+          "tps": 118.11051317224157
+        },
+        "tokens": {
+          "cacheRead": 39168,
+          "context": 9001,
+          "input": 49162,
+          "output": 3358,
+          "total": 52520
+        },
+        "toolResults": 12,
+        "tps": 118.11051317224157,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 12,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 49162,
+        "output": 3358,
+        "cacheRead": 39168,
+        "uncached": 9994
+      },
+      "cacheHitRate": 0.7967129083438428,
+      "costUsd": 0.0036314039999999995,
+      "completedTurns": 1,
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 185
+      }
+    },
+    {
+      "taskId": "aider-go-alphametics",
+      "split": "holdout",
+      "category": "aider-go",
+      "title": "Aider go: alphametics",
+      "run": 2,
+      "sessionId": "live_aider_go_alphametics_r2_53146_51592",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \talphametics\t0.203s",
+      "durationMs": 62057,
+      "approvals": 4,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 4,
+        "approvalsDecided": 4,
+        "cache": {
+          "cacheReadTokens": 49920,
+          "hitRate": 0.8080284881838783,
+          "inputTokens": 61780
+        },
+        "contextTokens": 10684,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 179,
+        "llmDurationMs": 43118,
+        "quality": {
+          "steps": 9,
+          "turns": 1
+        },
+        "sessionId": "live_aider_go_alphametics_r2_53146_51592",
+        "steps": 9,
+        "throughput": {
+          "llmDurationMs": 43118,
+          "tps": 157.2661069622895
+        },
+        "tokens": {
+          "cacheRead": 49920,
+          "context": 10684,
+          "input": 61780,
+          "output": 6781,
+          "total": 68561
+        },
+        "toolResults": 12,
+        "tps": 157.2661069622895,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 12,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 61780,
+        "output": 6781,
+        "cacheRead": 49920,
+        "uncached": 11860
+      },
+      "cacheHitRate": 0.8080284881838783,
+      "costUsd": 0.005997359999999999,
+      "completedTurns": 1,
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 167
+      }
+    }
+  ]
+}

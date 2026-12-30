@@ -599,6 +599,22 @@ func TestEhabiReadBeforeEditAndStaleRead(t *testing.T) {
 	if r := doEdit(8, "e5", "external", "internal"); r["ok"] != false || r["error"].(map[string]string)["code"] != "STALE_READ" {
 		t.Fatalf("expected STALE_READ after external edit, got %+v", r)
 	}
+	// 6) fs.write refreshes fs/observed so an immediate follow-up edit succeeds without re-reading.
+	wTok, _ := json.Marshal(&capability.Token{
+		CapID: "cap_w1", SessionID: "ses_rbe", Turn: 1, Step: 9,
+		EffectKind: "FsWrite", Ops: []string{"write"}, Resources: []string{target},
+		Write: true, Preset: "build", PolicyDigest: digest, IssuedAt: time.Now().UnixMilli(), ExpiresAt: time.Now().UnixMilli() + 60000,
+	})
+	wReq, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 9, "method": "fs.write",
+		"params": map[string]any{"path": target, "content": "fresh write\n", "token": json.RawMessage(wTok)},
+	})
+	if r := srv.Handle(ctx, wReq).Result.(map[string]any); r["ok"] != true {
+		t.Fatalf("expected fs.write to succeed, got %+v", r)
+	}
+	if r := doEdit(10, "e6", "fresh write", "fresh edited"); r["ok"] != true {
+		t.Fatalf("expected edit to succeed immediately after fs.write, got %+v", r)
+	}
 }
 
 func TestEhabiShellExecBackgroundPTY(t *testing.T) {

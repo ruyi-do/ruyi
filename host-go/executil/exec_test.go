@@ -229,7 +229,7 @@ func TestRunSandboxedHomeAndTmpdirWritable(t *testing.T) {
 		t.Skip("macOS Seatbelt regression test")
 	}
 	root := t.TempDir()
-	res, err := RunSandboxed(context.Background(), []string{root}, root, `mkdir -p "$HOME/Library/Caches/go-build" && echo ok > "$TMPDIR/probe.txt" && cat "$TMPDIR/probe.txt"`, 10*time.Second, 0)
+	res, err := RunSandboxed(context.Background(), []string{root}, root, `mkdir -p "$HOME/Library/Caches/go-build" && echo ok > "$TMPDIR/probe.txt" && echo discard > /dev/null && cat "$TMPDIR/probe.txt"`, 10*time.Second, 0)
 	if err != nil {
 		t.Fatalf("RunSandboxed: %v", err)
 	}

@@ -193,11 +193,28 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 	if err := workspace.AtomicWrite(resolved, []byte(p.Content), 0o644); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
 	}
+	contentHash := workspace.SHA256Text(p.Content)
+	if s.store != nil && sessionID != "" {
+		obs := map[string]any{
+			"path":        resolved,
+			"contentHash": contentHash,
+			"size":        len(p.Content),
+		}
+		if info, stErr := os.Stat(resolved); stErr == nil {
+			obs["mtimeNs"] = info.ModTime().UnixNano()
+		}
+		if p.Token != nil && p.Token.Turn > 0 {
+			obs["turn"] = p.Token.Turn
+		}
+		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+			{Type: "fs/observed", Data: obs},
+		})
+	}
 	res := map[string]any{
 		"ok":          true,
 		"path":        resolved,
 		"size":        len(p.Content),
-		"contentHash": workspace.SHA256Text(p.Content),
+		"contentHash": contentHash,
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
