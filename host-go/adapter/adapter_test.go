@@ -511,12 +511,12 @@ func TestStreamIdleTimeoutResetsOnEachLine(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher, _ := w.(http.Flusher)
-		for i := 0; i < 4; i++ {
+		for i := 0; i < 6; i++ {
 			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"tok%d\"}}]}\n\n", i)
 			if flusher != nil {
 				flusher.Flush()
 			}
-			time.Sleep(30 * time.Millisecond)
+			time.Sleep(40 * time.Millisecond)
 		}
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 		if flusher != nil {
@@ -524,12 +524,12 @@ func TestStreamIdleTimeoutResetsOnEachLine(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", StreamIdleTimeout: 80 * time.Millisecond}
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", StreamIdleTimeout: 150 * time.Millisecond}
 	var text strings.Builder
 	if err := c.Stream(context.Background(), "m", nil, "off", func(ch StreamChunk) { text.WriteString(ch.Text) }); err != nil {
 		t.Fatalf("stream should survive lines arriving faster than idle timeout: %v", err)
 	}
-	if text.String() != "tok0tok1tok2tok3" {
+	if text.String() != "tok0tok1tok2tok3tok4tok5" {
 		t.Fatalf("unexpected streamed text: %q", text.String())
 	}
 }

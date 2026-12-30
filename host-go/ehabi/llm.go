@@ -189,15 +189,30 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 				"toolCalls":    []any{},
 			})
 		}
+		code := "TRANSPORT"
+		var streamErr *adapter.StreamError
+		if errors.As(err, &streamErr) && streamErr.Code != "" {
+			code = streamErr.Code
+		} else if errors.Is(err, context.DeadlineExceeded) || isTimeoutErr(err) {
+			code = "TIMEOUT"
+		}
 		return okResp(id, map[string]any{
 			"finishReason": "error",
-			"failure":      map[string]string{"code": "PROVIDER_ERROR", "message": err.Error()},
+			"failure":      map[string]string{"code": code, "message": err.Error()},
 			"blocksJson":   "[]",
 			"toolCalls":    []any{},
 		})
 	}
 	if len(assembledCalls) > 0 && finish == "stop" {
 		finish = "tool_calls"
+	}
+	if finish == "stop" && textBuf.Len() == 0 && reasonBuf.Len() == 0 && len(assembledCalls) == 0 {
+		return okResp(id, map[string]any{
+			"finishReason": "error",
+			"failure":      map[string]string{"code": "EMPTY_RESPONSE", "message": "provider returned an empty completion"},
+			"blocksJson":   "[]",
+			"toolCalls":    []any{},
+		})
 	}
 	blocks := []map[string]any{}
 	if reasonBuf.Len() > 0 {
@@ -230,4 +245,9 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
+}
+
+func isTimeoutErr(err error) bool {
+	var ne interface{ Timeout() bool }
+	return errors.As(err, &ne) && ne.Timeout()
 }

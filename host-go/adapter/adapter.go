@@ -5,15 +5,23 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"ruyi.local/host/provider"
 )
+
+// defaultStreamIdleTimeout bounds how long an SSE stream may sit idle between
+// scanned lines before the adapter cancels the in-flight request with TIMEOUT.
+const defaultStreamIdleTimeout = 60 * time.Second
 
 var defaultHTTPClient = &http.Client{
 	Transport: &http.Transport{
@@ -68,9 +76,9 @@ type ToolCallDelta struct {
 }
 
 type RequestBody struct {
-	Model         string       `json:"model"`
-	Messages      []Message    `json:"messages"`
-	Stream        bool         `json:"stream"`
+	Model         string    `json:"model"`
+	Messages      []Message `json:"messages"`
+	Stream        bool      `json:"stream"`
 	StreamOptions *struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options,omitempty"`
@@ -160,6 +168,115 @@ type Client struct {
 	ThinkingFormat provider.ThinkingFormat
 	PromptCacheKey string
 	HTTPClient     *http.Client
+	// StreamIdleTimeout bounds the wait for each next SSE line after response
+	// headers arrive. Zero uses defaultStreamIdleTimeout (60s).
+	StreamIdleTimeout time.Duration
+}
+
+// StreamError is a structured provider failure classified at the adapter
+// boundary. Code uses the kernel LlmFailure vocabulary (AUTH, RATE_LIMITED,
+// TIMEOUT, TRANSPORT, CONTEXT_WINDOW_EXCEEDED, REASONING_REPLAY_REJECTED,
+// INVALID_REQUEST).
+type StreamError struct {
+	Code       string
+	StatusCode int
+	RetryAfter string
+	Message    string
+}
+
+func (e *StreamError) Error() string {
+	if e.StatusCode >= 400 {
+		if e.RetryAfter != "" && (e.StatusCode == http.StatusTooManyRequests || e.StatusCode == http.StatusServiceUnavailable) {
+			return fmt.Sprintf("HTTP_%d (retry-after=%s): %s", e.StatusCode, e.RetryAfter, e.Message)
+		}
+		return fmt.Sprintf("HTTP_%d: %s", e.StatusCode, e.Message)
+	}
+	if e.Code == "AUTH" {
+		return "AUTH: " + e.Message
+	}
+	if e.Code != "" {
+		if e.Message != "" {
+			return e.Code + ": " + e.Message
+		}
+		return e.Code
+	}
+	return e.Message
+}
+
+type streamErrorObject struct {
+	Message string `json:"message"`
+	Type    string `json:"type"`
+	Code    any    `json:"code"`
+}
+
+func (o *streamErrorObject) classificationText() string {
+	parts := []string{o.Message, o.Type}
+	if o.Code != nil {
+		if s, ok := o.Code.(string); ok {
+			parts = append(parts, s)
+		} else {
+			parts = append(parts, fmt.Sprint(o.Code))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func classifyHTTPError(status int, retryAfter, rawBody, msg string) *StreamError {
+	se := &StreamError{StatusCode: status, RetryAfter: retryAfter, Message: msg}
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		se.Code = "AUTH"
+	case status == http.StatusTooManyRequests:
+		se.Code = "RATE_LIMITED"
+	case status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout:
+		se.Code = "TIMEOUT"
+	case status >= 500:
+		se.Code = "TRANSPORT"
+	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
+		se.Code = classifyBodyCode(rawBody)
+	default:
+		se.Code = "INVALID_REQUEST"
+	}
+	return se
+}
+
+func classifyBodyCode(raw string) string {
+	lower := strings.ToLower(raw)
+	if containsAny(lower, "context length", "context_length", "context window", "context_window", "maximum context", "max_tokens", "max tokens", "too long") {
+		return "CONTEXT_WINDOW_EXCEEDED"
+	}
+	if (strings.Contains(lower, "reasoning_content") || strings.Contains(lower, "reasoning content")) &&
+		containsAny(lower, "must be passed back", "must pass back", "required", "missing", "must be provided") {
+		return "REASONING_REPLAY_REJECTED"
+	}
+	return "INVALID_REQUEST"
+}
+
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+func (c *Client) streamIdleTimeout() time.Duration {
+	if c.StreamIdleTimeout > 0 {
+		return c.StreamIdleTimeout
+	}
+	return defaultStreamIdleTimeout
 }
 
 func normalizeMessages(messages []Message) []Message {
@@ -302,14 +419,16 @@ func (c *Client) BuildBody(model string, messages []Message, thinkingMode string
 // Stream sends a streaming /chat/completions request and invokes onChunk for each SSE delta.
 func (c *Client) Stream(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
 	if strings.TrimSpace(c.APIKey) == "" && !c.AuthOptional {
-		return fmt.Errorf("AUTH: %s API key is not configured", c.ProviderName)
+		return &StreamError{Code: "AUTH", Message: fmt.Sprintf("%s API key is not configured", c.ProviderName)}
 	}
 	payload, err := json.Marshal(c.BuildBody(model, messages, thinkingMode, tools...))
 	if err != nil {
 		return err
 	}
+	streamCtx, cancelStream := context.WithCancel(ctx)
+	defer cancelStream()
 	endpoint := strings.TrimRight(c.BaseURL, "/") + "/chat/completions"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(streamCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -329,17 +448,33 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return err
+		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+			return err
+		}
+		code := "TRANSPORT"
+		if isTimeoutError(err) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			code = "TIMEOUT"
+		}
+		return &StreamError{Code: code, Message: sanitizeErrorSnippet(err.Error(), 512)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		msg := sanitizeErrorSnippet(string(body), 512)
-		if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
-			return fmt.Errorf("HTTP_%d (retry-after=%s): %s", resp.StatusCode, sanitizeErrorSnippet(ra, 64), msg)
+		retryAfter := ""
+		if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" {
+			retryAfter = sanitizeErrorSnippet(ra, 64)
 		}
-		return fmt.Errorf("HTTP_%d: %s", resp.StatusCode, msg)
+		return classifyHTTPError(resp.StatusCode, retryAfter, string(body), msg)
 	}
+
+	idle := c.streamIdleTimeout()
+	var idleTimedOut atomic.Bool
+	timer := time.AfterFunc(idle, func() {
+		idleTimedOut.Store(true)
+		cancelStream()
+	})
+	defer timer.Stop()
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
@@ -348,6 +483,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 	dataPrefix := []byte("data:")
 	doneToken := []byte("[DONE]")
 	for scanner.Scan() {
+		timer.Reset(idle)
 		line := bytes.TrimSpace(scanner.Bytes())
 		if !bytes.HasPrefix(line, dataPrefix) {
 			continue
@@ -362,6 +498,7 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 			return nil
 		}
 		var evt struct {
+			Error   *streamErrorObject `json:"error"`
 			Choices []struct {
 				Delta struct {
 					Content          string `json:"content"`
@@ -390,6 +527,14 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 		}
 		if err := json.Unmarshal(raw, &evt); err != nil {
 			continue
+		}
+		if evt.Error != nil {
+			body := evt.Error.classificationText()
+			msg := sanitizeErrorSnippet(strings.TrimSpace(evt.Error.Message), 512)
+			if msg == "" {
+				msg = sanitizeErrorSnippet(strings.TrimSpace(body), 512)
+			}
+			return &StreamError{Code: classifyBodyCode(body), StatusCode: resp.StatusCode, Message: msg}
 		}
 		var chunk StreamChunk
 		hasData := false
@@ -438,7 +583,17 @@ func (c *Client) Stream(ctx context.Context, model string, messages []Message, t
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return err
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ctx.Err()
+		}
+		if idleTimedOut.Load() && ctx.Err() == nil {
+			return &StreamError{Code: "TIMEOUT", Message: fmt.Sprintf("stream idle timeout after %s", idle)}
+		}
+		code := "TRANSPORT"
+		if isTimeoutError(err) || errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			code = "TIMEOUT"
+		}
+		return &StreamError{Code: code, Message: sanitizeErrorSnippet(err.Error(), 512)}
 	}
 	if !emittedDone {
 		onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
