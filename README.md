@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.9.0-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.9.1-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
@@ -40,7 +40,7 @@ Ruyi stores all session facts in an **append-only SQLite event log**. A determin
 
 ### Option 1: Release DMG (macOS 15+ Apple Silicon)
 
-Download `Ruyi-0.9.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. When signing and notarization secrets are configured in CI, release DMGs are Developer ID signed and notarized / stapled by Apple so Gatekeeper accepts the app on first launch.
+Download `Ruyi-0.9.1-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. When signing and notarization secrets are configured in CI, release DMGs are Developer ID signed and notarized / stapled by Apple so Gatekeeper accepts the app on first launch.
 
 ### Option 2: Run or package from source
 
@@ -55,7 +55,7 @@ make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 
 # 3. Package Ruyi.app + DMG (embeds ruyi-host and ruyi_kernel)
-cd ../.. && bash scripts/package-macos-desktop.sh 0.9.0
+cd ../.. && bash scripts/package-macos-desktop.sh 0.9.1
 ```
 
 Configure API keys in the **Provider Keys** dialog (saved to `~/.ruyi/auth.json` with mode `0600` and hot-reloaded), pick a workspace, and start a session.
