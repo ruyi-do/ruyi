@@ -903,7 +903,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     scan = scan + 1
                 }
             }
-            let can_compact = compact_count == 0 || estimate_tokens >= last_compact_tokens + 512
+            let raw_cooldown = context_window / 4
+            let cooldown_tokens = if raw_cooldown > 512 { raw_cooldown } else { 512 }
+            let can_compact = compact_count == 0 || estimate_tokens >= last_compact_tokens + cooldown_tokens
             if estimate_tokens >= threshold_tokens && compact_start < entry_count && can_compact {
                 let compacting = advance(state, Signal.PressureHigh)?
                 state = compacting.state
