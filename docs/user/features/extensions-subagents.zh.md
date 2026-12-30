@@ -2,7 +2,7 @@
 
 > 状态：**配置校验预览，运行时暂未启用**。
 
-Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作区 `.ruyi/extensions`、`.ruyi/subagents` 下的 JSON 清单，但当前**没有执行扩展或子代理的运行时**：清单不会注入提示词、工具或会话事件，也不会产生任何实际效果。
+Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作区 `.ruyi/extensions`、`.ruyi/subagents` 下的 JSON 清单，但当前**没有执行这些清单的运行时**：清单不会注入提示词、工具或会话事件，也不会产生任何实际效果。模型侧另有一个内置只读 `subagent` 工具，不读取这些清单，见 [智能体工具](./agent-tools.zh.md)。
 
 ## 接口
 
