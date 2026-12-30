@@ -4,7 +4,7 @@ import FlutterMacOS
 import Security
 import UserNotifications
 
-class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
+class MainFlutterWindow: NSWindow, NSDraggingDestination, UNUserNotificationCenterDelegate {
   private var nativeChannel: FlutterMethodChannel?
   private var hotKeyRef: EventHotKeyRef?
   private var hotKeyHandler: EventHandlerRef?
@@ -562,17 +562,17 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
 
   /// Override NSWindow/NSDraggingDestination entry so files dropped on the
   /// window are forwarded to Flutter as a fileDropped event.
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+  func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     if fileDropPaths(sender).isEmpty { return [] }
     return .copy
   }
 
-  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+  func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
     if fileDropPaths(sender).isEmpty { return [] }
     return .copy
   }
 
-  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+  func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     let paths = fileDropPaths(sender)
     guard !paths.isEmpty else { return false }
     DispatchQueue.main.async {
