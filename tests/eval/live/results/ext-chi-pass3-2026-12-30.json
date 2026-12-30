@@ -1,0 +1,1663 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "6a2a0dd4f951e6d4ee077640a8e3ec3eb71406c6",
+    "runsPerTask": 3,
+    "tasks": 6,
+    "totalRuns": 18,
+    "passedRuns": 18,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.8241,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 63071,
+      "p95": 135363,
+      "max": 135363
+    },
+    "tokens": {
+      "input": 3762072,
+      "uncachedInput": 329240,
+      "cacheRead": 3432832,
+      "output": 121340
+    },
+    "cacheHitRate": 0.9125,
+    "costUsd": 0.132488,
+    "costPerSolvedTask": 0.00736,
+    "costBreakdown": {
+      "uncachedUsd": 0.049386,
+      "cacheReadUsd": 0.010298,
+      "outputUsd": 0.072804,
+      "uncachedShare": 0.3728,
+      "cacheReadShare": 0.0777,
+      "outputShare": 0.5495
+    },
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 18
+    },
+    "coldStarts": 0,
+    "compactions": 0,
+    "spillCount": 3,
+    "approvalsDenied": 0,
+    "loopTripped": 2,
+    "totalSteps": 260,
+    "toolCalls": 302,
+    "callsPerStep": 1.162,
+    "latencyBreakdown": {
+      "totalMs": 1228051,
+      "llmMs": 1058187,
+      "hostOverheadMs": 169864,
+      "hostOverheadShare": 0.1383,
+      "shellExecMs": 133882,
+      "ruyiOverheadMs": 35982,
+      "ruyiOverheadShare": 0.0293
+    },
+    "outputPerSolvedTask": 6741.1,
+    "uncachedPerSolvedTask": 18291.1,
+    "toolErrors": 49,
+    "toolErrorRate": 0.1623,
+    "diffChurnTotalLines": 2418,
+    "invalidSteps": 0,
+    "sandboxBlocked": 5,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "ext-chi-middleware": {
+        "runs": 12,
+        "passes": 12,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "ext-chi-router": {
+        "runs": 3,
+        "passes": 3,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "ext-chi-security": {
+        "runs": 3,
+        "passes": 3,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "dev": {
+        "runs": 9,
+        "passes": 9,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "holdout": {
+        "runs": 9,
+        "passes": 9,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "chi-accept-encoding-01": {
+        "split": "dev",
+        "category": "ext-chi-middleware",
+        "runs": 3,
+        "passes": 3
+      },
+      "chi-route-headers-01": {
+        "split": "dev",
+        "category": "ext-chi-middleware",
+        "runs": 3,
+        "passes": 3
+      },
+      "chi-tree-regexp-slash-01": {
+        "split": "holdout",
+        "category": "ext-chi-router",
+        "runs": 3,
+        "passes": 3
+      },
+      "chi-compress-ct-01": {
+        "split": "dev",
+        "category": "ext-chi-middleware",
+        "runs": 3,
+        "passes": 3
+      },
+      "chi-supress-notfound-01": {
+        "split": "holdout",
+        "category": "ext-chi-security",
+        "runs": 3,
+        "passes": 3
+      },
+      "chi-content-charset-01": {
+        "split": "holdout",
+        "category": "ext-chi-middleware",
+        "runs": 3,
+        "passes": 3
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "chi-accept-encoding-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Parse Accept-Encoding tokens and quality values (#1269)",
+      "run": 3,
+      "sessionId": "live_chi_accept_encoding_01_r3_76386_14793",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.199s",
+      "durationMs": 81593,
+      "approvals": 9,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 9,
+        "approvalsDecided": 9,
+        "cache": {
+          "cacheReadTokens": 152832,
+          "hitRate": 0.8482561108274316,
+          "inputTokens": 180172
+        },
+        "contextTokens": 26583,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 210,
+        "llmDurationMs": 72033,
+        "quality": {
+          "steps": 10,
+          "turns": 1
+        },
+        "sessionId": "live_chi_accept_encoding_01_r3_76386_14793",
+        "steps": 10,
+        "throughput": {
+          "llmDurationMs": 72033,
+          "tps": 127.83030000138825
+        },
+        "tokens": {
+          "cacheRead": 152832,
+          "context": 26583,
+          "input": 180172,
+          "output": 9208,
+          "total": 189380
+        },
+        "toolResults": 15,
+        "tps": 127.83030000138825,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 15,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 180172,
+        "output": 9208,
+        "cacheRead": 152832,
+        "uncached": 27340
+      },
+      "cacheHitRate": 0.8482561108274316,
+      "costUsd": 0.010084296,
+      "completedTurns": 1,
+      "shellExecMs": 8011,
+      "costBreakdown": {
+        "uncachedUsd": 0.004101,
+        "cacheReadUsd": 0.000458496,
+        "outputUsd": 0.0055248
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 276
+      }
+    },
+    {
+      "taskId": "chi-accept-encoding-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Parse Accept-Encoding tokens and quality values (#1269)",
+      "run": 2,
+      "sessionId": "live_chi_accept_encoding_01_r2_76386_14793",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.197s",
+      "durationMs": 104976,
+      "approvals": 12,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 12,
+        "approvalsDecided": 12,
+        "cache": {
+          "cacheReadTokens": 372224,
+          "hitRate": 0.9072394109417425,
+          "inputTokens": 410282
+        },
+        "contextTokens": 36544,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 285,
+        "llmDurationMs": 94746,
+        "quality": {
+          "steps": 15,
+          "turns": 1
+        },
+        "sessionId": "live_chi_accept_encoding_01_r2_76386_14793",
+        "steps": 15,
+        "throughput": {
+          "llmDurationMs": 94746,
+          "tps": 127.5304498342938
+        },
+        "tokens": {
+          "cacheRead": 372224,
+          "context": 36544,
+          "input": 410282,
+          "output": 12083,
+          "total": 422365
+        },
+        "toolResults": 17,
+        "tps": 127.5304498342938,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 17,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 410282,
+        "output": 12083,
+        "cacheRead": 372224,
+        "uncached": 38058
+      },
+      "cacheHitRate": 0.9072394109417425,
+      "costUsd": 0.014075172,
+      "completedTurns": 1,
+      "shellExecMs": 8311,
+      "costBreakdown": {
+        "uncachedUsd": 0.0057087,
+        "cacheReadUsd": 0.001116672,
+        "outputUsd": 0.0072498
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 316
+      }
+    },
+    {
+      "taskId": "chi-route-headers-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Make RouteHeaders selection deterministic (#1264)",
+      "run": 1,
+      "sessionId": "live_chi_route_headers_01_r1_76386_96517",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.189s",
+      "durationMs": 45043,
+      "approvals": 4,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 4,
+        "approvalsDecided": 4,
+        "cache": {
+          "cacheReadTokens": 60928,
+          "hitRate": 0.8243874057937678,
+          "inputTokens": 73907
+        },
+        "contextTokens": 12193,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 2,
+        "eventCount": 171,
+        "llmDurationMs": 40099,
+        "quality": {
+          "steps": 8,
+          "turns": 1
+        },
+        "sessionId": "live_chi_route_headers_01_r1_76386_96517",
+        "steps": 8,
+        "throughput": {
+          "llmDurationMs": 40099,
+          "tps": 117.90817726127834
+        },
+        "tokens": {
+          "cacheRead": 60928,
+          "context": 12193,
+          "input": 73907,
+          "output": 4728,
+          "total": 78635
+        },
+        "toolResults": 13,
+        "tps": 117.90817726127834,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 73907,
+        "output": 4728,
+        "cacheRead": 60928,
+        "uncached": 12979
+      },
+      "cacheHitRate": 0.8243874057937678,
+      "costUsd": 0.0049664340000000005,
+      "completedTurns": 1,
+      "shellExecMs": 3574,
+      "costBreakdown": {
+        "uncachedUsd": 0.00194685,
+        "cacheReadUsd": 0.000182784,
+        "outputUsd": 0.0028368
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 109
+      }
+    },
+    {
+      "taskId": "chi-accept-encoding-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Parse Accept-Encoding tokens and quality values (#1269)",
+      "run": 1,
+      "sessionId": "live_chi_accept_encoding_01_r1_76386_14793",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.195s",
+      "durationMs": 135363,
+      "approvals": 13,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 13,
+        "approvalsDecided": 13,
+        "cache": {
+          "cacheReadTokens": 462336,
+          "hitRate": 0.9419146903210165,
+          "inputTokens": 490847
+        },
+        "contextTokens": 25776,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 10,
+        "eventCount": 434,
+        "llmDurationMs": 124994,
+        "quality": {
+          "steps": 24,
+          "turns": 1
+        },
+        "sessionId": "live_chi_accept_encoding_01_r1_76386_14793",
+        "steps": 24,
+        "throughput": {
+          "llmDurationMs": 124994,
+          "tps": 115.01352064899115
+        },
+        "tokens": {
+          "cacheRead": 462336,
+          "context": 25776,
+          "input": 490847,
+          "output": 14376,
+          "total": 505223
+        },
+        "toolResults": 26,
+        "tps": 115.01352064899115,
+        "turns": 1
+      },
+      "loopTripped": 1,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 26,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 490847,
+        "output": 14376,
+        "cacheRead": 462336,
+        "uncached": 28511
+      },
+      "cacheHitRate": 0.9419146903210165,
+      "costUsd": 0.014289257999999999,
+      "completedTurns": 1,
+      "shellExecMs": 8269,
+      "costBreakdown": {
+        "uncachedUsd": 0.00427665,
+        "cacheReadUsd": 0.001387008,
+        "outputUsd": 0.008625599999999999
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 298
+      }
+    },
+    {
+      "taskId": "chi-route-headers-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Make RouteHeaders selection deterministic (#1264)",
+      "run": 2,
+      "sessionId": "live_chi_route_headers_01_r2_76386_19914",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.262s",
+      "durationMs": 47609,
+      "approvals": 5,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 5,
+        "approvalsDecided": 5,
+        "cache": {
+          "cacheReadTokens": 104704,
+          "hitRate": 0.8852589304586768,
+          "inputTokens": 118275
+        },
+        "contextTokens": 12311,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 3,
+        "eventCount": 248,
+        "llmDurationMs": 41607,
+        "quality": {
+          "steps": 14,
+          "turns": 1
+        },
+        "sessionId": "live_chi_route_headers_01_r2_76386_19914",
+        "steps": 14,
+        "throughput": {
+          "llmDurationMs": 41607,
+          "tps": 66.59937029826712
+        },
+        "tokens": {
+          "cacheRead": 104704,
+          "context": 12311,
+          "input": 118275,
+          "output": 2771,
+          "total": 121046
+        },
+        "toolResults": 14,
+        "tps": 66.59937029826712,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 14,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 118275,
+        "output": 2771,
+        "cacheRead": 104704,
+        "uncached": 13571
+      },
+      "cacheHitRate": 0.8852589304586768,
+      "costUsd": 0.004012362,
+      "completedTurns": 1,
+      "shellExecMs": 4179,
+      "costBreakdown": {
+        "uncachedUsd": 0.00203565,
+        "cacheReadUsd": 0.000314112,
+        "outputUsd": 0.0016626
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 113
+      }
+    },
+    {
+      "taskId": "chi-route-headers-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Make RouteHeaders selection deterministic (#1264)",
+      "run": 3,
+      "sessionId": "live_chi_route_headers_01_r3_76386_41666",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.158s",
+      "durationMs": 47897,
+      "approvals": 3,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 3,
+        "approvalsDecided": 3,
+        "cache": {
+          "cacheReadTokens": 69120,
+          "hitRate": 0.8712202377201054,
+          "inputTokens": 79337
+        },
+        "contextTokens": 9445,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 4,
+        "eventCount": 183,
+        "llmDurationMs": 33618,
+        "quality": {
+          "steps": 10,
+          "turns": 1
+        },
+        "sessionId": "live_chi_route_headers_01_r3_76386_41666",
+        "steps": 10,
+        "throughput": {
+          "llmDurationMs": 33618,
+          "tps": 74.48390743054316
+        },
+        "tokens": {
+          "cacheRead": 69120,
+          "context": 9445,
+          "input": 79337,
+          "output": 2504,
+          "total": 81841
+        },
+        "toolResults": 11,
+        "tps": 74.48390743054316,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 11,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 79337,
+        "output": 2504,
+        "cacheRead": 69120,
+        "uncached": 10217
+      },
+      "cacheHitRate": 0.8712202377201054,
+      "costUsd": 0.00324231,
+      "completedTurns": 1,
+      "shellExecMs": 10380,
+      "costBreakdown": {
+        "uncachedUsd": 0.00153255,
+        "cacheReadUsd": 0.00020736,
+        "outputUsd": 0.0015023999999999999
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 111
+      }
+    },
+    {
+      "taskId": "chi-tree-regexp-slash-01",
+      "split": "holdout",
+      "category": "ext-chi-router",
+      "title": "Do not match slash in regexp placeholder with suffix (#1189)",
+      "run": 1,
+      "sessionId": "live_chi_tree_regexp_slash_01_r1_76386_50289",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5\t1.101s",
+      "durationMs": 50360,
+      "approvals": 9,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 9,
+        "approvalsDecided": 9,
+        "cache": {
+          "cacheReadTokens": 134912,
+          "hitRate": 0.8980124339363925,
+          "inputTokens": 150234
+        },
+        "contextTokens": 16093,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 246,
+        "llmDurationMs": 30749,
+        "quality": {
+          "steps": 13,
+          "turns": 1
+        },
+        "sessionId": "live_chi_tree_regexp_slash_01_r1_76386_50289",
+        "steps": 13,
+        "throughput": {
+          "llmDurationMs": 30749,
+          "tps": 101.69436404435918
+        },
+        "tokens": {
+          "cacheRead": 134912,
+          "context": 16093,
+          "input": 150234,
+          "output": 3127,
+          "total": 153361
+        },
+        "toolResults": 15,
+        "tps": 101.69436404435918,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 1,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 15,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 150234,
+        "output": 3127,
+        "cacheRead": 134912,
+        "uncached": 15322
+      },
+      "cacheHitRate": 0.8980124339363925,
+      "costUsd": 0.004579236,
+      "completedTurns": 1,
+      "shellExecMs": 17377,
+      "costBreakdown": {
+        "uncachedUsd": 0.0022983,
+        "cacheReadUsd": 0.000404736,
+        "outputUsd": 0.0018762
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 40
+      }
+    },
+    {
+      "taskId": "chi-tree-regexp-slash-01",
+      "split": "holdout",
+      "category": "ext-chi-router",
+      "title": "Do not match slash in regexp placeholder with suffix (#1189)",
+      "run": 2,
+      "sessionId": "live_chi_tree_regexp_slash_01_r2_76386_67645",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5\t1.093s",
+      "durationMs": 51674,
+      "approvals": 12,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 12,
+        "approvalsDecided": 12,
+        "cache": {
+          "cacheReadTokens": 223488,
+          "hitRate": 0.8896425713842149,
+          "inputTokens": 251211
+        },
+        "contextTokens": 31124,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 281,
+        "llmDurationMs": 42348,
+        "quality": {
+          "steps": 14,
+          "turns": 1
+        },
+        "sessionId": "live_chi_tree_regexp_slash_01_r2_76386_67645",
+        "steps": 14,
+        "throughput": {
+          "llmDurationMs": 42348,
+          "tps": 111.10323982242373
+        },
+        "tokens": {
+          "cacheRead": 223488,
+          "context": 31124,
+          "input": 251211,
+          "output": 4705,
+          "total": 255916
+        },
+        "toolResults": 19,
+        "tps": 111.10323982242373,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 2,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 19,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 251211,
+        "output": 4705,
+        "cacheRead": 223488,
+        "uncached": 27723
+      },
+      "cacheHitRate": 0.8896425713842149,
+      "costUsd": 0.007651914,
+      "completedTurns": 1,
+      "shellExecMs": 7016,
+      "costBreakdown": {
+        "uncachedUsd": 0.00415845,
+        "cacheReadUsd": 0.000670464,
+        "outputUsd": 0.002823
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 36
+      }
+    },
+    {
+      "taskId": "chi-tree-regexp-slash-01",
+      "split": "holdout",
+      "category": "ext-chi-router",
+      "title": "Do not match slash in regexp placeholder with suffix (#1189)",
+      "run": 3,
+      "sessionId": "live_chi_tree_regexp_slash_01_r3_76386_89958",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5\t1.184s",
+      "durationMs": 32749,
+      "approvals": 6,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 6,
+        "approvalsDecided": 6,
+        "cache": {
+          "cacheReadTokens": 95488,
+          "hitRate": 0.8340218881833507,
+          "inputTokens": 114491
+        },
+        "contextTokens": 20167,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 2,
+        "eventCount": 197,
+        "llmDurationMs": 25709,
+        "quality": {
+          "steps": 10,
+          "turns": 1
+        },
+        "sessionId": "live_chi_tree_regexp_slash_01_r3_76386_89958",
+        "steps": 10,
+        "throughput": {
+          "llmDurationMs": 25709,
+          "tps": 115.7571278540589
+        },
+        "tokens": {
+          "cacheRead": 95488,
+          "context": 20167,
+          "input": 114491,
+          "output": 2976,
+          "total": 117467
+        },
+        "toolResults": 13,
+        "tps": 115.7571278540589,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 13,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 114491,
+        "output": 2976,
+        "cacheRead": 95488,
+        "uncached": 19003
+      },
+      "cacheHitRate": 0.8340218881833507,
+      "costUsd": 0.004922514,
+      "completedTurns": 1,
+      "shellExecMs": 4664,
+      "costBreakdown": {
+        "uncachedUsd": 0.00285045,
+        "cacheReadUsd": 0.000286464,
+        "outputUsd": 0.0017855999999999998
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 41
+      }
+    },
+    {
+      "taskId": "chi-compress-ct-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Normalize Content-Type case and trim whitespace in Compress (#1243)",
+      "run": 1,
+      "sessionId": "live_chi_compress_ct_01_r1_76386_760",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.196s",
+      "durationMs": 72746,
+      "approvals": 7,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 7,
+        "approvalsDecided": 7,
+        "cache": {
+          "cacheReadTokens": 266496,
+          "hitRate": 0.9409770772424897,
+          "inputTokens": 283212
+        },
+        "contextTokens": 19195,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 6,
+        "eventCount": 378,
+        "llmDurationMs": 64271,
+        "quality": {
+          "steps": 21,
+          "turns": 1
+        },
+        "sessionId": "live_chi_compress_ct_01_r1_76386_760",
+        "steps": 21,
+        "throughput": {
+          "llmDurationMs": 64271,
+          "tps": 131.80127895940626
+        },
+        "tokens": {
+          "cacheRead": 266496,
+          "context": 19195,
+          "input": 283212,
+          "output": 8471,
+          "total": 291683
+        },
+        "toolResults": 24,
+        "tps": 131.80127895940626,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 2,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 24,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 283212,
+        "output": 8471,
+        "cacheRead": 266496,
+        "uncached": 16716
+      },
+      "cacheHitRate": 0.9409770772424897,
+      "costUsd": 0.008389488,
+      "completedTurns": 1,
+      "shellExecMs": 6436,
+      "costBreakdown": {
+        "uncachedUsd": 0.0025074,
+        "cacheReadUsd": 0.000799488,
+        "outputUsd": 0.0050826
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 166
+      }
+    },
+    {
+      "taskId": "chi-compress-ct-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Normalize Content-Type case and trim whitespace in Compress (#1243)",
+      "run": 3,
+      "sessionId": "live_chi_compress_ct_01_r3_76386_22833",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.192s",
+      "durationMs": 51824,
+      "approvals": 7,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 7,
+        "approvalsDecided": 7,
+        "cache": {
+          "cacheReadTokens": 155136,
+          "hitRate": 0.897217017142064,
+          "inputTokens": 172908
+        },
+        "contextTokens": 20258,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 2,
+        "eventCount": 264,
+        "llmDurationMs": 45956,
+        "quality": {
+          "steps": 14,
+          "turns": 1
+        },
+        "sessionId": "live_chi_compress_ct_01_r3_76386_22833",
+        "steps": 14,
+        "throughput": {
+          "llmDurationMs": 45956,
+          "tps": 140.02524153538167
+        },
+        "tokens": {
+          "cacheRead": 155136,
+          "context": 20258,
+          "input": 172908,
+          "output": 6435,
+          "total": 179343
+        },
+        "toolResults": 17,
+        "tps": 140.02524153538167,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 17,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 172908,
+        "output": 6435,
+        "cacheRead": 155136,
+        "uncached": 17772
+      },
+      "cacheHitRate": 0.897217017142064,
+      "costUsd": 0.006992208,
+      "completedTurns": 1,
+      "shellExecMs": 4300,
+      "costBreakdown": {
+        "uncachedUsd": 0.0026658,
+        "cacheReadUsd": 0.000465408,
+        "outputUsd": 0.003861
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 159
+      }
+    },
+    {
+      "taskId": "chi-compress-ct-01",
+      "split": "dev",
+      "category": "ext-chi-middleware",
+      "title": "Normalize Content-Type case and trim whitespace in Compress (#1243)",
+      "run": 2,
+      "sessionId": "live_chi_compress_ct_01_r2_76386_19510",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.201s",
+      "durationMs": 66943,
+      "approvals": 11,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 11,
+        "approvalsDecided": 11,
+        "cache": {
+          "cacheReadTokens": 275456,
+          "hitRate": 0.9442479089537913,
+          "inputTokens": 291720
+        },
+        "contextTokens": 18231,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 7,
+        "eventCount": 398,
+        "llmDurationMs": 59996,
+        "quality": {
+          "steps": 22,
+          "turns": 1
+        },
+        "sessionId": "live_chi_compress_ct_01_r2_76386_19510",
+        "steps": 22,
+        "throughput": {
+          "llmDurationMs": 59996,
+          "tps": 115.15767717847856
+        },
+        "tokens": {
+          "cacheRead": 275456,
+          "context": 18231,
+          "input": 291720,
+          "output": 6909,
+          "total": 298629
+        },
+        "toolResults": 24,
+        "tps": 115.15767717847856,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 1,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 24,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 291720,
+        "output": 6909,
+        "cacheRead": 275456,
+        "uncached": 16264
+      },
+      "cacheHitRate": 0.9442479089537913,
+      "costUsd": 0.007411368,
+      "completedTurns": 1,
+      "shellExecMs": 4694,
+      "costBreakdown": {
+        "uncachedUsd": 0.0024396,
+        "cacheReadUsd": 0.000826368,
+        "outputUsd": 0.0041454
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 154
+      }
+    },
+    {
+      "taskId": "chi-supress-notfound-01",
+      "split": "holdout",
+      "category": "ext-chi-security",
+      "title": "SupressNotFound must not mutate live route context (GHSA-rqrp-8cg2-5958)",
+      "run": 2,
+      "sessionId": "live_chi_supress_notfound_01_r2_76386_74769",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.159s",
+      "durationMs": 43048,
+      "approvals": 4,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 4,
+        "approvalsDecided": 4,
+        "cache": {
+          "cacheReadTokens": 126720,
+          "hitRate": 0.910462559813769,
+          "inputTokens": 139182
+        },
+        "contextTokens": 15297,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 3,
+        "eventCount": 244,
+        "llmDurationMs": 37916,
+        "quality": {
+          "steps": 13,
+          "turns": 1
+        },
+        "sessionId": "live_chi_supress_notfound_01_r2_76386_74769",
+        "steps": 13,
+        "throughput": {
+          "llmDurationMs": 37916,
+          "tps": 141.8398565249499
+        },
+        "tokens": {
+          "cacheRead": 126720,
+          "context": 15297,
+          "input": 139182,
+          "output": 5378,
+          "total": 144560
+        },
+        "toolResults": 16,
+        "tps": 141.8398565249499,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 1,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 16,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 139182,
+        "output": 5378,
+        "cacheRead": 126720,
+        "uncached": 12462
+      },
+      "cacheHitRate": 0.910462559813769,
+      "costUsd": 0.00547626,
+      "completedTurns": 1,
+      "shellExecMs": 3548,
+      "costBreakdown": {
+        "uncachedUsd": 0.0018693,
+        "cacheReadUsd": 0.00038016,
+        "outputUsd": 0.0032267999999999997
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 31
+      }
+    },
+    {
+      "taskId": "chi-supress-notfound-01",
+      "split": "holdout",
+      "category": "ext-chi-security",
+      "title": "SupressNotFound must not mutate live route context (GHSA-rqrp-8cg2-5958)",
+      "run": 3,
+      "sessionId": "live_chi_supress_notfound_01_r3_76386_86570",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.163s",
+      "durationMs": 71256,
+      "approvals": 6,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 6,
+        "approvalsDecided": 6,
+        "cache": {
+          "cacheReadTokens": 360192,
+          "hitRate": 0.9414224629120448,
+          "inputTokens": 382604
+        },
+        "contextTokens": 26629,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 3,
+        "eventCount": 357,
+        "llmDurationMs": 63970,
+        "quality": {
+          "steps": 20,
+          "turns": 1
+        },
+        "sessionId": "live_chi_supress_notfound_01_r3_76386_86570",
+        "steps": 20,
+        "throughput": {
+          "llmDurationMs": 63970,
+          "tps": 122.96388932312021
+        },
+        "tokens": {
+          "cacheRead": 360192,
+          "context": 26629,
+          "input": 382604,
+          "output": 7866,
+          "total": 390470
+        },
+        "toolResults": 22,
+        "tps": 122.96388932312021,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 1,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 22,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 382604,
+        "output": 7866,
+        "cacheRead": 360192,
+        "uncached": 22412
+      },
+      "cacheHitRate": 0.9414224629120448,
+      "costUsd": 0.009161975999999999,
+      "completedTurns": 1,
+      "shellExecMs": 5369,
+      "costBreakdown": {
+        "uncachedUsd": 0.0033618,
+        "cacheReadUsd": 0.001080576,
+        "outputUsd": 0.0047196
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 35
+      }
+    },
+    {
+      "taskId": "chi-supress-notfound-01",
+      "split": "holdout",
+      "category": "ext-chi-security",
+      "title": "SupressNotFound must not mutate live route context (GHSA-rqrp-8cg2-5958)",
+      "run": 1,
+      "sessionId": "live_chi_supress_notfound_01_r1_76386_73614",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.190s",
+      "durationMs": 106669,
+      "approvals": 18,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 18,
+        "approvalsDecided": 18,
+        "cache": {
+          "cacheReadTokens": 397568,
+          "hitRate": 0.9599289170473532,
+          "inputTokens": 414164
+        },
+        "contextTokens": 26883,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 2,
+        "eventCount": 456,
+        "llmDurationMs": 95367,
+        "quality": {
+          "steps": 24,
+          "turns": 1
+        },
+        "sessionId": "live_chi_supress_notfound_01_r1_76386_73614",
+        "steps": 24,
+        "throughput": {
+          "llmDurationMs": 95367,
+          "tps": 149.0557530382627
+        },
+        "tokens": {
+          "cacheRead": 397568,
+          "context": 26883,
+          "input": 414164,
+          "output": 14215,
+          "total": 428379
+        },
+        "toolResults": 28,
+        "tps": 149.0557530382627,
+        "turns": 1
+      },
+      "loopTripped": 1,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 28,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 414164,
+        "output": 14215,
+        "cacheRead": 397568,
+        "uncached": 16596
+      },
+      "cacheHitRate": 0.9599289170473532,
+      "costUsd": 0.012211104,
+      "completedTurns": 1,
+      "shellExecMs": 8808,
+      "costBreakdown": {
+        "uncachedUsd": 0.0024893999999999997,
+        "cacheReadUsd": 0.001192704,
+        "outputUsd": 0.008529
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 39
+      }
+    },
+    {
+      "taskId": "chi-content-charset-01",
+      "split": "holdout",
+      "category": "ext-chi-middleware",
+      "title": "Parse quoted ContentCharset media parameters (#1218)",
+      "run": 1,
+      "sessionId": "live_chi_content_charset_01_r1_76386_17934",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.169s",
+      "durationMs": 63071,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 32768,
+          "hitRate": 0.7746755242440719,
+          "inputTokens": 42299
+        },
+        "contextTokens": 9715,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 112,
+        "llmDurationMs": 52749,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_chi_content_charset_01_r1_76386_17934",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 52749,
+          "tps": 103.50907126201444
+        },
+        "tokens": {
+          "cacheRead": 32768,
+          "context": 9715,
+          "input": 42299,
+          "output": 5460,
+          "total": 47759
+        },
+        "toolResults": 6,
+        "tps": 103.50907126201444,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 6,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 42299,
+        "output": 5460,
+        "cacheRead": 32768,
+        "uncached": 9531
+      },
+      "cacheHitRate": 0.7746755242440719,
+      "costUsd": 0.004803954,
+      "completedTurns": 1,
+      "shellExecMs": 9061,
+      "costBreakdown": {
+        "uncachedUsd": 0.00142965,
+        "cacheReadUsd": 9.8304e-05,
+        "outputUsd": 0.003276
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 172
+      }
+    },
+    {
+      "taskId": "chi-content-charset-01",
+      "split": "holdout",
+      "category": "ext-chi-middleware",
+      "title": "Parse quoted ContentCharset media parameters (#1218)",
+      "run": 2,
+      "sessionId": "live_chi_content_charset_01_r2_76386_57932",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.159s",
+      "durationMs": 81441,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 69504,
+          "hitRate": 0.8512118354500141,
+          "inputTokens": 81653
+        },
+        "contextTokens": 9720,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 208,
+        "llmDurationMs": 71345,
+        "quality": {
+          "steps": 12,
+          "turns": 1
+        },
+        "sessionId": "live_chi_content_charset_01_r2_76386_57932",
+        "steps": 12,
+        "throughput": {
+          "llmDurationMs": 71345,
+          "tps": 61.36379564089985
+        },
+        "tokens": {
+          "cacheRead": 69504,
+          "context": 9720,
+          "input": 81653,
+          "output": 4378,
+          "total": 86031
+        },
+        "toolResults": 12,
+        "tps": 61.36379564089985,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 12,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 81653,
+        "output": 4378,
+        "cacheRead": 69504,
+        "uncached": 12149
+      },
+      "cacheHitRate": 0.8512118354500141,
+      "costUsd": 0.004657662,
+      "completedTurns": 1,
+      "shellExecMs": 8406,
+      "costBreakdown": {
+        "uncachedUsd": 0.00182235,
+        "cacheReadUsd": 0.000208512,
+        "outputUsd": 0.0026268
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 156
+      }
+    },
+    {
+      "taskId": "chi-content-charset-01",
+      "split": "holdout",
+      "category": "ext-chi-middleware",
+      "title": "Parse quoted ContentCharset media parameters (#1218)",
+      "run": 3,
+      "sessionId": "live_chi_content_charset_01_r3_76386_80405",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "ok  \tgithub.com/go-chi/chi/v5/middleware\t0.195s",
+      "durationMs": 73789,
+      "approvals": 6,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 6,
+        "approvalsDecided": 6,
+        "cache": {
+          "cacheReadTokens": 72960,
+          "hitRate": 0.8525954144950569,
+          "inputTokens": 85574
+        },
+        "contextTokens": 12485,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 1,
+        "eventCount": 184,
+        "llmDurationMs": 60714,
+        "quality": {
+          "steps": 10,
+          "turns": 1
+        },
+        "sessionId": "live_chi_content_charset_01_r3_76386_80405",
+        "steps": 10,
+        "throughput": {
+          "llmDurationMs": 60714,
+          "tps": 94.70632802977896
+        },
+        "tokens": {
+          "cacheRead": 72960,
+          "context": 12485,
+          "input": 85574,
+          "output": 5750,
+          "total": 91324
+        },
+        "toolResults": 10,
+        "tps": 94.70632802977896,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 10,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 85574,
+        "output": 5750,
+        "cacheRead": 72960,
+        "uncached": 12614
+      },
+      "cacheHitRate": 0.8525954144950569,
+      "costUsd": 0.00556098,
+      "completedTurns": 1,
+      "shellExecMs": 11479,
+      "costBreakdown": {
+        "uncachedUsd": 0.0018920999999999999,
+        "cacheReadUsd": 0.00021888,
+        "outputUsd": 0.00345
+      },
+      "diffChurn": {
+        "filesModified": 2,
+        "linesChanged": 166
+      }
+    }
+  ]
+}
