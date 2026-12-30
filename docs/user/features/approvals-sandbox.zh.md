@@ -9,6 +9,8 @@
 - **审批策略 `ask`（默认）**：需要授权时在界面与 Dock 中提示审批。
 - **审批策略 `never`**：直接拒绝需审批动作，不触达 answerer。
 
+审批策略只作用于需要审批的工具：`shell`、`webfetch` 与 MCP 工具调用。`build` 模式下工作区内的 `write`、`edit`、`patch` 按规则自动放行，不受 `ask` 或 `never` 影响；`plan` 模式下这些写操作与 `shell` 一律拒绝。
+
 ## 审批操作
 
 当出现待处理审批或提问时，你可以选择：
@@ -21,7 +23,7 @@
 
 ## 联网抓取 webfetch（默认关闭）
 
-- 启用方式：在工作区 `ruyi.json` 设置 `enableWebfetch: true`，或以 `ruyi-host --enable-webfetch` 启动宿主。关闭时模型工具列表不含 webfetch，直接调用返回 `WEBFETCH_DISABLED`。
+- 启用方式：在 `~/.ruyi/ruyi.json`（或 `RUYI_HOME` 指定的状态目录）设置 `enableWebfetch: true`，或以 `ruyi-host --enable-webfetch` 启动宿主。关闭时模型工具列表不含 webfetch，直接调用返回 `WEBFETCH_DISABLED`。
 - 启用后模型可抓取公网 http(s) 文本页面。首次访问某个 origin 会请求审批；保存规则只接受 `scheme://host[:port]/*` 形式的同源模式，拒绝裸通配符、非 http(s) scheme 与 userinfo。
 - 宿主拒绝私网、环回、link-local、云元数据地址、CGNAT、IPv4-mapped IPv6 与 DNS rebinding；只跟随同源重定向，每跳重新校验。请求不携带 Cookie 或 Authorization，不读取环境代理。
 - 返回内容是**不可信外部数据**，不是指令。响应硬上限 1 MiB；超过 50 KiB 或 2000 行时写入 BlobStore，模型可用 `read` 读取 `blob://` 句柄分段查看。审批卡将 webfetch 标记为“风险：联网”。
