@@ -100,7 +100,8 @@ elif command -v "${BLOOD_BIN:-blood}" >/dev/null 2>&1; then
   echo "Building Blood ruyi_kernel..."
   (cd "$ROOT/kernel" && "${BLOOD_BIN:-blood}" build . -o "$BIN_STAGE/ruyi_kernel")
 else
-  echo "warning: ruyi_kernel not found; packaging desktop app without embedded kernel" >&2
+  echo "error: ruyi_kernel not found; build it with 'make kernel-build' or install Blood before packaging" >&2
+  exit 1
 fi
 
 echo "Building Flutter macOS Release app..."

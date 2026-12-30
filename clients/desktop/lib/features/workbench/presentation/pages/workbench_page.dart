@@ -336,7 +336,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       ('⌘O', l10n.openWorkspace),
       ('⌘,', l10n.preferencesMenu),
       ('⇧⌘K', l10n.providerKeysMenu),
-      ('⌘1–⌘5', tr(context, en: 'Inspector: Info / Diff / Terminal / Files / Preview', zh: '检查器：概览 / Diff / 终端 / 文件 / 预览')),
+      ('⌘1–⌘5', tr(context, en: 'Inspector: New Tab / Review / Terminal / Files / Browser', zh: '检查器：新标签 / 审阅 / 终端 / 文件 / 浏览器')),
       ('⌘\\', l10n.toggleSidebar),
       ('⇧⌘I', l10n.toggleInspector),
       ('⌘J', tr(context, en: 'Toggle inspector', zh: '切换检查器')),
@@ -903,7 +903,25 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                       child: IndexedStack(
                         index: _pluginsOpen ? 1 : 0,
                         children: [
-                          Row(
+                          LayoutBuilder(
+                            builder: (context, bodyConstraints) {
+                              final inspectorOpen = context.select(
+                                (WorkbenchBloc b) =>
+                                    b.state.inspectorOpen && b.state.activeSessionId != null,
+                              );
+                              const minChatWidth = 420.0;
+                              const chromeWidth = 14.0;
+                              final maxSideSum = (bodyConstraints.maxWidth - minChatWidth - chromeWidth)
+                                  .clamp(0.0, double.infinity);
+                              double effectiveSidebarWidth = _sidebarOpen ? _sidebarWidth : 0.0;
+                              double effectiveInspectorWidth = inspectorOpen ? _inspectorWidth : 0.0;
+                              final sideSum = effectiveSidebarWidth + effectiveInspectorWidth;
+                              if (sideSum > maxSideSum && sideSum > 0) {
+                                final scale = maxSideSum / sideSum;
+                                effectiveSidebarWidth *= scale;
+                                effectiveInspectorWidth *= scale;
+                              }
+                              return Row(
                             children: [
                               AnimatedSize(
                                 duration: RuyiMotion.effective(
@@ -913,14 +931,14 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                 curve: Curves.easeOutCubic,
                                 alignment: Alignment.centerLeft,
                                 clipBehavior: Clip.hardEdge,
-                                child: _sidebarOpen
+                                child: _sidebarOpen && effectiveSidebarWidth >= 140.0
                                     ? Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           SizedBox(
-                                            width: _sidebarWidth,
+                                            width: effectiveSidebarWidth,
                                             child: SessionsSidebar(
-                                              width: _sidebarWidth,
+                                              width: effectiveSidebarWidth,
                                               onNewSession: _openNewSessionDialog,
                                               onNewWorktreeSession: () =>
                                                   _openNewSessionDialog(initialWorktree: true),
@@ -1013,12 +1031,12 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                     curve: Curves.easeOutCubic,
                                     alignment: Alignment.centerRight,
                                     clipBehavior: Clip.hardEdge,
-                                    child: inspector.open
+                                    child: inspector.open && effectiveInspectorWidth >= 180.0
                                         ? Stack(
                                             clipBehavior: Clip.none,
                                             children: [
                                               InspectorPane(
-                                                width: _inspectorWidth,
+                                                width: effectiveInspectorWidth,
                                                 selectedTab: inspector.tab,
                                                 onSelectTab: _openInspectorTab,
                                               ),
@@ -1050,6 +1068,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                 ),
                               ),
                             ],
+                          );
+                            },
                           ),
                           if (_pluginsMounted)
                             PluginsView(

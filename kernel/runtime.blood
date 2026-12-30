@@ -109,7 +109,23 @@ struct LocalRule {
     resource: str
 }
 
+fn has_shell_metachar(command: str) -> bool {
+    let i: u64 = 0
+    while i < command.len() {
+        let b = command.byte(i)
+        if b == 59u8 || b == 38u8 || b == 124u8 || b == 60u8 || b == 62u8 || b == 96u8 || b == 36u8 || b == 40u8 || b == 41u8 || b == 10u8 || b == 13u8 || b == 0u8 || b == 92u8 {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
 fn shell_pattern_match(pattern: str, command: str) -> bool {
+    let is_wildcard = pattern.contains("*") || pattern.contains("?")
+    if is_wildcard && has_shell_metachar(command) {
+        return false
+    }
     if pattern.ends_with(" *") {
         let prefix = pattern[0..pattern.len() - 2]
         if command == prefix {
@@ -191,13 +207,8 @@ fn shell_suggestion(command: str) -> Option<str> {
         return .None
     }
     let token = command[0..space]
-    let i: u64 = 0
-    while i < command.len() {
-        let b = command.byte(i)
-        if b == 59u8 || b == 38u8 || b == 124u8 || b == 60u8 || b == 62u8 || b == 96u8 || b == 36u8 || b == 40u8 || b == 41u8 || b == 10u8 || b == 13u8 || b == 0u8 || b == 92u8 {
-            return .None
-        }
-        i = i + 1
+    if has_shell_metachar(command) {
+        return .None
     }
     let pattern = "${token} *"
     .Some("{\"action\":\"shell\",\"resource\":\"${json_escape(pattern)}\"}")
@@ -891,9 +902,10 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             let entry_count = entry_jsons.len()
             let compact_start: u64 = entry_count
             let compact_end: u64 = 0
+            let tail_keep: u64 = if entry_count >= 7 { 4 } else { 2 }
             if entry_count >= 5 {
                 let scan: u64 = 0
-                while scan + 2 < entry_count {
+                while scan + tail_keep < entry_count {
                     let kind = entry_kinds.get(scan) ?? ""
                     if scan >= 1 && (kind == "assistant" || kind == "tool") {
                         if compact_start == entry_count {
@@ -908,57 +920,59 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             let cooldown_tokens = if raw_cooldown > 512 { raw_cooldown } else { 512 }
             let can_compact = compact_count == 0 || estimate_tokens >= last_compact_tokens + cooldown_tokens
             if estimate_tokens >= threshold_tokens && compact_start < entry_count && can_compact {
-                let compacting = advance(state, Signal.PressureHigh)?
-                state = compacting.state
-                let first_seq = entry_seqs.get(compact_start) ?? 0
-                let last_seq = entry_seqs.get(compact_end) ?? first_seq
                 let texts_json = entry_texts_json(entry_jsons.view_of(), compact_start, compact_end)
-                let seqs_json = entry_seqs_json(entry_seqs.view_of(), compact_start, compact_end)
                 let compact_id = next_id
                 next_id = next_id + 1
-                let compact_result = compact_summarize(texts_json, compact_id, mut pending)
-                let summary = match compact_result {
-                    .Some(result) => result.summary.clone()
-                    .None => "mechanical summary: ${entry_count} events compacted"
+                match compact_summarize(texts_json, compact_id, mut pending) {
+                    .Some(result) => {
+                        let compacting = advance(state, Signal.PressureHigh)?
+                        state = compacting.state
+                        let first_seq = entry_seqs.get(compact_start) ?? 0
+                        let last_seq = entry_seqs.get(compact_end) ?? first_seq
+                        let seqs_json = entry_seqs_json(entry_seqs.view_of(), compact_start, compact_end)
+                        let summary = result.summary.clone()
+                        let strategy = result.strategy.clone()
+                        let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let next_jsons = Vec.new<str>()
+                        let next_seqs = Vec.new<u64>()
+                        let next_kinds = Vec.new<str>()
+                        let keep_i: u64 = 0
+                        while keep_i < compact_start {
+                            next_jsons.push((entry_jsons.get(keep_i) ?? "").clone())
+                            next_seqs.push(entry_seqs.get(keep_i) ?? 0)
+                            next_kinds.push((entry_kinds.get(keep_i) ?? "").clone())
+                            keep_i = keep_i + 1
+                        }
+                        let summary_esc = json_escape(summary.clone())
+                        let summary_entry = "{\"id\":\"msg_summary_${compact_seq}\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
+                        next_jsons.push(summary_entry)
+                        next_seqs.push(compact_seq)
+                        next_kinds.push("summary".clone())
+                        let tail_i = compact_end + 1
+                        while tail_i < entry_count {
+                            next_jsons.push((entry_jsons.get(tail_i) ?? "").clone())
+                            next_seqs.push(entry_seqs.get(tail_i) ?? 0)
+                            next_kinds.push((entry_kinds.get(tail_i) ?? "").clone())
+                            tail_i = tail_i + 1
+                        }
+                        entry_jsons = next_jsons
+                        entry_seqs = next_seqs
+                        entry_kinds = next_kinds
+                        history_json = join_history(entry_jsons.view_of())
+                        compact_count = compact_count + 1
+                        last_compact_tokens = (history_json.len() + tools_json.len()) / 4
+                        let compact_done = advance(state, Signal.CompactDone { owed: state.step_open })?
+                        state = compact_done.state
+                        header_logged = false
+                        force_new_series = true
+                    }
+                    .None => {
+                        // Preserve history intact when summarization fails; defer retry until cooldown passes.
+                        compact_count = compact_count + 1
+                        last_compact_tokens = estimate_tokens
+                    }
                 }
-                let strategy = match compact_result {
-                    .Some(result) => result.strategy.clone()
-                    .None => "mechanical"
-                }
-                let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq), next_id, mut pending)?
-                next_id = next_id + 1
-                let next_jsons = Vec.new<str>()
-                let next_seqs = Vec.new<u64>()
-                let next_kinds = Vec.new<str>()
-                let keep_i: u64 = 0
-                while keep_i < compact_start {
-                    next_jsons.push((entry_jsons.get(keep_i) ?? "").clone())
-                    next_seqs.push(entry_seqs.get(keep_i) ?? 0)
-                    next_kinds.push((entry_kinds.get(keep_i) ?? "").clone())
-                    keep_i = keep_i + 1
-                }
-                let summary_esc = json_escape(summary.clone())
-                let summary_entry = "{\"id\":\"msg_summary\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
-                next_jsons.push(summary_entry)
-                next_seqs.push(compact_seq)
-                next_kinds.push("summary".clone())
-                let tail_i = compact_end + 1
-                while tail_i < entry_count {
-                    next_jsons.push((entry_jsons.get(tail_i) ?? "").clone())
-                    next_seqs.push(entry_seqs.get(tail_i) ?? 0)
-                    next_kinds.push((entry_kinds.get(tail_i) ?? "").clone())
-                    tail_i = tail_i + 1
-                }
-                entry_jsons = next_jsons
-                entry_seqs = next_seqs
-                entry_kinds = next_kinds
-                history_json = join_history(entry_jsons.view_of())
-                compact_count = compact_count + 1
-                last_compact_tokens = (history_json.len() + tools_json.len()) / 4
-                let compact_done = advance(state, Signal.CompactDone { owed: state.step_open })?
-                state = compact_done.state
-                header_logged = false
-                force_new_series = true
             }
             if no_progress_trips(no_progress_steps) {
                 let _ = log_ok(ev_loop_tripped("no_progress", "no workspace/test progress for 6 consecutive steps", "L2"), next_id, mut pending)?
@@ -968,7 +982,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                 let question = question_ask("[{\"header\":\"Loop guard\",\"question\":\"No progress detected for 6 steps. Continue, change approach, or abort?\",\"options\":[{\"label\":\"Continue\"},{\"label\":\"Change approach\"},{\"label\":\"Abort\"}]}]", ask_id, mut pending)?
                 let answer = match question.answer {
                     .Some(value) => value.clone()
-                    .None => "Continue"
+                    .None => "Abort"
                 }
                 let notice_text = "[loop-guard L2] no_progress: user answered ${answer}"
                 let notice_seq = log_one(ev_policy_notice(notice_text), next_id, mut pending)?
@@ -1063,7 +1077,83 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             let _ = log_ok(ev_assistant_attempt(code, message), next_id, mut pending)?
             next_id = next_id + 1
             let disp = recovery_disposition(code)
-            if finish_reason == "error" && llm_retries < 2 && (disp is .Retry || disp is .Repair) {
+            let recovered_compact = false
+            if finish_reason == "error" && llm_retries < 2 && (disp is .Compact) {
+                let entry_count = entry_jsons.len()
+                let tail_keep: u64 = if entry_count >= 7 { 4 } else { 2 }
+                let compact_start: u64 = entry_count
+                let compact_end: u64 = 0
+                if entry_count >= 5 {
+                    let scan: u64 = 0
+                    while scan + tail_keep < entry_count {
+                        let kind = entry_kinds.get(scan) ?? ""
+                        if scan >= 1 && (kind == "assistant" || kind == "tool") {
+                            if compact_start == entry_count {
+                                compact_start = scan
+                            }
+                            compact_end = scan
+                        }
+                        scan = scan + 1
+                    }
+                }
+                if compact_start < entry_count {
+                    let texts_json = entry_texts_json(entry_jsons.view_of(), compact_start, compact_end)
+                    let compact_id = next_id
+                    next_id = next_id + 1
+                    match compact_summarize(texts_json, compact_id, mut pending) {
+                        .Some(result) => {
+                            llm_retries = llm_retries + 1
+                            let recover = advance(state, Signal.ThinkFailed)?
+                            let compacting = advance(recover.state, Signal.RecoverContextExceeded)?
+                            state = compacting.state
+                            let first_seq = entry_seqs.get(compact_start) ?? 0
+                            let last_seq = entry_seqs.get(compact_end) ?? first_seq
+                            let seqs_json = entry_seqs_json(entry_seqs.view_of(), compact_start, compact_end)
+                            let summary = result.summary.clone()
+                            let strategy = result.strategy.clone()
+                            let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq), next_id, mut pending)?
+                            next_id = next_id + 1
+                            let next_jsons = Vec.new<str>()
+                            let next_seqs = Vec.new<u64>()
+                            let next_kinds = Vec.new<str>()
+                            let keep_i: u64 = 0
+                            while keep_i < compact_start {
+                                next_jsons.push((entry_jsons.get(keep_i) ?? "").clone())
+                                next_seqs.push(entry_seqs.get(keep_i) ?? 0)
+                                next_kinds.push((entry_kinds.get(keep_i) ?? "").clone())
+                                keep_i = keep_i + 1
+                            }
+                            let summary_esc = json_escape(summary.clone())
+                            let summary_entry = "{\"id\":\"msg_summary_${compact_seq}\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
+                            next_jsons.push(summary_entry)
+                            next_seqs.push(compact_seq)
+                            next_kinds.push("summary".clone())
+                            let tail_i = compact_end + 1
+                            while tail_i < entry_count {
+                                next_jsons.push((entry_jsons.get(tail_i) ?? "").clone())
+                                next_seqs.push(entry_seqs.get(tail_i) ?? 0)
+                                next_kinds.push((entry_kinds.get(tail_i) ?? "").clone())
+                                tail_i = tail_i + 1
+                            }
+                            entry_jsons = next_jsons
+                            entry_seqs = next_seqs
+                            entry_kinds = next_kinds
+                            history_json = join_history(entry_jsons.view_of())
+                            compact_count = compact_count + 1
+                            last_compact_tokens = (history_json.len() + tools_json.len()) / 4
+                            let compact_done = advance(state, Signal.CompactDone { owed: state.step_open })?
+                            state = compact_done.state
+                            header_logged = false
+                            force_new_series = true
+                            recovered_compact = true
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            if recovered_compact {
+                // Retry immediately in Assemble with compacted context.
+            } else if finish_reason == "error" && llm_retries < 2 && (disp is .Retry || disp is .Repair) {
                 llm_retries = llm_retries + 1
                 let recover = advance(state, Signal.ThinkFailed)?
                 if disp is .Repair {
@@ -2334,7 +2424,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                             let question = question_ask("[{\"header\":\"Loop guard\",\"question\":\"Repeated identical failure detected. Continue, change approach, or abort?\",\"options\":[{\"label\":\"Continue\"},{\"label\":\"Change approach\"},{\"label\":\"Abort\"}]}]", ask_id, mut pending)?
                             let answer = match question.answer {
                                 .Some(value) => value.clone()
-                                .None => "Continue"
+                                .None => "Abort"
                             }
                             let notice_text = "[loop-guard L2] repeated_failure ${failure_code}: user answered ${answer}"
                             let notice_seq = log_one(ev_policy_notice(notice_text), next_id, mut pending)?
@@ -2362,6 +2452,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     no_progress_steps = no_progress_steps + 1
                 }
                 if loop_abort {
+                    let _ = step_snapshot(session_id, workspace_root, policy_preset, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
                     let _ = log_ok(ev_step_end(turn, cur_step), next_id, mut pending)?
                     next_id = next_id + 1
                     let _ = log_ok(ev_turn_end(turn, "cancelled"), next_id, mut pending)?
@@ -2499,9 +2590,10 @@ fn apply_control(session_id: str, control: str, input_id: str, mut pending: std.
         let count = nodes.len()
         let start_idx: i64 = -1
         let end_idx: i64 = -1
+        let tail_keep: u64 = if count >= 5 { 2 } else { 0 }
         let index: u64 = 0
         for node in nodes {
-            if index >= 1 && (node.kind == "assistant" || node.kind == "tool") {
+            if index >= 1 && index + tail_keep < count && (node.kind == "assistant" || node.kind == "tool") {
                 if start_idx < 0 {
                     start_idx = index.to_i64()
                 }
@@ -2529,18 +2621,16 @@ fn apply_control(session_id: str, control: str, input_id: str, mut pending: std.
                 let seqs_json = entry_seqs_json(seqs.view_of(), 0, seqs.len() - 1)
                 let compact_id = next_id
                 next_id = next_id + 1
-                let compact_result = compact_summarize(texts_json, compact_id, mut pending)
-                let summary = match compact_result {
-                    .Some(result) => result.summary.clone()
-                    .None => "mechanical summary: ${count} events compacted"
+                match compact_summarize(texts_json, compact_id, mut pending) {
+                    .Some(result) => {
+                        let _ = log_one(ev_compaction_summary(result.summary.clone(), seqs_json.clone(), seqs_json, result.strategy.clone(), first_seq, last_seq), next_id, mut pending)?
+                        next_id = next_id + 1
+                        outcome = "compacted".clone()
+                    }
+                    .None => {
+                        outcome = "compact_failed".clone()
+                    }
                 }
-                let strategy = match compact_result {
-                    .Some(result) => result.strategy.clone()
-                    .None => "mechanical".clone()
-                }
-                let _ = log_one(ev_compaction_summary(summary, seqs_json.clone(), seqs_json, strategy, first_seq, last_seq), next_id, mut pending)?
-                next_id = next_id + 1
-                outcome = "compacted".clone()
             }
         }
     }

@@ -106,8 +106,8 @@ Latest verification on 2026-12-30 (version `0.8.0`):
 | :--- | :--- |
 | Go contract / architecture guards (`tests/go`) | pass |
 | `host-go` packages (`executil` / `ehabi` / `httpapi`, `-race` + `go vet`) | pass |
-| Blood kernel check + tests | 53/53 pass |
-| Flutter desktop analyze + tests | 0 issues, 90/90 pass |
+| Blood kernel check + tests | 55/55 pass |
+| Flutter desktop analyze + tests | 0 issues, 119/119 pass |
 | Local 24-task oracle eval (`make eval`) | 24/24 pass |
 | Tier-1 live calibration (`24×5`, `deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, p50/p95 10.2s/17.0s |
 | Tier-2 high-discrimination suite (16 tasks: multifile, compaction, recovery, redteam) | 16/16 pass, cache hit 80.13% (+4.40pp), parallelism 1.44 calls/step (+21.0%), host overhead 7.16% (-33.2%), 0 security/tamper violations |

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -224,6 +225,9 @@ func loadAuthMap(path string) map[string]string {
 	out := map[string]string{}
 	if path == "" {
 		return out
+	}
+	if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o077 != 0 {
+		log.Printf("provider: warning: %s has permissive mode %04o; recommended 0600", path, info.Mode().Perm())
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

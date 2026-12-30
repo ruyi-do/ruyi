@@ -106,6 +106,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   String? _streamSessionId;
   int _reconnectAttempts = 0;
   int _selectToken = 0;
+  String? _lastActiveSessionId;
   final List<EventEntity> _pendingEvents = <EventEntity>[];
   final StringBuffer _pendingTextDelta = StringBuffer();
   final StringBuffer _pendingReasoningDelta = StringBuffer();
@@ -241,13 +242,23 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelSummaries();
     _sessionCache.clear();
     ++_selectToken;
+    final currentActive = state.activeSessionId;
+    if (currentActive != null && currentActive.isNotEmpty) {
+      _lastActiveSessionId = currentActive;
+    }
     unawaited(MacosBridge.setDockBadge(0));
     emit(const WorkbenchState(connected: true));
     unawaited(_loadPrefs());
     await _refreshCatalogAndSessions(emit);
     _subscribeSummaries();
     if (state.connected && state.activeSessionId == null && state.sessions.isNotEmpty) {
-      add(WorkbenchSelectSessionRequested(state.sessions.first.sessionId));
+      final preferred = _lastActiveSessionId;
+      _lastActiveSessionId = null;
+      final restored = preferred != null &&
+              state.sessions.any((s) => s.sessionId == preferred)
+          ? preferred
+          : state.sessions.first.sessionId;
+      add(WorkbenchSelectSessionRequested(restored));
     }
   }
 
@@ -259,6 +270,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelSummaries();
     _sessionCache.clear();
     ++_selectToken;
+    final currentActive = state.activeSessionId;
+    if (currentActive != null && currentActive.isNotEmpty) {
+      _lastActiveSessionId = currentActive;
+    }
     unawaited(MacosBridge.setDockBadge(0));
     emit(WorkbenchState(
       pinnedSessionIds: state.pinnedSessionIds,

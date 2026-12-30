@@ -253,15 +253,21 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		if _, err := os.Stat(DefaultBwrap); err != nil {
 			return nil, fmt.Errorf("%w: bubblewrap (bwrap) missing", ErrSandboxUnavailable)
 		}
+		shellHomeResolved := canonicalPath(shellHome)
 		args := []string{"--ro-bind", "/", "/"}
 		for _, r := range roots {
-			args = append(args, "--bind", r, r)
+			cr := canonicalPath(r)
+			if cr == "" {
+				continue
+			}
+			args = append(args, "--bind", cr, cr)
 		}
 		goCacheResolved := optInGoCacheDir()
 		if goCacheResolved != "" {
+			goCacheResolved = canonicalPath(goCacheResolved)
 			args = append(args, "--bind", goCacheResolved, goCacheResolved)
 		}
-		args = append(args, "--bind", shellHome, shellHome, "--dev-bind", "/dev", "/dev", "--unshare-net", "--chdir", workdir)
+		args = append(args, "--bind", shellHomeResolved, shellHomeResolved, "--dev-bind", "/dev", "/dev", "--unshare-net", "--chdir", workdir)
 		// Mask sensitive directories that exist on the host with an empty tmpfs.
 		// Placed after the root/workspace binds because bwrap applies the last
 		// matching bind in argument order, so a workspace root cannot re-expose them.
@@ -277,7 +283,7 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		}
 		cmd := exec.CommandContext(ctx, DefaultBwrap, args...)
 		cmd.Dir = workdir
-		envOverrides := map[string]string{"HOME": shellHome}
+		envOverrides := map[string]string{"HOME": shellHomeResolved, "TMPDIR": shellHomeResolved}
 		if goCacheResolved != "" {
 			envOverrides["GOCACHE"] = goCacheResolved
 		}

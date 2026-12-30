@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"ruyi.local/host/capability"
+	"ruyi.local/host/eventstore"
 	"ruyi.local/host/workspace"
 )
 
@@ -346,6 +347,22 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 			})
 		}
 		s.markStepDirtyPath(st.resolved)
+		if s.store != nil && sessionID != "" {
+			obs := map[string]any{
+				"path":        st.resolved,
+				"contentHash": st.afterHash,
+				"size":        len(st.after),
+			}
+			if info, stErr := os.Stat(st.resolved); stErr == nil {
+				obs["mtimeNs"] = info.ModTime().UnixNano()
+			}
+			if p.Token != nil && p.Token.Turn > 0 {
+				obs["turn"] = p.Token.Turn
+			}
+			_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+				{Type: "fs/observed", Data: obs},
+			})
+		}
 		files = append(files, patchFileResult{
 			Path:       st.resolved,
 			BeforeHash: st.beforeHash,

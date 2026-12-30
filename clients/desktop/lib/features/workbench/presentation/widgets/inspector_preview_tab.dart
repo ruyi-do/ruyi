@@ -99,32 +99,28 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
   }
 
   List<String> _detectLocalUrls(BuildContext context) {
-    final output = context.select<WorkbenchBloc, String>(
-      (b) => b.state.activeJobOutput?.content ?? '',
-    );
-    final cards = context.select<WorkbenchBloc, List<String>>(
-      (b) => b.state.cards.reversed
-          .take(8)
-          .map((c) => c.body)
-          .toList(growable: false),
-    );
-    final found = <String>{};
-    for (final m in _localUrlRe.allMatches(output)) {
-      final url = m.group(0);
-      if (url != null) found.add(url.replaceAll('0.0.0.0', 'localhost'));
-      if (found.length >= 4) break;
-    }
-    if (found.length < 4) {
-      for (final body in cards) {
-        for (final m in _localUrlRe.allMatches(body)) {
-          final url = m.group(0);
-          if (url != null) found.add(url.replaceAll('0.0.0.0', 'localhost'));
-          if (found.length >= 4) break;
-        }
+    final key = context.select<WorkbenchBloc, String>((b) {
+      final found = <String>{};
+      final output = b.state.activeJobOutput?.content ?? '';
+      for (final m in _localUrlRe.allMatches(output)) {
+        final url = m.group(0);
+        if (url != null) found.add(url.replaceAll('0.0.0.0', 'localhost'));
         if (found.length >= 4) break;
       }
-    }
-    return found.toList(growable: false);
+      if (found.length < 4) {
+        for (final card in b.state.cards.reversed.take(8)) {
+          for (final m in _localUrlRe.allMatches(card.body)) {
+            final url = m.group(0);
+            if (url != null) found.add(url.replaceAll('0.0.0.0', 'localhost'));
+            if (found.length >= 4) break;
+          }
+          if (found.length >= 4) break;
+        }
+      }
+      return found.join('\n');
+    });
+    if (key.isEmpty) return const <String>[];
+    return key.split('\n');
   }
 
   @override

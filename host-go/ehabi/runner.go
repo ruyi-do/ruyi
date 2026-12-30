@@ -1,7 +1,6 @@
 package ehabi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +10,46 @@ import (
 
 	"ruyi.local/host/framing"
 )
+
+const maxKernelStderrBytes = 64 * 1024
+
+// cappedBuffer retains at most the trailing limit bytes written to it.
+type cappedBuffer struct {
+	mu        sync.Mutex
+	buf       []byte
+	limit     int
+	truncated bool
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.limit <= 0 {
+		return len(p), nil
+	}
+	if len(p) >= b.limit {
+		b.buf = append(b.buf[:0], p[len(p)-b.limit:]...)
+		b.truncated = true
+		return len(p), nil
+	}
+	b.buf = append(b.buf, p...)
+	if len(b.buf) > b.limit {
+		drop := len(b.buf) - b.limit
+		copy(b.buf, b.buf[drop:])
+		b.buf = b.buf[:b.limit]
+		b.truncated = true
+	}
+	return len(p), nil
+}
+
+func (b *cappedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.truncated {
+		return "[stderr truncated to last 64 KiB]\n" + string(b.buf)
+	}
+	return string(b.buf)
+}
 
 // KernelRunResult captures the exit outcome and stderr diagnostics of a Blood kernel process.
 type KernelRunResult struct {
@@ -29,8 +68,8 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 	if err != nil {
 		return KernelRunResult{}, err
 	}
-	var stderrBuf bytes.Buffer
-	cmd.Stderr = &stderrBuf
+	stderrBuf := &cappedBuffer{limit: maxKernelStderrBytes}
+	cmd.Stderr = stderrBuf
 
 	if err := cmd.Start(); err != nil {
 		return KernelRunResult{}, err

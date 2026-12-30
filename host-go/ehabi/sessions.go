@@ -3,7 +3,9 @@ package ehabi
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
+	"strings"
 	"sync"
 
 	"ruyi.local/host/blob"
@@ -142,7 +144,15 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 			}
 			m.mu.Unlock()
 		}()
-		_, _ = RunKernel(ctx, m.KernelBinary, args, srv)
+		res, runErr := RunKernel(ctx, m.KernelBinary, args, srv)
+		if ctx.Err() == nil && (runErr != nil || res.ExitCode != 0) {
+			stderr := strings.TrimSpace(res.Stderr)
+			if stderr != "" {
+				log.Printf("ehabi: kernel exited for session %s (exit=%d err=%v): %s", sessionID, res.ExitCode, runErr, stderr)
+			} else {
+				log.Printf("ehabi: kernel exited for session %s (exit=%d err=%v)", sessionID, res.ExitCode, runErr)
+			}
+		}
 	}()
 	return nil
 }
