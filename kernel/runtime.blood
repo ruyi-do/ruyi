@@ -748,7 +748,7 @@ fn step_snapshot(session_id: str, workspace_root: str, policy_preset: str, polic
     .Some(())
 }
 
-fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -1031,6 +1031,22 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
         let finish_reason = outcome.finish_reason.clone()
         let blocks_json = outcome.blocks_json.clone()
         let tool_calls = outcome.tool_calls
+
+        // The model call can outlive the 60s capability window and the user can
+        // switch preset/approval while it runs. Re-read the folded policy and
+        // the clock before minting any token for this step's tools or post
+        // snapshot; otherwise read-only calls fail with a stale policyDigest
+        // and tool tokens can be born expired.
+        if finish_reason != "error" && finish_reason != "aborted" {
+            let policy_id = next_id
+            next_id = next_id + 1
+            let fresh_policy = policy_get(policy_id, mut pending)?
+            policy_preset = fresh_policy.preset ?? policy_preset
+            policy_digest = fresh_policy.policyDigest.clone()
+            saved_rules = local_rules_from(fresh_policy.savedRules)
+            now_ms = clock_now(next_id, mut pending)?
+            next_id = next_id + 1
+        }
 
         if finish_reason == "error" || finish_reason == "aborted" {
             let code: str = "UNKNOWN"
@@ -2566,7 +2582,7 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
         .Some(t) => if t.len() > 0 { t.clone() } else { "auto".clone() }
         .None => "auto".clone()
     }
-    run_turn(session_id, model_esc, initial_route_esc, thinking_mode, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, lsp_enabled, webfetch_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    run_turn(session_id, model_esc, initial_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, 1, context_window, patch_enabled, lsp_enabled, webfetch_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -2643,7 +2659,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                         }
                         .None => input.delivery.clone()
                     }
-                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, webfetch_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, webfetch_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
                 }
             }
             .None => {}
