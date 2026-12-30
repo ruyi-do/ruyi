@@ -10,16 +10,19 @@ import '../../domain/entities/workbench_entities.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 
-/// Per-turn trust bar exposing model, cache, tokens, duration, snapshot and
-/// recovery actions (fork / rollback / copy summary).
+/// Per-turn minimal inline footer shown directly below the assistant's final
+/// response when a turn finishes. Keeps actions and token usage calm and
+/// readable, with full turn metrics available in the tooltip.
 class TurnTrustBar extends StatelessWidget {
   const TurnTrustBar({
     super.key,
     required this.stats,
+    this.messageText,
     this.onOpenDiffTab,
   });
 
   final TurnTrustStats? stats;
+  final String? messageText;
   final VoidCallback? onOpenDiffTab;
 
   @override
@@ -27,96 +30,42 @@ class TurnTrustBar extends StatelessWidget {
     final s = stats;
     if (s == null) return const SizedBox.shrink();
     final palette = context.palette;
-    final chips = <Widget>[];
-
-    if (s.cacheHitPercent != null) {
-      final pct = s.cacheHitPercent!.clamp(0, 100);
-      chips.add(_chip(
-        context,
-        icon: HugeIcons.strokeRoundedFlash,
-        label: tr(
-          context,
-          en: 'Cache ${pct.toStringAsFixed(0)}%',
-          zh: '缓存 ${pct.toStringAsFixed(0)}%',
-        ),
-        color: pct >= 50 ? palette.success : palette.textSecondary,
-      ));
-    }
-    if (s.inputTokens != null || s.outputTokens != null) {
-      chips.add(_chip(
-        context,
-        icon: HugeIcons.strokeRoundedArrowUpDown,
-        label: '↑${compactTokens(s.inputTokens ?? 0)} ↓${compactTokens(s.outputTokens ?? 0)}',
-        color: palette.textSecondary,
-      ));
-    }
-    if (s.durationMs != null) {
-      chips.add(_chip(
-        context,
-        icon: HugeIcons.strokeRoundedTimer01,
-        label: '${(s.durationMs! / 1000).toStringAsFixed(1)}s',
-        color: palette.textSecondary,
-      ));
-    }
-    if (s.costUsd != null && s.costUsd! > 0) {
-      chips.add(_chip(
-        context,
-        icon: HugeIcons.strokeRoundedFlash,
-        label: '\$${s.costUsd!.toStringAsFixed(4)}',
-        color: palette.textSecondary,
-      ));
-    }
-
     final summary = _summaryText(context, s);
+    final tooltipDetails = _tooltipDetails(context, s);
+    final hasMessage = (messageText ?? '').trim().isNotEmpty;
+    final hasTokens = s.totalTokens > 0;
+    final timeText = _formatTime(s.endedAtMs);
 
     return Padding(
-      padding: const EdgeInsets.only(top: 4, bottom: 10),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: palette.bgSidebar.withValues(alpha: 0.72),
-          borderRadius: RuyiRadius.radiusMd,
-          border: Border.all(color: palette.borderHairline.withValues(alpha: 0.85)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                    decoration: BoxDecoration(
-                      color: palette.bgCanvas,
-                      borderRadius: RuyiRadius.radiusXs,
-                      border: Border.all(color: palette.borderHairline),
-                    ),
-                    child: Text(
-                      tr(context, en: 'Turn ${s.turnIndex}', zh: '第 ${s.turnIndex} 轮'),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ),
-                  ...chips,
-                ],
-              ),
-            ),
-            const SizedBox(width: 6),
-            IconButton(
+      padding: const EdgeInsets.only(top: 2, bottom: 16),
+      child: Wrap(
+        spacing: 2,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _FooterIconButton(
+            icon: HugeIcons.strokeRoundedCopy01,
+            tooltip: hasMessage
+                ? tr(context, en: 'Copy response', zh: '复制回复')
+                : tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
+            onTap: () {
+              Clipboard.setData(
+                ClipboardData(text: hasMessage ? messageText! : summary),
+              );
+              RuyiToast.show(
+                context,
+                hasMessage
+                    ? tr(context, en: 'Copied', zh: '已复制')
+                    : tr(context, en: 'Turn summary copied', zh: '已复制本轮摘要'),
+                kind: RuyiToastKind.success,
+              );
+            },
+          ),
+          if (hasMessage)
+            _FooterIconButton(
+              icon: HugeIcons.strokeRoundedFile01,
               tooltip: tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-              padding: EdgeInsets.zero,
-              icon: HugeIcon(icon: HugeIcons.strokeRoundedFile01, size: 14, color: palette.textMuted),
-              onPressed: () {
+              onTap: () {
                 Clipboard.setData(ClipboardData(text: summary));
                 RuyiToast.show(
                   context,
@@ -125,46 +74,83 @@ class TurnTrustBar extends StatelessWidget {
                 );
               },
             ),
-            if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
-              IconButton(
-                tooltip: tr(context, en: 'Open turn diff', zh: '查看本轮 Diff'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: HugeIcon(icon: HugeIcons.strokeRoundedGitCompare, size: 14, color: palette.textMuted),
-                onPressed: onOpenDiffTab,
+          if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
+            _FooterIconButton(
+              icon: HugeIcons.strokeRoundedGitCompare,
+              tooltip: tr(context, en: 'Open turn diff', zh: '查看本轮 Diff'),
+              onTap: onOpenDiffTab,
+            ),
+          if (s.endSeq != null && s.endSeq! >= 0)
+            _FooterIconButton(
+              icon: HugeIcons.strokeRoundedGitBranch,
+              tooltip: tr(context, en: 'Fork from here', zh: '从此处分叉'),
+              onTap: () => context
+                  .read<WorkbenchBloc>()
+                  .add(WorkbenchForkAtSeq(s.endSeq!)),
+            ),
+          if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
+            _FooterIconButton(
+              icon: HugeIcons.strokeRoundedUndo,
+              tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
+              hoverColor: palette.warning,
+              onTap: () => _confirmRollback(context, s.snapshotId!),
+            )
+          else if (s.revertTargetSeq != null && s.revertTargetSeq! >= 0)
+            _FooterIconButton(
+              icon: HugeIcons.strokeRoundedUndo,
+              tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
+              hoverColor: palette.warning,
+              onTap: () => _confirmRollbackSeq(context, s.revertTargetSeq!),
+            ),
+          if (hasTokens || timeText != null) ...[
+            const SizedBox(width: 10),
+            Tooltip(
+              message: tooltipDetails,
+              waitDuration: const Duration(milliseconds: 250),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (hasTokens) ...[
+                      HugeIcon(
+                        icon: HugeIcons.strokeRoundedDatabase,
+                        size: 13,
+                        color: palette.textMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        tr(
+                          context,
+                          en: '${compactTokens(s.totalTokens)} tok',
+                          zh: '用量 ${compactTokens(s.totalTokens)} tok',
+                        ),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                    if (hasTokens && timeText != null)
+                      const SizedBox(width: 10),
+                    if (timeText != null)
+                      Text(
+                        timeText,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: palette.textMuted,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            if (s.endSeq != null && s.endSeq! >= 0)
-              IconButton(
-                tooltip: tr(context, en: 'Fork from here', zh: '从此处分叉'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: HugeIcon(icon: HugeIcons.strokeRoundedGitBranch, size: 14, color: palette.textMuted),
-                onPressed: () => context
-                    .read<WorkbenchBloc>()
-                    .add(WorkbenchForkAtSeq(s.endSeq!)),
-              ),
-            if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
-              IconButton(
-                tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: HugeIcon(icon: HugeIcons.strokeRoundedUndo, size: 14, color: palette.warning),
-                onPressed: () => _confirmRollback(context, s.snapshotId!),
-              )
-            else if (s.revertTargetSeq != null && s.revertTargetSeq! >= 0)
-              IconButton(
-                tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                padding: EdgeInsets.zero,
-                icon: HugeIcon(icon: HugeIcons.strokeRoundedUndo, size: 14, color: palette.warning),
-                onPressed: () => _confirmRollbackSeq(context, s.revertTargetSeq!),
-              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -201,6 +187,40 @@ class TurnTrustBar extends StatelessWidget {
     context.read<WorkbenchBloc>().add(WorkbenchRollbackToSeq(seq));
   }
 
+  String _tooltipDetails(BuildContext context, TurnTrustStats s) {
+    final lines = <String>[
+      tr(context, en: 'Turn ${s.turnIndex}', zh: '第 ${s.turnIndex} 轮'),
+      if (s.model != null && s.model!.isNotEmpty) s.model!,
+      if (s.inputTokens != null || s.outputTokens != null)
+        tr(
+          context,
+          en: 'Input ${compactTokens(s.inputTokens ?? 0)} · Output ${compactTokens(s.outputTokens ?? 0)}',
+          zh: '输入 ${compactTokens(s.inputTokens ?? 0)} · 输出 ${compactTokens(s.outputTokens ?? 0)}',
+        ),
+      if (s.cacheHitPercent != null)
+        tr(
+          context,
+          en: 'Cache ${s.cacheHitPercent!.clamp(0, 100).toStringAsFixed(0)}%',
+          zh: '缓存命中 ${s.cacheHitPercent!.clamp(0, 100).toStringAsFixed(0)}%',
+        ),
+      if (s.durationMs != null)
+        tr(
+          context,
+          en: 'Duration ${(s.durationMs! / 1000).toStringAsFixed(1)}s',
+          zh: '耗时 ${(s.durationMs! / 1000).toStringAsFixed(1)}s',
+        ),
+      if (s.costUsd != null && s.costUsd! > 0)
+        '\$${s.costUsd!.toStringAsFixed(4)}',
+      if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
+        tr(
+          context,
+          en: 'Snapshot ${_shortId(s.snapshotId!)}',
+          zh: '快照 ${_shortId(s.snapshotId!)}',
+        ),
+    ];
+    return lines.join('\n');
+  }
+
   String _summaryText(BuildContext context, TurnTrustStats s) {
     final parts = <String>[
       'Turn ${s.turnIndex}',
@@ -219,31 +239,75 @@ class TurnTrustBar extends StatelessWidget {
     return parts.join(' · ');
   }
 
-  Widget _chip(
-    BuildContext context, {
-    required List<List<dynamic>> icon,
-    required String label,
-    required Color color,
-  }) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        HugeIcon(icon: icon, size: 12, color: color),
-        const SizedBox(width: 3),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontFamily: 'Menlo',
-            color: color,
-          ),
-        ),
-      ],
-    );
+  static String? _formatTime(int? ms) {
+    if (ms == null || ms <= 0) return null;
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
   }
 
   static String _shortId(String id) {
     if (id.length <= 12) return id;
     return id.substring(0, 12);
+  }
+}
+
+class _FooterIconButton extends StatefulWidget {
+  const _FooterIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.hoverColor,
+  });
+
+  final List<List<dynamic>> icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Color? hoverColor;
+
+  @override
+  State<_FooterIconButton> createState() => _FooterIconButtonState();
+}
+
+class _FooterIconButtonState extends State<_FooterIconButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final fg = _hovered
+        ? (widget.hoverColor ?? palette.textPrimary)
+        : palette.textMuted;
+    return Tooltip(
+      message: widget.tooltip,
+      waitDuration: const Duration(milliseconds: 350),
+      child: MouseRegion(
+        cursor: widget.onTap != null
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: RuyiMotion.effective(context, RuyiMotion.instant),
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: _hovered ? palette.bgHover : Colors.transparent,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            alignment: Alignment.center,
+            child: HugeIcon(
+              icon: widget.icon,
+              size: 14.5,
+              color: fg,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

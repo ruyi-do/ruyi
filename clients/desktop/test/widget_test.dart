@@ -118,28 +118,23 @@ void main() {
     // Missing API key banner appears for unconfigured deepseek provider.
     expect(find.text('Configure Key'), findsOneWidget);
 
-    // Overview view is active by default with Environment & Background Jobs sections.
-    expect(find.byKey(const ValueKey('inspector_tab_0')), findsOneWidget);
+    // Right sidebar is collapsed by default; session panel button opens the Overview popover.
+    expect(find.byKey(const ValueKey('show_session_panel_btn')), findsOneWidget);
     expect(find.byTooltip('Overview'), findsNothing);
-    expect(find.text('Environment'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.pumpAndSettle();
+
+    // Popover shows Review / Files / Terminal / Browser / Background Jobs, and NO Plugins entry.
+    expect(find.byKey(const ValueKey('overview_entry_diff')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview_entry_files')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview_entry_terminal')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview_entry_browser')), findsOneWidget);
     expect(find.text('Background Jobs'), findsOneWidget);
-    expect(find.text('Artifacts & Changes'), findsOneWidget);
+    expect(find.text('Plugins'), findsNothing);
 
-    // Active session workspace name 'ws' appears in sidebar, composer bar, and overview.
-    expect(find.text('ws'), findsNWidgets(3));
-
-    // Duplicate Overview button is removed from top toolbar; Policy is also absent.
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Approval Policy'), findsNothing);
-    expect(find.byTooltip('Overview'), findsNothing);
-    expect(find.byTooltip('Diff'), findsNothing);
-    expect(find.byTooltip('Jobs'), findsNothing);
-
-    // Switch to Diff via Overview's Diff shortcut, then verify Unified/Split.
-    await tester.tap(find.text('Diff').first);
-    await tester.pump();
-    await tester.tap(find.text('Diff').last);
-    await tester.pump();
+    // Clicking Review opens Diff in the right sidebar, then verify Unified/Split.
+    await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));
+    await tester.pumpAndSettle();
     expect(find.text('Unified'), findsOneWidget);
     expect(find.text('Split'), findsOneWidget);
     expect(find.text('1 file changed'), findsOneWidget);
@@ -449,7 +444,12 @@ void main() {
     expect(wbBloc.state.showAuditCards, isTrue);
 
     final before = tester.getSize(find.byType(SessionsSidebar)).width;
-    await tester.drag(find.bySemanticsLabel(RegExp('Resize sidebar')).first, const Offset(60, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.bySemanticsLabel(RegExp('Resize sidebar')).first,
+      const Offset(60, 0),
+      warnIfMissed: false,
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
     final after = tester.getSize(find.byType(SessionsSidebar)).width;

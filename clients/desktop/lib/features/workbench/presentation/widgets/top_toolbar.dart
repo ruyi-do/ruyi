@@ -12,6 +12,7 @@ import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/bloc/host_state.dart';
 import '../../domain/entities/workbench_entities.dart';
+import 'session_overview_panel.dart';
 import 'worktree_branch_badge.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
@@ -560,11 +561,22 @@ class TopToolbar extends StatelessWidget {
                     selector: (s) => (open: s.inspectorOpen, tab: s.inspectorTab),
                     builder: (context, inspector) {
                       final bloc = context.read<WorkbenchBloc>();
-                      return _HeaderIconBtn(
-                        tooltip: l10n.toggleInspector,
-                        icon: HugeIcons.strokeRoundedPanelRight,
-                        active: inspector.open,
-                        onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _SessionPanelButton(
+                            onSelectTab: (tab) => bloc.add(
+                              WorkbenchInspectorTabSelected(tab),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          _HeaderIconBtn(
+                            tooltip: l10n.toggleInspector,
+                            icon: HugeIcons.strokeRoundedPanelRight,
+                            active: inspector.open,
+                            onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
+                          ),
+                        ],
                       );
                     },
                   ),
@@ -578,8 +590,84 @@ class TopToolbar extends StatelessWidget {
   }
 }
 
+class _SessionPanelButton extends StatelessWidget {
+  const _SessionPanelButton({required this.onSelectTab});
+
+  final ValueChanged<int> onSelectTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MenuAnchor(
+      alignmentOffset: const Offset(-240, 6),
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(palette.bgCanvas),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        elevation: const WidgetStatePropertyAll(8),
+        shadowColor: WidgetStatePropertyAll(
+          context.tokens.overlayColor.withValues(alpha: 0.16),
+        ),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: RuyiRadius.radiusLg,
+            side: BorderSide(color: palette.borderHairline),
+          ),
+        ),
+      ),
+      menuChildren: [
+        Container(
+          width: 268,
+          decoration: BoxDecoration(
+            color: palette.bgCanvas,
+            borderRadius: RuyiRadius.radiusLg,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: _PopoverWrapper(
+            onSelectTab: onSelectTab,
+          ),
+        ),
+      ],
+      builder: (context, controller, child) {
+        return _HeaderIconBtn(
+          key: const ValueKey('show_session_panel_btn'),
+          tooltip: tr(context, en: 'Show session panel', zh: '显示会话面板'),
+          icon: HugeIcons.strokeRoundedDocumentCode,
+          active: controller.isOpen,
+          onPressed: () {
+            if (controller.isOpen) {
+              controller.close();
+            } else {
+              controller.open();
+            }
+          },
+        );
+      },
+    );
+  }
+}
+
+class _PopoverWrapper extends StatelessWidget {
+  const _PopoverWrapper({required this.onSelectTab});
+
+  final ValueChanged<int> onSelectTab;
+
+  @override
+  Widget build(BuildContext context) {
+    return SessionOverviewContent(
+      compact: true,
+      showHeader: true,
+      onSelectTab: (tab) {
+        MenuController.maybeOf(context)?.close();
+        onSelectTab(tab);
+      },
+    );
+  }
+}
+
 class _HeaderIconBtn extends StatelessWidget {
   const _HeaderIconBtn({
+    super.key,
     required this.tooltip,
     required this.icon,
     required this.onPressed,

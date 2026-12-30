@@ -6,6 +6,7 @@ import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../bloc/host_bloc.dart';
 import '../bloc/host_event.dart';
+import '../bloc/host_state.dart';
 
 class ConnectHostDialog extends StatefulWidget {
   const ConnectHostDialog({super.key, this.initialUrl});
@@ -20,6 +21,7 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
   late final TextEditingController _urlCtrl;
   final TextEditingController _tokCtrl = TextEditingController();
   bool _obscureToken = true;
+  bool _logsExpanded = false;
   String? _urlError;
 
   @override
@@ -119,6 +121,88 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                   onPressed: () => setState(() => _obscureToken = !_obscureToken),
                 ),
               ),
+            ),
+            BlocBuilder<HostBloc, HostState>(
+              builder: (context, hostState) {
+                final logs = hostState.logs;
+                if (logs.isEmpty) return const SizedBox.shrink();
+                final palette = context.palette;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 14),
+                    Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
+                    const SizedBox(height: 4),
+                    InkWell(
+                      borderRadius: RuyiRadius.radiusSm,
+                      onTap: () => setState(() => _logsExpanded = !_logsExpanded),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                        child: Row(
+                          children: [
+                            HugeIcon(
+                              icon: _logsExpanded
+                                  ? HugeIcons.strokeRoundedArrowDown01
+                                  : HugeIcons.strokeRoundedArrowRight01,
+                              size: 13.5,
+                              color: palette.textMuted,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                l10n.hostLogs,
+                                style: RuyiTextStyles.caption.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: palette.bgSubtle,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                '${logs.length}',
+                                style: RuyiTextStyles.caption.copyWith(
+                                  color: palette.textMuted,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_logsExpanded) ...[
+                      const SizedBox(height: 4),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 160),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(RuyiSpace.sm),
+                          decoration: BoxDecoration(
+                            color: palette.bgCode,
+                            border: Border.all(color: palette.borderHairline),
+                            borderRadius: RuyiRadius.radiusMd,
+                          ),
+                          child: SingleChildScrollView(
+                            child: SelectableText(
+                              logs.reversed.take(40).toList().reversed.join('\n'),
+                              style: RuyiTextStyles.mono.copyWith(
+                                fontSize: 11,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ],
         ),

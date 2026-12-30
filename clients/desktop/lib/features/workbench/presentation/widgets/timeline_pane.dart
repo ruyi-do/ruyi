@@ -42,6 +42,7 @@ class TimelinePane extends StatefulWidget {
 class _TimelinePaneState extends State<TimelinePane> {
   static const _diffParser = UnifiedDiffParser();
   bool _pinnedToBottom = true;
+  bool _diffSummaryExpanded = false;
   int _lastCardCount = 0;
 
   @override
@@ -353,14 +354,50 @@ class _TimelinePaneState extends State<TimelinePane> {
                                       card.title.startsWith('turn/cancel') ||
                                       card.title.startsWith('turn/interrupt'));
                               final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
-                              cardWidget = _CardItem(
-                                key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
-                                card: card,
-                              );
                               if (trust != null) {
+                                String? messageText;
+                                for (var j = index - 1; j >= 0; j--) {
+                                  final prev = grouped[j].first;
+                                  if (card.turnIndex != null &&
+                                      prev.turnIndex != null &&
+                                      prev.turnIndex != card.turnIndex) {
+                                    break;
+                                  }
+                                  if (prev.kind == TimelineCardKind.assistant &&
+                                      prev.body.trim().isNotEmpty) {
+                                    messageText = prev.body;
+                                    break;
+                                  }
+                                }
                                 cardWidget = TurnTrustBar(
                                   stats: trust,
+                                  messageText: messageText,
                                   onOpenDiffTab: widget.onOpenDiffTab,
+                                );
+                              } else {
+                                bool hasTurnFooter = false;
+                                if (card.kind == TimelineCardKind.assistant &&
+                                    index + 1 < grouped.length) {
+                                  final nextEntry = grouped[index + 1];
+                                  if (nextEntry.length == 1) {
+                                    final nextCard = nextEntry.first;
+                                    final nextIsTurnEnd =
+                                        nextCard.kind == TimelineCardKind.system &&
+                                            (nextCard.title == 'turn/end' ||
+                                                nextCard.title.startsWith('turn/abort') ||
+                                                nextCard.title.startsWith('turn/cancel') ||
+                                                nextCard.title.startsWith('turn/interrupt'));
+                                    if (nextIsTurnEnd &&
+                                        nextCard.turnIndex == card.turnIndex &&
+                                        state.trustByTurn[nextCard.turnIndex] != null) {
+                                      hasTurnFooter = true;
+                                    }
+                                  }
+                                }
+                                cardWidget = _CardItem(
+                                  key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
+                                  card: card,
+                                  hideAssistantFooter: hasTurnFooter,
                                 );
                               }
                             }
@@ -399,106 +436,271 @@ class _TimelinePaneState extends State<TimelinePane> {
                 Positioned(
                   right: 20,
                   bottom: 10,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: palette.bgCanvas,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: palette.borderHairline),
-                      boxShadow: context.tokens.elevationHigh,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (hasDiffSummary)
-                          InkWell(
-                            onTap: widget.onOpenDiffTab,
-                            borderRadius: BorderRadius.circular(20),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 5,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
+                  left: hasDiffSummary && _diffSummaryExpanded ? 20 : null,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: AnimatedContainer(
+                      duration: RuyiMotion.effective(context, RuyiMotion.micro),
+                      constraints: BoxConstraints(
+                        maxWidth: _diffSummaryExpanded ? 540 : double.infinity,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.bgCanvas,
+                        borderRadius: BorderRadius.circular(
+                          _diffSummaryExpanded ? 12 : 20,
+                        ),
+                        border: Border.all(color: palette.borderHairline),
+                        boxShadow: context.tokens.elevationHigh,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisSize: _diffSummaryExpanded
+                                ? MainAxisSize.max
+                                : MainAxisSize.min,
+                            children: [
+                              if (hasDiffSummary)
+                                Flexible(
+                                  fit: _diffSummaryExpanded
+                                      ? FlexFit.tight
+                                      : FlexFit.loose,
+                                  child: InkWell(
+                                    onTap: () => setState(
+                                      () => _diffSummaryExpanded =
+                                          !_diffSummaryExpanded,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      _diffSummaryExpanded ? 0 : 20,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 5,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          HugeIcon(
+                                            icon: HugeIcons.strokeRoundedFileDiff,
+                                            size: 13,
+                                            color: palette.textSecondary,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: Text(
+                                              l10n.filesChangedCount(diff.paths.length),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: RuyiTextStyles.caption.copyWith(
+                                                color: palette.textPrimary,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                          if (totalAdded > 0 || totalRemoved > 0) ...[
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '+$totalAdded',
+                                              style: RuyiTextStyles.caption.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                                color: palette.diffAddedText,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              '-$totalRemoved',
+                                              style: RuyiTextStyles.caption.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                                color: palette.diffRemovedText,
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(width: 4),
+                                          HugeIcon(
+                                            icon: _diffSummaryExpanded
+                                                ? HugeIcons.strokeRoundedArrowDown01
+                                                : HugeIcons.strokeRoundedArrowRight01,
+                                            size: 12,
+                                            color: palette.textMuted,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (hasDiffSummary) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 5),
+                                  child: InkWell(
+                                    onTap: widget.onOpenDiffTab,
+                                    borderRadius: RuyiRadius.radiusSm,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: palette.bgSubtle,
+                                        borderRadius: RuyiRadius.radiusSm,
+                                        border: Border.all(
+                                          color: palette.borderHairline,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          HugeIcon(
+                                            icon: HugeIcons.strokeRoundedFileDiff,
+                                            size: 11.5,
+                                            color: palette.textSecondary,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            tr(context, en: 'Review', zh: '审查'),
+                                            style: RuyiTextStyles.caption.copyWith(
+                                              color: palette.textPrimary,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (hasDiffSummary && showJump)
+                                Container(
+                                  width: 1,
+                                  height: 15,
+                                  color: palette.borderHairline,
+                                ),
+                              if (showJump)
+                                InkWell(
+                                  onTap: _scrollToBottom,
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        HugeIcon(
+                                          icon: HugeIcons.strokeRoundedArrowDown02,
+                                          size: 13,
+                                          color: palette.textSecondary,
+                                        ),
+                                        if (!hasDiffSummary) ...[
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            l10n.jumpToLatest,
+                                            style: RuyiTextStyles.caption.copyWith(
+                                              color: palette.textPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (hasDiffSummary && _diffSummaryExpanded) ...[
+                            Divider(
+                              height: 1,
+                              color: palette.borderHairline.withValues(alpha: 0.7),
+                            ),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 190),
+                              child: ListView(
+                                shrinkWrap: true,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
                                 children: [
-                                  HugeIcon(
-                                    icon: HugeIcons.strokeRoundedFileDiff,
-                                    size: 13,
-                                    color: palette.textSecondary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    l10n.filesChangedCount(diff.paths.length),
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: palette.textPrimary,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  if (totalAdded > 0 || totalRemoved > 0) ...[
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '+$totalAdded',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        fontFeatures: const [FontFeature.tabularFigures()],
-                                        color: palette.diffAddedText,
+                                  for (final sec in sections)
+                                    InkWell(
+                                      borderRadius: RuyiRadius.radiusSm,
+                                      onTap: widget.onOpenDiffTab,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 5,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            HugeIcon(
+                                              icon: HugeIcons.strokeRoundedFile02,
+                                              size: 13,
+                                              color: palette.textMuted,
+                                            ),
+                                            const SizedBox(width: 7),
+                                            Text(
+                                              p.basename(sec.path),
+                                              style: RuyiTextStyles.mono.copyWith(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w500,
+                                                color: palette.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                p.dirname(sec.path) == '.'
+                                                    ? ''
+                                                    : p.dirname(sec.path),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: RuyiTextStyles.caption.copyWith(
+                                                  color: palette.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              '+${sec.addedCount}',
+                                              style: RuyiTextStyles.mono.copyWith(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: palette.diffAddedText,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              '-${sec.removedCount}',
+                                              style: RuyiTextStyles.mono.copyWith(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: palette.diffRemovedText,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '-$totalRemoved',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        fontFeatures: const [FontFeature.tabularFigures()],
-                                        color: palette.diffRemovedText,
-                                      ),
-                                    ),
-                                  ],
                                 ],
                               ),
                             ),
-                          ),
-                        if (hasDiffSummary && showJump)
-                          Container(
-                            width: 1,
-                            height: 15,
-                            color: palette.borderHairline,
-                          ),
-                        if (showJump)
-                          InkWell(
-                            onTap: _scrollToBottom,
-                            borderRadius: BorderRadius.circular(20),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  HugeIcon(
-                                    icon: HugeIcons.strokeRoundedArrowDown02,
-                                    size: 13,
-                                    color: palette.textSecondary,
-                                  ),
-                                  if (!hasDiffSummary) ...[
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      l10n.jumpToLatest,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: palette.textPrimary,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -513,9 +715,14 @@ class _TimelinePaneState extends State<TimelinePane> {
 }
 
 class _CardItem extends StatefulWidget {
-  const _CardItem({super.key, required this.card});
+  const _CardItem({
+    super.key,
+    required this.card,
+    this.hideAssistantFooter = false,
+  });
 
   final TimelineCard card;
+  final bool hideAssistantFooter;
 
   @override
   State<_CardItem> createState() => _CardItemState();
@@ -1282,6 +1489,12 @@ class _CardItemState extends State<_CardItem> {
     }
 
     // 5. Assistant prose directly on canvas.
+    if (widget.hideAssistantFooter) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: FormattedMarkdownBody(body: card.body, parseFences: true),
+      );
+    }
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),

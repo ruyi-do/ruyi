@@ -919,48 +919,7 @@ class _SessionRowState extends State<_SessionRow> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
                 children: [
-                  if (widget.running)
-                    const Padding(
-                      padding: EdgeInsets.only(right: 6),
-                      child: SizedBox(
-                        width: 11,
-                        height: 11,
-                        child: CircularProgressIndicator(strokeWidth: 1.8),
-                      ),
-                    )
-                  else if (widget.pendingCount > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-                        decoration: BoxDecoration(
-                          color: palette.warningBg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: palette.warningBorder),
-                        ),
-                        child: Text(
-                          '${widget.pendingCount}',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: palette.warning,
-                          ),
-                        ),
-                      ),
-                    )
-                  else if (widget.hasError)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: palette.error,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    )
-                  else if (isArchived)
+                  if (isArchived)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: HugeIcon(
@@ -974,33 +933,80 @@ class _SessionRowState extends State<_SessionRow> {
                       padding: const EdgeInsets.only(right: 4),
                       child: HugeIcon(icon: HugeIcons.strokeRoundedPin, size: 11, color: palette.textMuted),
                     ),
-                  if (widget.unread && !widget.active)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 5),
-                      child: Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: palette.accent,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          session.title.isNotEmpty ? session.title : l10n.newSession,
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
-                            color: isArchived
-                                ? palette.textMuted
-                                : (widget.active ? palette.textPrimary : palette.textSecondary),
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                session.title.isNotEmpty ? session.title : l10n.newSession,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
+                                  color: isArchived
+                                      ? palette.textMuted
+                                      : (widget.active ? palette.textPrimary : palette.textSecondary),
+                                ),
+                              ),
+                            ),
+                            if (widget.running)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: SizedBox(
+                                  width: 11,
+                                  height: 11,
+                                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                                ),
+                              )
+                            else if (widget.pendingCount > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                                  decoration: BoxDecoration(
+                                    color: palette.warningBg,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: palette.warningBorder),
+                                  ),
+                                  child: Text(
+                                    '${widget.pendingCount}',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.warning,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (widget.hasError)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: palette.error,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              )
+                            else if (widget.unread && !widget.active)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: palette.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         if (widget.worktree != null &&
                             widget.worktree!.exists &&

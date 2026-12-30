@@ -639,6 +639,7 @@ class TurnTrustStats extends Equatable {
     this.startSeq,
     this.endSeq,
     this.revertTargetSeq,
+    this.endedAtMs,
   });
 
   final int turnIndex;
@@ -668,6 +669,9 @@ class TurnTrustStats extends Equatable {
   /// Rollback target seq for reverting before this turn (first seq of turn).
   final int? revertTargetSeq;
 
+  /// Unix timestamp (ms) when this turn ended, used for display (e.g. 16:29).
+  final int? endedAtMs;
+
   int get totalTokens => (inputTokens ?? 0) + (outputTokens ?? 0);
 
   TurnTrustStats copyWith({
@@ -687,6 +691,7 @@ class TurnTrustStats extends Equatable {
     int? startSeq,
     int? endSeq,
     int? revertTargetSeq,
+    int? endedAtMs,
   }) {
     return TurnTrustStats(
       turnIndex: turnIndex ?? this.turnIndex,
@@ -705,6 +710,7 @@ class TurnTrustStats extends Equatable {
       startSeq: startSeq ?? this.startSeq,
       endSeq: endSeq ?? this.endSeq,
       revertTargetSeq: revertTargetSeq ?? this.revertTargetSeq,
+      endedAtMs: endedAtMs ?? this.endedAtMs,
     );
   }
 
@@ -726,6 +732,7 @@ class TurnTrustStats extends Equatable {
         startSeq,
         endSeq,
         revertTargetSeq,
+        endedAtMs,
       ];
 }
 

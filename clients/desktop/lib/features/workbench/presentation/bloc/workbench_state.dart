@@ -6,7 +6,7 @@ class WorkbenchState extends Equatable {
   const WorkbenchState({
     this.connected = false,
     this.turnRunning = false,
-    this.inspectorOpen = true,
+    this.inspectorOpen = false,
     this.inspectorTab = 0,
     this.showArchived = false,
     this.errorMessage,

@@ -1,0 +1,1175 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../../../app/di/injection.dart';
+import '../../../../core/platform/macos_bridge.dart';
+import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../host_connection/presentation/bloc/host_bloc.dart';
+import '../../domain/entities/workbench_entities.dart';
+import '../../domain/repositories/workbench_repository.dart';
+import '../../domain/usecases/diff_parser.dart';
+import '../bloc/workbench_bloc.dart';
+import '../bloc/workbench_event.dart';
+import '../bloc/workbench_state.dart';
+import 'composer_bar.dart';
+
+/// Shared session overview & tool launcher content.
+///
+/// Used both in the top-right "Show Session Panel" popover and inside the
+/// right sidebar when no secondary tool view is active.
+class SessionOverviewContent extends StatefulWidget {
+  const SessionOverviewContent({
+    super.key,
+    required this.onSelectTab,
+    this.showHeader = true,
+    this.compact = false,
+  });
+
+  /// Tab indices match [InspectorPane]:
+  /// 1 = Diff (Review), 2 = Terminal, 3 = Files, 4 = Browser (Preview).
+  final ValueChanged<int> onSelectTab;
+  final bool showHeader;
+  final bool compact;
+
+  @override
+  State<SessionOverviewContent> createState() => _SessionOverviewContentState();
+}
+
+class _SessionOverviewContentState extends State<SessionOverviewContent> {
+  static const _parser = UnifiedDiffParser();
+  List<McpServerStatusEntity> _mcpServers = const [];
+  bool _mcpLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadMcpServers());
+  }
+
+  Future<void> _loadMcpServers() async {
+    try {
+      final result = await sl<WorkbenchRepository>().listMcpServers();
+      if (!mounted) return;
+      setState(() {
+        _mcpServers = result.servers
+            .where((s) => s.enabled || s.status == 'connected' || s.error.isNotEmpty)
+            .toList(growable: false);
+        _mcpLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _mcpLoaded = true);
+    }
+  }
+
+  /// Extracts skill names actually referenced/invoked in the current session.
+  List<String> _extractUsedSkills(WorkbenchState state) {
+    final knownSkills = state.skills.map((s) => s.name.trim()).where((s) => s.isNotEmpty).toList();
+    if (knownSkills.isEmpty && state.cards.isEmpty) return const [];
+    final used = <String>{};
+    final skillCmdRe = RegExp(r'(?:^|\s)/([a-zA-Z0-9][a-zA-Z0-9_-]{1,40})\b');
+    for (final card in state.cards) {
+      final title = card.title.toLowerCase();
+      final body = card.body;
+      if (card.kind.name == 'user') {
+        for (final m in skillCmdRe.allMatches(body)) {
+          final name = m.group(1);
+          if (name != null && knownSkills.any((k) => k.toLowerCase() == name.toLowerCase())) {
+            used.add(knownSkills.firstWhere((k) => k.toLowerCase() == name.toLowerCase()));
+          }
+        }
+      }
+      if (card.kind.name == 'tool') {
+        for (final skill in knownSkills) {
+          final lower = skill.toLowerCase();
+          if (title.contains(lower) ||
+              (body.contains('SKILL.md') && body.toLowerCase().contains(lower))) {
+            used.add(skill);
+          }
+        }
+      }
+    }
+    return used.toList(growable: false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final hPad = widget.compact ? 8.0 : RuyiSpace.sm;
+    final hostState = context.watch<HostBloc>().state;
+
+    return BlocBuilder<WorkbenchBloc, WorkbenchState>(
+      builder: (context, state) {
+        final diff = state.activeDiff;
+        final sections = diff == null
+            ? const <DiffFileSection>[]
+            : _parser.parseSections(diff.diff);
+        final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
+        final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+        final dirtyCount = state.gitStatus?.changedCount ?? 0;
+        final usedSkills = _extractUsedSkills(state);
+        final activeMcp = _mcpLoaded
+            ? _mcpServers.where((s) => s.status == 'connected' || s.error.isNotEmpty).toList()
+            : const <McpServerStatusEntity>[];
+        final matchedSessions =
+            state.sessions.where((s) => s.sessionId == state.activeSessionId);
+        final activeSession = matchedSessions.isEmpty ? null : matchedSessions.first;
+        final wsPath = activeSession != null && activeSession.workspaceRoots.isNotEmpty
+            ? activeSession.workspaceRoots.first
+            : hostState.workspaceRoot;
+        final wsName = p.basename(wsPath).isEmpty ? wsPath : p.basename(wsPath);
+        final hostLabel = hostState.endpoint == null
+            ? l10n.disconnected
+            : (hostState.endpoint!.managed ? l10n.localLabel : l10n.remoteLabel);
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.showHeader)
+              Padding(
+                padding: EdgeInsets.fromLTRB(hPad + 4, widget.compact ? 8 : 10, hPad + 4, 4),
+                child: Text(
+                  tr(context, en: 'Overview', zh: '概览'),
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 2),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _LauncherRow(
+                    key: const ValueKey('overview_entry_diff'),
+                    icon: HugeIcons.strokeRoundedFileDiff,
+                    label: tr(context, en: 'Review', zh: '审查'),
+                    trailing: (sections.isNotEmpty)
+                        ? Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '+$totalAdded',
+                                  style: TextStyle(color: palette.diffAddedText),
+                                ),
+                                const TextSpan(text: ' '),
+                                TextSpan(
+                                  text: '-$totalRemoved',
+                                  style: TextStyle(color: palette.diffRemovedText),
+                                ),
+                              ],
+                            ),
+                            style: RuyiTextStyles.mono.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          )
+                        : (dirtyCount > 0
+                            ? Text(
+                                '$dirtyCount',
+                                style: RuyiTextStyles.caption.copyWith(
+                                  color: palette.warning,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              )
+                            : null),
+                    onTap: () => widget.onSelectTab(1),
+                  ),
+                  _LauncherRow(
+                    key: const ValueKey('overview_entry_files'),
+                    icon: HugeIcons.strokeRoundedFile02,
+                    label: tr(context, en: 'Files', zh: '文件'),
+                    onTap: () => widget.onSelectTab(3),
+                  ),
+                  _LauncherRow(
+                    key: const ValueKey('overview_entry_terminal'),
+                    icon: HugeIcons.strokeRoundedCommandLine,
+                    label: tr(context, en: 'Terminal', zh: '终端'),
+                    onTap: () => widget.onSelectTab(2),
+                  ),
+                  _LauncherRow(
+                    key: const ValueKey('overview_entry_browser'),
+                    icon: HugeIcons.strokeRoundedGlobe02,
+                    label: tr(context, en: 'Browser', zh: '浏览器'),
+                    onTap: () => widget.onSelectTab(4),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        l10n.backgroundJobs,
+                        style: RuyiTextStyles.caption.copyWith(
+                          color: palette.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (state.jobs.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        _CountBadge(count: state.jobs.length),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (state.jobs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        l10n.noBackgroundJobs,
+                        style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                      ),
+                    )
+                  else ...[
+                    for (final job in state.jobs.take(3))
+                      InkWell(
+                        borderRadius: RuyiRadius.radiusSm,
+                        onTap: () {
+                          context
+                              .read<WorkbenchBloc>()
+                              .add(WorkbenchJobOutputRequested(job.jobId));
+                          widget.onSelectTab(2);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                          child: Row(
+                            children: [
+                              HugeIcon(
+                                icon: HugeIcons.strokeRoundedCommandLine,
+                                size: 13,
+                                color: job.status == 'running'
+                                    ? palette.accent
+                                    : palette.textMuted,
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  job.command,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: RuyiTextStyles.caption.copyWith(
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    InkWell(
+                      borderRadius: RuyiRadius.radiusSm,
+                      onTap: () => widget.onSelectTab(2),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                        child: Text(
+                          l10n.viewAll,
+                          style: RuyiTextStyles.caption.copyWith(
+                            color: palette.textMuted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        tr(context, en: 'Skills & MCP', zh: 'Skills 与 MCP'),
+                        style: RuyiTextStyles.caption.copyWith(
+                          color: palette.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (usedSkills.isNotEmpty || activeMcp.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        _CountBadge(count: usedSkills.length + activeMcp.length),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (usedSkills.isEmpty && activeMcp.isEmpty)
+                    Text(
+                      tr(
+                        context,
+                        en: 'No skills used or MCP connected yet',
+                        zh: '暂无已使用技能或已连接 MCP',
+                      ),
+                      style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                    ),
+                  for (final skill in usedSkills.take(5))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 2),
+                      child: Row(
+                        children: [
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedSparkles,
+                            size: 13,
+                            color: palette.textSecondary,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              skill,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: RuyiTextStyles.caption.copyWith(
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final server in activeMcp.take(5))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 2),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 6.5,
+                            height: 6.5,
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: server.error.isNotEmpty
+                                  ? palette.error
+                                  : palette.success,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Tooltip(
+                              message: server.error.isNotEmpty ? server.error : server.name,
+                              child: Text(
+                                server.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: RuyiTextStyles.caption.copyWith(
+                                  color: server.error.isNotEmpty
+                                      ? palette.error
+                                      : palette.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (server.toolCount > 0 && server.error.isEmpty)
+                            Text(
+                              '${server.toolCount}',
+                              style: RuyiTextStyles.caption.copyWith(
+                                color: palette.textMuted,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    l10n.environmentSection,
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textMuted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (wsName.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                      child: Row(
+                        children: [
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedFolder01,
+                            size: 13,
+                            color: palette.textMuted,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Tooltip(
+                              message: wsPath,
+                              child: Text(
+                                wsName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: RuyiTextStyles.caption.copyWith(
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (wsPath.isNotEmpty)
+                            Tooltip(
+                              message: l10n.revealInFinder,
+                              child: InkWell(
+                                borderRadius: RuyiRadius.radiusXs,
+                                onTap: () => MacosBridge.revealInFinder(wsPath),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(2),
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedLinkSquare02,
+                                    size: 12.5,
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (state.gitStatus != null &&
+                      state.gitStatus!.isRepo &&
+                      state.gitStatus!.branch.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                      child: Row(
+                        children: [
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedGitBranch,
+                            size: 13,
+                            color: state.gitStatus!.dirty
+                                ? palette.warning
+                                : palette.textMuted,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              state.gitStatus!.dirty
+                                  ? '${state.gitStatus!.branch} · ${state.gitStatus!.changedCount}'
+                                  : state.gitStatus!.branch,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: RuyiTextStyles.caption.copyWith(
+                                color: state.gitStatus!.dirty
+                                    ? palette.warning
+                                    : palette.textPrimary,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                    child: Row(
+                      children: [
+                        HugeIcon(
+                          icon: HugeIcons.strokeRoundedComputer,
+                          size: 13,
+                          color: palette.textMuted,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            hostLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: RuyiTextStyles.caption.copyWith(
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (state.activeModel.isNotEmpty)
+                          Flexible(
+                            child: Text(
+                              state.activeModel.contains('/')
+                                  ? state.activeModel.split('/').last
+                                  : state.activeModel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: RuyiTextStyles.caption.copyWith(
+                                color: palette.textMuted,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 10),
+              child: _ContextUsageSection(
+                state: state,
+                skillsCount: usedSkills.length,
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ContextUsageSection extends StatelessWidget {
+  const _ContextUsageSection({
+    required this.state,
+    required this.skillsCount,
+  });
+
+  final WorkbenchState state;
+  final int skillsCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    ModelEntity? currentModel;
+    for (final m in state.models) {
+      if (m.id == state.activeModel) {
+        currentModel = m;
+        break;
+      }
+    }
+    final contextLimit = (currentModel != null && currentModel.contextLimit > 0)
+        ? currentModel.contextLimit
+        : 128000;
+    final metrics = state.metrics;
+    final contextTokens = (metrics?.contextTokens ?? 0) > 0
+        ? metrics!.contextTokens
+        : (metrics?.inputTokens ?? 0);
+    final cacheTokens = (metrics?.cacheReadTokens ?? 0).clamp(0, contextLimit);
+    final outputTokens = (metrics?.outputTokens ?? 0).clamp(0, contextLimit);
+    final inputOnly = ((metrics?.inputTokens ?? 0) - cacheTokens).clamp(0, contextLimit);
+    final totalForBar = contextLimit <= 0 ? 1 : contextLimit;
+    final cacheFlex = (cacheTokens / totalForBar * 1000).round().clamp(0, 1000);
+    final inputFlex = (inputOnly / totalForBar * 1000).round().clamp(0, 1000);
+    final outFlex = (outputTokens / totalForBar * 1000).round().clamp(0, 1000);
+    final remFlex = (1000 - cacheFlex - inputFlex - outFlex).clamp(0, 1000);
+    final pct = ((contextTokens / totalForBar) * 100).clamp(0.0, 100.0);
+
+    final turnKeys = state.trustByTurn.keys.toList()..sort();
+    final recentKeys =
+        turnKeys.length > 16 ? turnKeys.sublist(turnKeys.length - 16) : turnKeys;
+    var maxTurnTotal = 1;
+    for (final k in recentKeys) {
+      final t = state.trustByTurn[k]!;
+      final sum = (t.inputTokens ?? 0) + (t.outputTokens ?? 0) + (t.cacheReadTokens ?? 0);
+      if (sum > maxTurnTotal) maxTurnTotal = sum;
+    }
+
+    final toolCount = metrics?.toolResults ?? 0;
+    final turnCount = (metrics?.turns ?? 0) > state.turn ? metrics!.turns : state.turn;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          tr(context, en: 'Context', zh: '上下文'),
+          style: RuyiTextStyles.caption.copyWith(
+            color: palette.textMuted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        InkWell(
+          borderRadius: RuyiRadius.radiusSm,
+          onTap: () => _showContextBreakdownDialog(
+            context,
+            state: state,
+            contextLimit: contextLimit,
+            contextTokens: contextTokens,
+            cacheTokens: cacheTokens,
+            inputOnly: inputOnly,
+            outputTokens: outputTokens,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: ComposerBar.formatCompactTokens(contextTokens),
+                          style: RuyiTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        TextSpan(
+                          text: ' / ${ComposerBar.formatCompactTokens(contextLimit)} tokens',
+                          style: RuyiTextStyles.caption.copyWith(
+                            color: palette.textMuted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${pct.toStringAsFixed(1)}%',
+                  style: RuyiTextStyles.caption.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 2),
+                HugeIcon(
+                  icon: HugeIcons.strokeRoundedArrowRight01,
+                  size: 13,
+                  color: palette.textMuted,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: SizedBox(
+            height: 7,
+            child: Row(
+              children: [
+                if (cacheFlex > 0)
+                  Expanded(flex: cacheFlex, child: Container(color: palette.accent)),
+                if (inputFlex > 0)
+                  Expanded(flex: inputFlex, child: Container(color: palette.blue)),
+                if (outFlex > 0)
+                  Expanded(flex: outFlex, child: Container(color: palette.success)),
+                if (remFlex > 0)
+                  Expanded(
+                    flex: remFlex,
+                    child: Container(color: palette.bgSubtle),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (recentKeys.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                tr(context, en: 'Delta', zh: '增量'),
+                style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+              ),
+              const Spacer(),
+              InkWell(
+                borderRadius: RuyiRadius.radiusXs,
+                onTap: () => _showTraceTimelineDialog(context, state),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        tr(context, en: 'Timeline', zh: '时间线'),
+                        style: RuyiTextStyles.caption.copyWith(
+                          color: palette.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      HugeIcon(
+                        icon: HugeIcons.strokeRoundedArrowRight01,
+                        size: 12,
+                        color: palette.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          SizedBox(
+            height: 36,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < 16; i++) ...[
+                  if (i > 0) const SizedBox(width: 2.5),
+                  Expanded(
+                    child: i < recentKeys.length
+                        ? _TurnMiniBar(
+                            stats: state.trustByTurn[recentKeys[i]]!,
+                            maxTotal: maxTurnTotal,
+                          )
+                        : Container(
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: palette.bgSubtle.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 2,
+          children: [
+            _ContextFootStat(
+              value: '$toolCount',
+              label: tr(context, en: 'tools', zh: '工具'),
+            ),
+            _ContextFootStat(
+              value: '$skillsCount',
+              label: tr(context, en: 'skills', zh: '技能'),
+            ),
+            _ContextFootStat(
+              value: '$turnCount',
+              label: tr(context, en: 'turns', zh: '轮次'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _TurnMiniBar extends StatelessWidget {
+  const _TurnMiniBar({required this.stats, required this.maxTotal});
+
+  final TurnTrustStats stats;
+  final int maxTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final c = (stats.cacheReadTokens ?? 0).clamp(0, 1 << 30);
+    final i = ((stats.inputTokens ?? 0) - c).clamp(0, 1 << 30);
+    final o = (stats.outputTokens ?? 0).clamp(0, 1 << 30);
+    final total = c + i + o;
+    const trackHeight = 36.0;
+    final fillHeight = maxTotal <= 0 ? 0.0 : (total / maxTotal * trackHeight).clamp(3.0, trackHeight);
+
+    return Tooltip(
+      message:
+          'T${stats.turnIndex} · ${ComposerBar.formatCompactTokens(total)} tokens',
+      child: Container(
+        height: trackHeight,
+        decoration: BoxDecoration(
+          color: palette.bgSubtle.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(2),
+        ),
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: total > 0 ? fillHeight : 2,
+          width: double.infinity,
+          child: total <= 0
+              ? Container(color: palette.bgHover)
+              : Column(
+                  children: [
+                    if (o > 0)
+                      Expanded(flex: o, child: Container(color: palette.success)),
+                    if (i > 0)
+                      Expanded(flex: i, child: Container(color: palette.blue)),
+                    if (c > 0)
+                      Expanded(flex: c, child: Container(color: palette.accent)),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContextFootStat extends StatelessWidget {
+  const _ContextFootStat({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$value ',
+            style: RuyiTextStyles.caption.copyWith(
+              fontWeight: FontWeight.w600,
+              color: palette.textPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          TextSpan(
+            text: label,
+            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+void _showContextBreakdownDialog(
+  BuildContext context, {
+  required WorkbenchState state,
+  required int contextLimit,
+  required int contextTokens,
+  required int cacheTokens,
+  required int inputOnly,
+  required int outputTokens,
+}) {
+  final remaining = (contextLimit - cacheTokens - inputOnly - outputTokens).clamp(0, contextLimit);
+  final metrics = state.metrics;
+  showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      final palette = ctx.palette;
+      final denom = contextLimit <= 0 ? 1 : contextLimit;
+      Widget row(Color color, String label, int tokens) {
+        final share = (tokens / denom * 100).clamp(0.0, 100.0);
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  style: RuyiTextStyles.bodySmall.copyWith(color: palette.textPrimary),
+                ),
+              ),
+              Text(
+                ComposerBar.formatCompactTokens(tokens),
+                style: RuyiTextStyles.mono.copyWith(
+                  fontSize: 12,
+                  color: palette.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 44,
+                child: Text(
+                  '${share.toStringAsFixed(1)}%',
+                  textAlign: TextAlign.right,
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      return AlertDialog(
+        title: Text(tr(ctx, en: 'Context Breakdown', zh: '上下文详情')),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${ComposerBar.formatCompactTokens(contextTokens)} / ${ComposerBar.formatCompactTokens(contextLimit)} tokens',
+                style: RuyiTextStyles.mono.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 12),
+              row(palette.accent, tr(ctx, en: 'Cache read', zh: '缓存读取'), cacheTokens),
+              row(palette.blue, tr(ctx, en: 'Fresh input', zh: '新增输入'), inputOnly),
+              row(palette.success, tr(ctx, en: 'Model output', zh: '模型输出'), outputTokens),
+              row(palette.bgHover, tr(ctx, en: 'Remaining window', zh: '剩余窗口'), remaining),
+              if (metrics != null) ...[
+                const SizedBox(height: 8),
+                Divider(height: 1, color: palette.borderHairline),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 6,
+                  children: [
+                    _ContextFootStat(
+                      value: '\$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                      label: tr(ctx, en: 'cost', zh: '总费用'),
+                    ),
+                    _ContextFootStat(
+                      value: '${(metrics.cacheHitRate * 100).toStringAsFixed(0)}%',
+                      label: tr(ctx, en: 'cache hit', zh: '缓存命中'),
+                    ),
+                    _ContextFootStat(
+                      value: '${metrics.toolResults}',
+                      label: tr(ctx, en: 'tool calls', zh: '工具调用'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+void _showTraceTimelineDialog(BuildContext context, WorkbenchState state) {
+  final keys = state.trustByTurn.keys.toList()..sort();
+  final reversed = keys.reversed.toList(growable: false);
+
+  showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      final palette = ctx.palette;
+      return AlertDialog(
+        title: Text(tr(ctx, en: 'Execution Trace', zh: '执行轨迹')),
+        content: SizedBox(
+          width: 440,
+          child: reversed.isEmpty
+              ? Text(
+                  tr(ctx, en: 'No turn trace recorded yet.', zh: '暂无轮次轨迹记录。'),
+                  style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+                )
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 360),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: reversed.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.6)),
+                    itemBuilder: (_, idx) {
+                      final key = reversed[idx];
+                      final t = state.trustByTurn[key]!;
+                      final inT = t.inputTokens ?? 0;
+                      final outT = t.outputTokens ?? 0;
+                      final cacheT = t.cacheReadTokens ?? 0;
+                      final total = inT + outT + cacheT;
+                      final meta = <String>[
+                        if (t.durationMs != null)
+                          '${(t.durationMs! / 1000).toStringAsFixed(1)}s',
+                        if (t.cacheHitPercent != null)
+                          '${t.cacheHitPercent!.toStringAsFixed(0)}% ${tr(ctx, en: 'cache', zh: '缓存')}',
+                        if (t.costUsd != null) '\$${t.costUsd!.toStringAsFixed(4)}',
+                      ];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: palette.bgSubtle,
+                                borderRadius: RuyiRadius.radiusXs,
+                              ),
+                              child: Text(
+                                'T${t.turnIndex}',
+                                style: RuyiTextStyles.mono.copyWith(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textPrimary,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${ComposerBar.formatCompactTokens(total)} tokens',
+                                    style: RuyiTextStyles.caption.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.textPrimary,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                  if (meta.isNotEmpty)
+                                    Text(
+                                      meta.join(' · '),
+                                      style: RuyiTextStyles.caption.copyWith(
+                                        color: palette.textMuted,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (t.model != null && t.model!.isNotEmpty)
+                              Flexible(
+                                child: Text(
+                                  t.model!.contains('/')
+                                      ? t.model!.split('/').last
+                                      : t.model!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.right,
+                                  style: RuyiTextStyles.caption.copyWith(
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _LauncherRow extends StatefulWidget {
+  const _LauncherRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final List<List<dynamic>> icon;
+  final String label;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  State<_LauncherRow> createState() => _LauncherRowState();
+}
+
+class _LauncherRowState extends State<_LauncherRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6.5),
+          decoration: BoxDecoration(
+            color: _hovered ? palette.bgHover.withValues(alpha: 0.7) : Colors.transparent,
+            borderRadius: RuyiRadius.radiusSm,
+          ),
+          child: Row(
+            children: [
+              HugeIcon(
+                icon: widget.icon,
+                size: 14.5,
+                color: _hovered ? palette.textPrimary : palette.textSecondary,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: RuyiTextStyles.bodySmall.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (widget.trailing != null) ...[
+                const SizedBox(width: 8),
+                widget.trailing!,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 0.5),
+      decoration: BoxDecoration(
+        color: palette.bgSubtle,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        '$count',
+        style: RuyiTextStyles.caption.copyWith(
+          color: palette.textMuted,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}

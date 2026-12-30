@@ -221,6 +221,7 @@ class EventProjector {
             prevTrust.copyWith(
               durationMs: explicitDur ?? wallDur ?? prevTrust.durationMs,
               endSeq: ev.seq,
+              endedAtMs: ev.time > 0 ? ev.time : prevTrust.endedAtMs,
             ),
           );
           appendCard(TimelineCard(
