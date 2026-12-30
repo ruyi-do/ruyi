@@ -1050,11 +1050,15 @@ class _ComposerBarState extends State<ComposerBar> {
                                             _PopoverItem(
                                               value: 'approval:never',
                                               icon: HugeIcons.strokeRoundedFlash,
-                                              label: tr(context, en: 'Auto', zh: '自动'),
+                                              label: tr(
+                                                context,
+                                                en: 'Never ask (deny)',
+                                                zh: '不询问（直接拒绝）',
+                                              ),
                                               subtitle: tr(
                                                 context,
-                                                en: 'Run without prompting',
-                                                zh: '直接执行，不再提示确认',
+                                                en: 'Approval-required actions are rejected without prompting',
+                                                zh: '需审批的操作会直接拒绝，不弹窗',
                                               ),
                                               selected: state.approvalPolicy == 'never',
                                             ),
@@ -1093,7 +1097,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   const SizedBox(width: 4),
                                                   Flexible(
                                                     child: Text(
-                                                      '${state.preset == 'plan' ? 'plan' : 'build'} · ${state.approvalPolicy == 'never' ? tr(context, en: 'auto', zh: '自动') : tr(context, en: 'ask', zh: '询问')}',
+                                                      '${state.preset == 'plan' ? 'plan' : 'build'} · ${state.approvalPolicy == 'never' ? tr(context, en: 'deny', zh: '不询问') : tr(context, en: 'ask', zh: '询问')}',
                                                       maxLines: 1,
                                                       overflow: TextOverflow.ellipsis,
                                                       style: TextStyle(
