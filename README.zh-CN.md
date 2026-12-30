@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.8.0-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.8.1-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
@@ -40,7 +40,7 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 
 ### 方式一：下载 DMG（macOS 15+ Apple Silicon）
 
-从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.8.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。首次打开若被 Gatekeeper 拦截（默认 ad-hoc 签名）：
+从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.8.1-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。首次打开若被 Gatekeeper 拦截（默认 ad-hoc 签名）：
 
 ```sh
 xattr -cr /Applications/Ruyi.app
@@ -59,7 +59,7 @@ make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 
 # 3. 打包 Ruyi.app + DMG（内嵌 ruyi-host 与 ruyi_kernel）
-cd ../.. && bash scripts/package-macos-desktop.sh 0.8.0
+cd ../.. && bash scripts/package-macos-desktop.sh 0.8.1
 ```
 
 在桌面端 **Provider Keys** 对话框配置 API Key（写入 `~/.ruyi/auth.json`，权限 `0600`，保存后热重载），选择工作区即可开始会话。
