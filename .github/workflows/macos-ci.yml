@@ -42,7 +42,7 @@ jobs:
             tests/go/go.sum
             host-go/go.sum
 
-      - name: Install Blood v0.0.25 if missing
+      - name: Install Blood v0.0.27 if missing
         run: |
           if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
             bash scripts/install-blood.sh
@@ -82,7 +82,7 @@ jobs:
             tests/go/go.sum
             host-go/go.sum
 
-      - name: Install Blood v0.0.25 if missing
+      - name: Install Blood v0.0.27 if missing
         run: |
           if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
             bash scripts/install-blood.sh
@@ -133,7 +133,7 @@ jobs:
         working-directory: host-go
         run: CGO_ENABLED=0 go build -trimpath -o ../.probe-out/ruyi-host ./cmd/ruyi-host
 
-      - name: Install Blood v0.0.25 if missing
+      - name: Install Blood v0.0.27 if missing
         run: |
           if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
             bash scripts/install-blood.sh

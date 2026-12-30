@@ -5,7 +5,7 @@
 ## 前置要求
 
 - **Release DMG**：macOS 15+ Apple Silicon（`arm64`）。当前暂不提供 Intel `x86_64` 安装包。
-- **源码运行 / 打包**：macOS 15+ `arm64`、Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.25`（若 `.probe-out/ruyi_kernel` 已构建则打包时可省略）。Node/pnpm/TypeScript 工具链已按 [ADR 0006](../../adr/0006-retire-typescript-contract-layer.md) 退役。
+- **源码运行 / 打包**：macOS 15+ `arm64`、Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.27`（若 `.probe-out/ruyi_kernel` 已构建则打包时可省略）。Node/pnpm/TypeScript 工具链已按 [ADR 0006](../../adr/0006-retire-typescript-contract-layer.md) 退役。
 
 ## 方式一：Release DMG（推荐）
 

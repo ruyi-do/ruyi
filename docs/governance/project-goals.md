@@ -58,7 +58,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 
 ## 二、各子系统成功度量
 
-### 2.1 确定性内核（`kernel/` — Blood `0.0.25`）
+### 2.1 确定性内核（`kernel/` — Blood `0.0.27`）
 
 - **成功标准**：
   - `AgentLoop` T1–T21 状态机转换正确且步数严格受控（软额度 24、硬上限 64）。

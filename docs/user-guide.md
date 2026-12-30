@@ -34,7 +34,7 @@ shasum -a 256 -c Ruyi-<version>-darwin-arm64.dmg.sha256
 
 ### 方式二：从源码运行 / 打包（需要 macOS 15+ arm64）
 
-前置工具：Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.25`（若 `.probe-out/ruyi_kernel` 已构建则打包时可省略）。Node/pnpm/TypeScript 工具链已按 [ADR 0006](./adr/0006-retire-typescript-contract-layer.md) 退役。
+前置工具：Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.27`（若 `.probe-out/ruyi_kernel` 已构建则打包时可省略）。Node/pnpm/TypeScript 工具链已按 [ADR 0006](./adr/0006-retire-typescript-contract-layer.md) 退役。
 
 ```sh
 # 1. 构建 Blood 内核
