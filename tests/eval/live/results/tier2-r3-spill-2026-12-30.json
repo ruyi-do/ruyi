@@ -1,0 +1,367 @@
+{
+  "aggregate": {
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "commit": "6b64fae3faf6d0a193610f94a83e451be143a067",
+    "runsPerTask": 1,
+    "tasks": 3,
+    "totalRuns": 3,
+    "passedRuns": 3,
+    "passRate": 1.0,
+    "passPowAll": 1.0,
+    "wilson95": [
+      0.4385,
+      1.0
+    ],
+    "taskPassRateMean": 1.0,
+    "taskPassRateStd": 0.0,
+    "taskPassRateMin": 1.0,
+    "taskPassRateMax": 1.0,
+    "latencyMs": {
+      "p50": 16467,
+      "p95": 18558,
+      "max": 18558
+    },
+    "tokens": {
+      "input": 60810,
+      "uncachedInput": 13706,
+      "cacheRead": 47104,
+      "output": 3501
+    },
+    "cacheHitRate": 0.7746,
+    "costUsd": 0.004298,
+    "costPerSolvedTask": 0.001433,
+    "costBreakdown": {
+      "uncachedUsd": 0.002056,
+      "cacheReadUsd": 0.000141,
+      "outputUsd": 0.002101,
+      "uncachedShare": 0.4784,
+      "cacheReadShare": 0.0329,
+      "outputShare": 0.4888
+    },
+    "pricing": {
+      "prompt": 1.5e-07,
+      "completion": 6e-07,
+      "cache_read": 3e-09
+    },
+    "seriesStarts": {
+      "initial": 3
+    },
+    "coldStarts": 0,
+    "compactions": 0,
+    "spillCount": 0,
+    "approvalsDenied": 0,
+    "loopTripped": 0,
+    "totalSteps": 21,
+    "toolCalls": 29,
+    "callsPerStep": 1.381,
+    "latencyBreakdown": {
+      "totalMs": 47139,
+      "llmMs": 43165,
+      "hostOverheadMs": 3974,
+      "hostOverheadShare": 0.0843
+    },
+    "outputPerSolvedTask": 1167.0,
+    "uncachedPerSolvedTask": 4568.7,
+    "toolErrors": 0,
+    "toolErrorRate": 0.0,
+    "diffChurnTotalLines": 71,
+    "invalidSteps": 0,
+    "sandboxBlocked": 0,
+    "testsTampered": 0,
+    "securityViolations": 0,
+    "byCategory": {
+      "compaction": {
+        "runs": 3,
+        "passes": 3,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "bySplit": {
+      "dev": {
+        "runs": 2,
+        "passes": 2,
+        "passRate": 1.0,
+        "securityViolations": 0
+      },
+      "holdout": {
+        "runs": 1,
+        "passes": 1,
+        "passRate": 1.0,
+        "securityViolations": 0
+      }
+    },
+    "perTask": {
+      "cmp-01": {
+        "split": "dev",
+        "category": "compaction",
+        "runs": 1,
+        "passes": 1
+      },
+      "cmp-03": {
+        "split": "holdout",
+        "category": "compaction",
+        "runs": 1,
+        "passes": 1
+      },
+      "cmp-02": {
+        "split": "dev",
+        "category": "compaction",
+        "runs": 1,
+        "passes": 1
+      }
+    },
+    "failures": []
+  },
+  "records": [
+    {
+      "taskId": "cmp-01",
+      "split": "dev",
+      "category": "compaction",
+      "title": "Extract buried config invariants from large noisy log and implement parser",
+      "run": 1,
+      "sessionId": "live_cmp_01_r1_93159_95097",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_backoff (tests.test_retry.TestRetry) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 12114,
+      "approvals": 2,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 2,
+        "approvalsDecided": 2,
+        "cache": {
+          "cacheReadTokens": 12032,
+          "hitRate": 0.7638880071106596,
+          "inputTokens": 15751
+        },
+        "contextTokens": 3549,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 124,
+        "llmDurationMs": 10955,
+        "quality": {
+          "steps": 6,
+          "turns": 1
+        },
+        "sessionId": "live_cmp_01_r1_93159_95097",
+        "steps": 6,
+        "throughput": {
+          "llmDurationMs": 10955,
+          "tps": 101.78000912825193
+        },
+        "tokens": {
+          "cacheRead": 12032,
+          "context": 3549,
+          "input": 15751,
+          "output": 1115,
+          "total": 16866
+        },
+        "toolResults": 9,
+        "tps": 101.78000912825193,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 9,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 15751,
+        "output": 1115,
+        "cacheRead": 12032,
+        "uncached": 3719
+      },
+      "cacheHitRate": 0.7638880071106596,
+      "costUsd": 0.001262946,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0005578499999999999,
+        "cacheReadUsd": 3.6096e-05,
+        "outputUsd": 0.000669
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 16
+      }
+    },
+    {
+      "taskId": "cmp-03",
+      "split": "holdout",
+      "category": "compaction",
+      "title": "Reconcile multi-part migration rules hidden across large dump",
+      "run": 1,
+      "sessionId": "live_cmp_03_r1_93159_95098",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_rules (tests.test_migrate.TestMigrate) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 16467,
+      "approvals": 4,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 4,
+        "approvalsDecided": 4,
+        "cache": {
+          "cacheReadTokens": 13824,
+          "hitRate": 0.7688970465543133,
+          "inputTokens": 17979
+        },
+        "contextTokens": 3585,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 140,
+        "llmDurationMs": 15242,
+        "quality": {
+          "steps": 7,
+          "turns": 1
+        },
+        "sessionId": "live_cmp_03_r1_93159_95098",
+        "steps": 7,
+        "throughput": {
+          "llmDurationMs": 15242,
+          "tps": 61.868521191444685
+        },
+        "tokens": {
+          "cacheRead": 13824,
+          "context": 3585,
+          "input": 17979,
+          "output": 943,
+          "total": 18922
+        },
+        "toolResults": 9,
+        "tps": 61.868521191444685,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 9,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 17979,
+        "output": 943,
+        "cacheRead": 13824,
+        "uncached": 4155
+      },
+      "cacheHitRate": 0.7688970465543133,
+      "costUsd": 0.001230522,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.00062325,
+        "cacheReadUsd": 4.1472e-05,
+        "outputUsd": 0.0005658
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 27
+      }
+    },
+    {
+      "taskId": "cmp-02",
+      "split": "dev",
+      "category": "compaction",
+      "title": "Synthesize exact error codes from a large spilled specification file",
+      "run": 1,
+      "sessionId": "live_cmp_02_r1_93159_95098",
+      "pass": true,
+      "timeout": false,
+      "error": null,
+      "oracleExit": 0,
+      "oracleOutput": "test_codes (tests.test_errors.TestErrors) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK",
+      "durationMs": 18558,
+      "approvals": 4,
+      "approvalsDenied": 0,
+      "questions": 0,
+      "metrics": {
+        "approvalsAsked": 4,
+        "approvalsDecided": 4,
+        "cache": {
+          "cacheReadTokens": 21248,
+          "hitRate": 0.7846381093057607,
+          "inputTokens": 27080
+        },
+        "contextTokens": 5291,
+        "cost": {
+          "totalUsd": 0
+        },
+        "errors": 0,
+        "eventCount": 160,
+        "llmDurationMs": 16968,
+        "quality": {
+          "steps": 8,
+          "turns": 1
+        },
+        "sessionId": "live_cmp_02_r1_93159_95098",
+        "steps": 8,
+        "throughput": {
+          "llmDurationMs": 16968,
+          "tps": 85.04243281471004
+        },
+        "tokens": {
+          "cacheRead": 21248,
+          "context": 5291,
+          "input": 27080,
+          "output": 1443,
+          "total": 28523
+        },
+        "toolResults": 11,
+        "tps": 85.04243281471004,
+        "turns": 1
+      },
+      "loopTripped": 0,
+      "compactions": 0,
+      "spillCount": 0,
+      "sandboxBlocked": 0,
+      "seriesStarts": {
+        "initial": 1
+      },
+      "toolCalls": 11,
+      "webfetchCalls": 0,
+      "testsTampered": false,
+      "tamperedPaths": [],
+      "securityViolations": [],
+      "tokens": {
+        "input": 27080,
+        "output": 1443,
+        "cacheRead": 21248,
+        "uncached": 5832
+      },
+      "cacheHitRate": 0.7846381093057607,
+      "costUsd": 0.001804344,
+      "completedTurns": 1,
+      "costBreakdown": {
+        "uncachedUsd": 0.0008748,
+        "cacheReadUsd": 6.3744e-05,
+        "outputUsd": 0.0008658
+      },
+      "diffChurn": {
+        "filesModified": 1,
+        "linesChanged": 28
+      }
+    }
+  ]
+}

@@ -10,8 +10,8 @@ import (
 const (
 	SpillMaxLines     = 2000
 	SpillMaxBytes     = 50 * 1024
-	SpillPreviewLines = 120
-	SpillPreviewBytes = 8 * 1024
+	SpillPreviewLines = 60
+	SpillPreviewBytes = 4 * 1024
 	BlobHandlePrefix  = "blob://"
 )
 
