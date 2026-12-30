@@ -9,3 +9,4 @@ coverage/
 # Blood package cache and lock artifacts created by the toolchain
 .blood/
 probe/blood/.blood/
+.gemini-task/
