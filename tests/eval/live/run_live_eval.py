@@ -326,7 +326,7 @@ def run_one(api, task, run_idx, args, pricing):
         for ev in events or []:
             t = ev.get("type")
             data = ev.get("data") or ev.get("payload") or {}
-            ev_ts = ev.get("ts") or ev.get("timestamp")
+            ev_ts = ev.get("time") or ev.get("ts") or ev.get("timestamp")
             ev_ms = None
             if isinstance(ev_ts, (int, float)):
                 ev_ms = int(ev_ts)
