@@ -129,6 +129,79 @@ func TestCustomProviderConfigMergesProtocol(t *testing.T) {
 	}
 }
 
+func TestCustomProviderConfigPassesThroughResponsesAndGeminiProtocols(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	_ = os.WriteFile(cfgPath, []byte(`{
+		"providers": {
+			"openai-responses": {
+				"name": "OpenAI Responses",
+				"baseUrl": "https://api.openai.com/v1/",
+				"protocol": "responses",
+				"env": ["OPENAI_API_KEY"],
+				"models": {"custom-responses-model": {"contextLimit": 400000, "outputLimit": 128000, "vision": true, "toolCall": true, "reasoning": true}}
+			},
+			"google-gemini": {
+				"name": "Google Gemini",
+				"baseUrl": "https://generativelanguage.googleapis.com",
+				"protocol": "gemini",
+				"env": ["GEMINI_API_KEY"],
+				"models": {"custom-gemini-model": {"contextLimit": 1048576, "outputLimit": 65536, "vision": true, "toolCall": true, "reasoning": true}}
+			},
+			"future-protocol": {
+				"baseUrl": "https://example.com",
+				"protocol": "future-protocol",
+				"models": {"custom-model": {}}
+			}
+		}
+	}`), 0o600)
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{"OPENAI_API_KEY": "sk-openai", "GEMINI_API_KEY": "gem-key"},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{cfgPath},
+	})
+	cases := []struct {
+		id       string
+		protocol string
+		baseURL  string
+		model    string
+		key      string
+	}{
+		{"openai-responses", "responses", "https://api.openai.com/v1", "custom-responses-model", "sk-openai"},
+		{"google-gemini", "gemini", "https://generativelanguage.googleapis.com", "custom-gemini-model", "gem-key"},
+		{"future-protocol", "future-protocol", "https://example.com", "custom-model", ""},
+	}
+	summaries := map[string]ProviderSummary{}
+	for _, ps := range r.ListProviders() {
+		summaries[ps.ID] = ps
+	}
+	for _, tc := range cases {
+		def, ok := r.GetProvider(tc.id)
+		if !ok {
+			t.Fatalf("custom provider %q missing", tc.id)
+		}
+		if def.Protocol != tc.protocol {
+			t.Fatalf("provider %q protocol=%q, want unchanged %q", tc.id, def.Protocol, tc.protocol)
+		}
+		if def.BaseURL != tc.baseURL {
+			t.Fatalf("provider %q baseURL=%q, want %q", tc.id, def.BaseURL, tc.baseURL)
+		}
+		if _, ok := def.Models[tc.model]; !ok {
+			t.Fatalf("provider %q missing declared model %q", tc.id, tc.model)
+		}
+		ps, ok := summaries[tc.id]
+		if !ok || ps.Protocol != tc.protocol {
+			t.Fatalf("provider %q summary protocol=%q (present=%v), want %q", tc.id, ps.Protocol, ok, tc.protocol)
+		}
+		if tc.key != "" {
+			key, source, configured := r.ResolveAuth(tc.id)
+			if !configured || key != tc.key || source != "env" {
+				t.Fatalf("provider %q auth=(%q,%q,%v), want env key", tc.id, key, source, configured)
+			}
+		}
+	}
+}
+
 func TestConfigPatchOverridesProtocolOnBuiltin(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "ruyi.json")

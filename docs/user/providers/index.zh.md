@@ -27,7 +27,7 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 
 ## 自定义 provider
 
-`ruyi-host` 启动时读取 `~/.ruyi/ruyi.json`（可用 `RUYI_HOME` 改状态目录）。该文件可在 `providers` 下声明 provider 与模型（默认 OpenAI 兼容；设置 `"protocol": "anthropic"` 改用 Anthropic Messages API），同时承载 `enablePatch`、`enableWebfetch` 与 `lsp` 等宿主开关。桌面端 Provider Keys 对话框只维护内置 provider 的 API Key；自定义 provider 需编辑 `ruyi.json` 后重启宿主。
+`ruyi-host` 启动时读取 `~/.ruyi/ruyi.json`（可用 `RUYI_HOME` 改状态目录）。该文件可在 `providers` 下声明 provider 与模型（默认 OpenAI 兼容；设置 `"protocol": "anthropic"`、`"responses"` 或 `"gemini"` 分别改用 Anthropic Messages API、OpenAI Responses API 或 Google Gemini API），同时承载 `enablePatch`、`enableWebfetch` 与 `lsp` 等宿主开关。桌面端 Provider Keys 对话框只维护内置 provider 的 API Key；自定义 provider 需编辑 `ruyi.json` 后重启宿主。
 
 ## 内置模型与多模态图片
 
@@ -36,3 +36,45 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 ## Anthropic 原生协议
 
 内置 `anthropic` provider 直接调用 Anthropic Messages API（`POST {baseUrl}/v1/messages`，流式 SSE），认证使用 `ANTHROPIC_API_KEY`、`~/.ruyi/auth.json` 中的 `anthropic` 条目或配置的 `apiKey`，请求头为 `x-api-key` 与 `anthropic-version: 2023-06-01`。内置模型为 `claude-sonnet-5-6` 与 `claude-opus-5-6`，均声明 `vision`、`toolCall` 与 `reasoning`；支持流式文本、工具调用（`tool_use` / `tool_result`）与 base64 图片输入。部署在网关后的自定义 provider 可在 `ruyi.json` 中设置 `"protocol": "anthropic"` 复用同一协议；未设置该字段时仍走 OpenAI 兼容的 `/chat/completions`。模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider，Anthropic 模型来自 `models` 定义。
+
+## OpenAI Responses 协议
+
+自定义 provider 在 `ruyi.json` 中设置 `"protocol": "responses"` 后，宿主调用 `POST {baseUrl}/responses`（`Authorization: Bearer <key>`）。`baseUrl` 需包含版本前缀，例如 `https://api.openai.com/v1`；API Key 来自 `env` 指定的环境变量、`~/.ruyi/auth.json` 中与 provider 同名的条目或配置的 `apiKey`。请求以 `input` 项映射系统消息（role `system`）、用户/助手消息、`function_call` 与 `function_call_output` 工具调用及 base64 或 http(s) 图片；流式解析文本、推理摘要、函数调用参数增量与 `response.completed` / `response.incomplete`。
+
+```json
+{
+  "providers": {
+    "openai-responses": {
+      "name": "OpenAI Responses",
+      "baseUrl": "https://api.openai.com/v1",
+      "protocol": "responses",
+      "env": ["OPENAI_API_KEY"],
+      "models": {
+        "your-responses-model": {"name": "Your Responses Model", "contextLimit": 400000, "outputLimit": 128000, "vision": true, "toolCall": true, "reasoning": true}
+      }
+    }
+  }
+}
+```
+
+## Gemini 原生协议
+
+设置 `"protocol": "gemini"` 后，宿主调用 `POST {baseUrl}/v1beta/models/{model}:streamGenerateContent?alt=sse`，认证请求头为 `x-goog-api-key`。`baseUrl` 使用主机根地址（例如 `https://generativelanguage.googleapis.com`），不要在末尾附加 `/v1beta`；API Key 来源与 OpenAI Responses 相同。系统消息映射为 `systemInstruction`，图片以 base64 `inlineData` 发送（http(s) 图片地址降级为文本提示），工具结果以 `functionResponse` 回传；Gemini 没有工具调用 ID，流式函数调用按顺序分配合成 ID（`call_1`、`call_2`…）以关联后续工具结果。结束原因 `SAFETY` / `RECITATION` 等映射为 `CONTENT_FILTER` 错误，`MAX_TOKENS` 映射为 `length`。
+
+```json
+{
+  "providers": {
+    "gemini": {
+      "name": "Google Gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com",
+      "protocol": "gemini",
+      "env": ["GEMINI_API_KEY"],
+      "models": {
+        "your-gemini-model": {"name": "Your Gemini Model", "contextLimit": 1048576, "outputLimit": 65536, "vision": true, "toolCall": true, "reasoning": true}
+      }
+    }
+  }
+}
+```
+
+模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider；使用 `"responses"` 或 `"gemini"` 协议的自定义 provider 必须在 `ruyi.json` 的 `models` 中显式声明模型，之后才能通过 `provider/model` 选择。

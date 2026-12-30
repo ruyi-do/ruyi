@@ -157,21 +157,6 @@ func anthropicImageBlock(rawURL string) map[string]any {
 	return map[string]any{"type": "text", "text": "[image omitted: only inline base64 data URLs are supported]"}
 }
 
-func anthropicImageURL(block map[string]any) string {
-	switch v := block["image_url"].(type) {
-	case map[string]any:
-		if url, ok := v["url"].(string); ok {
-			return url
-		}
-	case string:
-		return v
-	}
-	if url, ok := block["url"].(string); ok {
-		return url
-	}
-	return ""
-}
-
 func convertAnthropicUserBlocks(m Message) []any {
 	if s, ok := m.Content.(string); ok {
 		if s == "" {
@@ -188,7 +173,7 @@ func convertAnthropicUserBlocks(m Message) []any {
 				blocks = append(blocks, map[string]any{"type": "text", "text": txt})
 			}
 		case "image_url":
-			blocks = append(blocks, anthropicImageBlock(anthropicImageURL(block)))
+			blocks = append(blocks, anthropicImageBlock(messageImageURL(block)))
 		case "file":
 			blocks = append(blocks, map[string]any{"type": "text", "text": "[file attachment omitted: use the read tool with its blob handle to inspect it]"})
 		}

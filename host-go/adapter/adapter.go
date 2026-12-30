@@ -166,13 +166,15 @@ type Client struct {
 	AuthOptional bool
 	Headers      map[string]string
 	// Protocol selects the provider wire protocol: "anthropic" speaks the native
-	// Anthropic Messages API (/v1/messages); empty or any other value keeps the
-	// OpenAI-compatible /chat/completions path.
+	// Anthropic Messages API (/v1/messages), "responses" the OpenAI Responses API
+	// (/responses), and "gemini" the Google Gemini API
+	// (/v1beta/models/{model}:streamGenerateContent?alt=sse). Empty or any other
+	// value keeps the OpenAI-compatible /chat/completions path.
 	Protocol       string
 	ThinkingFormat provider.ThinkingFormat
 	PromptCacheKey string
-	// MaxTokens overrides the default output token budget for protocols that
-	// require an explicit limit (currently Anthropic; default 8192).
+	// MaxTokens overrides the output token budget: Anthropic always sends it
+	// (default 8192), while Responses and Gemini send it only when > 0.
 	MaxTokens  int
 	HTTPClient *http.Client
 	// StreamIdleTimeout bounds the wait for each next SSE line after response
@@ -249,7 +251,7 @@ func classifyHTTPError(status int, retryAfter, rawBody, msg string) *StreamError
 
 func classifyBodyCode(raw string) string {
 	lower := strings.ToLower(raw)
-	if containsAny(lower, "context length", "context_length", "context window", "context_window", "maximum context", "max_tokens", "max tokens", "too long") {
+	if containsAny(lower, "context length", "context_length", "context window", "context_window", "maximum context", "max_tokens", "max tokens", "too long", "exceeds the maximum number of tokens", "maximum number of tokens") {
 		return "CONTEXT_WINDOW_EXCEEDED"
 	}
 	if (strings.Contains(lower, "reasoning_content") || strings.Contains(lower, "reasoning content")) &&
@@ -537,13 +539,20 @@ func (c *Client) BuildBody(model string, messages []Message, thinkingMode string
 }
 
 // Stream sends a streaming request to the provider and invokes onChunk for each
-// SSE delta. Protocol "anthropic" uses the native Anthropic Messages API; every
-// other value uses the OpenAI-compatible /chat/completions endpoint.
+// SSE delta. Protocol "anthropic" uses the native Anthropic Messages API,
+// "responses" the OpenAI Responses API, and "gemini" the Google Gemini API;
+// every other value uses the OpenAI-compatible /chat/completions endpoint.
 func (c *Client) Stream(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
-	if strings.EqualFold(strings.TrimSpace(c.Protocol), "anthropic") {
+	switch strings.ToLower(strings.TrimSpace(c.Protocol)) {
+	case "anthropic":
 		return c.streamAnthropic(ctx, model, messages, thinkingMode, onChunk, tools...)
+	case "responses":
+		return c.streamResponses(ctx, model, messages, thinkingMode, onChunk, tools...)
+	case "gemini":
+		return c.streamGemini(ctx, model, messages, thinkingMode, onChunk, tools...)
+	default:
+		return c.streamOpenAI(ctx, model, messages, thinkingMode, onChunk, tools...)
 	}
-	return c.streamOpenAI(ctx, model, messages, thinkingMode, onChunk, tools...)
 }
 
 func (c *Client) streamOpenAI(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {

@@ -48,7 +48,8 @@ type ModelDefinition struct {
 
 // ProviderDefinition describes one provider preset or custom provider. Protocol
 // selects the wire protocol: empty means OpenAI-compatible chat completions;
-// "anthropic" selects the native Anthropic Messages API.
+// "anthropic", "responses", and "gemini" select the native Anthropic Messages,
+// OpenAI Responses, and Google Gemini APIs respectively.
 type ProviderDefinition struct {
 	ID             string                     `json:"id"`
 	Name           string                     `json:"name"`
