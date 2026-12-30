@@ -284,9 +284,9 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		existed    bool
 		hunks      int
 	}
-	staged := make([]stagedWrite, 0, len(parsed))
+	targets := make([]string, len(parsed))
 	seenTargets := make(map[string]bool, len(parsed))
-	for _, pf := range parsed {
+	for i, pf := range parsed {
 		resolved, rErr := workspace.ResolvePath(s.roots, pf.path, true)
 		if rErr != nil {
 			return okResp(id, map[string]any{
@@ -301,6 +301,11 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 			})
 		}
 		seenTargets[resolved] = true
+		targets[i] = resolved
+	}
+	staged := make([]stagedWrite, 0, len(parsed))
+	for i, pf := range parsed {
+		resolved := targets[i]
 		origBytes, readErr := os.ReadFile(resolved)
 		orig := ""
 		existed := false
@@ -312,6 +317,30 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 				"ok":    false,
 				"error": map[string]string{"code": "IO_ERROR", "message": readErr.Error()},
 			})
+		}
+		// Existing files must be read before patching, with the same freshness
+		// rule as fs.edit. New files are allowed without a prior read.
+		if existed && s.store != nil && sessionID != "" {
+			curHash := workspace.SHA256Bytes(origBytes)
+			obsHash, found, obsErr := s.store.LatestFsObservedHash(sessionID, resolved)
+			if obsErr != nil {
+				return okResp(id, map[string]any{
+					"ok":    false,
+					"error": map[string]string{"code": "STORE_ERROR", "message": obsErr.Error()},
+				})
+			}
+			if !found {
+				return okResp(id, map[string]any{
+					"ok":    false,
+					"error": map[string]string{"code": "STALE_READ", "message": "file must be read before patching"},
+				})
+			}
+			if obsHash != curHash {
+				return okResp(id, map[string]any{
+					"ok":    false,
+					"error": map[string]string{"code": "STALE_READ", "message": "file changed since last read; read it again before patching"},
+				})
+			}
 		}
 		next, aErr := applyHunks(orig, pf.hunks)
 		if aErr != nil {
