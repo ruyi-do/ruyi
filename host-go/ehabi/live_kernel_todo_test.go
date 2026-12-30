@@ -158,7 +158,8 @@ func TestRealBloodKernelTodoTool(t *testing.T) {
 				t.Fatalf("todo/updated second item = %#v", todos[1])
 			}
 		case "assistant/message":
-			contents, _ := data["content"].([]any)
+			msg, _ := data["message"].(map[string]any)
+			contents, _ := msg["content"].([]any)
 			for _, c := range contents {
 				if m, ok := c.(map[string]any); ok && m["type"] == "text" && strings.Contains(fmt.Sprint(m["text"]), "done") {
 					sawFinalReply = true
