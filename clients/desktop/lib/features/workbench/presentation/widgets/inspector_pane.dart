@@ -167,11 +167,11 @@ class _InspectorPaneState extends State<InspectorPane> {
       tr(context, en: 'Browser', zh: '浏览器'),
     ];
     final icons = <List<List<dynamic>>>[
-      HugeIcons.strokeRoundedDocumentCode,
-      HugeIcons.strokeRoundedFileDiff,
-      HugeIcons.strokeRoundedCommandLine,
-      HugeIcons.strokeRoundedFile02,
-      HugeIcons.strokeRoundedGlobe02,
+      RuyiIcons.codeFile,
+      RuyiIcons.fileDiff,
+      RuyiIcons.shell,
+      RuyiIcons.file,
+      RuyiIcons.browser,
     ];
     final activeTab = _tabs.firstWhere(
       (t) => t.id == _activeTabId,
@@ -346,7 +346,7 @@ class _InspectorTabPillState extends State<_InspectorTabPill> {
                 child: Padding(
                   padding: const EdgeInsets.all(2),
                   child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedCancel01,
+                    icon: RuyiIcons.close,
                     size: 11.5,
                     color: (widget.selected || _hovered)
                         ? palette.textMuted
@@ -406,7 +406,7 @@ class _NewTabButtonState extends State<_NewTabButton> {
             ),
             alignment: Alignment.center,
             child: HugeIcon(
-              icon: HugeIcons.strokeRoundedPlusSign,
+              icon: RuyiIcons.plus,
               size: 13.5,
               color: _hovered ? palette.textPrimary : palette.textSecondary,
             ),
@@ -753,7 +753,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 ),
                               ),
                           icon: HugeIcon(
-                            icon: HugeIcons.strokeRoundedUndo,
+                            icon: RuyiIcons.undo,
                             size: 13,
                             color: palette.textSecondary,
                           ),
@@ -873,8 +873,8 @@ class _DiffInspectorState extends State<_DiffInspector> {
                               children: [
                                 HugeIcon(
                                   icon: _snapshotsExpanded
-                                      ? HugeIcons.strokeRoundedArrowDown01
-                                      : HugeIcons.strokeRoundedArrowRight01,
+                                      ? RuyiIcons.chevronDown
+                                      : RuyiIcons.chevronRight,
                                   size: 13.5,
                                   color: palette.textMuted,
                                 ),
@@ -1054,7 +1054,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         child: Row(
                           children: [
                             HugeIcon(
-                              icon: HugeIcons.strokeRoundedAlert02,
+                              icon: RuyiIcons.warning,
                               size: 13.5,
                               color: palette.warning,
                             ),
@@ -1176,7 +1176,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                     child: Row(
                                       children: [
                                         HugeIcon(
-                                          icon: HugeIcons.strokeRoundedFileAdd,
+                                          icon: RuyiIcons.fileAdd,
                                           size: 13,
                                           color: palette.success,
                                         ),
@@ -1230,7 +1230,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           HugeIcon(
-                            icon: HugeIcons.strokeRoundedFileDiff,
+                            icon: RuyiIcons.fileDiff,
                             size: 20,
                             color: palette.textMuted,
                           ),
@@ -1539,8 +1539,8 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                     padding: const EdgeInsets.all(2),
                     child: HugeIcon(
                       icon: _collapsed
-                          ? HugeIcons.strokeRoundedArrowRight01
-                          : HugeIcons.strokeRoundedArrowDown01,
+                          ? RuyiIcons.chevronRight
+                          : RuyiIcons.chevronDown,
                       size: 14,
                       color: palette.textMuted,
                     ),
@@ -1614,7 +1614,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                   icon: HugeIcon(
-                    icon: HugeIcons.strokeRoundedMoreHorizontal,
+                    icon: RuyiIcons.more,
                     size: 14,
                     color: palette.textSecondary,
                   ),
@@ -1781,7 +1781,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                             padding: EdgeInsets.zero,
                             icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedCommentAdd01,
+                              icon: RuyiIcons.newChat,
                               size: 12.5,
                               color: palette.textMuted,
                             ),
@@ -1793,7 +1793,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                             padding: EdgeInsets.zero,
                             icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedDelete02,
+                              icon: RuyiIcons.delete,
                               size: 12.5,
                               color: palette.textMuted,
                             ),
@@ -2009,7 +2009,7 @@ class _DiffLineRow extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
                 child: HugeIcon(
-                  icon: HugeIcons.strokeRoundedCommentAdd01,
+                  icon: RuyiIcons.newChat,
                   size: 12,
                   color: palette.textMuted,
                 ),
@@ -2022,7 +2022,7 @@ class _DiffLineRow extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
                 child: HugeIcon(
-                  icon: HugeIcons.strokeRoundedUndo,
+                  icon: RuyiIcons.undo,
                   size: 12,
                   color: palette.warning,
                 ),
@@ -2302,7 +2302,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                       prefixIcon: Padding(
                         padding: const EdgeInsets.only(left: 8, right: 4),
                         child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedSearch01,
+                          icon: RuyiIcons.search,
                           size: 13,
                           color: palette.textMuted,
                         ),
@@ -2330,7 +2330,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedFileAdd,
+                  icon: RuyiIcons.fileAdd,
                   size: 14,
                   color: palette.textSecondary,
                 ),
@@ -2342,7 +2342,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedFolderAdd,
+                  icon: RuyiIcons.folderAdd,
                   size: 14,
                   color: palette.textSecondary,
                 ),
@@ -2354,7 +2354,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedRefresh,
+                  icon: RuyiIcons.refresh,
                   size: 13.5,
                   color: palette.textSecondary,
                 ),
@@ -2370,7 +2370,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
             child: Row(
               children: [
                 HugeIcon(
-                  icon: HugeIcons.strokeRoundedFolder01,
+                  icon: RuyiIcons.folder,
                   size: 12.5,
                   color: palette.textMuted,
                 ),
@@ -2450,7 +2450,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   HugeIcon(
-                                    icon: HugeIcons.strokeRoundedFolder01,
+                                    icon: RuyiIcons.folder,
                                     size: 20,
                                     color: palette.textMuted,
                                   ),
@@ -2591,23 +2591,23 @@ class _FileTreeRowState extends State<_FileTreeRow> {
               if (node.isDir) ...[
                 HugeIcon(
                   icon: widget.collapsed
-                      ? HugeIcons.strokeRoundedArrowRight01
-                      : HugeIcons.strokeRoundedArrowDown01,
+                      ? RuyiIcons.chevronRight
+                      : RuyiIcons.chevronDown,
                   size: 11.5,
                   color: palette.textMuted,
                 ),
                 const SizedBox(width: 2),
                 HugeIcon(
                   icon: widget.collapsed
-                      ? HugeIcons.strokeRoundedFolder01
-                      : HugeIcons.strokeRoundedFolder02,
+                      ? RuyiIcons.folder
+                      : RuyiIcons.folderOpen,
                   size: 13,
                   color: palette.textSecondary,
                 ),
               ] else ...[
                 const SizedBox(width: 13.5),
                 HugeIcon(
-                  icon: HugeIcons.strokeRoundedFile02,
+                  icon: RuyiIcons.file,
                   size: 12.5,
                   color: gitColor ?? palette.textMuted,
                 ),
@@ -2669,7 +2669,7 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                   icon: HugeIcon(
-                    icon: HugeIcons.strokeRoundedMoreHorizontal,
+                    icon: RuyiIcons.more,
                     size: 13,
                     color: palette.textSecondary,
                   ),
@@ -2888,7 +2888,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           HugeIcon(
-                            icon: HugeIcons.strokeRoundedCpu,
+                            icon: RuyiIcons.cpu,
                             size: 20,
                             color: palette.textMuted,
                           ),
@@ -3074,7 +3074,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                           constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                           padding: EdgeInsets.zero,
                           icon: HugeIcon(
-                            icon: HugeIcons.strokeRoundedCopy01,
+                            icon: RuyiIcons.copy,
                             size: 13.5,
                             color: palette.textSecondary,
                           ),
@@ -3096,7 +3096,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                             constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                             padding: EdgeInsets.zero,
                             icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedRefresh,
+                              icon: RuyiIcons.refresh,
                               size: 13.5,
                               color: palette.textSecondary,
                             ),

@@ -113,8 +113,8 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                       : tr(context, en: 'Hide token', zh: '隐藏令牌'),
                   icon: HugeIcon(
                     icon: _obscureToken
-                        ? HugeIcons.strokeRoundedView
-                        : HugeIcons.strokeRoundedViewOff,
+                        ? RuyiIcons.visible
+                        : RuyiIcons.hidden,
                     size: 16,
                     color: context.palette.textSecondary,
                   ),
@@ -143,8 +143,8 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                           children: [
                             HugeIcon(
                               icon: _logsExpanded
-                                  ? HugeIcons.strokeRoundedArrowDown01
-                                  : HugeIcons.strokeRoundedArrowRight01,
+                                  ? RuyiIcons.chevronDown
+                                  : RuyiIcons.chevronRight,
                               size: 13.5,
                               color: palette.textMuted,
                             ),

@@ -138,17 +138,17 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
             children: [
               _NavIconButton(
                 tooltip: tr(context, en: 'Back', zh: '后退'),
-                icon: HugeIcons.strokeRoundedArrowLeft01,
+                icon: RuyiIcons.chevronLeft,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.goBack(),
               ),
               _NavIconButton(
                 tooltip: tr(context, en: 'Forward', zh: '前进'),
-                icon: HugeIcons.strokeRoundedArrowRight01,
+                icon: RuyiIcons.chevronRight,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.goForward(),
               ),
               _NavIconButton(
                 tooltip: tr(context, en: 'Reload', zh: '刷新'),
-                icon: HugeIcons.strokeRoundedRefresh,
+                icon: RuyiIcons.refresh,
                 loading: _loading,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.reload(),
               ),
@@ -169,7 +169,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                       prefixIcon: Padding(
                         padding: const EdgeInsets.only(left: 8, right: 4),
                         child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedGlobe02,
+                          icon: RuyiIcons.browser,
                           size: 13,
                           color: hasUrl ? palette.accent : palette.textMuted,
                         ),
@@ -193,7 +193,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
               const SizedBox(width: RuyiSpace.xs),
               _NavIconButton(
                 tooltip: tr(context, en: 'Open in external browser', zh: '在外部浏览器打开'),
-                icon: HugeIcons.strokeRoundedLinkSquare02,
+                icon: RuyiIcons.externalLink,
                 onPressed: !hasUrl ? null : () => MacosBridge.openUrl(_currentUrl!),
               ),
             ],
@@ -233,7 +233,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
               child: Row(
                 children: [
                   HugeIcon(
-                    icon: HugeIcons.strokeRoundedAlert02,
+                    icon: RuyiIcons.warning,
                     size: 14,
                     color: palette.error,
                   ),
@@ -252,7 +252,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                     constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                     padding: EdgeInsets.zero,
                     icon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedCancel01,
+                      icon: RuyiIcons.close,
                       size: 12,
                       color: palette.error,
                     ),
@@ -282,7 +282,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           HugeIcon(
-                            icon: HugeIcons.strokeRoundedGlobe02,
+                            icon: RuyiIcons.browser,
                             size: 22,
                             color: palette.textMuted,
                           ),
@@ -330,7 +330,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                                 ),
                                 alignment: Alignment.center,
                                 child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedGlobe02,
+                                  icon: RuyiIcons.browser,
                                   size: 20,
                                   color: palette.accent,
                                 ),

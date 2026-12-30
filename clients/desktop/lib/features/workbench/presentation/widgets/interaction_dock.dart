@@ -69,7 +69,7 @@ class InteractionDock extends StatelessWidget {
                           ),
                           child: Row(
                             children: [
-                              HugeIcon(icon: HugeIcons.strokeRoundedShield01, size: 13.5, color: palette.warning),
+                              HugeIcon(icon: RuyiIcons.shield, size: 13.5, color: palette.warning),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
@@ -198,7 +198,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
         children: [
           Row(
             children: [
-              HugeIcon(icon: HugeIcons.strokeRoundedShield02, size: 14.5, color: riskColor),
+              HugeIcon(icon: RuyiIcons.shieldCheck, size: 14.5, color: riskColor),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -255,7 +255,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 1.5),
-                  child: HugeIcon(icon: HugeIcons.strokeRoundedInformationCircle, size: 12, color: palette.textMuted),
+                  child: HugeIcon(icon: RuyiIcons.info, size: 12, color: palette.textMuted),
                 ),
                 const SizedBox(width: 5),
                 Expanded(
@@ -306,7 +306,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                           height: 11,
                           child: CircularProgressIndicator(strokeWidth: 1.6),
                         )
-                      : const HugeIcon(icon: HugeIcons.strokeRoundedTick01, size: 14, color: Colors.white),
+                      : const HugeIcon(icon: RuyiIcons.checkSm, size: 14, color: Colors.white),
                   label: Text(l10n.allowOnce),
                 ),
               ),
@@ -389,7 +389,7 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
         children: [
           Row(
             children: [
-              HugeIcon(icon: HugeIcons.strokeRoundedHelpCircle, size: 14, color: palette.warning),
+              HugeIcon(icon: RuyiIcons.help, size: 14, color: palette.warning),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -407,8 +407,8 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
                       : tr(context, en: 'Multi-select', zh: '多选'),
                   icon: HugeIcon(
                     icon: _multi
-                        ? HugeIcons.strokeRoundedCheckmarkSquare01
-                        : HugeIcons.strokeRoundedSquare,
+                        ? RuyiIcons.checkSquare
+                        : RuyiIcons.square,
                     size: 15,
                     color: _multi ? palette.accent : palette.textMuted,
                   ),

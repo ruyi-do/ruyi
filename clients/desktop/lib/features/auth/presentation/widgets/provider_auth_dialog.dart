@@ -240,7 +240,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
                         icon: HugeIcon(
-                          icon: HugeIcons.strokeRoundedCancel01,
+                          icon: RuyiIcons.close,
                           size: 18,
                           color: palette.textSecondary,
                         ),
@@ -272,7 +272,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               child: _NoticeBanner(
                                 color: palette.error,
                                 bgColor: palette.error.withValues(alpha: 0.08),
-                                icon: HugeIcons.strokeRoundedAlertCircle,
+                                icon: RuyiIcons.error,
                                 text: state.errorMessage!,
                               ),
                             ),
@@ -282,7 +282,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                               child: _NoticeBanner(
                                 color: palette.warning,
                                 bgColor: palette.warningBg,
-                                icon: HugeIcons.strokeRoundedCloudOff,
+                                icon: RuyiIcons.offline,
                                 text: l10n.hostOfflineKeysNotice,
                               ),
                             ),
@@ -290,7 +290,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                           // DeepSeek card
                           _ProviderCard(
                             palette: palette,
-                            icon: HugeIcons.strokeRoundedSparkles,
+                            icon: RuyiIcons.sparkles,
                             accentColor: palette.accent,
                             title: l10n.providerDeepSeekTitle,
                             endpoint: deepseek?.baseUrl.isNotEmpty == true
@@ -327,7 +327,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                           // Magpie card
                           _ProviderCard(
                             palette: palette,
-                            icon: HugeIcons.strokeRoundedPlug01,
+                            icon: RuyiIcons.plugin,
                             accentColor: palette.success,
                             title: l10n.providerMagpieTitle,
                             endpoint: magpie?.baseUrl.isNotEmpty == true
@@ -368,7 +368,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                                 child: CircularProgressIndicator(strokeWidth: 1.8),
                                               )
                                             : HugeIcon(
-                                                icon: HugeIcons.strokeRoundedRefresh,
+                                                icon: RuyiIcons.refresh,
                                                 size: 14,
                                                 color: palette.textSecondary,
                                               ),
@@ -388,8 +388,8 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                         const SizedBox(width: 10),
                                         HugeIcon(
                                           icon: _syncOk
-                                              ? HugeIcons.strokeRoundedCheckmarkCircle02
-                                              : HugeIcons.strokeRoundedInformationCircle,
+                                              ? RuyiIcons.statusSuccess
+                                              : RuyiIcons.info,
                                           size: 14,
                                           color: _syncOk ? palette.success : palette.warning,
                                         ),
@@ -640,7 +640,7 @@ class _ProviderCard extends StatelessWidget {
                     IconButton(
                       tooltip: l10n.clearAction,
                       icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedCancel01,
+                        icon: RuyiIcons.close,
                         size: 14,
                         color: palette.textMuted,
                       ),
@@ -653,8 +653,8 @@ class _ProviderCard extends StatelessWidget {
                     tooltip: revealed ? l10n.hideKey : l10n.showKey,
                     icon: HugeIcon(
                       icon: revealed
-                          ? HugeIcons.strokeRoundedViewOff
-                          : HugeIcons.strokeRoundedView,
+                          ? RuyiIcons.hidden
+                          : RuyiIcons.visible,
                       size: 16,
                       color: palette.textSecondary,
                     ),
@@ -677,7 +677,7 @@ class _ProviderCard extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 1.6),
                         )
                       : HugeIcon(
-                          icon: HugeIcons.strokeRoundedWifi01,
+                          icon: RuyiIcons.connected,
                           size: 14,
                           color: palette.textSecondary,
                         ),
@@ -694,8 +694,8 @@ class _ProviderCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   HugeIcon(
                     icon: testResult!.ok
-                        ? HugeIcons.strokeRoundedCheckmarkCircle02
-                        : HugeIcons.strokeRoundedAlertCircle,
+                        ? RuyiIcons.statusSuccess
+                        : RuyiIcons.error,
                     size: 14,
                     color: testResult!.ok ? palette.success : palette.error,
                   ),

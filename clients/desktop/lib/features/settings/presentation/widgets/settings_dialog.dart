@@ -231,9 +231,9 @@ class _SettingsSidebar extends StatelessWidget {
                     child: _NavItem(
                       palette: palette,
                       icon: switch (section) {
-                        _SettingsSection.general => HugeIcons.strokeRoundedSlidersHorizontal,
-                        _SettingsSection.keys => HugeIcons.strokeRoundedPlug01,
-                        _SettingsSection.updates => HugeIcons.strokeRoundedSystemUpdate01,
+                        _SettingsSection.general => RuyiIcons.filters,
+                        _SettingsSection.keys => RuyiIcons.plugin,
+                        _SettingsSection.updates => RuyiIcons.update,
                       },
                       label: switch (section) {
                         _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
@@ -384,7 +384,7 @@ class _SettingsHeader extends StatelessWidget {
           IconButton(
             onPressed: onClose,
             icon: HugeIcon(
-              icon: HugeIcons.strokeRoundedCancel01,
+              icon: RuyiIcons.close,
               size: 18,
               color: palette.textSecondary,
             ),
@@ -510,9 +510,9 @@ class _GeneralPane extends StatelessWidget {
                 palette: palette,
                 value: state.themeMode,
                 items: [
-                  (ThemeMode.system, HugeIcons.strokeRoundedComputer, l10n.themeSystem),
-                  (ThemeMode.light, HugeIcons.strokeRoundedSun01, l10n.themeLight),
-                  (ThemeMode.dark, HugeIcons.strokeRoundedMoon02, l10n.themeDark),
+                  (ThemeMode.system, RuyiIcons.desktop, l10n.themeSystem),
+                  (ThemeMode.light, RuyiIcons.lightMode, l10n.themeLight),
+                  (ThemeMode.dark, RuyiIcons.darkMode, l10n.themeDark),
                 ],
                 onChanged: cubit.setThemeMode,
               ),
@@ -538,8 +538,8 @@ class _GeneralPane extends StatelessWidget {
                 palette: palette,
                 value: state.updateChannel,
                 items: [
-                  ('stable', HugeIcons.strokeRoundedCheckmarkBadge01, tr(context, en: 'Stable', zh: '稳定版')),
-                  ('preview', HugeIcons.strokeRoundedTestTube01, tr(context, en: 'Preview', zh: '预览版')),
+                  ('stable', RuyiIcons.verified, tr(context, en: 'Stable', zh: '稳定版')),
+                  ('preview', RuyiIcons.test, tr(context, en: 'Preview', zh: '预览版')),
                 ],
                 onChanged: cubit.setUpdateChannel,
               ),
@@ -595,11 +595,16 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       final summaries = summary['summaries'];
       final sessionsCount = summaries is List ? summaries.length : 0;
       final blobCount = blobList is List ? blobList.length : 0;
+      if (!mounted) return;
+      final kernelOk = health['kernelAvailable'] == true;
       setState(() {
         _busy = false;
         _statusOk = true;
-        _summary =
-            'host ${health['version'] ?? '?'} · kernel ${health['kernelAvailable'] == true ? 'ok' : 'missing'} · $sessionsCount sessions · $blobCount blobs';
+        _summary = tr(
+          context,
+          en: 'host ${health['version'] ?? '?'} · kernel ${kernelOk ? 'ok' : 'missing'} · $sessionsCount sessions · $blobCount blobs',
+          zh: '宿主 ${health['version'] ?? '?'} · 内核 ${kernelOk ? '正常' : '缺失'} · $sessionsCount 个会话 · $blobCount 个对象',
+        );
         _status = null;
       });
     } catch (e) {
@@ -905,7 +910,7 @@ class _KeysPane extends StatelessWidget {
           children: [
             _ProviderSummaryRow(
               palette: palette,
-              icon: HugeIcons.strokeRoundedSparkles,
+              icon: RuyiIcons.sparkles,
               color: palette.accent,
               title: l10n.providerDeepSeekTitle,
               subtitle: deepseek?.baseUrl.isNotEmpty == true
@@ -918,7 +923,7 @@ class _KeysPane extends StatelessWidget {
             ),
             _ProviderSummaryRow(
               palette: palette,
-              icon: HugeIcons.strokeRoundedPlug01,
+              icon: RuyiIcons.plugin,
               color: palette.success,
               title: l10n.providerMagpieTitle,
               subtitle: magpie?.baseUrl.isNotEmpty == true
@@ -937,7 +942,7 @@ class _KeysPane extends StatelessWidget {
           child: FilledButton.icon(
             onPressed: onConfigure,
             icon: const HugeIcon(
-              icon: HugeIcons.strokeRoundedKey01,
+              icon: RuyiIcons.apiKey,
               size: 15,
               color: Colors.white,
             ),
@@ -1075,7 +1080,7 @@ class _UpdatesPane extends StatelessWidget {
                             context.read<SettingsCubit>().state.updateChannel == 'preview',
                       ),
                       icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedRefresh,
+                        icon: RuyiIcons.refresh,
                         size: 14,
                         color: palette.textSecondary,
                       ),
@@ -1116,7 +1121,7 @@ class _UpdatesPane extends StatelessWidget {
                       Row(
                         children: [
                           HugeIcon(
-                            icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                            icon: RuyiIcons.statusSuccess,
                             size: 15,
                             color: palette.success,
                           ),
@@ -1165,7 +1170,7 @@ class _UpdatesPane extends StatelessWidget {
                                 ? cubit.downloadUpdate
                                 : cubit.openReleasePage,
                             icon: const HugeIcon(
-                              icon: HugeIcons.strokeRoundedDownload04,
+                              icon: RuyiIcons.download,
                               size: 15,
                               color: Colors.white,
                             ),
@@ -1224,7 +1229,7 @@ class _UpdatesPane extends StatelessWidget {
                           FilledButton.icon(
                             onPressed: cubit.installDownloadedUpdate,
                             icon: const HugeIcon(
-                              icon: HugeIcons.strokeRoundedRotateLeft01,
+                              icon: RuyiIcons.reset,
                               size: 15,
                               color: Colors.white,
                             ),

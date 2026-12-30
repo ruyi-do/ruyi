@@ -53,10 +53,10 @@ class RuyiToast {
             children: [
               HugeIcon(
                 icon: switch (kind) {
-                  RuyiToastKind.success => HugeIcons.strokeRoundedCheckmarkCircle02,
-                  RuyiToastKind.info => HugeIcons.strokeRoundedInformationCircle,
-                  RuyiToastKind.warning => HugeIcons.strokeRoundedAlert02,
-                  RuyiToastKind.error => HugeIcons.strokeRoundedAlertCircle,
+                  RuyiToastKind.success => RuyiIcons.statusSuccess,
+                  RuyiToastKind.info => RuyiIcons.info,
+                  RuyiToastKind.warning => RuyiIcons.warning,
+                  RuyiToastKind.error => RuyiIcons.error,
                 },
                 size: 16,
                 color: fg,

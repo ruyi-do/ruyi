@@ -262,7 +262,7 @@ class MermaidPreview extends StatelessWidget {
           cols.add(Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              HugeIcon(icon: HugeIcons.strokeRoundedArrowRight01, size: 15, color: palette.textMuted),
+              HugeIcon(icon: RuyiIcons.chevronRight, size: 15, color: palette.textMuted),
               if (labels.isNotEmpty)
                 Text(
                   labels,
@@ -297,7 +297,7 @@ class MermaidPreview extends StatelessWidget {
           children.add(Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              HugeIcon(icon: HugeIcons.strokeRoundedArrowDown02, size: 15, color: palette.textMuted),
+              HugeIcon(icon: RuyiIcons.arrowDown, size: 15, color: palette.textMuted),
               if (labels.isNotEmpty)
                 Text(
                   labels,
@@ -328,7 +328,7 @@ class MermaidPreview extends StatelessWidget {
         children: [
           Row(
             children: [
-              HugeIcon(icon: HugeIcons.strokeRoundedGitBranch, size: 13, color: palette.accent),
+              HugeIcon(icon: RuyiIcons.gitBranch, size: 13, color: palette.accent),
               const SizedBox(width: 5),
               Text(
                 tr(context, en: 'Mermaid flowchart preview', zh: 'Mermaid 流程图预览'),

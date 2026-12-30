@@ -44,7 +44,7 @@ class TurnTrustBar extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _FooterIconButton(
-            icon: HugeIcons.strokeRoundedCopy01,
+            icon: RuyiIcons.copy,
             tooltip: hasMessage
                 ? tr(context, en: 'Copy response', zh: '复制回复')
                 : tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
@@ -63,7 +63,7 @@ class TurnTrustBar extends StatelessWidget {
           ),
           if (hasMessage)
             _FooterIconButton(
-              icon: HugeIcons.strokeRoundedFile01,
+              icon: RuyiIcons.fileAlt,
               tooltip: tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
               onTap: () {
                 Clipboard.setData(ClipboardData(text: summary));
@@ -76,13 +76,13 @@ class TurnTrustBar extends StatelessWidget {
             ),
           if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
             _FooterIconButton(
-              icon: HugeIcons.strokeRoundedGitCompare,
+              icon: RuyiIcons.gitCompare,
               tooltip: tr(context, en: 'Open turn diff', zh: '查看本轮 Diff'),
               onTap: onOpenDiffTab,
             ),
           if (s.endSeq != null && s.endSeq! >= 0)
             _FooterIconButton(
-              icon: HugeIcons.strokeRoundedGitBranch,
+              icon: RuyiIcons.gitBranch,
               tooltip: tr(context, en: 'Fork from here', zh: '从此处分叉'),
               onTap: () => context
                   .read<WorkbenchBloc>()
@@ -90,14 +90,14 @@ class TurnTrustBar extends StatelessWidget {
             ),
           if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
             _FooterIconButton(
-              icon: HugeIcons.strokeRoundedUndo,
+              icon: RuyiIcons.undo,
               tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
               hoverColor: palette.warning,
               onTap: () => _confirmRollback(context, s.snapshotId!),
             )
           else if (s.revertTargetSeq != null && s.revertTargetSeq! >= 0)
             _FooterIconButton(
-              icon: HugeIcons.strokeRoundedUndo,
+              icon: RuyiIcons.undo,
               tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
               hoverColor: palette.warning,
               onTap: () => _confirmRollbackSeq(context, s.revertTargetSeq!),
@@ -114,7 +114,7 @@ class TurnTrustBar extends StatelessWidget {
                   children: [
                     if (hasTokens) ...[
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedDatabase,
+                        icon: RuyiIcons.database,
                         size: 13,
                         color: palette.textMuted,
                       ),

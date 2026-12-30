@@ -687,7 +687,7 @@ class _PluginsViewState extends State<PluginsView> {
                               child: Row(
                                 children: [
                                   HugeIcon(
-                                    icon: HugeIcons.strokeRoundedArrowLeft02,
+                                    icon: RuyiIcons.arrowLeft,
                                     size: 15.5,
                                     color: palette.textSecondary,
                                   ),
@@ -719,7 +719,7 @@ class _PluginsViewState extends State<PluginsView> {
                         ),
                       ),
                       _PluginNavItem(
-                        icon: HugeIcons.strokeRoundedMagicWand01,
+                        icon: RuyiIcons.magic,
                         label: l10n.skillsTab,
                         count: _skills.length,
                         selected: _active == _PluginsSection.skills,
@@ -729,7 +729,7 @@ class _PluginsViewState extends State<PluginsView> {
                       ),
                       const SizedBox(height: 2),
                       _PluginNavItem(
-                        icon: HugeIcons.strokeRoundedPlug01,
+                        icon: RuyiIcons.plugin,
                         label: l10n.mcpTab,
                         count: _servers.length,
                         selected: _active == _PluginsSection.mcp,
@@ -815,7 +815,7 @@ class _PluginsViewState extends State<PluginsView> {
                                   prefixIcon: Padding(
                                     padding: const EdgeInsets.all(7),
                                     child: HugeIcon(
-                                      icon: HugeIcons.strokeRoundedSearch01,
+                                      icon: RuyiIcons.search,
                                       size: 14,
                                       color: palette.textMuted,
                                     ),
@@ -836,7 +836,7 @@ class _PluginsViewState extends State<PluginsView> {
                                             minHeight: 24,
                                           ),
                                           icon: HugeIcon(
-                                            icon: HugeIcons.strokeRoundedCancel01,
+                                            icon: RuyiIcons.close,
                                             size: 13,
                                             color: palette.textMuted,
                                           ),
@@ -866,7 +866,7 @@ class _PluginsViewState extends State<PluginsView> {
                                   child: CircularProgressIndicator(strokeWidth: 1.7),
                                 )
                               : HugeIcon(
-                                  icon: HugeIcons.strokeRoundedRefresh,
+                                  icon: RuyiIcons.refresh,
                                   size: 15.5,
                                   color: palette.textSecondary,
                                 ),
@@ -888,7 +888,7 @@ class _PluginsViewState extends State<PluginsView> {
                               ? _openCreateSkill
                               : () => _openMcpEditor(),
                           icon: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedAdd01,
+                            icon: RuyiIcons.add,
                             size: 14,
                             color: Colors.white,
                           ),
@@ -1033,7 +1033,7 @@ class _PluginsViewState extends State<PluginsView> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedMagicWand01,
+                        icon: RuyiIcons.magic,
                         size: 28,
                         color: palette.textMuted.withValues(alpha: 0.6),
                       ),
@@ -1126,7 +1126,7 @@ class _PluginsViewState extends State<PluginsView> {
                     tooltip: tr(context, en: 'Edit skill', zh: '编辑技能'),
                     onPressed: () => _editSkill(skill),
                     child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedEdit02,
+                      icon: RuyiIcons.edit,
                       size: 15,
                       color: palette.textSecondary,
                     ),
@@ -1136,7 +1136,7 @@ class _PluginsViewState extends State<PluginsView> {
                       tooltip: context.l10n.deleteAction,
                       onPressed: () => _deleteSkill(skill),
                       child: HugeIcon(
-                        icon: HugeIcons.strokeRoundedDelete02,
+                        icon: RuyiIcons.delete,
                         size: 15,
                         color: palette.error.withValues(alpha: 0.85),
                       ),
@@ -1146,7 +1146,7 @@ class _PluginsViewState extends State<PluginsView> {
                     onPressed: () =>
                         MacosBridge.revealInFinder(skill.directoryPath),
                     child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedFolder02,
+                      icon: RuyiIcons.folderOpen,
                       size: 15,
                       color: palette.textSecondary,
                     ),
@@ -1278,7 +1278,7 @@ class _PluginsViewState extends State<PluginsView> {
             child: Row(
               children: [
                 HugeIcon(
-                  icon: HugeIcons.strokeRoundedInformationCircle,
+                  icon: RuyiIcons.info,
                   size: 15,
                   color: palette.warning,
                 ),
@@ -1303,7 +1303,7 @@ class _PluginsViewState extends State<PluginsView> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedPlug01,
+                        icon: RuyiIcons.plugin,
                         size: 30,
                         color: palette.textMuted.withValues(alpha: 0.65),
                       ),
@@ -1326,7 +1326,7 @@ class _PluginsViewState extends State<PluginsView> {
                         ),
                         onPressed: () => _openMcpEditor(),
                         icon: HugeIcon(
-                          icon: HugeIcons.strokeRoundedAdd01,
+                          icon: RuyiIcons.add,
                           size: 14,
                           color: palette.textPrimary,
                         ),
@@ -1482,8 +1482,8 @@ class _PluginsViewState extends State<PluginsView> {
                                           children: [
                                             HugeIcon(
                                               icon: testResult.ok
-                                                  ? HugeIcons.strokeRoundedCheckmarkCircle02
-                                                  : HugeIcons.strokeRoundedAlertCircle,
+                                                  ? RuyiIcons.statusSuccess
+                                                  : RuyiIcons.error,
                                               size: 12.5,
                                               color: testResult.ok
                                                   ? palette.success
@@ -1526,7 +1526,7 @@ class _PluginsViewState extends State<PluginsView> {
                                         ),
                                       )
                                     : HugeIcon(
-                                        icon: HugeIcons.strokeRoundedWifi01,
+                                        icon: RuyiIcons.connected,
                                         size: 15,
                                         color: palette.textSecondary,
                                       ),
@@ -1542,7 +1542,7 @@ class _PluginsViewState extends State<PluginsView> {
                                 tooltip: l10n.editAction as String,
                                 onPressed: () => _openMcpEditor(existing: s),
                                 child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedEdit02,
+                                  icon: RuyiIcons.edit,
                                   size: 15,
                                   color: palette.textSecondary,
                                 ),
@@ -1551,7 +1551,7 @@ class _PluginsViewState extends State<PluginsView> {
                                 tooltip: l10n.deleteAction as String,
                                 onPressed: () => _deleteMcp(s),
                                 child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedDelete02,
+                                  icon: RuyiIcons.delete,
                                   size: 15,
                                   color: palette.error.withValues(alpha: 0.8),
                                 ),

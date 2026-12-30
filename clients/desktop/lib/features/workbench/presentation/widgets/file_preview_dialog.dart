@@ -157,7 +157,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
               child: Row(
                 children: [
-                  HugeIcon(icon: HugeIcons.strokeRoundedFile02, size: 16, color: palette.accent),
+                  HugeIcon(icon: RuyiIcons.file, size: 16, color: palette.accent),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Tooltip(
@@ -180,7 +180,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   ),
                   IconButton(
                     tooltip: l10n.copy,
-                    icon: HugeIcon(icon: HugeIcons.strokeRoundedCopy01, size: 15, color: palette.textMuted),
+                    icon: HugeIcon(icon: RuyiIcons.copy, size: 15, color: palette.textMuted),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(
                         text: _text ?? widget.relativePath,
@@ -194,12 +194,12 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   ),
                   IconButton(
                     tooltip: l10n.openInEditor,
-                    icon: HugeIcon(icon: HugeIcons.strokeRoundedLinkSquare02, size: 15, color: palette.textMuted),
+                    icon: HugeIcon(icon: RuyiIcons.externalLink, size: 15, color: palette.textMuted),
                     onPressed: () => MacosBridge.openInEditor(widget.fullPath),
                   ),
                   IconButton(
                     tooltip: l10n.revealInFinder,
-                    icon: HugeIcon(icon: HugeIcons.strokeRoundedFolder02, size: 15, color: palette.textMuted),
+                    icon: HugeIcon(icon: RuyiIcons.folderOpen, size: 15, color: palette.textMuted),
                     onPressed: () => MacosBridge.revealInFinder(widget.fullPath),
                   ),
                   Container(
@@ -210,7 +210,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   ),
                   IconButton(
                     tooltip: l10n.close,
-                    icon: HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 16, color: palette.textMuted),
+                    icon: HugeIcon(icon: RuyiIcons.close, size: 16, color: palette.textMuted),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -227,7 +227,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    HugeIcon(icon: HugeIcons.strokeRoundedAlertCircle, size: 28, color: palette.error),
+                                    HugeIcon(icon: RuyiIcons.error, size: 28, color: palette.error),
                                     const SizedBox(height: 10),
                                     Text(
                                       _error!,
@@ -240,7 +240,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                         onPressed: () =>
                                             MacosBridge.revealInFinder(widget.fullPath),
                                         icon: HugeIcon(
-                                          icon: HugeIcons.strokeRoundedFolder02,
+                                          icon: RuyiIcons.folderOpen,
                                           size: 15,
                                           color: palette.textPrimary,
                                         ),
@@ -280,7 +280,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                         ),
                                         child: Center(
                                           child: HugeIcon(
-                                            icon: HugeIcons.strokeRoundedPdf02,
+                                            icon: RuyiIcons.pdfFile,
                                             size: 26,
                                             color: palette.textMuted,
                                           ),
@@ -299,7 +299,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                       FilledButton.icon(
                                         onPressed: () => MacosBridge.openExternalUrl(widget.fullPath),
                                         icon: const HugeIcon(
-                                          icon: HugeIcons.strokeRoundedLinkSquare02,
+                                          icon: RuyiIcons.externalLink,
                                           size: 15,
                                           color: Colors.white,
                                         ),

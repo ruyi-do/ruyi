@@ -109,7 +109,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'File not found on disk';
+        _error = tr(context, en: 'File not found on disk', zh: '磁盘上未找到该文件');
       });
       return;
     }
@@ -224,7 +224,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowLeft01,
+                  icon: RuyiIcons.chevronLeft,
                   size: 14,
                   color: palette.textSecondary,
                 ),
@@ -284,7 +284,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                   constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                   padding: EdgeInsets.zero,
                   icon: HugeIcon(
-                    icon: HugeIcons.strokeRoundedEdit02,
+                    icon: RuyiIcons.edit,
                     size: 13.5,
                     color: palette.textSecondary,
                   ),
@@ -364,7 +364,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                   icon: HugeIcon(
-                    icon: HugeIcons.strokeRoundedMoreHorizontal,
+                    icon: RuyiIcons.more,
                     size: 14,
                     color: palette.textSecondary,
                   ),
@@ -415,7 +415,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
             child: Row(
               children: [
                 HugeIcon(
-                  icon: HugeIcons.strokeRoundedAlert02,
+                  icon: RuyiIcons.warning,
                   size: 13,
                   color: palette.warning,
                 ),

@@ -1142,7 +1142,7 @@ class _MissingAuthBanner extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
                 children: [
-                  HugeIcon(icon: HugeIcons.strokeRoundedLockKey, size: 15, color: palette.warning),
+                  HugeIcon(icon: RuyiIcons.lock, size: 15, color: palette.warning),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1191,7 +1191,7 @@ class _ErrorBanner extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       child: Row(
         children: [
-          HugeIcon(icon: HugeIcons.strokeRoundedAlertCircle, size: 16, color: palette.error),
+          HugeIcon(icon: RuyiIcons.error, size: 16, color: palette.error),
           const SizedBox(width: 8),
           if (wbErrorCode != null && wbErrorCode.isNotEmpty) ...[
             Container(
@@ -1237,7 +1237,7 @@ class _ErrorBanner extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             padding: EdgeInsets.zero,
-            icon: HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 14, color: palette.error),
+            icon: HugeIcon(icon: RuyiIcons.close, size: 14, color: palette.error),
             onPressed: () =>
                 context.read<WorkbenchBloc>().add(const WorkbenchErrorCleared()),
           ),
@@ -1348,14 +1348,14 @@ class _ModeBanner extends StatelessWidget {
                       if (kernelMissing)
                         _bannerChip(
                           palette,
-                          HugeIcons.strokeRoundedAlert02,
+                          RuyiIcons.warning,
                           context.l10n.kernelMissingTitle,
                           palette.error,
                         ),
                       if (!state.summaryStreamConnected)
                         _bannerChip(
                           palette,
-                          HugeIcons.strokeRoundedArrowReloadHorizontal,
+                          RuyiIcons.swap,
                           tr(context, en: 'Reconnecting', zh: '重连中'),
                           palette.warning,
                         ),
@@ -1569,7 +1569,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
               children: [
                 Row(
                   children: [
-                    HugeIcon(icon: HugeIcons.strokeRoundedAddCircle, size: 18, color: palette.accent),
+                    HugeIcon(icon: RuyiIcons.addCircle, size: 18, color: palette.accent),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -1582,7 +1582,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                       ),
                     ),
                     IconButton(
-                      icon: HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 16, color: palette.textMuted),
+                      icon: HugeIcon(icon: RuyiIcons.close, size: 16, color: palette.textMuted),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
@@ -1604,7 +1604,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                           suffixIcon: IconButton(
                             tooltip: l10n.openWorkspace,
                             icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedFolder02,
+                              icon: RuyiIcons.folderOpen,
                               size: 16,
                               color: palette.textSecondary,
                             ),
@@ -1646,7 +1646,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                       value: 'real',
                       label: Text(l10n.modeReal),
                       icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedFlash,
+                        icon: RuyiIcons.fast,
                         size: 14,
                         color: _mode == 'real' ? palette.textPrimary : palette.textSecondary,
                       ),
@@ -1655,7 +1655,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                       value: 'dry-run',
                       label: Text(l10n.modeDryRun),
                       icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedTestTube01,
+                        icon: RuyiIcons.test,
                         size: 14,
                         color: _mode == 'dry-run' ? palette.textPrimary : palette.textSecondary,
                       ),
@@ -1664,7 +1664,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                       value: 'replay',
                       label: Text(l10n.modeReplay),
                       icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedRepeat,
+                        icon: RuyiIcons.retry,
                         size: 14,
                         color: _mode == 'replay' ? palette.textPrimary : palette.textSecondary,
                       ),
@@ -1710,7 +1710,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                     child: Row(
                       children: [
                         HugeIcon(
-                          icon: HugeIcons.strokeRoundedGitBranch,
+                          icon: RuyiIcons.gitBranch,
                           size: 16,
                           color: _worktree ? palette.accent : palette.textMuted,
                         ),
@@ -1942,7 +1942,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                     FilledButton.icon(
                       onPressed: _submit,
                       icon: const HugeIcon(
-                        icon: HugeIcons.strokeRoundedArrowRight01,
+                        icon: RuyiIcons.chevronRight,
                         size: 15,
                         color: Colors.white,
                       ),
@@ -2066,14 +2066,14 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.newRealSession,
         hint: '⌘N',
-        icon: HugeIcons.strokeRoundedAdd01,
+        icon: RuyiIcons.add,
         run: () => widget.onNewSession(),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.newDryRunSession,
         hint: '/dry-run',
-        icon: HugeIcons.strokeRoundedTestTube01,
+        icon: RuyiIcons.test,
         run: () => widget.wbBloc.add(
           WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'dry-run'),
         ),
@@ -2082,7 +2082,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         section: tr(context, en: 'Actions', zh: '操作'),
         label: tr(context, en: 'New Replay Session', zh: '新建回放会话'),
         hint: '/replay',
-        icon: HugeIcons.strokeRoundedRepeat,
+        icon: RuyiIcons.retry,
         run: () => widget.wbBloc.add(
           WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'replay'),
         ),
@@ -2091,7 +2091,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openWorkspace,
         hint: '⌘O',
-        icon: HugeIcons.strokeRoundedFolderAdd,
+        icon: RuyiIcons.folderAdd,
         run: () async {
           final picked = await MacosBridge.pickDirectory(initialPath: ws);
           if (picked != null && picked.isNotEmpty) {
@@ -2104,49 +2104,49 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           section: tr(context, en: 'Actions', zh: '操作'),
           label: l10n.compactContext,
           hint: '/compact',
-          icon: HugeIcons.strokeRoundedArrowShrink02,
+          icon: RuyiIcons.collapseAlt,
           run: () => widget.wbBloc.add(const WorkbenchCompactRequested()),
         ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openOverviewCmd,
         hint: '⌘1',
-        icon: HugeIcons.strokeRoundedDashboardSquare01,
+        icon: RuyiIcons.overview,
         run: () => widget.onOpenInspectorTab(0),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openDiffCmd,
         hint: '⌘2',
-        icon: HugeIcons.strokeRoundedFileDiff,
+        icon: RuyiIcons.fileDiff,
         run: () => widget.onOpenInspectorTab(1),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openJobsCmd,
         hint: '⌘3',
-        icon: HugeIcons.strokeRoundedComputerTerminal01,
+        icon: RuyiIcons.terminal,
         run: () => widget.onOpenInspectorTab(2),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: tr(context, en: 'Open Files', zh: '打开文件'),
         hint: '⌘4',
-        icon: HugeIcons.strokeRoundedFile02,
+        icon: RuyiIcons.file,
         run: () => widget.onOpenInspectorTab(3),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: tr(context, en: 'Open Browser', zh: '打开浏览器'),
         hint: '⌘5',
-        icon: HugeIcons.strokeRoundedGlobe02,
+        icon: RuyiIcons.browser,
         run: () => widget.onOpenInspectorTab(4),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.toggleSidebar,
         hint: '⌘\\',
-        icon: HugeIcons.strokeRoundedSidebarLeft,
+        icon: RuyiIcons.sidebar,
         run: widget.onToggleSidebar,
       ),
       _PaletteEntry(
@@ -2157,7 +2157,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           zh: wbState.showAuditCards ? '隐藏审计轨迹' : '显示审计轨迹',
         ),
         hint: '',
-        icon: HugeIcons.strokeRoundedPolicy,
+        icon: RuyiIcons.policy,
         run: () => widget.wbBloc
             .add(WorkbenchAuditVisibilityChanged(!wbState.showAuditCards)),
       ),
@@ -2165,21 +2165,21 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.providerKeysMenu,
         hint: '⇧⌘K',
-        icon: HugeIcons.strokeRoundedKey01,
+        icon: RuyiIcons.apiKey,
         run: widget.onOpenAuth,
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.preferencesMenu,
         hint: '⌘,',
-        icon: HugeIcons.strokeRoundedSlidersHorizontal,
+        icon: RuyiIcons.filters,
         run: widget.onOpenSettings,
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.checkForUpdatesCmd,
         hint: l10n.updatesSection,
-        icon: HugeIcons.strokeRoundedSystemUpdate01,
+        icon: RuyiIcons.update,
         run: () {
           if (sl.isRegistered<UpdateCubit>()) {
             sl<UpdateCubit>().checkForUpdates();
@@ -2191,7 +2191,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.hostConnection,
         hint: '${l10n.localLabel} / ${l10n.remoteLabel}',
-        icon: HugeIcons.strokeRoundedServerStack01,
+        icon: RuyiIcons.host,
         run: widget.onOpenHost,
       ),
       if (wbState.activeSessionId != null)
@@ -2199,7 +2199,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           section: tr(context, en: 'Actions', zh: '操作'),
           label: tr(context, en: 'Export session as Markdown report', zh: '导出会话为 Markdown 报告'),
           hint: '.md',
-          icon: HugeIcons.strokeRoundedNote01,
+          icon: RuyiIcons.note,
           run: widget.onExportMarkdown,
         ),
       for (final s in wbState.sessions)
@@ -2207,7 +2207,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           section: tr(context, en: 'Sessions', zh: '会话'),
           label: s.title.isNotEmpty ? s.title : s.sessionId,
           hint: s.sessionId,
-          icon: HugeIcons.strokeRoundedBubbleChat,
+          icon: RuyiIcons.chat,
           run: () => widget.wbBloc.add(WorkbenchSelectSessionRequested(s.sessionId)),
         ),
       for (final sk in wbState.skills)
@@ -2216,7 +2216,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
             section: tr(context, en: 'Skills', zh: '技能'),
             label: '/${sk.name}',
             hint: sk.description.isNotEmpty ? sk.description : sk.source,
-            icon: HugeIcons.strokeRoundedSparkles,
+            icon: RuyiIcons.sparkles,
             run: () => widget.onInsertPrompt('/${sk.name} '),
           ),
       for (final f in _files)
@@ -2224,7 +2224,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           section: tr(context, en: 'Files', zh: '文件'),
           label: f.path,
           hint: f.name,
-          icon: HugeIcons.strokeRoundedFile02,
+          icon: RuyiIcons.file,
           run: () => widget.onInsertPrompt('@${f.path} '),
         ),
     ];
@@ -2409,7 +2409,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                     prefixIcon: Padding(
                       padding: const EdgeInsets.all(10),
                       child: HugeIcon(
-                        icon: HugeIcons.strokeRoundedSearch01,
+                        icon: RuyiIcons.search,
                         size: 16,
                         color: palette.textMuted,
                       ),

@@ -166,7 +166,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                 children: [
                   _LauncherRow(
                     key: const ValueKey('overview_entry_diff'),
-                    icon: HugeIcons.strokeRoundedFileDiff,
+                    icon: RuyiIcons.fileDiff,
                     label: tr(context, en: 'Review', zh: '审查'),
                     trailing: (sections.isNotEmpty)
                         ? Text.rich(
@@ -203,19 +203,19 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                   ),
                   _LauncherRow(
                     key: const ValueKey('overview_entry_files'),
-                    icon: HugeIcons.strokeRoundedFile02,
+                    icon: RuyiIcons.file,
                     label: tr(context, en: 'Files', zh: '文件'),
                     onTap: () => widget.onSelectTab(3),
                   ),
                   _LauncherRow(
                     key: const ValueKey('overview_entry_terminal'),
-                    icon: HugeIcons.strokeRoundedCommandLine,
+                    icon: RuyiIcons.shell,
                     label: tr(context, en: 'Terminal', zh: '终端'),
                     onTap: () => widget.onSelectTab(2),
                   ),
                   _LauncherRow(
                     key: const ValueKey('overview_entry_browser'),
-                    icon: HugeIcons.strokeRoundedGlobe02,
+                    icon: RuyiIcons.browser,
                     label: tr(context, en: 'Browser', zh: '浏览器'),
                     onTap: () => widget.onSelectTab(4),
                   ),
@@ -269,7 +269,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                           child: Row(
                             children: [
                               HugeIcon(
-                                icon: HugeIcons.strokeRoundedCommandLine,
+                                icon: RuyiIcons.shell,
                                 size: 13,
                                 color: job.status == 'running'
                                     ? palette.accent
@@ -346,7 +346,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       child: Row(
                         children: [
                           HugeIcon(
-                            icon: HugeIcons.strokeRoundedSparkles,
+                            icon: RuyiIcons.sparkles,
                             size: 13,
                             color: palette.textSecondary,
                           ),
@@ -431,7 +431,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       child: Row(
                         children: [
                           HugeIcon(
-                            icon: HugeIcons.strokeRoundedFolder01,
+                            icon: RuyiIcons.folder,
                             size: 13,
                             color: palette.textMuted,
                           ),
@@ -458,7 +458,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                                 child: Padding(
                                   padding: const EdgeInsets.all(2),
                                   child: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedLinkSquare02,
+                                    icon: RuyiIcons.externalLink,
                                     size: 12.5,
                                     color: palette.textMuted,
                                   ),
@@ -476,7 +476,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       child: Row(
                         children: [
                           HugeIcon(
-                            icon: HugeIcons.strokeRoundedGitBranch,
+                            icon: RuyiIcons.gitBranch,
                             size: 13,
                             color: state.gitStatus!.dirty
                                 ? palette.warning
@@ -506,7 +506,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                     child: Row(
                       children: [
                         HugeIcon(
-                          icon: HugeIcons.strokeRoundedComputer,
+                          icon: RuyiIcons.desktop,
                           size: 13,
                           color: palette.textMuted,
                         ),
@@ -680,7 +680,7 @@ class _ContextUsageSection extends StatelessWidget {
                 ),
                 const SizedBox(width: 2),
                 HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowRight01,
+                  icon: RuyiIcons.chevronRight,
                   size: 13,
                   color: palette.textMuted,
                 ),
@@ -736,7 +736,7 @@ class _ContextUsageSection extends StatelessWidget {
                       ),
                       const SizedBox(width: 2),
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedArrowRight01,
+                        icon: RuyiIcons.chevronRight,
                         size: 12,
                         color: palette.textMuted,
                       ),

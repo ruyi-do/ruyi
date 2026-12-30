@@ -70,19 +70,19 @@ class TopToolbar extends StatelessWidget {
               children: [
                 _HeaderIconBtn(
                   tooltip: sidebarOpen ? l10n.hideSidebar : l10n.showSidebar,
-                  icon: HugeIcons.strokeRoundedSidebarLeft,
+                  icon: RuyiIcons.sidebar,
                   onPressed: onToggleSidebar,
                 ),
                 if (canGoBack || canGoForward) ...[
                   const SizedBox(width: 6),
                   _HeaderIconBtn(
                     tooltip: l10n.previousSession,
-                    icon: HugeIcons.strokeRoundedArrowLeft01,
+                    icon: RuyiIcons.chevronLeft,
                     onPressed: canGoBack ? onGoBack : null,
                   ),
                   _HeaderIconBtn(
                     tooltip: l10n.nextSession,
-                    icon: HugeIcons.strokeRoundedArrowRight01,
+                    icon: RuyiIcons.chevronRight,
                     onPressed: canGoForward ? onGoForward : null,
                   ),
                 ],
@@ -203,7 +203,7 @@ class TopToolbar extends StatelessWidget {
                               PopupMenuButton<String>(
                                 tooltip: l10n.sessionActions,
                                 icon: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedMoreHorizontal,
+                                  icon: RuyiIcons.more,
                                   size: 16,
                                   color: palette.textMuted,
                                 ),
@@ -450,7 +450,7 @@ class TopToolbar extends StatelessWidget {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           HugeIcon(
-                                            icon: HugeIcons.strokeRoundedAlertCircle,
+                                            icon: RuyiIcons.error,
                                             size: 12.5,
                                             color: palette.error,
                                           ),
@@ -489,7 +489,7 @@ class TopToolbar extends StatelessWidget {
                                       child: Padding(
                                         padding: const EdgeInsets.all(2),
                                         child: HugeIcon(
-                                          icon: HugeIcons.strokeRoundedCancel01,
+                                          icon: RuyiIcons.close,
                                           size: 11.5,
                                           color: palette.error,
                                         ),
@@ -572,7 +572,7 @@ class TopToolbar extends StatelessWidget {
                           const SizedBox(width: 4),
                           _HeaderIconBtn(
                             tooltip: l10n.toggleInspector,
-                            icon: HugeIcons.strokeRoundedPanelRight,
+                            icon: RuyiIcons.inspector,
                             active: inspector.open,
                             onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
                           ),
@@ -636,7 +636,7 @@ class _SessionPanelButton extends StatelessWidget {
         return _HeaderIconBtn(
           key: const ValueKey('show_session_panel_btn'),
           tooltip: tr(context, en: 'Show session panel', zh: '显示会话面板'),
-          icon: HugeIcons.strokeRoundedDocumentCode,
+          icon: RuyiIcons.codeFile,
           active: controller.isOpen,
           onPressed: () {
             if (controller.isOpen) {

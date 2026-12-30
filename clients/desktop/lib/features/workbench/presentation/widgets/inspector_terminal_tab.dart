@@ -58,14 +58,14 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
             child: Row(
               children: [
                 _SubTabButton(
-                  icon: HugeIcons.strokeRoundedCommandLine,
+                  icon: RuyiIcons.shell,
                   label: tr(context, en: 'Shell', zh: '终端'),
                   selected: _mode == 0,
                   onTap: () => setState(() => _mode = 0),
                 ),
                 const SizedBox(width: 2),
                 _SubTabButton(
-                  icon: HugeIcons.strokeRoundedCpu,
+                  icon: RuyiIcons.cpu,
                   label: tr(context, en: 'Jobs', zh: '任务'),
                   badgeCount: jobsCount,
                   badgeActive: runningJobsCount > 0,
@@ -411,7 +411,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                   ),
                   alignment: Alignment.center,
                   child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedCommandLine,
+                    icon: RuyiIcons.shell,
                     size: 18,
                     color: palette.textMuted,
                   ),
@@ -521,7 +521,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedEraser01,
+                  icon: RuyiIcons.clear,
                   size: 13.5,
                   color: palette.textSecondary,
                 ),
@@ -536,7 +536,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedRefresh,
+                  icon: RuyiIcons.refresh,
                   size: 13.5,
                   color: palette.textSecondary,
                 ),
@@ -562,7 +562,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
               child: Row(
                 children: [
                   HugeIcon(
-                    icon: HugeIcons.strokeRoundedAlert02,
+                    icon: RuyiIcons.warning,
                     size: 14,
                     color: palette.error,
                   ),

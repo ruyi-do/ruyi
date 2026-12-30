@@ -74,7 +74,7 @@ class IconRail extends StatelessWidget {
                   children: [
                     _RailButton(
                       tooltip: l10n.sessionsAndWorkspaces,
-                      icon: HugeIcons.strokeRoundedBubbleChat,
+                      icon: RuyiIcons.chat,
                       active: !pluginsActive && sidebarOpen,
                       onTap: onToggleSidebar,
                       verticalPadding: 0,
@@ -83,7 +83,7 @@ class IconRail extends StatelessWidget {
                       const SizedBox(height: 4),
                       _RailButton(
                         tooltip: l10n.pluginsTitle,
-                        icon: HugeIcons.strokeRoundedPuzzle,
+                        icon: RuyiIcons.extension,
                         active: pluginsActive,
                         onTap: onOpenPlugins!,
                         verticalPadding: 0,
@@ -168,7 +168,7 @@ class _SettingsRailButton extends StatelessWidget {
     if (updateCubit == null) {
       return _RailButton(
         tooltip: tooltip,
-        icon: HugeIcons.strokeRoundedSettings02,
+        icon: RuyiIcons.settings,
         showDot: showWarningDot,
         dotColor: dotColor,
         onTap: onTap,
@@ -180,7 +180,7 @@ class _SettingsRailButton extends StatelessWidget {
       builder: (context, state) {
         return _RailButton(
           tooltip: tooltip,
-          icon: HugeIcons.strokeRoundedSettings02,
+          icon: RuyiIcons.settings,
           showDot: showWarningDot || state.hasUpdate,
           dotColor: dotColor,
           onTap: onTap,

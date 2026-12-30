@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_localizations.dart';
 import 'ruyi_tokens.dart';
 
+export 'ruyi_icons.dart';
 export 'ruyi_tokens.dart';
 
 /// Design tokens for the light macOS workbench palette.

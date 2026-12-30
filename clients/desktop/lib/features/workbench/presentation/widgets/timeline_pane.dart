@@ -175,7 +175,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                           errorBuilder: (_, _, _) => Container(
                             color: palette.accentSoft,
                             child: HugeIcon(
-                              icon: HugeIcons.strokeRoundedSparkles,
+                              icon: RuyiIcons.sparkles,
                               color: palette.accent,
                               size: 26,
                             ),
@@ -225,7 +225,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   HugeIcon(
-                                    icon: HugeIcons.strokeRoundedFolder01,
+                                    icon: RuyiIcons.folder,
                                     size: 13.5,
                                     color: palette.textSecondary,
                                   ),
@@ -256,7 +256,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 )
                             : null,
                         icon: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedAdd01,
+                          icon: RuyiIcons.add,
                           size: 16,
                           color: Colors.white,
                         ),
@@ -272,15 +272,27 @@ class _TimelinePaneState extends State<TimelinePane> {
                             for (final item in [
                               (
                                 tr(context, en: 'Explain this repo', zh: '解释当前仓库'),
-                                'Explain the structure of this repository and its key entry points.',
+                                tr(
+                                  context,
+                                  en: 'Explain the structure of this repository and its key entry points.',
+                                  zh: '解释当前仓库的目录结构和关键入口文件。',
+                                ),
                               ),
                               (
                                 tr(context, en: 'Review uncommitted changes', zh: '检查未提交改动'),
-                                'Review the uncommitted changes in this workspace and call out risks.',
+                                tr(
+                                  context,
+                                  en: 'Review the uncommitted changes in this workspace and call out risks.',
+                                  zh: '检查当前工作区未提交的改动并指出潜在风险。',
+                                ),
                               ),
                               (
                                 tr(context, en: 'Run tests and diagnose', zh: '跑测试并定位失败'),
-                                'Find the relevant test command, run it, and diagnose any failures.',
+                                tr(
+                                  context,
+                                  en: 'Find the relevant test command, run it, and diagnose any failures.',
+                                  zh: '找到相关的测试命令并运行，定位任何失败原因。',
+                                ),
                               ),
                             ])
                               ActionChip(
@@ -509,7 +521,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                         child: Row(
                           children: [
                             HugeIcon(
-                              icon: HugeIcons.strokeRoundedSearch01,
+                              icon: RuyiIcons.search,
                               size: 14,
                               color: palette.textMuted,
                             ),
@@ -550,7 +562,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 child: Padding(
                                   padding: const EdgeInsets.all(2),
                                   child: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedCancel01,
+                                    icon: RuyiIcons.close,
                                     size: 13,
                                     color: palette.textMuted,
                                   ),
@@ -631,7 +643,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           HugeIcon(
-                                            icon: HugeIcons.strokeRoundedFileDiff,
+                                            icon: RuyiIcons.fileDiff,
                                             size: 13,
                                             color: palette.textSecondary,
                                           ),
@@ -674,8 +686,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                                           const SizedBox(width: 4),
                                           HugeIcon(
                                             icon: _diffSummaryExpanded
-                                                ? HugeIcons.strokeRoundedArrowDown01
-                                                : HugeIcons.strokeRoundedArrowRight01,
+                                                ? RuyiIcons.chevronDown
+                                                : RuyiIcons.chevronRight,
                                             size: 12,
                                             color: palette.textMuted,
                                           ),
@@ -706,7 +718,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           HugeIcon(
-                                            icon: HugeIcons.strokeRoundedFileDiff,
+                                            icon: RuyiIcons.fileDiff,
                                             size: 11.5,
                                             color: palette.textSecondary,
                                           ),
@@ -743,7 +755,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         HugeIcon(
-                                          icon: HugeIcons.strokeRoundedArrowDown02,
+                                          icon: RuyiIcons.arrowDown,
                                           size: 13,
                                           color: palette.textSecondary,
                                         ),
@@ -788,7 +800,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         child: Row(
                                           children: [
                                             HugeIcon(
-                                              icon: HugeIcons.strokeRoundedFile02,
+                                              icon: RuyiIcons.file,
                                               size: 13,
                                               color: palette.textMuted,
                                             ),
@@ -972,14 +984,14 @@ class _CardItemState extends State<_CardItem> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _MiniAction(
-                          icon: HugeIcons.strokeRoundedCopy01,
+                          icon: RuyiIcons.copy,
                           label: l10n.copy,
                           onTap: () => _copyWithToast(context, card.rawPrompt ?? card.body),
                         ),
                         const SizedBox(width: 4),
                         if (card.seq > 0)
                           _MiniAction(
-                            icon: HugeIcons.strokeRoundedGitBranch,
+                            icon: RuyiIcons.gitBranch,
                             label: tr(context, en: 'Fork here', zh: '从此分叉'),
                             onTap: () => context
                                 .read<WorkbenchBloc>()
@@ -987,7 +999,7 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         const SizedBox(width: 4),
                         _MiniAction(
-                          icon: HugeIcons.strokeRoundedUndo,
+                          icon: RuyiIcons.undo,
                           label: tr(context, en: 'Retry', zh: '重试'),
                           onTap: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchRetryPrompt(card.rawPrompt ?? card.body),
@@ -1006,7 +1018,31 @@ class _CardItemState extends State<_CardItem> {
 
     // 2. System marker: quiet hairline divider with muted centered label.
     if (card.kind == TimelineCardKind.system) {
-      final label = card.body.isNotEmpty ? card.body : card.title;
+      final rawLabel = card.body.isNotEmpty ? card.body : card.title;
+      final String label;
+      final turnMatch = RegExp(r'^Turn (\d+) started$').firstMatch(rawLabel);
+      if (turnMatch != null) {
+        label = tr(
+          context,
+          en: 'Turn ${turnMatch.group(1)} started',
+          zh: '第 ${turnMatch.group(1)} 轮开始',
+        );
+      } else if (rawLabel == 'context compacted') {
+        label = tr(context, en: 'Context compacted', zh: '上下文已压缩');
+      } else if (rawLabel.startsWith('context compacted (')) {
+        final strategy = rawLabel.substring('context compacted ('.length, rawLabel.length - 1);
+        label = tr(
+          context,
+          en: 'Context compacted ($strategy)',
+          zh: '上下文已压缩（$strategy）',
+        );
+      } else if (rawLabel == 'completed') {
+        label = tr(context, en: 'Completed', zh: '已完成');
+      } else if (rawLabel == 'interrupted' || rawLabel == 'cancelled') {
+        label = tr(context, en: 'Interrupted', zh: '已中断');
+      } else {
+        label = rawLabel;
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
@@ -1125,7 +1161,7 @@ class _CardItemState extends State<_CardItem> {
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: HugeIcon(
-                            icon: HugeIcons.strokeRoundedBrain02,
+                            icon: RuyiIcons.reasoning,
                             size: 13.5,
                             color: palette.textMuted,
                           ),
@@ -1135,14 +1171,14 @@ class _CardItemState extends State<_CardItem> {
                           padding: const EdgeInsets.only(right: 6),
                           child: HugeIcon(
                             icon: isErrorResult
-                                ? HugeIcons.strokeRoundedAlertCircle
+                                ? RuyiIcons.error
                                 : isInterrupted
-                                    ? HugeIcons.strokeRoundedCancelCircle
+                                    ? RuyiIcons.cancelled
                                     : isOk
-                                        ? HugeIcons.strokeRoundedCheckmarkCircle01
+                                        ? RuyiIcons.statusSuccess
                                         : isToolResult
-                                            ? HugeIcons.strokeRoundedArrowRight01
-                                            : HugeIcons.strokeRoundedCommandLine,
+                                            ? RuyiIcons.chevronRight
+                                            : RuyiIcons.shell,
                             size: 13.5,
                             color: isErrorResult
                                 ? palette.error
@@ -1214,8 +1250,8 @@ class _CardItemState extends State<_CardItem> {
                       const SizedBox(width: 6),
                       HugeIcon(
                         icon: _expanded
-                            ? HugeIcons.strokeRoundedArrowDown01
-                            : HugeIcons.strokeRoundedArrowRight01,
+                            ? RuyiIcons.chevronDown
+                            : RuyiIcons.chevronRight,
                         size: 14,
                         color: isErrorResult
                             ? palette.error.withValues(alpha: 0.75)
@@ -1292,7 +1328,7 @@ class _CardItemState extends State<_CardItem> {
                                 ),
                                 tooltip: l10n.copy,
                                 icon: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedCopy01,
+                                  icon: RuyiIcons.copy,
                                   size: 12.5,
                                   color: palette.textMuted,
                                 ),
@@ -1335,7 +1371,7 @@ class _CardItemState extends State<_CardItem> {
                             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                             tooltip: l10n.copy,
                             icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedCopy01,
+                              icon: RuyiIcons.copy,
                               size: 13,
                               color: palette.textMuted,
                             ),
@@ -1381,10 +1417,10 @@ class _CardItemState extends State<_CardItem> {
             children: [
               HugeIcon(
                 icon: allowed
-                    ? HugeIcons.strokeRoundedCheckmarkCircle02
+                    ? RuyiIcons.statusSuccess
                     : rejected
-                        ? HugeIcons.strokeRoundedUnavailable
-                        : HugeIcons.strokeRoundedCancelCircle,
+                        ? RuyiIcons.unavailable
+                        : RuyiIcons.cancelled,
                 size: 13.5,
                 color: statusColor,
               ),
@@ -1460,10 +1496,10 @@ class _CardItemState extends State<_CardItem> {
                         children: [
                           HugeIcon(
                             icon: isCancelled
-                                ? HugeIcons.strokeRoundedCancelCircle
+                                ? RuyiIcons.cancelled
                                 : isError
-                                    ? HugeIcons.strokeRoundedAlertCircle
-                                    : HugeIcons.strokeRoundedShield01,
+                                    ? RuyiIcons.error
+                                    : RuyiIcons.shield,
                             size: 14,
                             color: accentColor,
                           ),
@@ -1511,7 +1547,7 @@ class _CardItemState extends State<_CardItem> {
                               child: Padding(
                                 padding: const EdgeInsets.all(2),
                                 child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedCopy01,
+                                  icon: RuyiIcons.copy,
                                   size: 12.5,
                                   color: accentColor.withValues(alpha: 0.75),
                                 ),
@@ -1536,7 +1572,7 @@ class _CardItemState extends State<_CardItem> {
                       if (isError && (card.rawPrompt ?? '').trim().isNotEmpty) ...[
                         const SizedBox(height: 4),
                         _MiniAction(
-                          icon: HugeIcons.strokeRoundedUndo,
+                          icon: RuyiIcons.undo,
                           label: tr(context, en: 'Retry last prompt', zh: '重试上一条提示词'),
                           onTap: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchRetryPrompt(card.rawPrompt!),
@@ -1569,7 +1605,7 @@ class _CardItemState extends State<_CardItem> {
             children: [
               Row(
                 children: [
-                  HugeIcon(icon: HugeIcons.strokeRoundedCheckList, size: 14, color: palette.accent),
+                  HugeIcon(icon: RuyiIcons.checklist, size: 14, color: palette.accent),
                   const SizedBox(width: 6),
                   Text(
                     card.title.isNotEmpty && card.title != 'plan'
@@ -1593,7 +1629,7 @@ class _CardItemState extends State<_CardItem> {
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedCircle,
+                          icon: RuyiIcons.dotOutline,
                           size: 11,
                           color: palette.textMuted,
                         ),
@@ -1637,7 +1673,7 @@ class _CardItemState extends State<_CardItem> {
                   Row(
                     children: [
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedCheckmarkBadge01,
+                        icon: RuyiIcons.verified,
                         size: 12.5,
                         color: isErr
                             ? palette.error
@@ -1661,8 +1697,8 @@ class _CardItemState extends State<_CardItem> {
                       ),
                       HugeIcon(
                         icon: _expanded
-                            ? HugeIcons.strokeRoundedArrowDown01
-                            : HugeIcons.strokeRoundedArrowRight01,
+                            ? RuyiIcons.chevronDown
+                            : RuyiIcons.chevronRight,
                         size: 13,
                         color: palette.textMuted,
                       ),
@@ -1713,14 +1749,14 @@ class _CardItemState extends State<_CardItem> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _MiniAction(
-                    icon: HugeIcons.strokeRoundedCopy01,
+                    icon: RuyiIcons.copy,
                     label: l10n.copy,
                     onTap: () => _copyWithToast(context, card.body),
                   ),
                   if ((card.rawPrompt ?? '').trim().isNotEmpty) ...[
                     const SizedBox(width: 6),
                     _MiniAction(
-                      icon: HugeIcons.strokeRoundedUndo,
+                      icon: RuyiIcons.undo,
                       label: tr(context, en: 'Retry', zh: '重试'),
                       onTap: () => context
                           .read<WorkbenchBloc>()
@@ -1730,7 +1766,7 @@ class _CardItemState extends State<_CardItem> {
                   if (card.endSeq != null && card.endSeq! >= 0) ...[
                     const SizedBox(width: 6),
                     _MiniAction(
-                      icon: HugeIcons.strokeRoundedGitBranch,
+                      icon: RuyiIcons.gitBranch,
                       label: tr(context, en: 'Fork here', zh: '从此分叉'),
                       onTap: () => context
                           .read<WorkbenchBloc>()
@@ -2197,8 +2233,8 @@ class _MarkdownProse extends StatelessWidget {
               padding: const EdgeInsets.only(top: 3, right: 6),
               child: HugeIcon(
                 icon: checked
-                    ? HugeIcons.strokeRoundedCheckmarkSquare02
-                    : HugeIcons.strokeRoundedSquare,
+                    ? RuyiIcons.checkSquare
+                    : RuyiIcons.square,
                 size: 14.5,
                 color: checked ? palette.success : palette.textMuted,
               ),
@@ -2469,8 +2505,8 @@ class _CopyCodeButtonState extends State<_CopyCodeButton> {
             children: [
               HugeIcon(
                 icon: _copied
-                    ? HugeIcons.strokeRoundedTick02
-                    : HugeIcons.strokeRoundedCopy01,
+                    ? RuyiIcons.check
+                    : RuyiIcons.copy,
                 size: 12,
                 color: _copied ? palette.success : palette.textSecondary,
               ),
@@ -2604,7 +2640,13 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
     final String headerText;
     if (hasRunning) {
       final step = doneCount + 1;
-      final failSuffix = hasError ? ' · ${errors.length} failed' : '';
+      final failSuffix = hasError
+          ? tr(
+              context,
+              en: ' · ${errors.length} failed',
+              zh: ' · ${errors.length} 次失败',
+            )
+          : '';
       headerText = tr(
         context,
         en: 'Running $step/$count · ${_label(active)}$failSuffix',
@@ -2643,8 +2685,8 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
                 children: [
                   HugeIcon(
                     icon: _expanded
-                        ? HugeIcons.strokeRoundedArrowDown01
-                        : HugeIcons.strokeRoundedArrowRight01,
+                        ? RuyiIcons.chevronDown
+                        : RuyiIcons.chevronRight,
                     size: 13,
                     color: palette.textMuted,
                   ),
@@ -2663,8 +2705,8 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
                       padding: const EdgeInsets.only(right: 5),
                       child: HugeIcon(
                         icon: hasError
-                            ? HugeIcons.strokeRoundedAlert02
-                            : HugeIcons.strokeRoundedCheckmarkCircle02,
+                            ? RuyiIcons.warning
+                            : RuyiIcons.statusSuccess,
                         size: 13,
                         color: statusColor,
                       ),
@@ -2768,7 +2810,7 @@ class _AttachmentThumbnailsState extends State<_AttachmentThumbnails> {
                   height: 48,
                   color: palette.bgSubtle,
                   child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedAttachment01,
+                    icon: RuyiIcons.attachment,
                     size: 16,
                     color: palette.textMuted,
                   ),

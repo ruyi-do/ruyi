@@ -240,7 +240,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                     child: Column(
                       children: [
                         _SidebarActionRow(
-                          icon: HugeIcons.strokeRoundedAdd01,
+                          icon: RuyiIcons.add,
                           label: l10n.newSession,
                           enabled: state.connected,
                           primary: true,
@@ -261,7 +261,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               enabled: state.connected,
                               tooltip: l10n.newSession,
                               icon: HugeIcon(
-                                icon: HugeIcons.strokeRoundedMoreHorizontal,
+                                icon: RuyiIcons.more,
                                 size: 14,
                                 color: state.connected ? palette.textMuted : palette.textMuted,
                               ),
@@ -299,7 +299,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         ),
                         const SizedBox(height: 2),
                         _SidebarActionRow(
-                          icon: HugeIcons.strokeRoundedFolderAdd,
+                          icon: RuyiIcons.folderAdd,
                           label: l10n.openWorkspace,
                           shortcut: '⌘O',
                           onTap: () async {
@@ -312,7 +312,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           },
                         ),
                         _SidebarActionRow(
-                          icon: HugeIcons.strokeRoundedSearch01,
+                          icon: RuyiIcons.search,
                           label: _searching ? l10n.hideSearch : l10n.search,
                           shortcut: _searching ? 'esc' : null,
                           onTap: () {
@@ -343,7 +343,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                             prefixIcon: Padding(
                               padding: const EdgeInsets.all(7),
                               child: HugeIcon(
-                                icon: HugeIcons.strokeRoundedSearch01,
+                                icon: RuyiIcons.search,
                                 size: 14,
                                 color: palette.textMuted,
                               ),
@@ -360,7 +360,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                             suffixIcon: _query.isNotEmpty
                                 ? IconButton(
                                     tooltip: l10n.clearAction,
-                                    icon: HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 14, color: palette.textMuted),
+                                    icon: HugeIcon(icon: RuyiIcons.close, size: 14, color: palette.textMuted),
                                     onPressed: () {
                                       _searchCtrl.clear();
                                       setState(() => _query = '');
@@ -703,14 +703,14 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                     children: [
                       HugeIcon(
                         icon: widget.collapsed
-                            ? HugeIcons.strokeRoundedArrowRight01
-                            : HugeIcons.strokeRoundedArrowDown01,
+                            ? RuyiIcons.chevronRight
+                            : RuyiIcons.chevronDown,
                         size: 14,
                         color: palette.textMuted,
                       ),
                       const SizedBox(width: 2),
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedFolder01,
+                        icon: RuyiIcons.folder,
                         size: 14,
                         color: palette.textSecondary,
                       ),
@@ -749,7 +749,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                               height: 20,
                               child: Center(
                                 child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedFolder02,
+                                  icon: RuyiIcons.folderOpen,
                                   size: 13.5,
                                   color: palette.textMuted,
                                 ),
@@ -771,7 +771,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                                 height: 20,
                                 child: Center(
                                   child: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedAdd01,
+                                    icon: RuyiIcons.add,
                                     size: 14,
                                     color: _hovered ? palette.textPrimary : palette.textMuted,
                                   ),
@@ -923,7 +923,7 @@ class _SessionRowState extends State<_SessionRow> {
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: HugeIcon(
-                        icon: HugeIcons.strokeRoundedArchive,
+                        icon: RuyiIcons.archive,
                         size: 13,
                         color: palette.textMuted,
                       ),
@@ -931,7 +931,7 @@ class _SessionRowState extends State<_SessionRow> {
                   if (widget.pinned)
                     Padding(
                       padding: const EdgeInsets.only(right: 4),
-                      child: HugeIcon(icon: HugeIcons.strokeRoundedPin, size: 11, color: palette.textMuted),
+                      child: HugeIcon(icon: RuyiIcons.pin, size: 11, color: palette.textMuted),
                     ),
                   Expanded(
                     child: Column(
@@ -1052,7 +1052,7 @@ class _SessionRowState extends State<_SessionRow> {
                         child: PopupMenuButton<String>(
                           tooltip: l10n.sessionActions,
                           icon: HugeIcon(
-                            icon: HugeIcons.strokeRoundedMoreHorizontal,
+                            icon: RuyiIcons.more,
                             size: 14,
                             color: palette.textMuted,
                           ),

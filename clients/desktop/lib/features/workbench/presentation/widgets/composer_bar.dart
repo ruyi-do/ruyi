@@ -234,42 +234,42 @@ class _ComposerBarState extends State<ComposerBar> {
         insert: '/plan',
         label: '/plan',
         description: tr(trCtx, en: 'Switch preset to plan mode', zh: '切换到计划模式'),
-        icon: HugeIcons.strokeRoundedCheckList,
+        icon: RuyiIcons.checklist,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/build',
         label: '/build',
         description: tr(trCtx, en: 'Switch preset to build mode', zh: '切换到构建模式'),
-        icon: HugeIcons.strokeRoundedWrench01,
+        icon: RuyiIcons.tool,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/compact',
         label: '/compact',
         description: tr(trCtx, en: 'Compact conversation context', zh: '压缩会话上下文'),
-        icon: HugeIcons.strokeRoundedArrowShrink02,
+        icon: RuyiIcons.collapseAlt,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/dry-run',
         label: '/dry-run',
         description: tr(trCtx, en: 'Create a dry-run session', zh: '创建预演会话'),
-        icon: HugeIcons.strokeRoundedTestTube01,
+        icon: RuyiIcons.test,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/replay',
         label: '/replay',
         description: tr(trCtx, en: 'Create a replay session', zh: '创建回放会话'),
-        icon: HugeIcons.strokeRoundedRepeat,
+        icon: RuyiIcons.retry,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/new',
         label: '/new',
         description: tr(trCtx, en: 'Create a new session', zh: '新建会话'),
-        icon: HugeIcons.strokeRoundedAdd01,
+        icon: RuyiIcons.add,
         submitNow: true,
       ),
       for (final sk in state.skills)
@@ -280,7 +280,7 @@ class _ComposerBarState extends State<ComposerBar> {
             description: sk.description.isNotEmpty
                 ? sk.description
                 : tr(trCtx, en: 'Skill', zh: '技能'),
-            icon: HugeIcons.strokeRoundedSparkles,
+            icon: RuyiIcons.sparkles,
             submitNow: false,
           ),
     ];
@@ -483,12 +483,22 @@ class _ComposerBarState extends State<ComposerBar> {
       final name = p.basename(path);
       final mime = _guessMime(name);
       if (!_isSupportedMime(mime)) {
-        _showAttachmentRejected(name, 'unsupported type $mime');
+        _showAttachmentRejected(
+          name,
+          mounted
+              ? tr(context, en: 'unsupported type $mime', zh: '不支持的文件类型 $mime')
+              : 'unsupported type $mime',
+        );
         return null;
       }
       final length = await file.length();
       if (length > _maxAttachmentBytes) {
-        _showAttachmentRejected(name, 'exceeds 10 MB limit');
+        _showAttachmentRejected(
+          name,
+          mounted
+              ? tr(context, en: 'exceeds 10 MB limit', zh: '超过 10 MB 上限')
+              : 'exceeds 10 MB limit',
+        );
         return null;
       }
       final bytes = await file.readAsBytes();
@@ -563,7 +573,12 @@ class _ComposerBarState extends State<ComposerBar> {
     final mime = img['mimeType'] ?? 'image/png';
     final name = img['name'] ?? 'clipboard.png';
     if (!_isSupportedMime(mime)) {
-      _showAttachmentRejected(name, 'unsupported type $mime');
+      _showAttachmentRejected(
+        name,
+        mounted
+            ? tr(context, en: 'unsupported type $mime', zh: '不支持的文件类型 $mime')
+            : 'unsupported type $mime',
+      );
       return false;
     }
     late final int size;
@@ -573,7 +588,12 @@ class _ComposerBarState extends State<ComposerBar> {
       return false;
     }
     if (size > _maxAttachmentBytes) {
-      _showAttachmentRejected(name, 'exceeds 10 MB limit');
+      _showAttachmentRejected(
+        name,
+        mounted
+            ? tr(context, en: 'exceeds 10 MB limit', zh: '超过 10 MB 上限')
+            : 'exceeds 10 MB limit',
+      );
       return false;
     }
     if (!mounted) return true;
@@ -606,7 +626,7 @@ class _ComposerBarState extends State<ComposerBar> {
       }
     }
     return HugeIcon(
-      icon: HugeIcons.strokeRoundedAttachment01,
+      icon: RuyiIcons.attachment,
       size: 13,
       color: palette.textSecondary,
     );
@@ -790,7 +810,7 @@ class _ComposerBarState extends State<ComposerBar> {
                         ),
                         child: Row(
                           children: [
-                            HugeIcon(icon: HugeIcons.strokeRoundedAlert02, size: 14, color: palette.warning),
+                            HugeIcon(icon: RuyiIcons.warning, size: 14, color: palette.warning),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -815,7 +835,7 @@ class _ComposerBarState extends State<ComposerBar> {
                     _SuggestionPanel(
                       items: _fileSuggestions
                           .map((f) => (
-                                icon: HugeIcons.strokeRoundedFile02,
+                                icon: RuyiIcons.file,
                                 label: f.path,
                                 description: f.name,
                               ))
@@ -934,17 +954,17 @@ class _ComposerBarState extends State<ComposerBar> {
                                           items: [
                                             _PopoverItem(
                                               value: 'real',
-                                              icon: HugeIcons.strokeRoundedFlash,
+                                              icon: RuyiIcons.fast,
                                               label: l10n.newRealSession,
                                             ),
                                             _PopoverItem(
                                               value: 'dry-run',
-                                              icon: HugeIcons.strokeRoundedTestTube01,
+                                              icon: RuyiIcons.test,
                                               label: l10n.newDryRunSession,
                                             ),
                                             _PopoverItem(
                                               value: 'replay',
-                                              icon: HugeIcons.strokeRoundedRepeat,
+                                              icon: RuyiIcons.retry,
                                               label: tr(
                                                 context,
                                                 en: 'New Replay Session',
@@ -954,7 +974,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             const _PopoverDivider(),
                                             _PopoverItem(
                                               value: 'attach',
-                                              icon: HugeIcons.strokeRoundedAttachment01,
+                                              icon: RuyiIcons.attachment,
                                               label: tr(
                                                 context,
                                                 en: 'Attach files…',
@@ -963,7 +983,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             _PopoverItem(
                                               value: 'open_ws',
-                                              icon: HugeIcons.strokeRoundedFolderAdd,
+                                              icon: RuyiIcons.folderAdd,
                                               label: l10n.openWorkspace,
                                             ),
                                           ],
@@ -996,7 +1016,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             height: 28,
                                             child: Center(
                                               child: HugeIcon(
-                                                icon: HugeIcons.strokeRoundedAddCircle,
+                                                icon: RuyiIcons.addCircle,
                                                 size: 18,
                                                 color: open
                                                     ? palette.textPrimary
@@ -1017,7 +1037,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             _PopoverItem(
                                               value: 'preset:build',
-                                              icon: HugeIcons.strokeRoundedWrench01,
+                                              icon: RuyiIcons.tool,
                                               label: tr(context, en: 'Build', zh: '构建 (build)'),
                                               subtitle: tr(
                                                 context,
@@ -1028,7 +1048,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             _PopoverItem(
                                               value: 'preset:plan',
-                                              icon: HugeIcons.strokeRoundedCheckList,
+                                              icon: RuyiIcons.checklist,
                                               label: tr(context, en: 'Plan', zh: '规划 (plan)'),
                                               subtitle: tr(
                                                 context,
@@ -1043,7 +1063,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             _PopoverItem(
                                               value: 'approval:ask',
-                                              icon: HugeIcons.strokeRoundedShield01,
+                                              icon: RuyiIcons.shield,
                                               label: tr(context, en: 'Ask', zh: '询问'),
                                               subtitle: tr(
                                                 context,
@@ -1054,7 +1074,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             _PopoverItem(
                                               value: 'approval:never',
-                                              icon: HugeIcons.strokeRoundedFlash,
+                                              icon: RuyiIcons.fast,
                                               label: tr(
                                                 context,
                                                 en: 'Never ask (deny)',
@@ -1095,7 +1115,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
                                                   HugeIcon(
-                                                    icon: HugeIcons.strokeRoundedShield01,
+                                                    icon: RuyiIcons.shield,
                                                     size: 13,
                                                     color: palette.textSecondary,
                                                   ),
@@ -1115,8 +1135,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   const SizedBox(width: 2),
                                                   HugeIcon(
                                                     icon: open
-                                                        ? HugeIcons.strokeRoundedArrowUp01
-                                                        : HugeIcons.strokeRoundedArrowDown01,
+                                                        ? RuyiIcons.chevronUp
+                                                        : RuyiIcons.chevronDown,
                                                     size: 14,
                                                     color: palette.textMuted,
                                                   ),
@@ -1136,7 +1156,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             _PopoverItem(
                                               value: 'steer',
-                                              icon: HugeIcons.strokeRoundedFlash,
+                                              icon: RuyiIcons.fast,
                                               label: tr(context, en: 'Steer', zh: '即时插入'),
                                               subtitle: tr(
                                                 context,
@@ -1147,7 +1167,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                             _PopoverItem(
                                               value: 'queue',
-                                              icon: HugeIcons.strokeRoundedTimer01,
+                                              icon: RuyiIcons.timer,
                                               label: tr(context, en: 'Queue', zh: '排队'),
                                               subtitle: tr(
                                                 context,
@@ -1168,8 +1188,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                               children: [
                                                 HugeIcon(
                                                   icon: widget.delivery == 'queue'
-                                                      ? HugeIcons.strokeRoundedTimer01
-                                                      : HugeIcons.strokeRoundedFlash,
+                                                      ? RuyiIcons.timer
+                                                      : RuyiIcons.fast,
                                                   size: 13,
                                                   color: palette.textSecondary,
                                                 ),
@@ -1187,8 +1207,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 const SizedBox(width: 2),
                                                 HugeIcon(
                                                   icon: open
-                                                      ? HugeIcons.strokeRoundedArrowUp01
-                                                      : HugeIcons.strokeRoundedArrowDown01,
+                                                      ? RuyiIcons.chevronUp
+                                                      : RuyiIcons.chevronDown,
                                                   size: 14,
                                                   color: palette.textMuted,
                                                 ),
@@ -1296,7 +1316,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 HugeIcon(
-                                                  icon: HugeIcons.strokeRoundedBrain02,
+                                                  icon: RuyiIcons.reasoning,
                                                   size: 13,
                                                   color: palette.accent,
                                                 ),
@@ -1312,8 +1332,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 const SizedBox(width: 2),
                                                 HugeIcon(
                                                   icon: open
-                                                      ? HugeIcons.strokeRoundedArrowUp01
-                                                      : HugeIcons.strokeRoundedArrowDown01,
+                                                      ? RuyiIcons.chevronUp
+                                                      : RuyiIcons.chevronDown,
                                                   size: 14,
                                                   color: palette.accent.withValues(alpha: 0.7),
                                                 ),
@@ -1345,7 +1365,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                       ),
                                       child: const Center(
                                         child: HugeIcon(
-                                          icon: HugeIcons.strokeRoundedStop,
+                                          icon: RuyiIcons.stop,
                                           size: 15,
                                           color: Colors.white,
                                         ),
@@ -1375,7 +1395,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                     ),
                                     child: Center(
                                       child: HugeIcon(
-                                        icon: HugeIcons.strokeRoundedArrowUp02,
+                                        icon: RuyiIcons.arrowUp,
                                         size: 17,
                                         color: canSend ? Colors.white : palette.textMuted,
                                       ),
@@ -1405,8 +1425,8 @@ class _ComposerBarState extends State<ComposerBar> {
                             children: [
                               HugeIcon(
                                 icon: hostState.endpoint?.managed == false
-                                    ? HugeIcons.strokeRoundedCloud
-                                    : HugeIcons.strokeRoundedComputer,
+                                    ? RuyiIcons.cloud
+                                    : RuyiIcons.desktop,
                                 size: 12,
                                 color: palette.textMuted,
                               ),
@@ -1439,7 +1459,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       HugeIcon(
-                                        icon: HugeIcons.strokeRoundedFolder01,
+                                        icon: RuyiIcons.folder,
                                         size: 12,
                                         color: palette.textMuted,
                                       ),
@@ -1467,7 +1487,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     HugeIcon(
-                                      icon: HugeIcons.strokeRoundedGitBranch,
+                                      icon: RuyiIcons.gitBranch,
                                       size: 11.5,
                                       color: state.gitStatus!.dirty
                                           ? palette.warning
@@ -1514,8 +1534,16 @@ class _ComposerBarState extends State<ComposerBar> {
                           if (state.activeSessionId != null && (turnsCount > 0 || stepsCount > 0))
                             Tooltip(
                               message: metrics == null
-                                  ? 'Context window limit: ${ComposerBar.formatCompactTokens(contextLimit)} tok'
-                                  : 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} ($cacheHitPct%)\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                  ? tr(
+                                      context,
+                                      en: 'Context window limit: ${ComposerBar.formatCompactTokens(contextLimit)} tok',
+                                      zh: '上下文窗口上限：${ComposerBar.formatCompactTokens(contextLimit)} tok',
+                                    )
+                                  : tr(
+                                      context,
+                                      en: 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} ($cacheHitPct%)\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                      zh: '轮次：$turnsCount · 步数：$stepsCount · $tpsText\n输入：${metrics.inputTokens} · 输出：${metrics.outputTokens} · 缓存命中：${metrics.cacheReadTokens} ($cacheHitPct%)\n上下文：$contextTokens / $contextLimit ($usagePct%) · 费用：\$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                    ),
                               child: Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 spacing: 12,
@@ -1525,7 +1553,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       HugeIcon(
-                                        icon: HugeIcons.strokeRoundedDashboardSpeed01,
+                                        icon: RuyiIcons.speed,
                                         size: 12.5,
                                         color: palette.textMuted,
                                       ),
@@ -1548,7 +1576,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       HugeIcon(
-                                        icon: HugeIcons.strokeRoundedDatabase,
+                                        icon: RuyiIcons.database,
                                         size: 12.5,
                                         color: palette.textMuted,
                                       ),
@@ -1964,7 +1992,7 @@ class _PopoverMenuRow extends StatelessWidget {
                   width: 15,
                   child: item.selected
                       ? HugeIcon(
-                          icon: HugeIcons.strokeRoundedTick02,
+                          icon: RuyiIcons.check,
                           size: 14.5,
                           color: palette.accent,
                         )
@@ -2195,8 +2223,8 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                       const SizedBox(width: 2),
                       HugeIcon(
                         icon: _open
-                            ? HugeIcons.strokeRoundedArrowUp01
-                            : HugeIcons.strokeRoundedArrowDown01,
+                            ? RuyiIcons.chevronUp
+                            : RuyiIcons.chevronDown,
                         size: 14,
                         color: palette.textMuted,
                       ),
@@ -2296,7 +2324,7 @@ class _ModelOptionRow extends StatelessWidget {
                           if (model.reasoning) ...[
                             const SizedBox(width: 4),
                             HugeIcon(
-                              icon: HugeIcons.strokeRoundedBrain02,
+                              icon: RuyiIcons.reasoning,
                               size: 12.5,
                               color: palette.textMuted,
                             ),
@@ -2310,7 +2338,7 @@ class _ModelOptionRow extends StatelessWidget {
                 SizedBox(
                   width: 16,
                   child: selected
-                      ? HugeIcon(icon: HugeIcons.strokeRoundedTick02, size: 15, color: palette.accent)
+                      ? HugeIcon(icon: RuyiIcons.check, size: 15, color: palette.accent)
                       : null,
                 ),
               ],
@@ -2579,7 +2607,7 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                                 widget.onCompact();
                               }
                             : null,
-                        icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowShrink, size: 15),
+                        icon: const HugeIcon(icon: RuyiIcons.collapse, size: 15),
                         label: Text(l10n.compactContext),
                       ),
                     ],
