@@ -29,6 +29,7 @@ final class WorkbenchCreateSessionRequested extends WorkbenchEvent {
     this.preset,
     this.approval,
     this.initialPrompt,
+    this.attachments = const <WorkbenchAttachment>[],
     this.worktree = false,
     this.worktreeBase,
   });
@@ -39,6 +40,7 @@ final class WorkbenchCreateSessionRequested extends WorkbenchEvent {
   final String? preset;
   final String? approval;
   final String? initialPrompt;
+  final List<WorkbenchAttachment> attachments;
   final bool worktree;
   final String? worktreeBase;
 
@@ -50,6 +52,7 @@ final class WorkbenchCreateSessionRequested extends WorkbenchEvent {
         preset,
         approval,
         initialPrompt,
+        attachments,
         worktree,
         worktreeBase,
       ];

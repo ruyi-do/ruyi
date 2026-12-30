@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/platform/macos_bridge.dart';
+import '../../../../core/utils/error_mapper.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
 import '../../domain/usecases/event_projector.dart';
@@ -365,6 +366,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         worktreeBase: event.worktreeBase,
       );
       String? modeError;
+      Object? promptError;
       if (created.sessionId.isNotEmpty &&
           (desiredRoute != null || event.preset != null || event.approval != null)) {
         try {
@@ -386,14 +388,21 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
             created.sessionId,
             text: event.initialPrompt!.trim(),
             delivery: 'steer',
+            attachments: event.attachments,
           );
         } catch (e) {
           modeError ??= e.toString();
+          promptError = e;
         }
       }
       await _refreshCatalogAndSessions(emit);
       if (modeError != null) {
-        emit(state.copyWith(errorMessage: modeError));
+        emit(state.copyWith(
+          errorMessage: modeError,
+          lastFailedPrompt: promptError != null ? event.initialPrompt : null,
+          lastFailedAttachments: promptError != null ? event.attachments : null,
+          failedPromptNonce: promptError != null ? state.failedPromptNonce + 1 : null,
+        ));
       }
       if (created.sessionId.isNotEmpty) {
         add(WorkbenchSelectSessionRequested(created.sessionId));
@@ -444,6 +453,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       trustByTurn: cached?.trustByTurn ?? const {},
       planSteps: cached?.planSteps ?? const [],
       clearStreaming: true,
+      clearOptimisticPrompt: true,
       clearError: true,
       unreadSessionIds: {...state.unreadSessionIds}..remove(sid),
     ));
@@ -685,6 +695,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           e.type == 'turn/end',
     );
     final sawUserMessage = fresh.any((e) => e.type == 'user/message');
+    final shouldClearOptimistic = state.optimisticPrompt != null &&
+        nextCards.any((c) =>
+            c.kind == TimelineCardKind.user && c.rawPrompt == state.optimisticPrompt);
     final clearSseError =
         state.errorMessage != null && state.errorMessage!.startsWith('SSE stream error:');
 
@@ -704,6 +717,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       clearStagedRevertSeq: outcome.stagedRevertSeq == null,
       cards: nextCards,
       clearStreaming: shouldClearStreaming,
+      clearOptimisticPrompt: shouldClearOptimistic,
       clearError: clearSseError,
       trustByTurn: outcome.trustByTurn,
       planSteps: outcome.planSteps,
@@ -876,6 +890,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sid = state.activeSessionId;
     final trimmed = rawText.trim();
     if (sid == null || trimmed.isEmpty) return;
+    emit(state.copyWith(optimisticPrompt: trimmed, clearError: true));
     try {
       await _repo.prompt(
         sid,
@@ -906,7 +921,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         errorMessage: e.toString(),
         errorCode: parsed.code,
         lastFailedPrompt: rawText,
+        lastFailedAttachments: attachments,
         failedPromptNonce: state.failedPromptNonce + 1,
+        clearOptimisticPrompt: true,
         kernelAvailable: kernelDown ? false : state.kernelAvailable,
         kernelError: kernelDown ? parsed.message : state.kernelError,
         clearKernelError: !kernelDown && state.kernelError == null,
@@ -1159,8 +1176,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       await _repo.removeRule(sid, event.ruleId);
       await _refreshSessionAuxiliary(sid, emit);
+      _emitActionFeedback(emit, 'Saved rule removed');
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+      _emitActionFeedback(emit, 'Could not remove rule: ${_humanError(e)}', error: true);
     }
   }
 
@@ -1251,8 +1270,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       );
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
+      _emitActionFeedback(emit, 'Revert staged');
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+      _emitActionFeedback(emit, 'Revert staging failed: ${_humanError(e)}', error: true);
     }
   }
 
@@ -1266,8 +1287,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       await _repo.revertHunk(sid, path: event.path, patch: event.patch);
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
+      _emitActionFeedback(emit, 'Hunk reverted');
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+      _emitActionFeedback(emit, 'Hunk revert failed: ${_humanError(e)}', error: true);
     }
   }
 
@@ -1281,8 +1304,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       await _repo.commitRevert(sid, targetSeq: state.stagedRevertSeq);
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
+      _emitActionFeedback(emit, 'Revert committed');
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+      _emitActionFeedback(emit, 'Revert failed: ${_humanError(e)}', error: true);
     }
   }
 
@@ -1293,12 +1318,18 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sid = state.activeSessionId;
     if (sid == null) return;
     try {
-      await _repo.commitWorkspace(sid, message: event.message, paths: event.paths);
+      final res = await _repo.commitWorkspace(sid, message: event.message, paths: event.paths);
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
       await _refreshWorktrees(emit);
+      final short = res.commit.length > 7 ? res.commit.substring(0, 7) : res.commit;
+      _emitActionFeedback(
+        emit,
+        'Committed $short${res.branch.isEmpty ? '' : ' on ${res.branch}'}',
+      );
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+      _emitActionFeedback(emit, 'Commit failed: ${_humanError(e)}', error: true);
     }
   }
 
@@ -1309,17 +1340,31 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sid = state.activeSessionId;
     if (sid == null) return;
     try {
-      await _repo.mergeWorktree(sid, message: event.message);
+      final res = await _repo.mergeWorktree(sid, message: event.message);
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
       await _refreshWorktrees(emit);
+      _emitActionFeedback(emit, 'Merged into ${res.baseBranch.isEmpty ? 'base' : res.baseBranch}');
       try {
         final status = await _repo.getWorkspaceGitStatus();
         emit(state.copyWith(gitStatus: status));
       } catch (_) {}
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+      _emitActionFeedback(emit, 'Merge failed: ${_humanError(e)}', error: true);
     }
+  }
+
+  void _emitActionFeedback(Emitter<WorkbenchState> emit, String message, {bool error = false}) {
+    emit(state.copyWith(
+      actionFeedback: message,
+      actionFeedbackIsError: error,
+      actionFeedbackNonce: state.actionFeedbackNonce + 1,
+    ));
+  }
+
+  String _humanError(Object e) {
+    return humanizeError(e);
   }
 
   Future<void> _refreshWorktrees(Emitter<WorkbenchState> emit) async {
@@ -1665,7 +1710,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     if (sid == null) return;
     final prev = state.drafts[sid] ?? '';
     final sep = prev.isEmpty || prev.endsWith('\n') ? '' : '\n\n';
-    emit(state.copyWith(drafts: {...state.drafts, sid: '$prev$sep${event.text}'}));
+    emit(state.copyWith(
+      drafts: {...state.drafts, sid: '$prev$sep${event.text}'},
+      draftAppendNonce: state.draftAppendNonce + 1,
+    ));
   }
 
   Future<void> _onSkillsRequested(

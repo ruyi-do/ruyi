@@ -43,15 +43,18 @@ class WorkbenchState extends Equatable {
     this.metrics,
     this.streamingText = '',
     this.streamingReasoning = '',
+    this.optimisticPrompt,
     this.sessionSummaries = const {},
     this.gitStatus,
     this.worktrees = const {},
     this.lastFailedPrompt,
+    this.lastFailedAttachments = const <WorkbenchAttachment>[],
     this.failedPromptNonce = 0,
     this.kernelAvailable = true,
     this.kernelError,
     this.inputHistory = const {},
     this.drafts = const {},
+    this.draftAppendNonce = 0,
     this.pinnedSessionIds = const {},
     this.unreadSessionIds = const {},
     this.summaryStreamConnected = true,
@@ -61,6 +64,9 @@ class WorkbenchState extends Equatable {
     this.trustByTurn = const {},
     this.planSteps = const [],
     this.showAuditCards = false,
+    this.actionFeedback,
+    this.actionFeedbackIsError = false,
+    this.actionFeedbackNonce = 0,
   });
 
   final bool connected;
@@ -105,17 +111,20 @@ class WorkbenchState extends Equatable {
   final MetricsEntity? metrics;
   final String streamingText;
   final String streamingReasoning;
+  final String? optimisticPrompt;
   final Map<String, SessionSummaryEntity> sessionSummaries;
   final GitStatusEntity? gitStatus;
   final Map<String, WorktreeStatusEntity> worktrees;
 
   /// Prompt text preserved when submission fails so the composer can restore it.
   final String? lastFailedPrompt;
+  final List<WorkbenchAttachment> lastFailedAttachments;
   final int failedPromptNonce;
   final bool kernelAvailable;
   final String? kernelError;
   final Map<String, List<String>> inputHistory;
   final Map<String, String> drafts;
+  final int draftAppendNonce;
   final Set<String> pinnedSessionIds;
   final Set<String> unreadSessionIds;
   final bool summaryStreamConnected;
@@ -125,6 +134,9 @@ class WorkbenchState extends Equatable {
   final Map<int, TurnTrustStats> trustByTurn;
   final List<PlanStep> planSteps;
   final bool showAuditCards;
+  final String? actionFeedback;
+  final bool actionFeedbackIsError;
+  final int actionFeedbackNonce;
 
   List<TimelineCard> get visibleCards {
     if (showAuditCards) return cards;
@@ -203,18 +215,22 @@ class WorkbenchState extends Equatable {
     String? streamingText,
     String? streamingReasoning,
     bool clearStreaming = false,
+    String? optimisticPrompt,
+    bool clearOptimisticPrompt = false,
     Map<String, SessionSummaryEntity>? sessionSummaries,
     GitStatusEntity? gitStatus,
     bool clearGitStatus = false,
     Map<String, WorktreeStatusEntity>? worktrees,
     String? lastFailedPrompt,
     bool clearLastFailedPrompt = false,
+    List<WorkbenchAttachment>? lastFailedAttachments,
     int? failedPromptNonce,
     bool? kernelAvailable,
     String? kernelError,
     bool clearKernelError = false,
     Map<String, List<String>>? inputHistory,
     Map<String, String>? drafts,
+    int? draftAppendNonce,
     Set<String>? pinnedSessionIds,
     Set<String>? unreadSessionIds,
     bool? summaryStreamConnected,
@@ -224,6 +240,9 @@ class WorkbenchState extends Equatable {
     Map<int, TurnTrustStats>? trustByTurn,
     List<PlanStep>? planSteps,
     bool? showAuditCards,
+    String? actionFeedback,
+    bool? actionFeedbackIsError,
+    int? actionFeedbackNonce,
   }) {
     return WorkbenchState(
       connected: connected ?? this.connected,
@@ -270,17 +289,24 @@ class WorkbenchState extends Equatable {
       streamingText: clearStreaming ? '' : (streamingText ?? this.streamingText),
       streamingReasoning:
           clearStreaming ? '' : (streamingReasoning ?? this.streamingReasoning),
+      optimisticPrompt: clearOptimisticPrompt
+          ? null
+          : (optimisticPrompt ?? this.optimisticPrompt),
       sessionSummaries: sessionSummaries ?? this.sessionSummaries,
       gitStatus: clearGitStatus ? null : (gitStatus ?? this.gitStatus),
       worktrees: worktrees ?? this.worktrees,
       lastFailedPrompt: clearLastFailedPrompt
           ? null
           : (lastFailedPrompt ?? this.lastFailedPrompt),
+      lastFailedAttachments: clearLastFailedPrompt
+          ? const <WorkbenchAttachment>[]
+          : (lastFailedAttachments ?? this.lastFailedAttachments),
       failedPromptNonce: failedPromptNonce ?? this.failedPromptNonce,
       kernelAvailable: kernelAvailable ?? this.kernelAvailable,
       kernelError: clearKernelError ? null : (kernelError ?? this.kernelError),
       inputHistory: inputHistory ?? this.inputHistory,
       drafts: drafts ?? this.drafts,
+      draftAppendNonce: draftAppendNonce ?? this.draftAppendNonce,
       pinnedSessionIds: pinnedSessionIds ?? this.pinnedSessionIds,
       unreadSessionIds: unreadSessionIds ?? this.unreadSessionIds,
       summaryStreamConnected: summaryStreamConnected ?? this.summaryStreamConnected,
@@ -290,6 +316,9 @@ class WorkbenchState extends Equatable {
       trustByTurn: trustByTurn ?? this.trustByTurn,
       planSteps: planSteps ?? this.planSteps,
       showAuditCards: showAuditCards ?? this.showAuditCards,
+      actionFeedback: actionFeedback ?? this.actionFeedback,
+      actionFeedbackIsError: actionFeedbackIsError ?? this.actionFeedbackIsError,
+      actionFeedbackNonce: actionFeedbackNonce ?? this.actionFeedbackNonce,
     );
   }
 
@@ -334,15 +363,18 @@ class WorkbenchState extends Equatable {
         metrics,
         streamingText,
         streamingReasoning,
+        optimisticPrompt,
         sessionSummaries,
         gitStatus,
         worktrees,
         lastFailedPrompt,
+        lastFailedAttachments,
         failedPromptNonce,
         kernelAvailable,
         kernelError,
         inputHistory,
         drafts,
+        draftAppendNonce,
         pinnedSessionIds,
         unreadSessionIds,
         summaryStreamConnected,
@@ -352,5 +384,8 @@ class WorkbenchState extends Equatable {
         trustByTurn,
         planSteps,
         showAuditCards,
+        actionFeedback,
+        actionFeedbackIsError,
+        actionFeedbackNonce,
       ];
 }

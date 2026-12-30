@@ -27,10 +27,12 @@ class TimelinePane extends StatefulWidget {
     super.key,
     required this.scrollController,
     this.onOpenDiffTab,
+    this.onQuickPrompt,
   });
 
   final ScrollController scrollController;
   final VoidCallback? onOpenDiffTab;
+  final ValueChanged<String>? onQuickPrompt;
 
   @override
   State<TimelinePane> createState() => _TimelinePaneState();
@@ -38,23 +40,18 @@ class TimelinePane extends StatefulWidget {
 
 class _TimelinePaneState extends State<TimelinePane> {
   static const _diffParser = UnifiedDiffParser();
-  final ScrollController _streamScrollController = ScrollController();
   bool _pinnedToBottom = true;
-  bool _streamPinnedToBottom = true;
   int _lastCardCount = 0;
 
   @override
   void initState() {
     super.initState();
     widget.scrollController.addListener(_onScroll);
-    _streamScrollController.addListener(_onStreamScroll);
   }
 
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
-    _streamScrollController.removeListener(_onStreamScroll);
-    _streamScrollController.dispose();
     super.dispose();
   }
 
@@ -65,18 +62,6 @@ class _TimelinePaneState extends State<TimelinePane> {
     if (nearBottom != _pinnedToBottom) {
       setState(() => _pinnedToBottom = nearBottom);
     }
-  }
-
-  void _onStreamScroll() {
-    if (!_streamScrollController.hasClients) return;
-    final pos = _streamScrollController.position;
-    _streamPinnedToBottom = (pos.maxScrollExtent - pos.pixels) <= 40;
-  }
-
-  void _scrollStreamToBottom() {
-    if (!_streamScrollController.hasClients) return;
-    final pos = _streamScrollController.position;
-    pos.jumpTo(pos.maxScrollExtent);
   }
 
   void _scrollToBottom({bool animate = true}) {
@@ -98,23 +83,19 @@ class _TimelinePaneState extends State<TimelinePane> {
       listenWhen: (p, n) =>
           p.cards.length != n.cards.length ||
           p.streamingText.length != n.streamingText.length ||
-          p.streamingReasoning.length != n.streamingReasoning.length,
+          p.streamingReasoning.length != n.streamingReasoning.length ||
+          p.optimisticPrompt != n.optimisticPrompt,
       listener: (context, state) {
         final cardsChanged = state.cards.length != _lastCardCount;
         _lastCardCount = state.cards.length;
         final hasStreaming =
             state.streamingText.isNotEmpty || state.streamingReasoning.isNotEmpty;
-        if (!hasStreaming) {
-          _streamPinnedToBottom = true;
-        }
-        if (_pinnedToBottom && (state.visibleCards.isNotEmpty || hasStreaming)) {
+        if (_pinnedToBottom &&
+            (state.visibleCards.isNotEmpty ||
+                hasStreaming ||
+                (state.optimisticPrompt ?? '').trim().isNotEmpty)) {
           WidgetsBinding.instance.addPostFrameCallback(
             (_) => _scrollToBottom(animate: cardsChanged),
-          );
-        }
-        if (hasStreaming && _streamPinnedToBottom) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _scrollStreamToBottom(),
           );
         }
       },
@@ -128,7 +109,8 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.activeDiff != n.activeDiff ||
           p.turnRunning != n.turnRunning ||
           p.streamingText != n.streamingText ||
-          p.streamingReasoning != n.streamingReasoning,
+          p.streamingReasoning != n.streamingReasoning ||
+          p.optimisticPrompt != n.optimisticPrompt,
       builder: (context, state) {
         final palette = context.palette;
         final l10n = context.l10n;
@@ -251,6 +233,34 @@ class _TimelinePaneState extends State<TimelinePane> {
                         ),
                         label: Text(l10n.createSession),
                       ),
+                      if (widget.onQuickPrompt != null) ...[
+                        const SizedBox(height: 14),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final item in [
+                              (
+                                tr(context, en: 'Explain this repo', zh: '解释当前仓库'),
+                                'Explain the structure of this repository and its key entry points.',
+                              ),
+                              (
+                                tr(context, en: 'Review uncommitted changes', zh: '检查未提交改动'),
+                                'Review the uncommitted changes in this workspace and call out risks.',
+                              ),
+                              (
+                                tr(context, en: 'Run tests and diagnose', zh: '跑测试并定位失败'),
+                                'Find the relevant test command, run it, and diagnose any failures.',
+                              ),
+                            ])
+                              ActionChip(
+                                label: Text(item.$1, style: const TextStyle(fontSize: 11.5)),
+                                onPressed: () => widget.onQuickPrompt!(item.$2),
+                              ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       Wrap(
                         alignment: WrapAlignment.center,
@@ -306,93 +316,83 @@ class _TimelinePaneState extends State<TimelinePane> {
           color: palette.bgCanvas,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final maxStreamHeight =
-                  (constraints.maxHeight * 0.45).clamp(120.0, 380.0);
               return Stack(
                 children: [
-                  Column(
-                    children: [
-                      Expanded(
-                        child: SelectionArea(
-                          child: Builder(
-                            builder: (context) {
-                              final grouped = _groupTimelineCards(visibleCards);
-                              return ListView.builder(
-                                controller: widget.scrollController,
-                                physics: const ClampingScrollPhysics(),
-                                padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
-                                itemCount: grouped.length,
-                                itemBuilder: (context, index) {
-                                  final entry = grouped[index];
-                                  Widget cardWidget;
-                                  if (entry.length > 1) {
-                                    cardWidget = _ToolGroupCard(
-                                      key: ValueKey('${state.activeSessionId ?? ''}:grp:${entry.first.seq}:$index'),
-                                      cards: entry,
-                                    );
-                                  } else {
-                                    final card = entry.first;
-                                    final isTurnEnd = card.kind == TimelineCardKind.system &&
-                                        (card.title == 'turn/end' ||
-                                            card.title.startsWith('turn/abort') ||
-                                            card.title.startsWith('turn/cancel') ||
-                                            card.title.startsWith('turn/interrupt'));
-                                    final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
-                                    cardWidget = _CardItem(
-                                      key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
-                                      card: card,
-                                    );
-                                    if (trust != null) {
-                                      cardWidget = TurnTrustBar(
-                                        stats: trust,
-                                        onOpenDiffTab: widget.onOpenDiffTab,
-                                      );
-                                    }
-                                  }
-                                  return Center(
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(maxWidth: 820),
-                                      child: SizedBox(
-                                        width: double.infinity,
-                                        child: RepaintBoundary(child: cardWidget),
-                                      ),
-                                    ),
-                                  );
-                                },
+                  Builder(
+                    builder: (context) {
+                      final grouped = _groupTimelineCards(visibleCards);
+                      final optimistic = (state.optimisticPrompt ?? '').trim();
+                      final showOptimistic = optimistic.isNotEmpty;
+                      final hasRunningTool = visibleCards.any(
+                        (c) => c.kind == TimelineCardKind.tool && c.toolStatus == 'running',
+                      );
+                      final showWaiting = state.turnRunning && !hasStreaming && !hasRunningTool;
+                      final tailCount = (showOptimistic ? 1 : 0) +
+                          (hasStreaming ? 1 : 0) +
+                          (showWaiting ? 1 : 0);
+                      return ListView.builder(
+                        controller: widget.scrollController,
+                        physics: const ClampingScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 52),
+                        itemCount: grouped.length + tailCount,
+                        itemBuilder: (context, index) {
+                          Widget cardWidget;
+                          if (index < grouped.length) {
+                            final entry = grouped[index];
+                            if (entry.length > 1) {
+                              cardWidget = _ToolGroupCard(
+                                key: ValueKey('${state.activeSessionId ?? ''}:grp:${entry.first.seq}:$index'),
+                                cards: entry,
                               );
-                            },
-                          ),
-                        ),
-                      ),
-                      if (hasStreaming)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
-                          child: Center(
+                            } else {
+                              final card = entry.first;
+                              final isTurnEnd = card.kind == TimelineCardKind.system &&
+                                  (card.title == 'turn/end' ||
+                                      card.title.startsWith('turn/abort') ||
+                                      card.title.startsWith('turn/cancel') ||
+                                      card.title.startsWith('turn/interrupt'));
+                              final trust = isTurnEnd ? state.trustByTurn[card.turnIndex] : null;
+                              cardWidget = _CardItem(
+                                key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
+                                card: card,
+                              );
+                              if (trust != null) {
+                                cardWidget = TurnTrustBar(
+                                  stats: trust,
+                                  onOpenDiffTab: widget.onOpenDiffTab,
+                                );
+                              }
+                            }
+                          } else {
+                            var tailIndex = index - grouped.length;
+                            if (showOptimistic && tailIndex == 0) {
+                              cardWidget = _OptimisticUserBubble(text: optimistic);
+                            } else {
+                              if (showOptimistic) tailIndex -= 1;
+                              if (hasStreaming && tailIndex == 0) {
+                                cardWidget = _StreamingCard(
+                                  reasoning: state.streamingReasoning,
+                                  text: state.streamingText,
+                                );
+                              } else {
+                                cardWidget = const _WaitingIndicator();
+                              }
+                            }
+                          }
+                          return Center(
                             child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: 820,
-                                maxHeight: maxStreamHeight,
-                              ),
+                              constraints: const BoxConstraints(maxWidth: 820),
                               child: SizedBox(
                                 width: double.infinity,
                                 child: SelectionArea(
-                                  child: Scrollbar(
-                                    controller: _streamScrollController,
-                                    thumbVisibility: true,
-                                    child: SingleChildScrollView(
-                                      controller: _streamScrollController,
-                                      child: _StreamingCard(
-                                        reasoning: state.streamingReasoning,
-                                        text: state.streamingText,
-                                      ),
-                                    ),
-                                  ),
+                                  child: RepaintBoundary(child: cardWidget),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
+                          );
+                        },
+                      );
+                    },
                   ),
               if (hasDiffSummary || showJump)
                 Positioned(
@@ -527,9 +527,18 @@ class _CardItemState extends State<_CardItem> {
   @override
   void initState() {
     super.initState();
-    _expanded = widget.card.kind != TimelineCardKind.reasoning &&
-        widget.card.kind != TimelineCardKind.tool &&
-        widget.card.kind != TimelineCardKind.audit;
+    _expanded = (widget.card.kind != TimelineCardKind.reasoning &&
+            widget.card.kind != TimelineCardKind.tool &&
+            widget.card.kind != TimelineCardKind.audit) ||
+        widget.card.toolStatus == 'error';
+  }
+
+  @override
+  void didUpdateWidget(covariant _CardItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.card.toolStatus == 'error' && oldWidget.card.toolStatus != 'error') {
+      setState(() => _expanded = true);
+    }
   }
 
   @override
@@ -1323,6 +1332,67 @@ class _CardItemState extends State<_CardItem> {
   }
 }
 
+class _OptimisticUserBubble extends StatelessWidget {
+  const _OptimisticUserBubble({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+            decoration: BoxDecoration(
+              color: palette.bgUserBubble,
+              border: Border.all(
+                color: palette.borderHairline.withValues(alpha: 0.85),
+              ),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(16),
+                topRight: Radius.circular(16),
+                bottomLeft: Radius.circular(16),
+                bottomRight: Radius.circular(6),
+              ),
+            ),
+            child: FormattedMarkdownBody(body: text, parseFences: true),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WaitingIndicator extends StatelessWidget {
+  const _WaitingIndicator();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(strokeWidth: 1.7),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            tr(context, en: 'Thinking…', zh: '思考中…'),
+            style: TextStyle(fontSize: 12, color: palette.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+}
 class _StreamingCard extends StatelessWidget {
   const _StreamingCard({
     required this.reasoning,
@@ -2125,11 +2195,70 @@ class _ToolGroupCard extends StatefulWidget {
 
 class _ToolGroupCardState extends State<_ToolGroupCard> {
   bool _expanded = false;
+  bool _sawError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sawError = widget.cards.any((c) => c.toolStatus == 'error');
+    _expanded = _sawError;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ToolGroupCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final hasError = widget.cards.any((c) => c.toolStatus == 'error');
+    if (hasError && !_sawError) {
+      setState(() => _expanded = true);
+    }
+    _sawError = hasError;
+  }
+
+  String _label(TimelineCard card) {
+    final name = card.toolName ?? card.title.replaceFirst('tool: ', '');
+    final meta = (card.meta ?? '').trim();
+    return meta.isEmpty ? name : '$name · $meta';
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final count = widget.cards.length;
+    final running = widget.cards.where((c) => c.toolStatus == 'running').toList(growable: false);
+    final errors = widget.cards.where((c) => c.toolStatus == 'error').toList(growable: false);
+    final hasRunning = running.isNotEmpty;
+    final hasError = errors.isNotEmpty;
+    final active = hasRunning ? running.last : (hasError ? errors.last : widget.cards.last);
+    final totalMs = widget.cards.fold<int>(0, (sum, c) => sum + (c.durationMs ?? 0));
+    final doneCount = count - running.length;
+    final String headerText;
+    if (hasRunning) {
+      final step = doneCount + 1;
+      final failSuffix = hasError ? ' · ${errors.length} failed' : '';
+      headerText = tr(
+        context,
+        en: 'Running $step/$count · ${_label(active)}$failSuffix',
+        zh: '正在执行 $step/$count · ${_label(active)}$failSuffix',
+      );
+    } else if (hasError) {
+      headerText = tr(
+        context,
+        en: 'Executed $count steps · ${errors.length} failed',
+        zh: '执行工具 $count 次 · ${errors.length} 次失败',
+      );
+    } else {
+      final suffix = totalMs > 0 ? ' · ${(totalMs / 1000).toStringAsFixed(1)}s' : '';
+      headerText = tr(
+        context,
+        en: 'Executed $count steps$suffix',
+        zh: '执行工具 $count 次$suffix',
+      );
+    }
+    final statusColor = hasRunning
+        ? palette.accent
+        : hasError
+            ? palette.error
+            : palette.success;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
@@ -2141,7 +2270,6 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   HugeIcon(
                     icon: _expanded
@@ -2151,16 +2279,36 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
                     color: palette.textMuted,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    tr(
-                      context,
-                      en: 'Executed $count steps',
-                      zh: '执行工具 $count 次',
+                  if (hasRunning)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SizedBox(
+                        width: 11,
+                        height: 11,
+                        child: CircularProgressIndicator(strokeWidth: 1.6, color: statusColor),
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: HugeIcon(
+                        icon: hasError
+                            ? HugeIcons.strokeRoundedAlert02
+                            : HugeIcons.strokeRoundedCheckmarkCircle02,
+                        size: 13,
+                        color: statusColor,
+                      ),
                     ),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: palette.textSecondary,
-                      fontWeight: FontWeight.w500,
+                  Expanded(
+                    child: Text(
+                      headerText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: hasError ? palette.error : palette.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ],
@@ -2262,4 +2410,3 @@ class _AttachmentThumbnailsState extends State<_AttachmentThumbnails> {
     );
   }
 }
-

@@ -50,83 +50,58 @@ class InspectorPane extends StatelessWidget {
               ),
             ),
           ),
-          child: selectedTab == 0
-              ? _OverviewInspector(onSelectTab: onSelectTab)
-              : Column(
-                  children: [
-                    Padding(
+          child: Column(
+            children: [
+              Padding(
                       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
                       child: Row(
                         children: [
-                          InkWell(
-                            onTap: () => onSelectTab(1),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: selectedTab == 1 ? palette.bgSubtle : Colors.transparent,
+                          for (final entry in [
+                            (0, tr(context, en: 'Overview', zh: '概览')),
+                            (1, l10n.diffTab),
+                            (2, l10n.jobsTab),
+                            (3, tr(context, en: 'Files', zh: '文件')),
+                          ])
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => onSelectTab(entry.$1),
                                 borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                l10n.diffTab,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: selectedTab == 1 ? FontWeight.w600 : FontWeight.w400,
-                                  color: selectedTab == 1 ? palette.textPrimary : palette.textSecondary,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 5),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: selectedTab == entry.$1
+                                        ? palette.bgSubtle
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    entry.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: selectedTab == entry.$1 ? FontWeight.w600 : FontWeight.w400,
+                                      color: selectedTab == entry.$1
+                                          ? palette.textPrimary
+                                          : palette.textSecondary,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          InkWell(
-                            onTap: () => onSelectTab(2),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: selectedTab == 2 ? palette.bgSubtle : Colors.transparent,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                l10n.jobsTab,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: selectedTab == 2 ? FontWeight.w600 : FontWeight.w400,
-                                  color: selectedTab == 2 ? palette.textPrimary : palette.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          InkWell(
-                            onTap: () => onSelectTab(3),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: selectedTab == 3 ? palette.bgSubtle : Colors.transparent,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                tr(context, en: 'Files', zh: '文件'),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: selectedTab == 3 ? FontWeight.w600 : FontWeight.w400,
-                                  color: selectedTab == 3 ? palette.textPrimary : palette.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
                         ],
                       ),
                     ),
                     const Divider(height: 1),
                     Expanded(
-                      child: selectedTab == 2
-                          ? const _JobsInspector()
-                          : selectedTab == 3
-                              ? const _FilesInspector()
-                              : const _DiffInspector(),
+                      child: selectedTab == 0
+                          ? _OverviewInspector(onSelectTab: onSelectTab)
+                          : selectedTab == 2
+                              ? const _JobsInspector()
+                              : selectedTab == 3
+                                  ? const _FilesInspector()
+                                  : const _DiffInspector(),
                     ),
                   ],
                 ),
@@ -379,6 +354,62 @@ class _OverviewInspector extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
+            if (state.savedRules.isNotEmpty) ...[
+              Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(left: 2, right: 2, bottom: 4),
+                  initiallyExpanded: false,
+                  dense: true,
+                  title: Text(
+                    tr(
+                      context,
+                      en: 'Saved permission rules (${state.savedRules.length})',
+                      zh: '已保存权限规则（${state.savedRules.length}）',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  children: [
+                    for (final rule in state.savedRules)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${rule.action} · ${rule.resource}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: palette.textSecondary),
+                              ),
+                            ),
+                            if (rule.ruleId != null && rule.ruleId!.isNotEmpty)
+                              IconButton(
+                                tooltip: tr(context, en: 'Revoke rule', zh: '撤销规则'),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                                icon: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedDelete02,
+                                  size: 13,
+                                  color: palette.textMuted,
+                                ),
+                                onPressed: () => context
+                                    .read<WorkbenchBloc>()
+                                    .add(WorkbenchRuleRemoved(rule.ruleId!)),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             _SectionHeader(title: l10n.environmentSection),
             const SizedBox(height: 6),
             Container(
@@ -929,11 +960,6 @@ class _DiffInspectorState extends State<_DiffInspector> {
     context.read<WorkbenchBloc>().add(
           WorkbenchStageRevertRequested(snapshotId: snapshotId, paths: [path]),
         );
-    RuyiToast.show(
-      context,
-      tr(context, en: 'File revert staged — review and commit or cancel', zh: '已暂存文件回滚，可检查后提交或取消'),
-      kind: RuyiToastKind.info,
-    );
   }
 
   Future<void> _openCommitDialog(BuildContext context) async {
@@ -943,11 +969,6 @@ class _DiffInspectorState extends State<_DiffInspector> {
     );
     if (message == null || message.isEmpty || !context.mounted) return;
     context.read<WorkbenchBloc>().add(WorkbenchCommitWorkspaceRequested(message: message));
-    RuyiToast.show(
-      context,
-      tr(context, en: 'Commit requested', zh: '已请求提交'),
-      kind: RuyiToastKind.info,
-    );
   }
 
   Future<void> _confirmMergeWorktree(BuildContext context, WorktreeStatusEntity wt) async {
@@ -964,11 +985,6 @@ class _DiffInspectorState extends State<_DiffInspector> {
     );
     if (!ok || !context.mounted) return;
     context.read<WorkbenchBloc>().add(const WorkbenchWorktreeMergeRequested());
-    RuyiToast.show(
-      context,
-      tr(context, en: 'Merge requested', zh: '已请求合并'),
-      kind: RuyiToastKind.info,
-    );
   }
 
   @override
@@ -984,6 +1000,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
           pState.activeDiff != nState.activeDiff ||
           pState.diffScope != nState.diffScope ||
           pState.worktrees != nState.worktrees ||
+          pState.gitStatus != nState.gitStatus ||
           pState.activeSessionId != nState.activeSessionId ||
           pState.sessions != nState.sessions ||
           pState.gitRefreshNonce != nState.gitRefreshNonce,
@@ -1005,6 +1022,10 @@ class _DiffInspectorState extends State<_DiffInspector> {
           }
         }
         final isRealSession = activeSession == null || activeSession.mode.isEmpty || activeSession.mode == 'real';
+        final bool? knownDirty = activeWorktree != null && activeWorktree.exists
+            ? activeWorktree.dirty
+            : (state.gitStatus != null && state.gitStatus!.isRepo ? state.gitStatus!.dirty : null);
+        final canCommit = state.activeSessionId != null && isRealSession && (knownDirty == null || knownDirty);
         final diff = state.activeDiff;
         final sections = diff == null
             ? const <DiffFileSection>[]
@@ -1022,20 +1043,23 @@ class _DiffInspectorState extends State<_DiffInspector> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 28),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      side: BorderSide(color: palette.borderHairline),
-                      foregroundColor: palette.textPrimary,
-                      backgroundColor: palette.bgSubtle,
-                      textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                  Tooltip(
+                    message: canCommit
+                        ? tr(context, en: 'Commit workspace changes', zh: '提交工作区更改')
+                        : tr(context, en: 'No uncommitted changes to commit', zh: '没有可提交的未提交改动'),
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        side: BorderSide(color: palette.borderHairline),
+                        foregroundColor: palette.textPrimary,
+                        backgroundColor: palette.bgSubtle,
+                        textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                      ),
+                      onPressed: canCommit ? () => _openCommitDialog(context) : null,
+                      child: Text(tr(context, en: 'Commit changes', zh: '提交更改')),
                     ),
-                    onPressed: state.activeSessionId == null || !isRealSession
-                        ? null
-                        : () => _openCommitDialog(context),
-                    child: Text(tr(context, en: 'Commit changes', zh: '提交更改')),
                   ),
                   if (isRealSession && activeWorktree != null && activeWorktree.exists && activeWorktree.ahead > 0)
                     OutlinedButton(
@@ -1206,60 +1230,78 @@ class _DiffInspectorState extends State<_DiffInspector> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    l10n.snapshotsSection,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  if (state.snapshots.isEmpty)
-                    Text(
-                      l10n.noSnapshotsRecorded,
-                      style: TextStyle(fontSize: 12, color: palette.textMuted),
-                    ),
-                  for (final snap in state.snapshots.reversed.take(12))
-                    ListTile(
-                      key: ValueKey(snap.snapshotId),
+                  const SizedBox(height: 10),
+                  Theme(
+                    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
                       dense: true,
-                      visualDensity: const VisualDensity(vertical: -2),
-                      contentPadding: EdgeInsets.zero,
+                      initiallyExpanded: false,
                       title: Text(
-                        't${snap.turn} · s${snap.step} (${snap.phase})',
+                        tr(
+                          context,
+                          en: 'Snapshot history (${state.snapshots.length})',
+                          zh: '快照历史（${state.snapshots.length}）',
+                        ),
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                           color: palette.textPrimary,
                         ),
                       ),
-                      subtitle: Text(
-                        snap.snapshotId.length > 12
-                            ? snap.snapshotId.substring(0, 12)
-                            : snap.snapshotId,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'Menlo',
-                          color: palette.textMuted,
-                        ),
-                      ),
-                      trailing: TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () => context.read<WorkbenchBloc>().add(
-                              WorkbenchSnapshotDiffRequested(
-                                fromSnapshotId: snap.snapshotId,
+                      children: [
+                        if (state.snapshots.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Text(
+                              l10n.noSnapshotsRecorded,
+                              style: TextStyle(fontSize: 12, color: palette.textMuted),
+                            ),
+                          )
+                        else
+                          for (final snap in state.snapshots.reversed.take(12))
+                            ListTile(
+                              key: ValueKey(snap.snapshotId),
+                              dense: true,
+                              visualDensity: const VisualDensity(vertical: -2),
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                't${snap.turn} · s${snap.step} (${snap.phase})',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                              subtitle: Text(
+                                snap.snapshotId.length > 12
+                                    ? snap.snapshotId.substring(0, 12)
+                                    : snap.snapshotId,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontFamily: 'Menlo',
+                                  color: palette.textMuted,
+                                ),
+                              ),
+                              trailing: TextButton(
+                                style: TextButton.styleFrom(
+                                  minimumSize: Size.zero,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () => context.read<WorkbenchBloc>().add(
+                                      WorkbenchSnapshotDiffRequested(
+                                        fromSnapshotId: snap.snapshotId,
+                                      ),
+                                    ),
+                                child: Text(l10n.diffTab, style: const TextStyle(fontSize: 11)),
                               ),
                             ),
-                        child: Text(l10n.diffTab, style: const TextStyle(fontSize: 11)),
-                      ),
+                      ],
                     ),
+                  ),
                   if (diff != null) ...[
                     const Divider(),
                     Row(
@@ -1505,11 +1547,6 @@ class _DiffFileCardState extends State<_DiffFileCard> {
     final bloc = context.read<WorkbenchBloc>();
     bloc.add(
       WorkbenchRevertHunkRequested(path: widget.section.path, patch: patch),
-    );
-    RuyiToast.show(
-      context,
-      tr(context, en: 'Hunk revert requested', zh: '已请求回滚该 hunk'),
-      kind: RuyiToastKind.info,
     );
   }
 

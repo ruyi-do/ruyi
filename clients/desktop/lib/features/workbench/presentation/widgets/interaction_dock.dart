@@ -90,8 +90,8 @@ class InteractionDock extends StatelessWidget {
                               Text(
                                 tr(
                                   context,
-                                  en: '⌘⏎ allow · ⌘⌫ deny',
-                                  zh: '⌘⏎ 允许 · ⌘⌫ 拒绝',
+                                  en: '⌥A allow · ⌥⇧A always · ⌥D deny',
+                                  zh: '⌥A 允许 · ⌥⇧A 总是允许 · ⌥D 拒绝',
                                 ),
                                 style: TextStyle(
                                   fontSize: 10,
@@ -348,9 +348,11 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
   final Set<String> _selected = <String>{};
   bool _multi = false;
   bool _busy = false;
+  Timer? _busyTimer;
 
   @override
   void dispose() {
+    _busyTimer?.cancel();
     _ansCtrl.dispose();
     super.dispose();
   }
@@ -358,6 +360,10 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
   void _send(Object answer) {
     if (_busy) return;
     setState(() => _busy = true);
+    _busyTimer?.cancel();
+    _busyTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted && _busy) setState(() => _busy = false);
+    });
     context.read<WorkbenchBloc>().add(
           WorkbenchQuestionAnswered(
             questionId: widget.question.questionId,

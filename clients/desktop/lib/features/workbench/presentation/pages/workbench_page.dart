@@ -13,6 +13,7 @@ import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/error_mapper.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
@@ -212,20 +213,21 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       wb.add(WorkbenchCreateSessionRequested(workspaceRoot: ws, mode: 'replay'));
       return;
     }
-    if (wb.state.activeSessionId == null) {
-      RuyiToast.show(
-        context,
-        tr(context, en: 'Select or create a session first', zh: '请先选择或新建会话'),
-        kind: RuyiToastKind.warning,
-      );
-      return;
-    }
     if (!wb.state.kernelAvailable) {
       RuyiToast.show(
         context,
         context.l10n.kernelMissingBody,
         kind: RuyiToastKind.error,
       );
+      return;
+    }
+    if (wb.state.activeSessionId == null) {
+      _promptCtrl.clear();
+      wb.add(WorkbenchCreateSessionRequested(
+        workspaceRoot: ws,
+        initialPrompt: text,
+        attachments: attachments,
+      ));
       return;
     }
     _promptCtrl.clear();
@@ -250,6 +252,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   Future<void> _openNewSessionDialog({
     String? initialPrompt,
     String? initialMode,
+    bool initialWorktree = false,
   }) async {
     final wb = context.read<WorkbenchBloc>();
     final ws = context.read<HostBloc>().state.workspaceRoot;
@@ -259,6 +262,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         initialWorkspace: ws,
         initialPrompt: initialPrompt,
         initialMode: initialMode ?? 'real',
+        initialWorktree: initialWorktree,
         models: wb.state.models,
         activeModel: wb.state.activeModel,
         thinkingLevel: wb.state.thinkingLevel,
@@ -276,21 +280,30 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     ));
   }
 
+  void _submitQuickPrompt(String text) {
+    _promptCtrl.text = text;
+    _promptCtrl.selection = TextSelection.collapsed(offset: text.length);
+    _submitPrompt();
+  }
+
   Future<void> _showShortcutsHelp() async {
     final l10n = context.l10n;
     final rows = <(String, String)>[
       ('⌘N', l10n.newSession),
       ('⌘K', l10n.commandPaletteMenu),
-      ('⌘F', tr(context, en: 'Search workspace files', zh: '搜索工作区文件')),
+      ('⌘F', tr(context, en: 'Command center / file search', zh: '命令中心 / 文件搜索')),
       ('⌘O', l10n.openWorkspace),
       ('⌘,', l10n.preferencesMenu),
       ('⇧⌘K', l10n.providerKeysMenu),
-      ('⌘1 / ⌘2 / ⌘3', tr(context, en: 'Inspector: Overview / Diff / Jobs', zh: '检查器：概览 / Diff / 任务')),
+      ('⌘1 / ⌘2 / ⌘3 / ⌘4', tr(context, en: 'Inspector: Overview / Diff / Jobs / Files', zh: '检查器：概览 / Diff / 任务 / 文件')),
       ('⌘\\', l10n.toggleSidebar),
       ('⇧⌘I', l10n.toggleInspector),
       ('⌘J', tr(context, en: 'Toggle inspector', zh: '切换检查器')),
       ('⌥Space', tr(context, en: 'Global quick composer', zh: '全局快速输入')),
       ('⌘.', l10n.interruptTurn),
+      ('⌥A', tr(context, en: 'Allow the first pending approval', zh: '允许首个待审批')),
+      ('⌥⇧A', tr(context, en: 'Always allow the first pending approval', zh: '总是允许首个待审批')),
+      ('⌥D', tr(context, en: 'Deny the first pending approval', zh: '拒绝首个待审批')),
       ('⌘/ ', tr(context, en: 'Shortcut help', zh: '快捷键帮助')),
     ];
     await showDialog<void>(
@@ -491,6 +504,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         },
       ),
     );
+    if (mounted) _focusComposer();
   }
 
   Future<void> _openSettingsDialog({bool checkForUpdates = false}) async {
@@ -636,6 +650,18 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
             }
           },
         ),
+        BlocListener<WorkbenchBloc, WorkbenchState>(
+          listenWhen: (p, n) => p.actionFeedbackNonce != n.actionFeedbackNonce,
+          listener: (context, state) {
+            final message = state.actionFeedback;
+            if (message == null || message.isEmpty) return;
+            RuyiToast.show(
+              context,
+              message,
+              kind: state.actionFeedbackIsError ? RuyiToastKind.error : RuyiToastKind.success,
+            );
+          },
+        ),
       ],
       child: PlatformMenuBar(
         menus: [
@@ -733,9 +759,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 _openInspectorTab(2),
             const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
                 _openInspectorTab(3),
-            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () {
-              _openCommandPalette();
-            },
+            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () => _openCommandPalette(),
             const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () {
               _openCommandPalette();
             },
@@ -744,11 +768,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
             },
             const SingleActivator(LogicalKeyboardKey.keyJ, meta: true): () =>
                 wbBloc.add(const WorkbenchInspectorToggled()),
-            const SingleActivator(LogicalKeyboardKey.keyT, meta: true): () =>
-                _openNewSessionDialog(),
             const SingleActivator(LogicalKeyboardKey.slash, meta: true): () =>
                 _showShortcutsHelp(),
-            const SingleActivator(LogicalKeyboardKey.enter, meta: true): () {
+            const SingleActivator(LogicalKeyboardKey.keyA, alt: true): () {
               final pending = wbBloc.state.pendingApprovals;
               if (pending.isNotEmpty) {
                 wbBloc.add(WorkbenchApprovalResponded(
@@ -757,7 +779,17 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 ));
               }
             },
-            const SingleActivator(LogicalKeyboardKey.backspace, meta: true): () {
+            const SingleActivator(LogicalKeyboardKey.keyA, alt: true, shift: true): () {
+              final pending = wbBloc.state.pendingApprovals;
+              if (pending.isNotEmpty) {
+                wbBloc.add(WorkbenchApprovalResponded(
+                  approval: pending.first,
+                  decision: 'allow',
+                  saveRule: true,
+                ));
+              }
+            },
+            const SingleActivator(LogicalKeyboardKey.keyD, alt: true): () {
               final pending = wbBloc.state.pendingApprovals;
               if (pending.isNotEmpty) {
                 wbBloc.add(WorkbenchApprovalResponded(
@@ -824,7 +856,12 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                         children: [
                                           SizedBox(
                                             width: _sidebarWidth,
-                                            child: SessionsSidebar(width: _sidebarWidth),
+                                            child: SessionsSidebar(
+                                              width: _sidebarWidth,
+                                              onNewSession: _openNewSessionDialog,
+                                              onNewWorktreeSession: () =>
+                                                  _openNewSessionDialog(initialWorktree: true),
+                                            ),
                                           ),
                                           _PanelResizeHandle(
                                             tooltip: tr(context, en: 'Resize sidebar', zh: '调整侧栏宽度'),
@@ -876,6 +913,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                               child: TimelinePane(
                                                 scrollController: _timelineScroll,
                                                 onOpenDiffTab: () => _openInspectorTab(1),
+                                                onQuickPrompt: _submitQuickPrompt,
                                               ),
                                             ),
                                             if (hasPending)
@@ -1049,7 +1087,8 @@ class _ErrorBanner extends StatelessWidget {
     if (wbError == null || wbError.startsWith('SSE stream error:')) {
       return const SizedBox.shrink();
     }
-    final message = wbError;
+    final message = humanizeError(wbError);
+    final hint = errorRecoveryHint(wbErrorCode);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1082,7 +1121,7 @@ class _ErrorBanner extends StatelessWidget {
           ],
           Expanded(
             child: SelectableText(
-              message,
+              hint == null ? message : '$message · $hint',
               style: TextStyle(fontSize: 12, color: palette.error),
             ),
           ),
@@ -1307,6 +1346,7 @@ class _NewSessionDialog extends StatefulWidget {
     required this.initialWorkspace,
     required this.initialPrompt,
     required this.initialMode,
+    this.initialWorktree = false,
     required this.models,
     required this.activeModel,
     required this.thinkingLevel,
@@ -1315,6 +1355,7 @@ class _NewSessionDialog extends StatefulWidget {
   final String initialWorkspace;
   final String? initialPrompt;
   final String initialMode;
+  final bool initialWorktree;
   final List<ModelEntity> models;
   final String activeModel;
   final String thinkingLevel;
@@ -1331,7 +1372,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
   String _approval = 'ask';
   String? _model;
   late String _thinking;
-  bool _worktree = false;
+  late bool _worktree;
   List<String> _recent = const <String>[];
 
   @override
@@ -1342,6 +1383,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
     _mode = const ['real', 'dry-run', 'replay'].contains(widget.initialMode)
         ? widget.initialMode
         : 'real';
+    _worktree = widget.initialWorktree;
     _model = widget.models.any((m) => m.id == widget.activeModel)
         ? widget.activeModel
         : null;
@@ -1857,6 +1899,8 @@ class _CommandPaletteDialog extends StatefulWidget {
 class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   final TextEditingController _ctrl = TextEditingController();
   final FocusNode _focus = FocusNode();
+  final ScrollController _scroll = ScrollController();
+  final Map<int, GlobalKey> _rowKeys = <int, GlobalKey>{};
   String _query = '';
   int _active = 0;
   List<WorkspaceFileEntity> _files = const <WorkspaceFileEntity>[];
@@ -1872,12 +1916,14 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   @override
   void dispose() {
     _fileTimer?.cancel();
+    _scroll.dispose();
     _focus.dispose();
     _ctrl.dispose();
     super.dispose();
   }
 
   void _onQueryChanged(String value) {
+    _rowKeys.clear();
     setState(() {
       _query = value;
       _active = 0;
@@ -2074,10 +2120,12 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     }
     if (key == LogicalKeyboardKey.arrowDown && entries.isNotEmpty) {
       setState(() => _active = (_active + 1) % entries.length);
+      _scrollActiveIntoView();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp && entries.isNotEmpty) {
       setState(() => _active = (_active - 1 + entries.length) % entries.length);
+      _scrollActiveIntoView();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter && entries.isNotEmpty) {
@@ -2090,6 +2138,20 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   void _run(_PaletteEntry entry) {
     Navigator.of(context).pop();
     entry.run();
+  }
+
+  void _scrollActiveIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _rowKeys[_active]?.currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   @override
@@ -2119,7 +2181,9 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         ));
       }
       final selected = i == _active;
-      rows.add(Padding(
+      rows.add(KeyedSubtree(
+        key: _rowKeys.putIfAbsent(i, () => GlobalKey()),
+        child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         child: Material(
           color: selected ? palette.bgSubtle : Colors.transparent,
@@ -2180,6 +2244,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
               ),
             ),
           ),
+        ),
         ),
       ));
     }
@@ -2256,6 +2321,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                       ),
                     )
                   : ListView(
+                      controller: _scroll,
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: rows,
                     ),

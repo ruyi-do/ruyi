@@ -44,6 +44,33 @@ void main() {
     expect(violations, isEmpty, reason: 'Stateless desktop invariant A1 violated: $violations');
   });
 
+  test('raw fontSize and Menlo usage in feature layer must not grow', () {
+    // Ratchet: existing debt is grandfathered; migrate toward RuyiTextStyles
+    // and monospace tokens instead of adding new raw values.
+    const maxRawFontSizes = 306;
+    const maxRawMenlo = 70;
+    var fontSizeCount = 0;
+    var menloCount = 0;
+    final featuresDir = Directory('lib/features');
+    for (final entity in featuresDir.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      for (final line in entity.readAsLinesSync()) {
+        if (line.contains('fontSize:')) fontSizeCount++;
+        if (line.contains("fontFamily: 'Menlo'")) menloCount++;
+      }
+    }
+    expect(
+      fontSizeCount,
+      lessThanOrEqualTo(maxRawFontSizes),
+      reason: 'Raw fontSize debt grew ($fontSizeCount > $maxRawFontSizes); use RuyiTextStyles tokens.',
+    );
+    expect(
+      menloCount,
+      lessThanOrEqualTo(maxRawMenlo),
+      reason: 'Raw Menlo usage grew ($menloCount > $maxRawMenlo); use the monospace token.',
+    );
+  });
+
   test('light and dark themes expose non-null RuyiPalette tokens', () {
     final light = buildRuyiLightTheme();
     final dark = buildRuyiDarkTheme();

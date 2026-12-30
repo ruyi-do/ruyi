@@ -137,6 +137,20 @@ class _GitFakeRepo implements WorkbenchRepository {
     List<String>? paths,
   }) async {
     commitCalls.add((sessionId: sessionId, message: message, paths: paths));
+    _worktrees = _worktrees
+        .map((w) => WorktreeStatusEntity(
+              sessionId: w.sessionId,
+              exists: w.exists,
+              path: w.path,
+              repoRoot: w.repoRoot,
+              branch: w.branch,
+              baseBranch: w.baseBranch,
+              dirty: false,
+              changedCount: 0,
+              ahead: w.ahead,
+              behind: w.behind,
+            ))
+        .toList(growable: false);
     return (commit: 'abc1234', branch: 'ruyi/wt-ses_git');
   }
 
@@ -197,7 +211,8 @@ void main() {
     repoRoot: '/tmp/repo',
     branch: 'ruyi/wt-ses_git',
     baseBranch: 'main',
-    dirty: false,
+    dirty: true,
+    changedCount: 1,
     ahead: 2,
     behind: 0,
   );

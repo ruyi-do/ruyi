@@ -1,0 +1,192 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:ruyi_desktop/app/di/injection.dart';
+import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
+import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_bloc.dart';
+import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
+import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/composer_bar.dart';
+import 'package:ruyi_desktop/l10n/app_localizations.dart';
+
+import 'support/fake_workbench_repo.dart';
+
+const _session = SessionEntity(
+  sessionId: 'ses_tl',
+  workspaceRoots: ['/tmp/ws'],
+  createdAt: 1000,
+  updatedAt: 2000,
+  title: 'Timeline session',
+);
+
+Future<({WorkbenchBloc wb, HostBloc host})> _pump(WidgetTester tester, FakeWorkbenchRepo repo) async {
+  tester.view.physicalSize = const Size(1440, 900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await sl.unregister<WorkbenchRepository>();
+  sl.registerSingleton<WorkbenchRepository>(repo);
+  final wb = WorkbenchBloc(repository: repo);
+  final host = sl<HostBloc>();
+  await tester.pumpWidget(
+    MultiBlocProvider(
+      providers: [
+        BlocProvider<HostBloc>.value(value: host),
+        BlocProvider<WorkbenchBloc>.value(value: wb),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: buildRuyiLightTheme(),
+        home: const WorkbenchPage(),
+      ),
+    ),
+  );
+  wb.add(const WorkbenchHostConnected());
+  await tester.pump();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 120));
+  await tester.pump(const Duration(milliseconds: 120));
+  return (wb: wb, host: host);
+}
+
+Future<void> _close(WidgetTester tester, ({WorkbenchBloc wb, HostBloc host}) h) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  await tester.runAsync(() async {
+    await h.wb.close();
+    await h.host.close();
+  });
+}
+
+void main() {
+  late Directory tmpDir;
+
+  setUp(() async {
+    tmpDir = await Directory.systemTemp.createTemp('ruyi_timeline_ux_');
+    await configureDependencies(
+      authFilePath: '${tmpDir.path}/auth.json',
+      settingsFilePath: '${tmpDir.path}/desktop_settings.json',
+    );
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  tearDown(() async {
+    await sl.reset();
+    if (tmpDir.existsSync()) await tmpDir.delete(recursive: true);
+  });
+
+  testWidgets('tool group shows running status and expands on failure', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'tool/call', data: {
+        'name': 'shell',
+        'argumentsRaw': '{"command":"go test ./..."}',
+        'callId': 'c1',
+        'turn': 1,
+      }),
+      EventEntity(seq: 3, time: 102, type: 'tool/call', data: {
+        'name': 'read',
+        'argumentsRaw': '{"path":"a.go"}',
+        'callId': 'c2',
+        'turn': 1,
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('Running 1/2'), findsOneWidget);
+    expect(find.textContaining('read · a.go'), findsOneWidget);
+
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 4, time: 104, type: 'tool/result', data: {
+        'callId': 'c1',
+        'isError': true,
+        'message': {
+          'isError': true,
+          'content': [
+            {'type': 'text', 'text': 'boom'}
+          ],
+        },
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('1 failed'), findsOneWidget);
+    expect(find.textContaining('boom'), findsOneWidget);
+    await _close(tester, h);
+  });
+
+  testWidgets('streaming content renders inline and thinking indicator shows before tokens',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('Thinking…'), findsOneWidget);
+    h.wb.add(const WorkbenchStreamDeltasReceived(
+      sessionId: 'ses_tl',
+      textDelta: 'partial answer',
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('Thinking…'), findsNothing);
+    expect(find.textContaining('partial answer'), findsWidgets);
+    await _close(tester, h);
+  });
+
+  testWidgets('optimistic user bubble appears while sending and clears on user/message',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    repo.promptDelay = const Duration(milliseconds: 300);
+    final composer = find.descendant(
+      of: find.byType(ComposerBar),
+      matching: find.byType(TextField),
+    ).first;
+    await tester.tap(composer);
+    await tester.pump();
+    await tester.enterText(composer, 'hello optimistic');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(h.wb.state.optimisticPrompt, 'hello optimistic');
+    expect(find.textContaining('hello optimistic'), findsWidgets);
+    await tester.pump(const Duration(milliseconds: 350));
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'user/message', data: {
+        'text': 'hello optimistic',
+        'turn': 1,
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(h.wb.state.optimisticPrompt, isNull);
+    await _close(tester, h);
+  });
+
+  testWidgets('failed prompt clears optimistic bubble', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    repo.promptError = Exception('boom');
+    h.wb.add(const WorkbenchPromptSubmitted(text: 'will fail'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(h.wb.state.optimisticPrompt, isNull);
+    expect(h.wb.state.lastFailedPrompt, 'will fail');
+    await _close(tester, h);
+  });
+}

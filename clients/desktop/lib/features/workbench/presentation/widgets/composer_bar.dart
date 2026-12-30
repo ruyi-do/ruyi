@@ -94,8 +94,10 @@ class _ComposerBarState extends State<ComposerBar> {
   bool _fileSearchLoading = false;
   int _suggestionIndex = 0;
   String? _fileQuery;
+  bool _slashDismissed = false;
   int _historyIdx = -1;
   int _restoredNonce = 0;
+  int _lastDraftAppendNonce = 0;
   bool _requestedSkills = false;
 
   bool _hasFocus = false;
@@ -143,6 +145,7 @@ class _ComposerBarState extends State<ComposerBar> {
 
   void _onTextChanged() {
     if (_programmaticText) return;
+    _slashDismissed = false;
     final text = _ctrl.text;
     final wb = context.read<WorkbenchBloc>();
     final sid = wb.state.activeSessionId;
@@ -200,6 +203,7 @@ class _ComposerBarState extends State<ComposerBar> {
   }
 
   bool get _slashSuggestionActive {
+    if (_slashDismissed) return false;
     final t = _ctrl.text;
     if (!t.startsWith('/') || t.contains('\n') || t.contains(' ')) return false;
     return t.length <= 32;
@@ -283,8 +287,8 @@ class _ComposerBarState extends State<ComposerBar> {
         .toList(growable: false);
   }
 
-  void _applySuggestion(_SuggestionItem item) {
-    if (item.submitNow) {
+  void _applySuggestion(_SuggestionItem item, {bool submit = true}) {
+    if (item.submitNow && submit) {
       _setText(item.insert);
       widget.onSubmit();
     } else {
@@ -309,6 +313,12 @@ class _ComposerBarState extends State<ComposerBar> {
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // Let the active IME own Enter/Esc/arrows while composing (e.g. pinyin
+    // candidate selection); otherwise Enter would send a half-typed prompt.
+    final composing = _ctrl.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final meta = HardwareKeyboard.instance.isMetaPressed ||
@@ -339,11 +349,26 @@ class _ComposerBarState extends State<ComposerBar> {
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.escape) {
+        _fileSearchTimer?.cancel();
         setState(() {
+          _slashDismissed = true;
           _fileQuery = null;
           _fileSuggestions = const <WorkspaceFileEntity>[];
-          _setText('');
+          _fileSearchLoading = false;
         });
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.tab && !shift && !meta && count > 0) {
+        if (slashItems.isNotEmpty) {
+          _applySuggestion(
+            slashItems[_suggestionIndex.clamp(0, slashItems.length - 1)],
+            submit: false,
+          );
+        } else {
+          _applyFileSuggestion(
+            _fileSuggestions[_suggestionIndex.clamp(0, _fileSuggestions.length - 1)],
+          );
+        }
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.enter && !shift && !meta && count > 0) {
@@ -584,7 +609,8 @@ class _ComposerBarState extends State<ComposerBar> {
 
   void _submitWithAttachments() {
     if (_attachments.isNotEmpty) {
-      final attachments = _attachments
+      final pending = List<_PendingAttachment>.from(_attachments);
+      final attachments = pending
           .map((a) => a.toWorkbenchAttachment())
           .toList(growable: false);
       final handler = widget.onSubmitWithAttachments;
@@ -595,7 +621,7 @@ class _ComposerBarState extends State<ComposerBar> {
         return;
       }
       // Fallback for hosts not wired for attachments: degrade to @path refs.
-      final refs = _attachments.map((a) => a.path).whereType<String>().map((a) => '@$a').join('\n');
+      final refs = pending.map((a) => a.path).whereType<String>().map((a) => '@$a').join('\n');
       final base = _ctrl.text.trimRight();
       if (refs.isNotEmpty) _setText(base.isEmpty ? refs : '$base\n\n$refs');
     }
@@ -622,12 +648,14 @@ class _ComposerBarState extends State<ComposerBar> {
           pState.metrics != nState.metrics ||
           pState.skills != nState.skills ||
           pState.gitStatus != nState.gitStatus ||
+          pState.failedPromptNonce != nState.failedPromptNonce ||
+          pState.lastFailedPrompt != nState.lastFailedPrompt ||
           pState.kernelAvailable != nState.kernelAvailable,
       listenWhen: (pState, nState) =>
           pState.activeSessionId != nState.activeSessionId ||
           pState.failedPromptNonce != nState.failedPromptNonce ||
           pState.lastFailedPrompt != nState.lastFailedPrompt ||
-          pState.drafts != nState.drafts,
+          pState.draftAppendNonce != nState.draftAppendNonce,
       listener: (context, state) {
         final sid = state.activeSessionId;
         if (sid != _lastSessionId) {
@@ -636,6 +664,7 @@ class _ComposerBarState extends State<ComposerBar> {
             context.read<WorkbenchBloc>().add(WorkbenchDraftChanged(old, _ctrl.text));
           }
           _lastSessionId = sid;
+          _lastDraftAppendNonce = state.draftAppendNonce;
           final draft = sid == null ? '' : (state.drafts[sid] ?? '');
           _setText(draft);
           _fileQuery = null;
@@ -643,12 +672,10 @@ class _ComposerBarState extends State<ComposerBar> {
           _historyIdx = -1;
           if (mounted) setState(() {});
         }
-        if (sid != null && sid == _lastSessionId) {
-          final draft = state.drafts[sid] ?? '';
-          if (draft != _ctrl.text) {
-            _setText(draft);
-            _focusNode.requestFocus();
-          }
+        if (sid != null && state.draftAppendNonce != _lastDraftAppendNonce) {
+          _lastDraftAppendNonce = state.draftAppendNonce;
+          _setText(state.drafts[sid] ?? '');
+          _focusNode.requestFocus();
         }
       },
       builder: (context, state) {
@@ -676,6 +703,19 @@ class _ComposerBarState extends State<ComposerBar> {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
               _setText(pending);
+              if (state.lastFailedAttachments.isNotEmpty) {
+                setState(() {
+                  _attachments
+                    ..clear()
+                    ..addAll(state.lastFailedAttachments.map((a) => _PendingAttachment(
+                          name: a.name,
+                          mimeType: a.mimeType,
+                          sizeBytes: a.sizeBytes,
+                          dataBase64: a.dataBase64,
+                          path: a.path,
+                        )));
+                });
+              }
               RuyiToast.show(
                 context,
                 tr(context, en: 'Send failed — draft restored', zh: '发送失败，已恢复输入草稿'),

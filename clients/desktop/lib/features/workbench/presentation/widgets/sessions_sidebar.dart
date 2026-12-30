@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -16,9 +17,16 @@ import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 
 class SessionsSidebar extends StatefulWidget {
-  const SessionsSidebar({super.key, this.width = 240});
+  const SessionsSidebar({
+    super.key,
+    this.width = 240,
+    this.onNewSession,
+    this.onNewWorktreeSession,
+  });
 
   final double width;
+  final VoidCallback? onNewSession;
+  final VoidCallback? onNewWorktreeSession;
 
   @override
   State<SessionsSidebar> createState() => _SessionsSidebarState();
@@ -58,12 +66,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
     final l10n = context.l10n;
     await Clipboard.setData(ClipboardData(text: sessionId));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(l10n.sessionIdCopied),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    RuyiToast.show(context, l10n.sessionIdCopied, kind: RuyiToastKind.success);
   }
 
   Future<void> _confirmDelete(BuildContext context, String sessionId) async {
@@ -232,9 +235,15 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           enabled: state.connected,
                           primary: true,
                           shortcut: '⌘N',
-                          onTap: () => context.read<WorkbenchBloc>().add(
-                                WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
-                              ),
+                          onTap: () {
+                            if (widget.onNewSession != null) {
+                              widget.onNewSession!();
+                            } else {
+                              context.read<WorkbenchBloc>().add(
+                                    WorkbenchCreateSessionRequested(workspaceRoot: workspaceRoot),
+                                  );
+                            }
+                          },
                           trailing: SizedBox(
                             width: 20,
                             height: 20,
@@ -249,15 +258,31 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               iconSize: 14,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                              onSelected: (mode) => context.read<WorkbenchBloc>().add(
-                                    WorkbenchCreateSessionRequested(
-                                      workspaceRoot: workspaceRoot,
-                                      mode: mode,
-                                    ),
-                                  ),
+                              onSelected: (mode) {
+                                if (mode == 'worktree') {
+                                  if (widget.onNewWorktreeSession != null) {
+                                    widget.onNewWorktreeSession!();
+                                  }
+                                  return;
+                                }
+                                context.read<WorkbenchBloc>().add(
+                                      WorkbenchCreateSessionRequested(
+                                        workspaceRoot: workspaceRoot,
+                                        mode: mode,
+                                      ),
+                                    );
+                              },
                               itemBuilder: (_) => [
                                 PopupMenuItem(value: 'real', child: Text(l10n.newRealSession)),
                                 PopupMenuItem(value: 'dry-run', child: Text(l10n.newDryRunSession)),
+                                PopupMenuItem(
+                                  value: 'replay',
+                                  child: Text(tr(context, en: 'New replay session', zh: '新建 replay 会话')),
+                                ),
+                                PopupMenuItem(
+                                  value: 'worktree',
+                                  child: Text(tr(context, en: 'New Worktree session…', zh: '新建 Worktree 会话…')),
+                                ),
                               ],
                             ),
                           ),
