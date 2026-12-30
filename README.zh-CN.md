@@ -40,7 +40,7 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 
 ### 方式一：下载 DMG（macOS 15+ Apple Silicon）
 
-从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.9.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。Release DMG 使用 Developer ID Application 证书签名，并已通过 Apple 公证与票据装订，首次打开无需手动移除隔离属性。
+从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.9.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。当 CI 配置签名与公证 Secrets 时，Release DMG 使用 Developer ID Application 证书签名并通过 Apple 公证与票据装订，首次打开无需移除隔离属性。
 
 ### 方式二：从源码运行 / 打包
 
@@ -100,13 +100,13 @@ make eval-live            # 24x5 在线 LLM 校准（需要本机 Magpie 网关�
 
 ## 评测结果
 
-2026-12-30 最新验证（版本 `0.8.0`）：
+2026-12-30 最新验证（单测为 `0.9.0`；在线评测表为 `0.8.0` 基线）：
 
 | 检查项 | 结果 |
 | :--- | :--- |
 | Go 契约 / 架构守护（`tests/go`） | 通过 |
 | `host-go` 核心包（`executil` / `ehabi` / `httpapi`，`-race` + `go vet`） | 通过 |
-| Blood 内核 check + test | 55/55 通过 |
+| Blood 内核 check + test | 56/56 通过 |
 | Flutter 桌面端 analyze + test | 0 告警，119/119 通过 |
 | 本地 24 项 oracle 评测（`make eval`） | 24/24 通过 |
 | Tier-1 在线校准（`24×5`，`deepseek-v4.1-flash`） | 120/120 通过，Wilson 95% [0.969, 1.0]，缓存命中 70.83%，估算成本 $0.116，p50/p95 10.2s/17.0s |

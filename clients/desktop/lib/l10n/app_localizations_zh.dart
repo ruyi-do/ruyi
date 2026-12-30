@@ -337,7 +337,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commitRevert => '确认回滚';
 
   @override
-  String get redoCancel => '重做 (取消撤销)';
+  String get redoCancel => '取消回滚';
 
   @override
   String get snapshotsSection => '快照列表';

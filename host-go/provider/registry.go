@@ -157,6 +157,7 @@ type Registry struct {
 	mu           sync.RWMutex
 	defaultModel string
 	authPath     string
+	configPaths  []string
 	providers    map[string]ProviderDefinition
 	authKeys     map[string]string
 	getenv       func(string) string
@@ -211,6 +212,7 @@ func NewRegistry(opts RegistryOptions) *Registry {
 	r := &Registry{
 		defaultModel: defModel,
 		authPath:     authPath,
+		configPaths:  append([]string(nil), opts.ConfigPaths...),
 		providers:    builtinProviders(getenv),
 		authKeys:     loadAuthMap(authPath),
 		getenv:       getenv,
@@ -257,6 +259,17 @@ func (r *Registry) ReloadAuth() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.authKeys = loadAuthMap(r.authPath)
+}
+
+// ReloadConfig refreshes provider keys from auth.json and re-applies configured ruyi.json files.
+func (r *Registry) ReloadConfig() {
+	r.ReloadAuth()
+	r.mu.RLock()
+	paths := append([]string(nil), r.configPaths...)
+	r.mu.RUnlock()
+	for _, cfgPath := range paths {
+		_ = r.ApplyConfigFile(cfgPath)
+	}
 }
 
 type openAIModelsResponse struct {

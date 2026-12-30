@@ -704,7 +704,7 @@ abstract class AppLocalizations {
   /// No description provided for @redoCancel.
   ///
   /// In en, this message translates to:
-  /// **'Redo (Cancel)'**
+  /// **'Cancel Revert'**
   String get redoCancel;
 
   /// No description provided for @snapshotsSection.

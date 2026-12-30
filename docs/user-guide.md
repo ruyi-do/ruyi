@@ -30,7 +30,7 @@ shasum -a 256 -c Ruyi-<version>-darwin-arm64.dmg.sha256
 
 `.app` 的 `Contents/Resources/bin/` 内已内嵌 `ruyi-host` 与 `ruyi_kernel`。
 
-> **Gatekeeper**：正式 Release 使用 Developer ID Application 证书签名，并已通过 Apple 公证（Notarization）与票据装订（Stapling），首次打开无需手动移除隔离属性。若提示「无法验证开发者」或「已损坏」，请核对 `.sha256` 并重新从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载完整 DMG。
+> **Gatekeeper**：当 CI 配置签名与公证 Secrets 时，Release DMG 使用 Developer ID Application 证书签名并通过 Apple 公证（Notarization）与票据装订（Stapling），首次打开无需手动移除隔离属性。若提示「无法验证开发者」或「已损坏」，请核对 `.sha256` 并从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 重新下载或改为从源码运行。
 
 ### 方式二：从源码运行 / 打包（需要 macOS 15+ arm64）
 
@@ -138,7 +138,7 @@ python3 tests/eval/live/compare_bench.py gate \
   tests/eval/live/results/tier4-r5-compact-shell-2026-12-30.json
 ```
 
-最新基线摘要（`v0.8.0`，2026-12-30）：
+在线评测基线摘要（`v0.8.0`，2026-12-30）：
 - **Tier-4（10 题，R1 → R5）**：`10/10` 全过，费用 **`-30.4%`**（`$0.0182 → $0.0126`），`uncached/solved` **`-25.2%`**，`output/solved` **`-34.1%`**，`p95` **`-29.5%`**，`toolErrorRate` `6.31% → 1.08%`。
 - **Aider Polyglot Go（21 题）vs Bare-ReAct**：均 `21/21` 且 `0.0%` 错误；Ruyi 在 output tokens（`-14.0%`）与并行度（`1.34 vs 1.19`）反超，总成本仅差 `+3.1%`（`$0.0451 vs $0.0437`）。
 - **多模型 `pass^2`（Tier-4 核心 4×2）**：`hy4-flash` 缓存 **`86.89%`** / `$0.00143/solved`（便宜批处理）；`deepseek-v4.1-flash` 缓存 `84.32%` / `0%` 错误 / `p95 40.3s`（均衡主力）。

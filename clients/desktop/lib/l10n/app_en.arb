@@ -202,7 +202,7 @@
   "hostLogs": "Host Logs",
   "stageUndo": "Stage Undo",
   "commitRevert": "Commit Revert",
-  "redoCancel": "Redo (Cancel)",
+  "redoCancel": "Cancel Revert",
   "snapshotsSection": "Snapshots",
   "noSnapshotsRecorded": "No snapshots recorded",
   "unifiedMode": "Unified",

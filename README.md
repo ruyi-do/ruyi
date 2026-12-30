@@ -40,7 +40,7 @@ Ruyi stores all session facts in an **append-only SQLite event log**. A determin
 
 ### Option 1: Release DMG (macOS 15+ Apple Silicon)
 
-Download `Ruyi-0.9.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. Release DMGs are signed with a Developer ID Application certificate and notarized / stapled by Apple, so Gatekeeper accepts the app on first launch.
+Download `Ruyi-0.9.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. When signing and notarization secrets are configured in CI, release DMGs are Developer ID signed and notarized / stapled by Apple so Gatekeeper accepts the app on first launch.
 
 ### Option 2: Run or package from source
 
@@ -100,13 +100,13 @@ make eval-live            # 24x5 live LLM calibration (requires local Magpie gat
 
 ## Evaluation
 
-Latest verification on 2026-12-30 (version `0.8.0`):
+Latest verification on 2026-12-30 (unit checks on `0.9.0`; live-eval rows are the `0.8.0` baseline):
 
 | Check | Result |
 | :--- | :--- |
 | Go contract / architecture guards (`tests/go`) | pass |
 | `host-go` packages (`executil` / `ehabi` / `httpapi`, `-race` + `go vet`) | pass |
-| Blood kernel check + tests | 55/55 pass |
+| Blood kernel check + tests | 56/56 pass |
 | Flutter desktop analyze + tests | 0 issues, 119/119 pass |
 | Local 24-task oracle eval (`make eval`) | 24/24 pass |
 | Tier-1 live calibration (`24×5`, `deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, p50/p95 10.2s/17.0s |

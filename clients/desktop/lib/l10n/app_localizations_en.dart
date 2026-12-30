@@ -356,7 +356,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commitRevert => 'Commit Revert';
 
   @override
-  String get redoCancel => 'Redo (Cancel)';
+  String get redoCancel => 'Cancel Revert';
 
   @override
   String get snapshotsSection => 'Snapshots';

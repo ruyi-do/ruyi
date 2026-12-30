@@ -368,7 +368,7 @@ func (s *Server) handleProviders(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleReloadProviders(w http.ResponseWriter, r *http.Request) {
-	s.providers.ReloadAuth()
+	s.providers.ReloadConfig()
 	magpieCount, magpieErr := s.providers.DiscoverOpenAIModels(r.Context(), "magpie")
 	resp := map[string]any{
 		"ok":           true,

@@ -100,7 +100,7 @@
   "hostLogs": "宿主日志",
   "stageUndo": "暂存撤销",
   "commitRevert": "确认回滚",
-  "redoCancel": "重做 (取消撤销)",
+  "redoCancel": "取消回滚",
   "snapshotsSection": "快照列表",
   "noSnapshotsRecorded": "暂无快照记录",
   "unifiedMode": "统一",

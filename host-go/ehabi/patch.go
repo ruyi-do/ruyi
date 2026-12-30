@@ -280,6 +280,8 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		beforeHash string
 		afterHash  string
 		after      string
+		orig       []byte
+		existed    bool
 		hunks      int
 	}
 	staged := make([]stagedWrite, 0, len(parsed))
@@ -301,8 +303,10 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		seenTargets[resolved] = true
 		origBytes, readErr := os.ReadFile(resolved)
 		orig := ""
+		existed := false
 		if readErr == nil {
 			orig = string(origBytes)
+			existed = true
 		} else if !os.IsNotExist(readErr) {
 			return okResp(id, map[string]any{
 				"ok":    false,
@@ -321,6 +325,8 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 			beforeHash: workspace.SHA256Text(orig),
 			afterHash:  workspace.SHA256Text(next),
 			after:      next,
+			orig:       origBytes,
+			existed:    existed,
 			hunks:      len(pf.hunks),
 		})
 	}
@@ -339,13 +345,23 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
+	written := make([]stagedWrite, 0, len(staged))
 	for _, st := range staged {
 		if err := workspace.AtomicWrite(st.resolved, []byte(st.after), 0o644); err != nil {
+			for i := len(written) - 1; i >= 0; i-- {
+				prev := written[i]
+				if prev.existed {
+					_ = workspace.AtomicWrite(prev.resolved, prev.orig, 0o644)
+				} else {
+					_ = os.Remove(prev.resolved)
+				}
+			}
 			return okResp(id, map[string]any{
 				"ok":    false,
 				"error": map[string]string{"code": "IO_ERROR", "message": err.Error()},
 			})
 		}
+		written = append(written, st)
 		s.markStepDirtyPath(st.resolved)
 		if s.store != nil && sessionID != "" {
 			obs := map[string]any{

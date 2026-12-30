@@ -126,3 +126,11 @@ test "shell wildcard rules reject command chaining metacharacters" {
     assert !shell_allowed(rules, "git status\necho pwn")
     assert !shell_allowed(rules, "git status > /tmp/out")
 }
+
+test "provider_from_model derives provider prefix" {
+    assert provider_from_model("magpie/deepseek-v4.1-flash") == "magpie"
+    assert provider_from_model("deepseek/deepseek-flash") == "deepseek"
+    assert provider_from_model("custom/my-model") == "custom"
+    assert provider_from_model("deepseek-flash") == "deepseek"
+    assert provider_from_model("/leading-slash") == "deepseek"
+}
