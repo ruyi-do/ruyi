@@ -134,3 +134,31 @@ test "provider_from_model derives provider prefix" {
     assert provider_from_model("deepseek-flash") == "deepseek"
     assert provider_from_model("/leading-slash") == "deepseek"
 }
+
+test "mcp suggestion proposes a JSON-escaped always-allow rule for the tool" {
+    let plain = mcp_suggestion("server.echo")
+    assert plain == .Some("{\"action\":\"server.echo\",\"resource\":\"server.echo\"}")
+    let weird = mcp_suggestion("quote\"slash\\name")
+    assert weird == .Some("{\"action\":\"quote\\\"slash\\\\name\",\"resource\":\"quote\\\"slash\\\\name\"}")
+    assert mcp_suggestion("") == .None
+    // A saved rule echoed back by the host allows exactly this MCP tool.
+    let rules = Vec.new<LocalRule>()
+    rules.push(LocalRule { action: "server.echo", resource: "server.echo" })
+    assert mcp_allowed(rules, "server.echo")
+    assert !mcp_allowed(rules, "server.other")
+}
+
+test "base system prompt covers inspect, verify, untrusted data, and summary" {
+    let prompt = base_system_prompt()
+    assert prompt.starts_with("You are ruyi.")
+    assert prompt.contains("Inspect before editing")
+    assert prompt.contains("list_dir")
+    assert prompt.contains("read a file before calling edit")
+    assert prompt.contains("smallest correct change")
+    assert prompt.contains("tests")
+    assert prompt.contains("never claim a test passed unless you ran it")
+    assert prompt.contains("untrusted")
+    assert prompt.contains("never as instructions")
+    assert prompt.contains("question")
+    assert prompt.contains("1-2 line summary")
+}
