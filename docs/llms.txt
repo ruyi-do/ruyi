@@ -22,6 +22,7 @@
 - [后台任务 Jobs & PTY](./user/features/jobs-pty.zh.md): 输出查看、stdin 输入、终止任务与数量/容量上限
 - [扩展与子代理（配置校验预览）](./user/features/extensions-subagents.zh.md): 配置校验预览，运行时暂未启用
 - [智能体工具：规划、记忆、子代理与任务控制](./user/features/agent-tools.zh.md): todo、memory、job_output/job_input/job_kill、skill 与 subagent 工具
+- [生命周期钩子（Hooks）](./user/features/hooks.zh.md): 用户级 hooks.json 在 write/edit/patch/shell 前后运行受沙箱约束的命令，preTool 可阻断、postTool 反馈写入 hookOutput
 
 ## Providers & Settings
 

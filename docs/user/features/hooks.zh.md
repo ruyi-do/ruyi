@@ -1,0 +1,128 @@
+# 生命周期钩子（Hooks）
+
+`ruyi` 支持用户级的工具生命周期钩子：在模型调用文件写入、文件编辑、补丁与 Shell 工具的前后，执行 `$RUYI_HOME/hooks.json` 中配置的 Shell 命令。配置路径遵循统一规则：默认 `~/.ruyi/hooks.json`，设置环境变量 `RUYI_HOME` 后使用该目录下的 `hooks.json`。钩子对该用户的全部会话生效，不按会话区分；每次工具调用都会重新读取配置，修改后无需重启宿主。
+
+## 配置格式
+
+```json
+{
+  "hooks": [
+    {
+      "event": "preTool",
+      "tools": ["shell"],
+      "command": "if grep -q 'rm -rf'; then echo 'rm -rf is blocked by preTool hook' >&2; exit 1; fi"
+    },
+    {
+      "event": "postTool",
+      "tools": ["write", "edit", "patch"],
+      "command": "gofmt -l . 2>/dev/null || true"
+    },
+    {
+      "event": "postTool",
+      "tools": ["shell"],
+      "command": "echo 'shell command finished'"
+    }
+  ]
+}
+```
+
+字段说明：
+
+- `event`：仅支持 `preTool` 与 `postTool`；未知事件会被忽略。
+- `tools`：支持 `write`、`edit`、`patch`、`shell`；省略或为空数组表示对全部四种工具生效。
+- `command`：交给 `/bin/sh -c` 执行的命令字符串；为空的条目会被忽略。
+- 配置文件缺失、不是合法 JSON 或包含未知事件时都会被安全忽略，不影响工具正常执行。
+
+支持的工具与模型侧工具名的对应关系为：`write` 对应 `fs.write`（仅文件写入，不含 `op=memory` 的项目记忆写入）、`edit` 对应 `fs.edit`、`patch` 对应 `fs.patch`、`shell` 对应 `shell.exec` 的普通命令执行；`job_output`、`job_input`、`job_kill` 与 `memory` 不触发钩子。
+
+## 输入：stdin 与环境变量
+
+钩子命令通过 stdin 收到一个确定性的 JSON 载荷，字段只包含与当前工具相关的部分：
+
+```json
+{"event":"preTool","tool":"write","sessionId":"ses_...","path":"/abs/path/to/file"}
+```
+
+- 文件类工具（`write`、`edit`、`patch`）携带 `path`，即解析后的绝对路径；`patch` 涉及多个目标文件时取第一个目标路径。
+- `shell` 携带 `command`，即本次要执行的 Shell 命令字符串。
+- `postTool` 载荷形状相同，并额外包含 `"ok":true`。
+
+同时设置环境变量 `RUYI_HOOK_EVENT`（`preTool` 或 `postTool`）与 `RUYI_HOOK_TOOL`（`write`、`edit`、`patch` 或 `shell`），其余环境变量沿用 Shell 工具的精简沙箱环境。
+
+## preTool：执行前阻断
+
+`preTool` 在参数、路径与能力校验通过之后、真正产生文件或进程副作用之前执行：
+
+- 退出码为 `0`：放行本次工具调用，stdout 会被忽略。
+- 退出码非 `0`：阻断工具调用，工具结果为 `ok:false`，错误码为 `HOOK_BLOCKED`，错误信息形如 `preTool hook blocked <tool>: <钩子输出>`；此时不会写入、修改文件，也不会启动 Shell 进程。
+- 钩子执行失败（例如沙箱不可用）或超过 30 秒超时：同样阻断，错误码为 `HOOK_FAILED`。
+
+多个匹配的 `preTool` 钩子按配置顺序依次执行，遇到第一个阻断即停止。
+
+## postTool：执行后反馈
+
+`postTool` 在动作成功后执行（Shell 命令执行完成后；后台 Shell 在作业注册并启动后执行）。退出码不会撤销已经完成的动作，也不会让工具结果本身失败：
+
+- 钩子的标准输出与标准错误合并收集为工具结果的 `hookOutput` 字段，并追加到发送给模型的工具结果文本末尾，以空行和 `[hooks]` 标记分隔：
+
+```text
+<工具结果文本>
+
+[hooks]
+<hookOutput>
+```
+
+- 退出码非 `0` 时不会失败，但输出末尾会附加 `[hook exit N]` 标记；钩子超时或执行失败时会附加 `[hook failed: <原因>]`。
+- 多个匹配的 `postTool` 钩子按配置顺序执行，输出按顺序拼接。
+
+## 沙箱与限制
+
+钩子与 Shell 工具使用同一套工作区沙箱（macOS Seatbelt / Linux bwrap）：默认拒绝网络出站，只允许写入工作区根目录与临时钩子目录，敏感目录不可读，环境变量经过精简。工作目录为主工作区根目录；每次执行都会创建独立的临时 `HOME`/`TMPDIR` 并在钩子退出后删除。宿主直接通过沙箱执行钩子命令，不经过内核循环，因此钩子内部不会再递归触发钩子。
+
+- 每个钩子超时上限为 30 秒。
+- 单个钩子的标准输出与标准错误合并后上限为 8 KiB，超出部分被截断并附加 `[hook output truncated]` 标记。
+- dry-run 与 replay 等模拟路径不执行钩子。
+
+## 示例
+
+写文件或改文件后运行格式化/检查并把结果反馈给模型：
+
+```json
+{
+  "hooks": [
+    {
+      "event": "postTool",
+      "tools": ["write", "edit", "patch"],
+      "command": "gofmt -l . 2>/dev/null || true"
+    }
+  ]
+}
+```
+
+在 Shell 命令执行前拦截危险命令：
+
+```json
+{
+  "hooks": [
+    {
+      "event": "preTool",
+      "tools": ["shell"],
+      "command": "if grep -q 'rm -rf'; then echo 'rm -rf is blocked by preTool hook' >&2; exit 1; fi"
+    }
+  ]
+}
+```
+
+写入前校验目标路径（载荷位于 stdin，可用 `grep` 等命令检查 `path` 字段）：
+
+```json
+{
+  "hooks": [
+    {
+      "event": "preTool",
+      "tools": ["write", "edit"],
+      "command": "if grep -q '\.env' ; then echo 'refusing to write env files' >&2; exit 1; fi"
+    }
+  ]
+}
+```
