@@ -67,6 +67,108 @@ func sandboxEscape(s string) string {
 	return strings.ReplaceAll(s, `"`, `\"`)
 }
 
+// isPathWithin reports whether path is equal to or nested inside dir.
+func isPathWithin(path, dir string) bool {
+	if path == dir {
+		return true
+	}
+	if !strings.HasSuffix(dir, string(filepath.Separator)) {
+		dir += string(filepath.Separator)
+	}
+	return strings.HasPrefix(path, dir)
+}
+
+// RuyiStateDir resolves Ruyi's configuration and state directory the same way
+// host-go/provider.RuyiHome does (RUYI_HOME override, else ~/.ruyi).
+// executil is a dependency-free leaf package (architecture guard A2), so it
+// cannot import provider; this mirrors that single resolution rule.
+func RuyiStateDir(getenv func(string) string) string {
+	if getenv != nil {
+		if v := strings.TrimSpace(getenv("RUYI_HOME")); v != "" {
+			return v
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".ruyi")
+	}
+	return ".ruyi"
+}
+
+// SensitiveReadDirs returns the absolute sensitive directories that a sandboxed
+// shell must never be able to read: credential directories under the real home
+// plus Ruyi's own state directory (~/.ruyi: auth.json, sessions.db, ...).
+func SensitiveReadDirs(realHome string) []string {
+	dirs := []string{}
+	if realHome != "" {
+		for _, sub := range []string{".ssh", ".aws", ".gnupg", ".kube", filepath.Join(".config", "gcloud")} {
+			dirs = append(dirs, filepath.Join(realHome, sub))
+		}
+	}
+	if ruyi := RuyiStateDir(os.Getenv); ruyi != "" {
+		if abs, err := filepath.Abs(ruyi); err == nil {
+			ruyi = abs
+		}
+		dirs = append(dirs, ruyi)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(dirs))
+	add := func(d string) {
+		d = filepath.Clean(d)
+		if d == "" || seen[d] {
+			return
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	for _, d := range dirs {
+		add(d)
+		// Seatbelt/bwrap match on the canonical path; spill both the lexical
+		// path and its symlink-resolved form (e.g. /var -> /private/var).
+		if real, err := filepath.EvalSymlinks(d); err == nil && real != "" {
+			add(real)
+		}
+	}
+	return out
+}
+
+// seatbeltDenyReads returns the Seatbelt "deny file-read*" clause listing every
+// sensitive directory (credential dirs + Ruyi state dir). When shellHome is
+// nested inside a sensitive dir, only the sensitive files are denied so the
+// per-command temp HOME stays usable.
+func seatbeltDenyReads(realHome, shellHome string) string {
+	var denyReads strings.Builder
+	shellHomeAbs, _ := filepath.Abs(shellHome)
+	for _, dir := range SensitiveReadDirs(realHome) {
+		if shellHomeAbs != "" && isPathWithin(shellHomeAbs, dir) {
+			for _, f := range []string{"auth.json", "sessions.db"} {
+				fmt.Fprintf(&denyReads, `(literal "%s") `, sandboxEscape(filepath.Join(dir, f)))
+			}
+			continue
+		}
+		fmt.Fprintf(&denyReads, `(subpath "%s") `, sandboxEscape(dir))
+	}
+	denyReads.WriteString(`(literal "/etc/shadow")`)
+	return denyReads.String()
+}
+
+// linuxMaskArgs returns the "--tmpfs <dir>" bwrap arguments masking every
+// sensitive directory that exists on the host. exists may be nil (os.Stat).
+func linuxMaskArgs(realHome string, exists func(string) bool) []string {
+	if exists == nil {
+		exists = func(p string) bool {
+			_, err := os.Stat(p)
+			return err == nil
+		}
+	}
+	var args []string
+	for _, dir := range SensitiveReadDirs(realHome) {
+		if exists(dir) {
+			args = append(args, "--tmpfs", dir)
+		}
+	}
+	return args
+}
+
 // BuildSandboxCmd builds a platform-sandboxed /bin/sh -c command (Seatbelt on macOS, bwrap on Linux).
 func BuildSandboxCmd(ctx context.Context, roots []string, workdir, command, shellHome string) (*exec.Cmd, error) {
 	return buildSandboxCmd(ctx, roots, workdir, command, shellHome, false)
@@ -97,14 +199,8 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 			writes.WriteString(`(allow file-write* (literal "/dev/null") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))`)
 		}
 		realHome := os.Getenv("HOME")
-		var denyReads strings.Builder
-		if realHome != "" {
-			for _, sub := range []string{".ssh", ".aws", ".gnupg", ".kube", filepath.Join(".config", "gcloud")} {
-				fmt.Fprintf(&denyReads, `(subpath "%s") `, sandboxEscape(filepath.Join(realHome, sub)))
-			}
-		}
-		denyReads.WriteString(`(literal "/etc/shadow")`)
-		profile := fmt.Sprintf(`(version 1)(allow default)(deny network-outbound)(deny file-read* %s)(deny file-write*)%s`, denyReads.String(), writes.String())
+		denyReads := seatbeltDenyReads(realHome, shellHome)
+		profile := fmt.Sprintf(`(version 1)(allow default)(deny network-outbound)(deny file-read* %s)(deny file-write*)%s`, denyReads, writes.String())
 		args := []string{"-p", profile}
 		if pty {
 			if _, err := os.Stat("/usr/bin/script"); err != nil {
@@ -129,6 +225,10 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 			args = append(args, "--bind", r, r)
 		}
 		args = append(args, "--bind", shellHome, shellHome, "--dev-bind", "/dev", "/dev", "--unshare-net", "--chdir", workdir)
+		// Mask sensitive directories that exist on the host with an empty tmpfs.
+		// Placed after the root/workspace binds because bwrap applies the last
+		// matching bind in argument order, so a workspace root cannot re-expose them.
+		args = append(args, linuxMaskArgs(os.Getenv("HOME"), nil)...)
 		if pty {
 			scriptBin, err := exec.LookPath("script")
 			if err != nil {
@@ -145,7 +245,7 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		return cmd, nil
 
 	default:
-		return nil, fmt.Errorf("%w: unsupported platform %s", ErrSandboxUnavailable, runtime.GOOS)
+		return nil, fmt.Errorf("%w: unsupported platform %s (sandboxed shell is supported on macOS Seatbelt and Linux bwrap only)", ErrSandboxUnavailable, runtime.GOOS)
 	}
 }
 

@@ -6,6 +6,8 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../../app/di/injection.dart';
+import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
@@ -550,6 +552,11 @@ class _CardItemState extends State<_CardItem> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  if (card.attachmentBlobs != null && card.attachmentBlobs!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: _AttachmentThumbnails(blobs: card.attachmentBlobs!),
+                    ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                     decoration: BoxDecoration(
@@ -2188,3 +2195,71 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
     );
   }
 }
+
+/// Renders thumbnail previews for multimodal user-message attachments. Blob
+/// bytes are fetched from the host's BlobStore via GET /blobs/{hash}.
+class _AttachmentThumbnails extends StatefulWidget {
+  const _AttachmentThumbnails({required this.blobs});
+
+  final List<String> blobs;
+
+  @override
+  State<_AttachmentThumbnails> createState() => _AttachmentThumbnailsState();
+}
+
+class _AttachmentThumbnailsState extends State<_AttachmentThumbnails> {
+  final Map<String, Future<Uint8List?>> _loads = <String, Future<Uint8List?>>{};
+
+  Future<Uint8List?> _load(String hash) {
+    return _loads.putIfAbsent(hash, () async {
+      try {
+        if (!sl.isRegistered<RuyiApiClientManager>()) return null;
+        final client = sl<RuyiApiClientManager>().current;
+        if (client == null) return null;
+        return await client.requestBytes('GET', '/blobs/$hash');
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final hash in widget.blobs)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: FutureBuilder<Uint8List?>(
+              future: _load(hash),
+              builder: (context, snap) {
+                final bytes = snap.data;
+                if (bytes != null && bytes.isNotEmpty) {
+                  return Image.memory(
+                    bytes,
+                    width: 48,
+                    height: 48,
+                    fit: BoxFit.cover,
+                  );
+                }
+                return Container(
+                  width: 48,
+                  height: 48,
+                  color: palette.bgSubtle,
+                  child: HugeIcon(
+                    icon: HugeIcons.strokeRoundedAttachment01,
+                    size: 16,
+                    color: palette.textMuted,
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+

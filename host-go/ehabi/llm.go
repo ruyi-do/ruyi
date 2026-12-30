@@ -43,8 +43,12 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	if err := json.Unmarshal(rawParams, &p); err != nil {
 		return errResp(id, -32602, "invalid llm.call params", nil)
 	}
-	if tm := s.policyThinking(sessionID); tm != "" {
-		p.Request.Config.ThinkingMode = tm
+	// The kernel owns request/header.config.thinkingMode (it reads the folded
+	// policy at the turn boundary and writes it into the header it hashes). The
+	// host must not silently overwrite it — that would make request/header and
+	// requestHash disagree with the request actually sent.
+	if err := verifyThinkingMode(p.Request.Config.ThinkingMode); err != nil {
+		return errResp(id, -32602, err.Error(), map[string]string{"code": "INVALID_THINKING"})
 	}
 	if s.mode == ModeDryRun {
 		if p.Token != nil {
@@ -147,7 +151,9 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		}
 		s.emitStreamDelta(sessionID, p.EffectID, deltaType, text)
 	}
-	err := client.Stream(callCtx, parsed.ModelID, p.Request.Messages, p.Request.Config.ThinkingMode, func(ch adapter.StreamChunk) {
+	vision := modelVision(def, parsed.ModelID)
+	messages := s.resolveAttachmentBlocks(p.Request.Messages, vision)
+	err := client.Stream(callCtx, parsed.ModelID, messages, p.Request.Config.ThinkingMode, func(ch adapter.StreamChunk) {
 		if ch.Reasoning != "" {
 			reasonBuf.WriteString(ch.Reasoning)
 			emitDelta("reasoning-delta", ch.Reasoning)

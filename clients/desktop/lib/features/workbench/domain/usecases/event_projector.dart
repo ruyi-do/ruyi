@@ -299,6 +299,8 @@ class EventProjector {
           final imgs = data['imagePaths'] is List
               ? (data['imagePaths'] as List).map((e) => '$e').toList()
               : null;
+          // Multimodal attachment blocks carry a light blobHash reference.
+          final blobRefs = _extractAttachmentBlobs(data['content']);
           appendCard(TimelineCard(
             seq: ev.seq,
             endSeq: ev.seq,
@@ -308,6 +310,7 @@ class EventProjector {
             body: body,
             rawPrompt: body,
             imagePaths: imgs,
+            attachmentBlobs: blobRefs.isEmpty ? null : blobRefs,
           ));
         case 'assistant/message':
           refreshAux = true;
@@ -1007,6 +1010,18 @@ class EventProjector {
       if (hdr.isNotEmpty) return hdr;
     }
     return jsonEncode(data);
+  }
+
+  /// Returns the blobHash of each image_url/file content block on a message.
+  static List<String> _extractAttachmentBlobs(dynamic content) {
+    if (content is! List) return const <String>[];
+    final out = <String>[];
+    for (final item in content) {
+      if (item is Map && item['blobHash'] is String && '${item['blobHash']}'.isNotEmpty) {
+        out.add(item['blobHash'] as String);
+      }
+    }
+    return out;
   }
 
   static String _extractContentText(dynamic content) {

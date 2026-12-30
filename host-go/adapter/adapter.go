@@ -78,8 +78,9 @@ type RequestBody struct {
 	Thinking *struct {
 		Type string `json:"type"`
 	} `json:"thinking,omitempty"`
-	MaxTokens   int     `json:"max_tokens,omitempty"`
-	Temperature float64 `json:"temperature,omitempty"`
+	ReasoningEffort string  `json:"reasoning_effort,omitempty"`
+	MaxTokens       int     `json:"max_tokens,omitempty"`
+	Temperature     float64 `json:"temperature,omitempty"`
 }
 
 type StreamChunk struct {
@@ -267,14 +268,28 @@ func (c *Client) BuildBody(model string, messages []Message, thinkingMode string
 	if len(tools) > 0 {
 		body.Tools = tools
 	}
-	if c.ThinkingFormat == provider.ThinkingDeepSeekObject && (thinkingMode == "on" || thinkingMode == "off") {
-		t := "disabled"
-		if thinkingMode == "on" {
-			t = "enabled"
+	// Thinking contract: map every accepted level onto the provider wire format
+	// via the single source of truth in provider.ResolveThinking. No accepted level
+	// may be silently dropped here.
+	mode := strings.ToLower(strings.TrimSpace(thinkingMode))
+	if dec, ok := provider.ResolveThinking(mode, c.ThinkingFormat); ok {
+		switch c.ThinkingFormat {
+		case provider.ThinkingDeepSeekObject:
+			// "auto" leaves thinking unset so the provider uses its default.
+			if mode != "" && mode != provider.ThinkingLevelAuto {
+				t := "disabled"
+				if dec.Enabled {
+					t = "enabled"
+				}
+				body.Thinking = &struct {
+					Type string `json:"type"`
+				}{Type: t}
+			}
+		case provider.ThinkingReasoningEffort:
+			if dec.Effort != "" {
+				body.ReasoningEffort = dec.Effort
+			}
 		}
-		body.Thinking = &struct {
-			Type string `json:"type"`
-		}{Type: t}
 	}
 	return body
 }

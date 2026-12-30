@@ -30,7 +30,8 @@ class MacosBridge {
       }
       if (call.method == 'urlOpened' ||
           call.method == 'quickAction' ||
-          call.method == 'globalHotkey') {
+          call.method == 'globalHotkey' ||
+          call.method == 'fileDropped') {
         _events.add(<String, dynamic>{'method': call.method, ...args});
       }
       return null;
@@ -243,6 +244,24 @@ class MacosBridge {
       return false;
     } on FlutterError {
       return false;
+    }
+  }
+
+  /// Reads an image (screenshot / copied image) from the system pasteboard.
+  /// Returns null when the pasteboard holds no image.
+  static Future<Map<String, String>?> readClipboardImage() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('readClipboardImage');
+      if (raw == null) return null;
+      return <String, String>{
+        'mimeType': '${raw['mimeType'] ?? 'image/png'}',
+        'dataBase64': '${raw['dataBase64'] ?? ''}',
+        'name': '${raw['name'] ?? 'clipboard.png'}',
+      };
+    } on MissingPluginException {
+      return null;
+    } on FlutterError {
+      return null;
     }
   }
 

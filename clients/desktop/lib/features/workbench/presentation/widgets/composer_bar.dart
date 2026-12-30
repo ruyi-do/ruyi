@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -27,6 +29,7 @@ class ComposerBar extends StatefulWidget {
     required this.delivery,
     required this.onDeliveryChanged,
     required this.onSubmit,
+    this.onSubmitWithAttachments,
     this.focusNode,
   });
 
@@ -34,6 +37,10 @@ class ComposerBar extends StatefulWidget {
   final String delivery;
   final ValueChanged<String> onDeliveryChanged;
   final VoidCallback onSubmit;
+
+  /// Called instead of [onSubmit] when the composer holds multimodal
+  /// attachments so the caller can submit a real attachment payload.
+  final ValueChanged<List<WorkbenchAttachment>>? onSubmitWithAttachments;
   final FocusNode? focusNode;
 
   static String formatCompactTokens(int tokens) {
@@ -50,6 +57,30 @@ class ComposerBar extends StatefulWidget {
   State<ComposerBar> createState() => _ComposerBarState();
 }
 
+class _PendingAttachment {
+  const _PendingAttachment({
+    required this.name,
+    required this.mimeType,
+    required this.sizeBytes,
+    this.dataBase64,
+    this.path,
+  });
+
+  final String name;
+  final String mimeType;
+  final int sizeBytes;
+  final String? dataBase64;
+  final String? path;
+
+  WorkbenchAttachment toWorkbenchAttachment() => WorkbenchAttachment(
+        name: name,
+        mimeType: mimeType,
+        sizeBytes: sizeBytes,
+        dataBase64: dataBase64,
+        path: path,
+      );
+}
+
 class _ComposerBarState extends State<ComposerBar> {
   final FocusNode _internalFocus = FocusNode();
   FocusNode get _focusNode => widget.focusNode ?? _internalFocus;
@@ -57,7 +88,7 @@ class _ComposerBarState extends State<ComposerBar> {
 
   bool _programmaticText = false;
   String? _lastSessionId;
-  final List<String> _attachments = <String>[];
+  final List<_PendingAttachment> _attachments = <_PendingAttachment>[];
   List<WorkspaceFileEntity> _fileSuggestions = const <WorkspaceFileEntity>[];
   Timer? _fileSearchTimer;
   bool _fileSearchLoading = false;
@@ -76,16 +107,24 @@ class _ComposerBarState extends State<ComposerBar> {
     }
   }
 
+  StreamSubscription<Map<String, dynamic>>? _nativeSub;
+
   @override
   void initState() {
     super.initState();
     _ctrl.addListener(_onTextChanged);
     _focusNode.addListener(_onFocusChanged);
     _hasFocus = _focusNode.hasFocus;
+    _nativeSub = MacosBridge.nativeEvents.listen((ev) {
+      if (ev['method'] == 'fileDropped') {
+        _handleFileDrop(ev);
+      }
+    });
   }
 
   @override
   void dispose() {
+    _nativeSub?.cancel();
     _ctrl.removeListener(_onTextChanged);
     _focusNode.removeListener(_onFocusChanged);
     _fileSearchTimer?.cancel();
@@ -275,6 +314,15 @@ class _ComposerBarState extends State<ComposerBar> {
     final meta = HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isControlPressed;
 
+    // Cmd/Ctrl+V on an image clipboard attaches it as a multimodal attachment.
+    // When the clipboard holds no image, fall back to pasting clipboard text
+    // (the TextField's default Cmd/Ctrl+V is suppressed because this handler
+    // already consumed the key).
+    if (meta && !shift && key == LogicalKeyboardKey.keyV) {
+      _handlePaste();
+      return KeyEventResult.handled;
+    }
+
     final wb = context.read<WorkbenchBloc>();
     final state = wb.state;
     final slashItems = _slashSuggestionActive ? _slashItems(state) : const <_SuggestionItem>[];
@@ -311,7 +359,7 @@ class _ComposerBarState extends State<ComposerBar> {
     }
 
     if (key == LogicalKeyboardKey.enter && !shift && !meta) {
-      widget.onSubmit();
+      _submitWithAttachments();
       return KeyEventResult.handled;
     }
 
@@ -353,16 +401,98 @@ class _ComposerBarState extends State<ComposerBar> {
     return KeyEventResult.ignored;
   }
 
+  static String _guessMime(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.json')) return 'application/json';
+    if (lower.endsWith('.md') || lower.endsWith('.txt') || lower.endsWith('.log') ||
+        lower.endsWith('.dart') || lower.endsWith('.go') || lower.endsWith('.ts') ||
+        lower.endsWith('.py') || lower.endsWith('.yaml') || lower.endsWith('.yml')) {
+      return 'text/plain';
+    }
+    return 'text/plain';
+  }
+
+  // Mirrors the host attachment policy (extensions.ValidateAttachment):
+  // 10 MiB per attachment and text/* + a small allowlist of exact MIME types.
+  static const int _maxAttachmentBytes = 10 * 1024 * 1024;
+  static const Set<String> _exactAllowedMimes = <String>{
+    'application/json',
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+  };
+
+  static bool _isSupportedMime(String mime) {
+    final normalized = mime.toLowerCase().split(';').first.trim();
+    return normalized.startsWith('text/') || _exactAllowedMimes.contains(normalized);
+  }
+
+  void _showAttachmentRejected(String name, String reason) {
+    if (!mounted) return;
+    RuyiToast.show(
+      context,
+      tr(
+        context,
+        en: 'Attachment "$name" skipped: $reason',
+        zh: '附件“$name”已跳过：$reason',
+      ),
+      kind: RuyiToastKind.error,
+    );
+  }
+
+  /// Reads a local path into a pending attachment (base64 payload + preview).
+  Future<_PendingAttachment?> _attachmentFromPath(String path) async {
+    try {
+      final file = File(path);
+      final name = p.basename(path);
+      final mime = _guessMime(name);
+      if (!_isSupportedMime(mime)) {
+        _showAttachmentRejected(name, 'unsupported type $mime');
+        return null;
+      }
+      final length = await file.length();
+      if (length > _maxAttachmentBytes) {
+        _showAttachmentRejected(name, 'exceeds 10 MB limit');
+        return null;
+      }
+      final bytes = await file.readAsBytes();
+      return _PendingAttachment(
+        name: name,
+        mimeType: mime,
+        sizeBytes: bytes.length,
+        dataBase64: base64Encode(bytes),
+        path: path,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _addAttachmentPaths(List<String> paths) async {
+    final added = <_PendingAttachment>[];
+    for (final path in paths) {
+      if (path.isEmpty) continue;
+      if (_attachments.any((a) => a.path == path)) continue;
+      final att = await _attachmentFromPath(path);
+      if (att != null) added.add(att);
+    }
+    if (added.isEmpty || !mounted) return;
+    setState(() => _attachments.addAll(added));
+  }
+
   Future<void> _pickAttachments() async {
     try {
       final files = await openFiles();
       if (files.isEmpty || !mounted) return;
-      final paths = files.map((f) => f.path).where((p) => p.isNotEmpty).toList();
-      setState(() {
-        for (final path in paths) {
-          if (!_attachments.contains(path)) _attachments.add(path);
-        }
-      });
+      await _addAttachmentPaths(
+        files.map((f) => f.path).where((p) => p.isNotEmpty).toList(),
+      );
     } catch (_) {
       if (!mounted) return;
       RuyiToast.show(
@@ -373,12 +503,101 @@ class _ComposerBarState extends State<ComposerBar> {
     }
   }
 
+  /// Handles Cmd/Ctrl+V: attaches a clipboard image when present, otherwise
+  /// inserts clipboard text at the current selection.
+  Future<void> _handlePaste() async {
+    final attached = await _pasteClipboardImage();
+    if (attached) return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text;
+      if (text == null || text.isEmpty) return;
+      final current = _ctrl.text;
+      final sel = _ctrl.selection;
+      final start = sel.isValid ? sel.start : current.length;
+      final end = sel.isValid ? sel.end : current.length;
+      final next = current.replaceRange(start, end, text);
+      _setText(next, caret: start + text.length);
+    } catch (_) {
+      // Clipboard access can fail in headless/test contexts; ignore.
+    }
+  }
+
+  /// Paste an image from the system clipboard as an attachment. Returns true
+  /// when an image was attached (so the caller does not fall back to text).
+  Future<bool> _pasteClipboardImage() async {
+    final img = await MacosBridge.readClipboardImage();
+    if (img == null) return false;
+    final data = img['dataBase64'] ?? '';
+    if (data.isEmpty) return false;
+    final mime = img['mimeType'] ?? 'image/png';
+    final name = img['name'] ?? 'clipboard.png';
+    if (!_isSupportedMime(mime)) {
+      _showAttachmentRejected(name, 'unsupported type $mime');
+      return false;
+    }
+    late final int size;
+    try {
+      size = base64Decode(data).length;
+    } catch (_) {
+      return false;
+    }
+    if (size > _maxAttachmentBytes) {
+      _showAttachmentRejected(name, 'exceeds 10 MB limit');
+      return false;
+    }
+    if (!mounted) return true;
+    setState(() => _attachments.add(_PendingAttachment(
+          name: name,
+          mimeType: mime,
+          sizeBytes: size,
+          dataBase64: data,
+        )));
+    return true;
+  }
+
+  Future<void> _handleFileDrop(Map<String, dynamic> event) async {
+    final raw = event['paths'];
+    if (raw is! List) return;
+    await _addAttachmentPaths(raw.map((e) => '$e').where((e) => e.isNotEmpty).toList());
+  }
+
+  Widget _attachmentThumb(_PendingAttachment att, dynamic palette) {
+    final isImage = att.mimeType.startsWith('image/') && att.dataBase64 != null;
+    if (isImage) {
+      try {
+        final bytes = base64Decode(att.dataBase64!);
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: Image.memory(bytes, width: 18, height: 18, fit: BoxFit.cover),
+        );
+      } catch (_) {
+        // Fall through to the generic attachment icon.
+      }
+    }
+    return HugeIcon(
+      icon: HugeIcons.strokeRoundedAttachment01,
+      size: 13,
+      color: palette.textSecondary,
+    );
+  }
+
   void _submitWithAttachments() {
     if (_attachments.isNotEmpty) {
-      final refs = _attachments.map((a) => '@$a').join('\n');
-      final base = _ctrl.text.trimRight();
-      _setText(base.isEmpty ? refs : '$base\n\n$refs');
+      final attachments = _attachments
+          .map((a) => a.toWorkbenchAttachment())
+          .toList(growable: false);
+      final handler = widget.onSubmitWithAttachments;
       setState(() => _attachments.clear());
+      _historyIdx = -1;
+      if (handler != null) {
+        handler(attachments);
+        return;
+      }
+      // Fallback for hosts not wired for attachments: degrade to @path refs.
+      final refs = _attachments.map((a) => a.path).whereType<String>().map((a) => '@$a').join('\n');
+      final base = _ctrl.text.trimRight();
+      if (refs.isNotEmpty) _setText(base.isEmpty ? refs : '$base\n\n$refs');
     }
     _historyIdx = -1;
     widget.onSubmit();
@@ -601,13 +820,9 @@ class _ComposerBarState extends State<ComposerBar> {
                                     Chip(
                                       visualDensity: VisualDensity.compact,
                                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                      avatar: HugeIcon(
-                                        icon: HugeIcons.strokeRoundedAttachment01,
-                                        size: 13,
-                                        color: palette.textSecondary,
-                                      ),
+                                      avatar: _attachmentThumb(att, palette),
                                       label: Text(
-                                        p.basename(att),
+                                        att.name,
                                         style: const TextStyle(fontSize: 11),
                                       ),
                                       onDeleted: () => setState(() => _attachments.remove(att)),

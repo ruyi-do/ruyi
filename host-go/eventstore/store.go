@@ -747,15 +747,7 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 	return appended, nil
 }
 
-func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
-	rows, err := s.db.Query(
-		`SELECT seq, time, type, payload_json, ignorable, surface_op_json, source_event_seqs_json FROM event WHERE session_id = ? AND seq > ? ORDER BY seq ASC`,
-		sessionID, afterSeq,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+func scanEvents(rows *sql.Rows) ([]Event, error) {
 	out := []Event{}
 	for rows.Next() {
 		var ev Event
@@ -776,6 +768,60 @@ func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
 		out = append(out, ev)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {
+	rows, err := s.db.Query(
+		`SELECT seq, time, type, payload_json, ignorable, surface_op_json, source_event_seqs_json FROM event WHERE session_id = ? AND seq > ? ORDER BY seq ASC`,
+		sessionID, afterSeq,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanEvents(rows)
+}
+
+// ReadPage reads a bounded slice of events in ascending seq order.
+// When beforeSeq >= 0, it selects the latest events with afterSeq < seq < beforeSeq.
+// When limit <= 0, all matching events are returned and hasMore is false.
+func (s *Store) ReadPage(sessionID string, afterSeq, beforeSeq, limit int) ([]Event, bool, error) {
+	const cols = `SELECT seq, time, type, payload_json, ignorable, surface_op_json, source_event_seqs_json FROM event`
+	var rows *sql.Rows
+	var err error
+	desc := beforeSeq >= 0
+	if desc {
+		if limit > 0 {
+			rows, err = s.db.Query(cols+` WHERE session_id = ? AND seq > ? AND seq < ? ORDER BY seq DESC LIMIT ?`, sessionID, afterSeq, beforeSeq, limit+1)
+		} else {
+			rows, err = s.db.Query(cols+` WHERE session_id = ? AND seq > ? AND seq < ? ORDER BY seq DESC`, sessionID, afterSeq, beforeSeq)
+		}
+	} else {
+		if limit > 0 {
+			rows, err = s.db.Query(cols+` WHERE session_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?`, sessionID, afterSeq, limit+1)
+		} else {
+			rows, err = s.db.Query(cols+` WHERE session_id = ? AND seq > ? ORDER BY seq ASC`, sessionID, afterSeq)
+		}
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	out, err := scanEvents(rows)
+	if err != nil {
+		return nil, false, err
+	}
+	hasMore := false
+	if limit > 0 && len(out) > limit {
+		hasMore = true
+		out = out[:limit]
+	}
+	if desc {
+		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+			out[i], out[j] = out[j], out[i]
+		}
+	}
+	return out, hasMore, nil
 }
 
 // LatestFsObservedHash returns the most recent contentHash recorded by fs/observed for path in sessionID.

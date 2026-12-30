@@ -33,6 +33,7 @@ type SnapshotService interface {
 	DiffPaths(sessionID, worktree, fromOid, toOid string) ([]string, error)
 	DiffUnified(sessionID, worktree, fromOid, toOid string, maxBytes int) (string, bool, error)
 	RestorePaths(sessionID, worktree, repoOid string, paths []string) ([]string, []string, error)
+	RevertHunk(sessionID, worktree, relPath, patch string, simulate bool) (applied, simulated bool, beforeHash, afterHash string, err error)
 }
 
 const HostVersion = "0.7.0"
@@ -47,6 +48,7 @@ type Options struct {
 	Fixtures     *ehabi.FixtureStore
 	Extensions   *extensions.Registry
 	Snapshots    SnapshotService
+	Worktrees    WorktreeService
 	MCP          *mcpclient.Manager
 	DefaultRoots []string
 }
@@ -61,6 +63,7 @@ type Server struct {
 	fixtures     *ehabi.FixtureStore
 	extensions   *extensions.Registry
 	snapshots    SnapshotService
+	worktrees    WorktreeService
 	mcp          *mcpclient.Manager
 	defaultRoots []string
 	mux          *http.ServeMux
@@ -91,6 +94,7 @@ func New(opts Options) *Server {
 		fixtures:     fixtures,
 		extensions:   opts.Extensions,
 		snapshots:    opts.Snapshots,
+		worktrees:    opts.Worktrees,
 		mcp:          opts.MCP,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
@@ -131,6 +135,9 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/{id}", s.handleGetSession)
 	s.mux.HandleFunc("DELETE /sessions/{id}", s.handleDeleteSession)
 	s.mux.HandleFunc("POST /sessions/{id}/archive", s.handleArchiveSession)
+	s.mux.HandleFunc("GET /worktrees", s.handleListWorktrees)
+	s.mux.HandleFunc("GET /sessions/{id}/worktree", s.handleGetWorktree)
+	s.mux.HandleFunc("POST /sessions/{id}/worktree/remove", s.handleRemoveWorktree)
 	s.mux.HandleFunc("POST /sessions/{id}/resume", s.handleResumeSession)
 	s.mux.HandleFunc("POST /sessions/{id}/fork", s.handleForkSession)
 	s.mux.HandleFunc("POST /sessions/{id}/interrupt", s.handleInterruptSession)
@@ -154,6 +161,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /sessions/{id}/revert/stage", s.handleStageRevert)
 	s.mux.HandleFunc("POST /sessions/{id}/revert/commit", s.handleCommitRevert)
 	s.mux.HandleFunc("POST /sessions/{id}/revert/cancel", s.handleCancelRevert)
+	s.mux.HandleFunc("POST /sessions/{id}/diff/revert-hunk", s.handleRevertHunk)
 	s.mux.HandleFunc("POST /sessions/{id}/control", s.handleSessionControl)
 	s.mux.HandleFunc("POST /sessions/{id}/controls/drain", s.handleControlsDrain)
 	s.mux.HandleFunc("GET /sessions/{id}/jobs", s.handleListJobs)
@@ -261,20 +269,41 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/openapi.json":                        map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
 			"/providers":                           map[string]any{"get": map[string]string{"summary": "List configured providers"}},
 			"/providers/reload":                    map[string]any{"post": map[string]string{"summary": "Reload provider keys from auth.json"}},
+			"/providers/test":                      map[string]any{"post": map[string]string{"summary": "Test a configured provider credential and model"}},
 			"/models":                              map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
 			"/blobs":                               map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
 			"/blobs/gc":                            map[string]any{"post": map[string]string{"summary": "Garbage-collect unreferenced blobs"}},
 			"/blobs/{hash}":                        map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
+			"/fixtures":                            map[string]any{"get": map[string]string{"summary": "Export recorded fixtures"}},
+			"/fixtures/import":                     map[string]any{"post": map[string]string{"summary": "Import recorded fixtures"}},
+			"/extensions":                          map[string]any{"get": map[string]string{"summary": "List extension manifests (config-validation preview only; runtime not enabled)"}},
+			"/subagents":                           map[string]any{"get": map[string]string{"summary": "List subagent manifests (config-validation preview only; runtime not enabled)"}},
+			"/workspace/files":                     map[string]any{"get": map[string]string{"summary": "List workspace files (gitignore-aware)"}},
+			"/workspace/git/status":                map[string]any{"get": map[string]string{"summary": "Get workspace git status"}},
+			"/mcp/servers":                         map[string]any{"get": map[string]string{"summary": "List configured MCP servers"}},
+			"/mcp/reload":                          map[string]any{"post": map[string]string{"summary": "Reload MCP server configuration"}},
+			"/mcp/servers/{name}":                  map[string]any{"put": map[string]string{"summary": "Create or update an MCP server"}, "delete": map[string]string{"summary": "Delete an MCP server"}},
+			"/mcp/servers/{name}/test":             map[string]any{"post": map[string]string{"summary": "Test an MCP server connection"}},
+			"/skills":                              map[string]any{"get": map[string]string{"summary": "List skills"}},
+			"/skills/{name}":                       map[string]any{"put": map[string]string{"summary": "Create or update a skill"}, "delete": map[string]string{"summary": "Delete a skill"}},
+			"/skills/enabled":                      map[string]any{"post": map[string]string{"summary": "Enable or disable a skill"}},
+			"/attachments/validate":                map[string]any{"post": map[string]string{"summary": "Validate an attachment descriptor"}},
 			"/sessions":                            map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
+			"/sessions/summary":                    map[string]any{"get": map[string]string{"summary": "List lightweight session summaries"}},
+			"/sessions/summary/stream":             map[string]any{"get": map[string]string{"summary": "SSE stream of session summary updates"}},
 			"/sessions/{id}":                       map[string]any{"get": map[string]string{"summary": "Get session summary"}, "delete": map[string]string{"summary": "Delete session safely"}},
 			"/sessions/{id}/archive":               map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
+			"/worktrees":                           map[string]any{"get": map[string]string{"summary": "List managed session worktrees"}},
+			"/sessions/{id}/worktree":              map[string]any{"get": map[string]string{"summary": "Get session worktree branch, dirty and ahead/behind status"}},
+			"/sessions/{id}/worktree/remove":       map[string]any{"post": map[string]string{"summary": "Safely remove a session worktree"}},
 			"/sessions/{id}/resume":                map[string]any{"post": map[string]string{"summary": "Recover interrupted state and restart kernel"}},
 			"/sessions/{id}/fork":                  map[string]any{"post": map[string]string{"summary": "Fork session history into a new session"}},
 			"/sessions/{id}/interrupt":             map[string]any{"post": map[string]string{"summary": "Cancel pending admitted inputs and active effects"}},
+			"/sessions/{id}/rename":                map[string]any{"post": map[string]string{"summary": "Rename a session"}},
 			"/sessions/{id}/mode":                  map[string]any{"post": map[string]string{"summary": "Set session preset, approval policy, or model route"}},
 			"/sessions/{id}/export":                map[string]any{"get": map[string]string{"summary": "Export session log (jsonl, json, or otlp)"}},
 			"/sessions/{id}/metrics":               map[string]any{"get": map[string]string{"summary": "Aggregate session metrics from event log"}},
-			"/sessions/{id}/events":                map[string]any{"get": map[string]string{"summary": "Read events after cursor"}},
+			"/sessions/{id}/events":                map[string]any{"get": map[string]string{"summary": "Read events with optional after, before, and limit pagination"}},
 			"/sessions/{id}/prompt":                map[string]any{"post": map[string]string{"summary": "Admit prompt into durable inbox"}},
 			"/sessions/{id}/inputs":                map[string]any{"get": map[string]string{"summary": "List inbox inputs"}},
 			"/sessions/{id}/policy":                map[string]any{"get": map[string]string{"summary": "Get folded policy snapshot and digest"}},
@@ -290,9 +319,12 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/revert/stage":                   map[string]any{"post": map[string]string{"summary": "Stage a snapshot revert"}},
 			"/sessions/{id}/revert/commit":                  map[string]any{"post": map[string]string{"summary": "Commit a staged revert"}},
 			"/sessions/{id}/revert/cancel":                  map[string]any{"post": map[string]string{"summary": "Cancel a staged revert"}},
+			"/sessions/{id}/diff/revert-hunk":               map[string]any{"post": map[string]string{"summary": "Revert a single diff hunk through the host"}},
 			"/sessions/{id}/control":                        map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert)"}},
+			"/sessions/{id}/controls/drain":                 map[string]any{"post": map[string]string{"summary": "Drain pending control inputs"}},
 			"/sessions/{id}/jobs":                           map[string]any{"get": map[string]string{"summary": "List session background jobs"}},
 			"/sessions/{id}/jobs/{jobId}/output":            map[string]any{"get": map[string]string{"summary": "Read background job output slice"}},
+			"/sessions/{id}/jobs/{jobId}/output/stream":     map[string]any{"get": map[string]string{"summary": "SSE stream of background job output"}},
 			"/sessions/{id}/jobs/{jobId}/input":             map[string]any{"post": map[string]string{"summary": "Write stdin data to background job"}},
 			"/sessions/{id}/jobs/{jobId}/kill":              map[string]any{"post": map[string]string{"summary": "Kill background job"}},
 			"/sessions/{id}/stream":                         map[string]any{"get": map[string]string{"summary": "SSE event stream"}},
@@ -420,6 +452,8 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		SessionID      string   `json:"sessionId"`
 		WorkspaceRoots []string `json:"workspaceRoots"`
 		Mode           string   `json:"mode"`
+		Worktree       bool     `json:"worktree"`
+		WorktreeBase   string   `json:"worktreeBase"`
 	}
 	if !decodeJSONBody(w, r, 1<<20, &body, true) {
 		return
@@ -432,8 +466,36 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if len(roots) == 0 {
 		roots = s.defaultRoots
 	}
+	var wt *WorktreeStatus
+	if body.Worktree {
+		if s.worktrees == nil {
+			writeError(w, http.StatusServiceUnavailable, "WORKTREES_UNAVAILABLE", "worktree service is not configured")
+			return
+		}
+		if len(roots) != 1 {
+			writeError(w, http.StatusBadRequest, "INVALID_WORKTREE_ROOT", "worktree mode requires exactly one workspace root")
+			return
+		}
+		if body.SessionID == "" {
+			body.SessionID = newSessionID()
+		}
+		if _, exists, _ := s.store.GetSession(body.SessionID); exists {
+			writeError(w, http.StatusConflict, "SESSION_EXISTS", "session already exists")
+			return
+		}
+		st, err := s.worktrees.AddWorktree(body.SessionID, roots[0], body.WorktreeBase)
+		if err != nil {
+			writeWorktreeError(w, err)
+			return
+		}
+		wt = &st
+		roots = []string{st.Path}
+	}
 	ses, err := s.store.OpenSession(body.SessionID, roots, ehabi.NormalizeMode(body.Mode))
 	if err != nil {
+		if wt != nil {
+			_ = s.worktrees.RemoveWorktree(body.SessionID, true)
+		}
 		if errors.Is(err, eventstore.ErrSessionExists) {
 			writeError(w, http.StatusConflict, "SESSION_EXISTS", err.Error())
 			return
@@ -445,9 +507,16 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		// Tie kernel lifetime to the host lifecycle rather than the HTTP create request.
 		if err := s.sessions.StartSession(context.Background(), ses.SessionID, roots, ""); err != nil {
 			_ = s.store.DeleteSession(ses.SessionID)
+			if wt != nil {
+				_ = s.worktrees.RemoveWorktree(ses.SessionID, true)
+			}
 			writeError(w, http.StatusInternalServerError, "KERNEL_START_FAILED", err.Error())
 			return
 		}
+	}
+	if wt != nil {
+		writeJSON(w, http.StatusCreated, createSessionWorktreeResponse{SessionSummary: ses, Worktree: wt})
+		return
 	}
 	writeJSON(w, http.StatusCreated, ses)
 }
@@ -473,7 +542,9 @@ func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Archived *bool `json:"archived"`
+		Archived        *bool `json:"archived"`
+		CleanupWorktree bool  `json:"cleanupWorktree"`
+		ForceWorktree   bool  `json:"forceWorktree"`
 	}
 	if !decodeJSONBody(w, r, 1<<20, &body, true) {
 		return
@@ -481,6 +552,12 @@ func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 	archived := true
 	if body.Archived != nil {
 		archived = *body.Archived
+	}
+	if archived && body.CleanupWorktree && s.worktrees != nil {
+		if err := s.worktrees.RemoveWorktree(r.PathValue("id"), body.ForceWorktree); err != nil && !isWorktreeNotFound(err) {
+			writeWorktreeError(w, err)
+			return
+		}
 	}
 	if err := s.store.ArchiveSession(r.PathValue("id"), archived); err != nil {
 		if errors.Is(err, eventstore.ErrSessionNotFound) {
@@ -498,6 +575,13 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.PathValue("id")
+	if q := r.URL.Query().Get("cleanupWorktree"); (q == "true" || q == "1") && s.worktrees != nil {
+		force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
+		if err := s.worktrees.RemoveWorktree(sid, force); err != nil && !isWorktreeNotFound(err) {
+			writeWorktreeError(w, err)
+			return
+		}
+	}
 	if s.sessions != nil {
 		s.sessions.StopSession(sid)
 	}
@@ -579,12 +663,43 @@ func (s *Server) handleForkSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
+	// upToSeq is a prefix cut of the parent's event log: the child replays the
+	// parent's projection as of that seq. Truncation policy:
+	//   - compaction/summary + replace surfaceOp + sourceEventSeqs are copied
+	//     verbatim so the kernel's projection sees the same append/replace ops.
+	//   - a summary is always logged after the events it replaces; a prefix cut
+	//     therefore keeps either the whole replace range or none of it.
+	//   - a cut between revert/staged and revert/committed keeps a lone staged
+	//     event; that is harmless because only revert/committed hides events.
+	//   - if a (crafted/foreign) summary's replace range starts inside the
+	//     window but ends past it, the kernel would degrade Replace to Append
+	//     and re-expose hidden messages; reject that cut with 409.
+	// upToSeq == -1 is allowed and yields an empty copy (same as before).
+	hasCut := body.UpToSeq != nil
+	cut := 0
+	if hasCut {
+		cut = *body.UpToSeq
+	}
 	copied := make([]eventstore.EventInput, 0, len(events)+1)
 	for _, ev := range events {
-		if body.UpToSeq != nil && ev.Seq > *body.UpToSeq {
+		if hasCut && ev.Seq > cut {
 			break
 		}
-		copied = append(copied, eventstore.EventInput{Type: ev.Type, Data: json.RawMessage(ev.Data), Time: ev.Time})
+		copied = append(copied, eventstore.EventInput{
+			Type:            ev.Type,
+			Data:            json.RawMessage(ev.Data),
+			Time:            ev.Time,
+			Ignorable:       ev.Ignorable,
+			SurfaceOp:       ev.SurfaceOp,
+			SourceEventSeqs: ev.SourceEventSeqs,
+		})
+	}
+	if hasCut {
+		if seq, ok := forkCutSplitsReplaceRange(copied, cut); ok {
+			writeError(w, http.StatusConflict, "FORK_CUT_CONFLICT",
+				fmt.Sprintf("upToSeq %d splits compaction/summary replace range at seq %d; choose a cut before startSeq or at/after endSeq", cut, seq))
+			return
+		}
 	}
 	mode := s.store.SessionMode(src.SessionID)
 	child, err := s.store.OpenSession(childID, src.WorkspaceRoots, mode)
@@ -624,6 +739,35 @@ func (s *Server) handleForkSession(w http.ResponseWriter, r *http.Request) {
 		"copiedEvents":    len(copied),
 		"endSeedSeq":      endSeedSeq,
 	})
+}
+
+// forkCutSplitsReplaceRange reports whether truncating the event log at cut
+// would leave a compaction/summary replace surfaceOp with a startSeq inside the
+// copied window but an endSeq beyond it. The kernel's project_log falls back to
+// SurfaceOp.Append when it cannot resolve the replace range, which would
+// re-expose messages the compaction had hidden. Such a cut is ambiguous, so the
+// fork is rejected instead of silently degrading the projection.
+func forkCutSplitsReplaceRange(copied []eventstore.EventInput, cut int) (int, bool) {
+	for _, in := range copied {
+		if in.Type != "compaction/summary" || len(in.SurfaceOp) == 0 {
+			continue
+		}
+		var op struct {
+			Op       string `json:"op"`
+			StartSeq *int   `json:"startSeq"`
+			EndSeq   *int   `json:"endSeq"`
+		}
+		if err := json.Unmarshal(in.SurfaceOp, &op); err != nil || op.Op != "replace" {
+			continue
+		}
+		if op.StartSeq == nil || op.EndSeq == nil {
+			continue
+		}
+		if *op.StartSeq <= cut && cut < *op.EndSeq {
+			return *op.EndSeq, true
+		}
+	}
+	return 0, false
 }
 
 func (s *Server) handleInterruptSession(w http.ResponseWriter, r *http.Request) {
@@ -670,8 +814,8 @@ func (s *Server) handleSetMode(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Route = strings.TrimSpace(body.Route)
 	body.Thinking = strings.ToLower(strings.TrimSpace(body.Thinking))
-	if body.Thinking != "" && body.Thinking != "off" && body.Thinking != "low" && body.Thinking != "medium" && body.Thinking != "high" && body.Thinking != "max" && body.Thinking != "auto" {
-		writeError(w, http.StatusBadRequest, "INVALID_THINKING", "thinking must be off, low, medium, high, max, or auto")
+	if body.Thinking != "" && !provider.ValidThinkingMode(body.Thinking) {
+		writeError(w, http.StatusBadRequest, "INVALID_THINKING", "thinking must be one of "+strings.Join(provider.ThinkingLevels(), ", "))
 		return
 	}
 	if body.Route != "" {
@@ -956,8 +1100,9 @@ func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
 		return
 	}
+	q := r.URL.Query()
 	after := -1
-	if raw := r.URL.Query().Get("after"); raw != "" {
+	if raw := q.Get("after"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < -1 {
 			writeError(w, http.StatusBadRequest, "INVALID_AFTER", "after must be integer >= -1")
@@ -965,12 +1110,37 @@ func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		after = n
 	}
-	events, err := s.store.ReadAfter(sid, after)
+	before := -1
+	if raw := q.Get("before"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_BEFORE", "before must be integer >= 0")
+			return
+		}
+		before = n
+	}
+	limit := 0
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 1000 {
+			writeError(w, http.StatusBadRequest, "INVALID_LIMIT", "limit must be an integer between 1 and 1000")
+			return
+		}
+		limit = n
+	}
+	var events []eventstore.Event
+	var hasMore bool
+	var err error
+	if before < 0 && limit == 0 {
+		events, err = s.store.ReadAfter(sid, after)
+	} else {
+		events, hasMore, err = s.store.ReadPage(sid, after, before, limit)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+	writeJSON(w, http.StatusOK, map[string]any{"events": events, "hasMore": hasMore})
 }
 
 func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
@@ -979,11 +1149,16 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	sid := r.PathValue("id")
 	var body struct {
-		Text           string `json:"text"`
-		Delivery       string `json:"delivery"`
-		IdempotencyKey string `json:"idempotencyKey"`
+		Text           string                         `json:"text"`
+		Delivery       string                         `json:"delivery"`
+		IdempotencyKey string                         `json:"idempotencyKey"`
+		Attachments    []extensions.AttachmentPayload `json:"attachments"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+	limit := int64(4 << 20)
+	if strings.Contains(r.Header.Get("Content-Type"), "json") {
+		limit = maxAttachmentRequestBytes
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires a non-empty text field")
 		return
 	}
@@ -998,6 +1173,22 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.kernelAvailable() {
 		writeError(w, http.StatusServiceUnavailable, "KERNEL_UNAVAILABLE", "kernel binary is not configured or unavailable; prompt was not admitted")
+		return
+	}
+	// Validate and store attachments BEFORE starting the kernel or admitting the
+	// input so an invalid MIME/oversize payload fails closed with 400 and leaves
+	// no state behind.
+	attachmentRoots := ses.WorkspaceRoots
+	if len(attachmentRoots) == 0 {
+		attachmentRoots = s.defaultRoots
+	}
+	blocks, attachStatus, attachErr := s.prepareAttachments(body.Attachments, attachmentRoots)
+	if attachErr != nil {
+		code := "INVALID_ATTACHMENT"
+		if attachStatus >= 500 {
+			code = "ATTACHMENT_ERROR"
+		}
+		writeError(w, attachStatus, code, attachErr.Error())
 		return
 	}
 	if s.sessions != nil && !s.sessions.IsLive(sid) {
@@ -1020,6 +1211,9 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 		content["displayText"] = display
 		content["skill"] = skillName
 	}
+	if len(blocks) > 0 {
+		content["attachments"] = blocks
+	}
 	in, dup, err := s.store.AdmitInput(sid, body.Delivery, "prompt", body.IdempotencyKey, content)
 	if err != nil {
 		if errors.Is(err, eventstore.ErrSessionNotFound) {
@@ -1029,6 +1223,13 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
+	if len(blocks) > 0 && in.AdmittedSeq != nil {
+		for _, b := range blocks {
+			if ab, ok := b.(attachmentBlock); ok {
+				_ = s.store.RecordBlobRef(sid, *in.AdmittedSeq, ab.BlobHash, ab.SizeBytes, "attachment")
+			}
+		}
+	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"inputId":     in.InputID,
 		"delivery":    in.Delivery,
@@ -1036,6 +1237,7 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 		"admittedSeq": in.AdmittedSeq,
 		"admittedAt":  in.AdmittedAt,
 		"duplicate":   dup,
+		"attachments": len(blocks),
 	})
 }
 
@@ -1977,21 +2179,89 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			send(ev)
 		}
 	}
+	const deltaFlushWindow = 16 * time.Millisecond
+	var pendingDelta streamDelta
+	var deltaBuf strings.Builder
+	hasPendingDelta := false
+	deltaTimerActive := false
+	deltaTimer := time.NewTimer(time.Hour)
+	if !deltaTimer.Stop() {
+		select {
+		case <-deltaTimer.C:
+		default:
+		}
+	}
+	defer deltaTimer.Stop()
+	stopDeltaTimer := func() {
+		if !deltaTimerActive {
+			return
+		}
+		if !deltaTimer.Stop() {
+			select {
+			case <-deltaTimer.C:
+			default:
+			}
+		}
+		deltaTimerActive = false
+	}
+	flushDelta := func() {
+		stopDeltaTimer()
+		if !hasPendingDelta {
+			return
+		}
+		pendingDelta.Text = deltaBuf.String()
+		deltaBuf.Reset()
+		hasPendingDelta = false
+		sendDelta(pendingDelta)
+	}
+
+	bufferDelta := func(d streamDelta) {
+		if hasPendingDelta && (pendingDelta.Type != d.Type || pendingDelta.EffectID != d.EffectID) {
+			flushDelta()
+		}
+		if !hasPendingDelta {
+			pendingDelta = streamDelta{Type: d.Type, EffectID: d.EffectID}
+			hasPendingDelta = true
+			deltaTimer.Reset(deltaFlushWindow)
+			deltaTimerActive = true
+		}
+		deltaBuf.WriteString(d.Text)
+	}
+	drainDeltas := func() {
+		for {
+			select {
+			case d := <-deltaCh:
+				bufferDelta(d)
+			default:
+				return
+			}
+		}
+	}
+
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
+			drainDeltas()
+			flushDelta()
 			return
 		case <-overflowed:
+			drainDeltas()
+			flushDelta()
 			return
 		case ev := <-liveCh:
 			if ev.Seq > lastSeq {
+				drainDeltas()
+				flushDelta()
 				lastSeq = ev.Seq
 				send(ev)
 			}
 		case d := <-deltaCh:
-			sendDelta(d)
+			bufferDelta(d)
+		case <-deltaTimer.C:
+			deltaTimerActive = false
+			flushDelta()
 		case <-heartbeat.C:
 			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
 			flusher.Flush()

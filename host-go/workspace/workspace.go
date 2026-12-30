@@ -21,6 +21,7 @@ var sensitiveSegments = map[string]bool{
 	".aws":   true,
 	".gnupg": true,
 	".kube":  true,
+	".ruyi":  true,
 }
 
 func SHA256Bytes(data []byte) string {

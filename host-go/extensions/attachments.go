@@ -18,6 +18,34 @@ type Attachment struct {
 	Path      string `json:"path,omitempty"`
 }
 
+// AttachmentPayload is the wire shape accepted by POST /sessions/{id}/prompt
+// for an inline attachment. Exactly one of DataBase64 (inline bytes) or Path
+// (a workspace-confined file) carries the content; SizeBytes must match the
+// decoded byte length.
+type AttachmentPayload struct {
+	Name       string `json:"name"`
+	MimeType   string `json:"mimeType"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	Path       string `json:"path,omitempty"`
+	DataBase64 string `json:"dataBase64,omitempty"`
+}
+
+// NormalizeMime lowercases a MIME type and drops any parameters (charset=...).
+func NormalizeMime(raw string) string {
+	return strings.ToLower(strings.TrimSpace(strings.Split(raw, ";")[0]))
+}
+
+// IsImageMime reports whether a normalized MIME type is an image the model can
+// receive as an image_url content block.
+func IsImageMime(mime string) bool {
+	switch NormalizeMime(mime) {
+	case "image/png", "image/jpeg", "image/webp":
+		return true
+	default:
+		return false
+	}
+}
+
 var allowedExactMimeTypes = map[string]bool{
 	"application/json": true,
 	"application/pdf":  true,

@@ -45,6 +45,7 @@ class WorkbenchState extends Equatable {
     this.streamingReasoning = '',
     this.sessionSummaries = const {},
     this.gitStatus,
+    this.worktrees = const {},
     this.lastFailedPrompt,
     this.failedPromptNonce = 0,
     this.kernelAvailable = true,
@@ -106,6 +107,7 @@ class WorkbenchState extends Equatable {
   final String streamingReasoning;
   final Map<String, SessionSummaryEntity> sessionSummaries;
   final GitStatusEntity? gitStatus;
+  final Map<String, WorktreeStatusEntity> worktrees;
 
   /// Prompt text preserved when submission fails so the composer can restore it.
   final String? lastFailedPrompt;
@@ -204,6 +206,7 @@ class WorkbenchState extends Equatable {
     Map<String, SessionSummaryEntity>? sessionSummaries,
     GitStatusEntity? gitStatus,
     bool clearGitStatus = false,
+    Map<String, WorktreeStatusEntity>? worktrees,
     String? lastFailedPrompt,
     bool clearLastFailedPrompt = false,
     int? failedPromptNonce,
@@ -269,6 +272,7 @@ class WorkbenchState extends Equatable {
           clearStreaming ? '' : (streamingReasoning ?? this.streamingReasoning),
       sessionSummaries: sessionSummaries ?? this.sessionSummaries,
       gitStatus: clearGitStatus ? null : (gitStatus ?? this.gitStatus),
+      worktrees: worktrees ?? this.worktrees,
       lastFailedPrompt: clearLastFailedPrompt
           ? null
           : (lastFailedPrompt ?? this.lastFailedPrompt),
@@ -332,6 +336,7 @@ class WorkbenchState extends Equatable {
         streamingReasoning,
         sessionSummaries,
         gitStatus,
+        worktrees,
         lastFailedPrompt,
         failedPromptNonce,
         kernelAvailable,

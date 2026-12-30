@@ -1,0 +1,80 @@
+namespace ruyi_kernel
+
+// Unit tests for run_turn's contiguous concurrent-read-run planner (GAP-08).
+// The planner decides how a mixed batch of tool calls is split: contiguous
+// read-only runs of >= 2 become one concurrent batch, everything else serial.
+
+fn tc(id: str, name: str, args_raw: str) -> ToolCallJson {
+    ToolCallJson { id: id.clone(), name: name.clone(), argumentsRaw: args_raw.clone() }
+}
+
+test "parallel_run_end batches contiguous read runs only" {
+    let calls = Vec.new<ToolCallJson>()
+    calls.push(tc("c1", "read", "{\"path\":\"a\"}"))
+    calls.push(tc("c2", "read", "{\"path\":\"b\"}"))
+    calls.push(tc("c3", "edit", "{\"path\":\"a\",\"oldString\":\"x\",\"newString\":\"y\"}"))
+    calls.push(tc("c4", "read", "{\"path\":\"c\"}"))
+    calls.push(tc("c5", "read", "{\"path\":\"d\"}"))
+    let view = calls.view_of()
+    // [read, read, edit, read, read]: the first two batch, edit is a boundary,
+    // the last two batch again.
+    assert parallel_run_end(view, 0, "", 0) == 2
+    assert parallel_run_end(view, 2, "", 0) == 2
+    assert parallel_run_end(view, 3, "", 0) == 5
+}
+
+test "parallel_run_end treats mutating and interactive tools as boundaries" {
+    let calls = Vec.new<ToolCallJson>()
+    calls.push(tc("c1", "write", "{\"path\":\"a\",\"content\":\"x\"}"))
+    calls.push(tc("c2", "shell", "{\"command\":\"ls\"}"))
+    calls.push(tc("c3", "read", "{\"path\":\"a\"}"))
+    let view = calls.view_of()
+    assert parallel_run_end(view, 0, "", 0) == 0
+    assert parallel_run_end(view, 1, "", 0) == 1
+    assert parallel_run_end(view, 2, "", 0) == 3
+}
+
+test "parallel_run_end stops at undecodable read arguments" {
+    let calls = Vec.new<ToolCallJson>()
+    calls.push(tc("c1", "read", "not json"))
+    calls.push(tc("c2", "read", "{\"path\":\"b\"}"))
+    let view = calls.view_of()
+    assert parallel_run_end(view, 0, "", 0) == 0
+    assert parallel_run_end(view, 1, "", 0) == 2
+}
+
+test "parallel_run_end leaves an L1-tripped call to the serial path" {
+    let calls = Vec.new<ToolCallJson>()
+    calls.push(tc("c1", "read", "{\"path\":\"a\"}"))
+    calls.push(tc("c2", "read", "{\"path\":\"a\"}"))
+    calls.push(tc("c3", "read", "{\"path\":\"a\"}"))
+    let view = calls.view_of()
+    let sig = call_signature("read", "{\"path\":\"a\"}")
+    // Fresh state: the first two readable calls batch; the third identical call
+    // would trip the L1 repeat guard, so the run stops right before it.
+    assert parallel_run_end(view, 0, "", 0) == 2
+    // Already seen once: only the next one is eligible before the guard trips.
+    assert parallel_run_end(view, 0, sig.clone(), 1) == 1
+    // Already tripped: no run starts here (the call is handled serially).
+    assert parallel_run_end(view, 0, sig.clone(), 2) == 0
+}
+
+test "parallel_run_end accepts list_dir glob grep with valid args" {
+    let calls = Vec.new<ToolCallJson>()
+    calls.push(tc("c1", "list_dir", "{\"path\":\"src\"}"))
+    calls.push(tc("c2", "glob", "{\"pattern\":\"**/*.go\"}"))
+    calls.push(tc("c3", "grep", "{\"pattern\":\"needle\"}"))
+    calls.push(tc("c4", "grep", "{\"path\":\"missing-pattern\"}"))
+    let view = calls.view_of()
+    assert parallel_run_end(view, 0, "", 0) == 3
+    assert parallel_run_end(view, 3, "", 0) == 3
+}
+
+test "is_parallel_read_call requires per-tool decoded arguments" {
+    assert is_parallel_read_call("list_dir", "{\"path\":\"src\"}")
+    assert is_parallel_read_call("glob", "{\"pattern\":\"**/*.go\"}")
+    assert is_parallel_read_call("grep", "{\"pattern\":\"needle\"}")
+    assert !is_parallel_read_call("grep", "{\"path\":\"x\"}")
+    assert !is_parallel_read_call("list_dir", "not json")
+    assert !is_parallel_read_call("edit", "{\"path\":\"a\"}")
+}

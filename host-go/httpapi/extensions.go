@@ -34,6 +34,8 @@ func (s *Server) subagentDirs(workspaceRoot string) []string {
 	return dirs
 }
 
+// handleListExtensions lists validated extension manifests. This is a configuration
+// validation preview only: the host does not execute extensions.
 func (s *Server) handleListExtensions(w http.ResponseWriter, r *http.Request) {
 	reg := s.extensions
 	if reg == nil {
@@ -43,13 +45,21 @@ func (s *Server) handleListExtensions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"extensions": reg.List(),
+		"extensions":     reg.List(),
+		"runtimeEnabled": extensions.RuntimeEnabled,
+		"runtimeStatus":  extensions.RuntimeStatus,
+		"runtimeNotice":  extensions.RuntimeNotice,
 	})
 }
 
+// handleListSubagents lists validated subagent manifests. This is a configuration
+// validation preview only: the host does not run subagents.
 func (s *Server) handleListSubagents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"subagents": extensions.LoadSubagentsFromDirs(s.subagentDirs(r.URL.Query().Get("root"))),
+		"subagents":      extensions.LoadSubagentsFromDirs(s.subagentDirs(r.URL.Query().Get("root"))),
+		"runtimeEnabled": extensions.RuntimeEnabled,
+		"runtimeStatus":  extensions.RuntimeStatus,
+		"runtimeNotice":  extensions.RuntimeNotice,
 	})
 }
 

@@ -21,8 +21,9 @@ const DefaultModelRef = "deepseek/deepseek-flash"
 type ThinkingFormat string
 
 const (
-	ThinkingDeepSeekObject ThinkingFormat = "deepseek-object"
-	ThinkingNone           ThinkingFormat = "none"
+	ThinkingDeepSeekObject  ThinkingFormat = "deepseek-object"
+	ThinkingReasoningEffort ThinkingFormat = "reasoning-effort"
+	ThinkingNone            ThinkingFormat = "none"
 )
 
 type ModelPricing struct {
@@ -38,6 +39,9 @@ type ModelDefinition struct {
 	OutputLimit  int           `json:"outputLimit"`
 	Reasoning    bool          `json:"reasoning"`
 	ToolCall     bool          `json:"toolCall"`
+	// Vision marks a model that accepts image_url content blocks. Models
+	// without it get a text degradation notice instead of image data.
+	Vision       bool          `json:"vision,omitempty"`
 	Pricing      *ModelPricing `json:"pricing,omitempty"`
 }
 
@@ -78,6 +82,7 @@ type ModelSummary struct {
 	OutputLimit  int           `json:"outputLimit"`
 	Reasoning    bool          `json:"reasoning"`
 	ToolCall     bool          `json:"toolCall"`
+	Vision       bool          `json:"vision,omitempty"`
 	Pricing      *ModelPricing `json:"pricing,omitempty"`
 }
 
@@ -261,6 +266,7 @@ type openAIModelsResponse struct {
 		OutputLimit     int    `json:"output_limit,omitempty"`
 		Reasoning       bool   `json:"reasoning,omitempty"`
 		ToolCall        *bool  `json:"tool_call,omitempty"`
+		Vision          bool   `json:"vision,omitempty"`
 	} `json:"data"`
 }
 
@@ -370,6 +376,7 @@ func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) 
 			OutputLimit:  outLimit,
 			Reasoning:    item.Reasoning,
 			ToolCall:     toolCall,
+			Vision:       item.Vision,
 		}
 	}
 
@@ -567,6 +574,7 @@ func (r *Registry) ListModels(providerID string) []ModelSummary {
 				OutputLimit:  m.OutputLimit,
 				Reasoning:    m.Reasoning,
 				ToolCall:     m.ToolCall,
+				Vision:       m.Vision,
 				Pricing:      m.Pricing,
 			})
 		}

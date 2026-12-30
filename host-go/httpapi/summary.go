@@ -11,10 +11,23 @@ import (
 )
 
 type cachedSessionSummary struct {
-	seq       int
-	title     string
-	updatedAt int64
-	sum       SessionSummary
+	seq           int
+	title         string
+	baseUpdatedAt int64
+	sum           SessionSummary
+	openApprovals map[string]struct{}
+	openQuestions map[string]struct{}
+}
+
+func cloneIDSet(src map[string]struct{}) map[string]struct{} {
+	if len(src) == 0 {
+		return map[string]struct{}{}
+	}
+	dst := make(map[string]struct{}, len(src))
+	for k := range src {
+		dst[k] = struct{}{}
+	}
+	return dst
 }
 
 // SessionSummary is a lightweight cross-session status snapshot for desktop sidebars and badges.
@@ -45,22 +58,37 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 			sum.UpdatedAt = ses.UpdatedAt
 		}
 	}
+	baseUpdatedAt := sum.UpdatedAt
 	maxSeq, _ := s.store.MaxEventSeq(sessionID)
+
+	startAfter := -1
+	openApprovals := map[string]struct{}{}
+	openQuestions := map[string]struct{}{}
+
 	s.summaryCacheMu.Lock()
-	if cached, ok := s.summaryCache[sessionID]; ok &&
-		cached.seq == maxSeq && cached.title == title && cached.updatedAt == sum.UpdatedAt {
-		sum = cached.sum
-		s.summaryCacheMu.Unlock()
-		return sum
+	if cached, ok := s.summaryCache[sessionID]; ok {
+		if cached.seq == maxSeq && cached.title == title && cached.baseUpdatedAt == baseUpdatedAt {
+			sum = cached.sum
+			s.summaryCacheMu.Unlock()
+			return sum
+		}
+		if maxSeq > cached.seq && cached.seq >= -1 {
+			sum = cached.sum
+			if baseUpdatedAt > sum.UpdatedAt {
+				sum.UpdatedAt = baseUpdatedAt
+			}
+			startAfter = cached.seq
+			openApprovals = cloneIDSet(cached.openApprovals)
+			openQuestions = cloneIDSet(cached.openQuestions)
+		}
 	}
 	s.summaryCacheMu.Unlock()
+
 	sum.Title = title
-	events, err := s.store.ReadAfter(sessionID, -1)
+	events, err := s.store.ReadAfter(sessionID, startAfter)
 	if err != nil {
 		return sum
 	}
-	openApprovals := map[string]bool{}
-	openQuestions := map[string]bool{}
 	var attemptData struct {
 		Failure *struct {
 			Code    string `json:"code"`
@@ -104,7 +132,7 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 		case "approval/asked":
 			approvalData.ApprovalID = ""
 			if err := json.Unmarshal(ev.Data, &approvalData); err == nil && approvalData.ApprovalID != "" {
-				openApprovals[approvalData.ApprovalID] = true
+				openApprovals[approvalData.ApprovalID] = struct{}{}
 			}
 		case "approval/decided":
 			approvalData.ApprovalID = ""
@@ -114,7 +142,7 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 		case "question/asked":
 			questionData.QuestionID = ""
 			if err := json.Unmarshal(ev.Data, &questionData); err == nil && questionData.QuestionID != "" {
-				openQuestions[questionData.QuestionID] = true
+				openQuestions[questionData.QuestionID] = struct{}{}
 			}
 		case "question/answered":
 			questionData.QuestionID = ""
@@ -139,11 +167,15 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 	if len(s.summaryCache) > 512 {
 		s.summaryCache = map[string]cachedSessionSummary{}
 	}
-	s.summaryCache[sessionID] = cachedSessionSummary{
-		seq:       maxSeq,
-		title:     title,
-		updatedAt: sum.UpdatedAt,
-		sum:       sum,
+	if cur, ok := s.summaryCache[sessionID]; !ok || startAfter == -1 || sum.LastSeq >= cur.seq {
+		s.summaryCache[sessionID] = cachedSessionSummary{
+			seq:           sum.LastSeq,
+			title:         title,
+			baseUpdatedAt: baseUpdatedAt,
+			sum:           sum,
+			openApprovals: openApprovals,
+			openQuestions: openQuestions,
+		}
 	}
 	s.summaryCacheMu.Unlock()
 	return sum

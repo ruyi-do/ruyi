@@ -152,6 +152,7 @@ func main() {
 	var lspMgr *lsp.Manager
 	if len(rtCfg.LSPServers) > 0 {
 		lspMgr = lsp.NewManager(rtCfg.LSPServers)
+		defer lspMgr.Close()
 	}
 	patchEnabled := *enablePatch || rtCfg.EnablePatch
 	var sessions *ehabi.SessionManager
@@ -173,6 +174,7 @@ func main() {
 		Sessions:     sessions,
 		Extensions:   extReg,
 		Snapshots:    snaps,
+		Worktrees:    shadowWorktreeService{snaps: snaps},
 		MCP:          mcpMgr,
 		DefaultRoots: []string{ws},
 	})

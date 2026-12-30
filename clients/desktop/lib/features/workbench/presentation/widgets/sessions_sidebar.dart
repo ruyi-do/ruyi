@@ -10,6 +10,7 @@ import '../../../../core/utils/app_strings.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
+import 'worktree_branch_badge.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -68,25 +69,55 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
   Future<void> _confirmDelete(BuildContext context, String sessionId) async {
     final wbBloc = context.read<WorkbenchBloc>();
     final l10n = context.l10n;
+    final hasWorktree = wbBloc.state.worktrees[sessionId]?.exists ?? false;
+    var cleanupWorktree = hasWorktree;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.deleteSessionTitle),
-        content: Text(l10n.deleteSessionBody(sessionId)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.deleteSessionTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.deleteSessionBody(sessionId)),
+              if (hasWorktree) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  value: cleanupWorktree,
+                  onChanged: (v) => setDialogState(() => cleanupWorktree = v ?? false),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    tr(context, en: 'Also remove worktree', zh: '同时移除 worktree'),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  subtitle: Text(
+                    tr(context, en: 'Refused while it has uncommitted changes', zh: '有未提交更改时会拒绝清理'),
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+              ],
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.deleteAction),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(l10n.deleteAction),
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed == true) {
-      wbBloc.add(WorkbenchDeleteSessionRequested(sessionId));
+      wbBloc.add(WorkbenchDeleteSessionRequested(
+        sessionId,
+        cleanupWorktree: cleanupWorktree && hasWorktree,
+      ));
     }
   }
 
@@ -142,6 +173,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           pState.turnRunning != nState.turnRunning ||
           pState.showArchived != nState.showArchived ||
           pState.sessionSummaries != nState.sessionSummaries ||
+          pState.worktrees != nState.worktrees ||
           pState.pinnedSessionIds != nState.pinnedSessionIds ||
           pState.unreadSessionIds != nState.unreadSessionIds,
       builder: (context, state) {
@@ -371,6 +403,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                   activeSessionId: state.activeSessionId,
                                   turnRunning: state.turnRunning,
                                   sessionSummaries: state.sessionSummaries,
+                                  worktrees: state.worktrees,
                                   pinnedSessionIds: state.pinnedSessionIds,
                                   unreadSessionIds: state.unreadSessionIds,
                                   connected: state.connected,
@@ -510,6 +543,7 @@ class _WorkspaceGroup extends StatefulWidget {
     required this.activeSessionId,
     required this.turnRunning,
     this.sessionSummaries = const {},
+    this.worktrees = const {},
     this.pinnedSessionIds = const {},
     this.unreadSessionIds = const {},
     required this.connected,
@@ -532,6 +566,7 @@ class _WorkspaceGroup extends StatefulWidget {
   final String? activeSessionId;
   final bool turnRunning;
   final Map<String, SessionSummaryEntity> sessionSummaries;
+  final Map<String, WorktreeStatusEntity> worktrees;
   final Set<String> pinnedSessionIds;
   final Set<String> unreadSessionIds;
   final bool connected;
@@ -680,6 +715,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                 _SessionRow(
                   key: ValueKey(s.sessionId),
                   session: s,
+                  worktree: widget.worktrees[s.sessionId],
                   active: s.sessionId == widget.activeSessionId,
                   running: (s.sessionId == widget.activeSessionId && widget.turnRunning) ||
                       (widget.sessionSummaries[s.sessionId]?.turnRunning == true),
@@ -710,6 +746,7 @@ class _SessionRow extends StatefulWidget {
   const _SessionRow({
     super.key,
     required this.session,
+    this.worktree,
     required this.active,
     required this.running,
     this.pendingCount = 0,
@@ -727,6 +764,7 @@ class _SessionRow extends StatefulWidget {
   });
 
   final SessionEntity session;
+  final WorktreeStatusEntity? worktree;
   final bool active;
   final bool running;
   final int pendingCount;
@@ -878,6 +916,13 @@ class _SessionRowState extends State<_SessionRow> {
                                 : (widget.active ? palette.textPrimary : palette.textSecondary),
                           ),
                         ),
+                        if (widget.worktree != null &&
+                            widget.worktree!.exists &&
+                            widget.worktree!.branch.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: WorktreeBranchBadge(worktree: widget.worktree!, dense: true),
+                          ),
                         if (session.mode != 'real')
                           Padding(
                             padding: const EdgeInsets.only(top: 2),

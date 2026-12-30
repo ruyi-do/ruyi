@@ -14,6 +14,27 @@ struct ReadArgs {
 }
 
 @derive(std.Json)
+struct ListDirArgs {
+    path: str
+    depth: Option<u64>
+}
+
+@derive(std.Json)
+struct GlobArgs {
+    pattern: str
+    path: Option<str>
+}
+
+@derive(std.Json)
+struct GrepArgs {
+    pattern: str
+    path: Option<str>
+    glob: Option<str>
+    caseSensitive: Option<bool>
+    maxResults: Option<u64>
+}
+
+@derive(std.Json)
 struct WriteArgs {
     path: str
     content: str
@@ -238,11 +259,55 @@ fn decode_args<T: std.Json>(raw: str) -> Option<T> {
     }
 }
 
+/// Exclusive end index of the next contiguous concurrent-read run starting at `start`.
+/// A call joins the run only when it is a parallel-read tool whose raw args decode
+/// as that tool's argument type (is_parallel_read_call), and it would not trip the
+/// L1 repeat guard given the simulated anti-loop call state. Returns `start` when
+/// no eligible call begins there.
+fn parallel_run_end(tool_calls: [ToolCallJson], start: u64, last_sig: str, same_calls: u64) -> u64 {
+    let total = tool_calls.len()
+    let sl = last_sig.clone()
+    let sc = same_calls
+    let i: u64 = start
+    let scanning = true
+    while i < total && scanning {
+        let nm = tool_calls[i].name.clone()
+        let raw = tool_calls[i].argumentsRaw.clone()
+        if !is_parallel_read_call(nm, raw.clone()) {
+            scanning = false
+        } else {
+            let sig = call_signature(tool_calls[i].name.clone(), raw)
+            if sig == sl && repeat_call_trips(sc) {
+                scanning = false
+            } else {
+                if sig == sl {
+                    sc = sc + 1
+                } else {
+                    sl = sig.clone()
+                    sc = 1
+                }
+                i = i + 1
+            }
+        }
+    }
+    i
+}
+
+
 fn resolve_path(root: str, path: str) -> str {
     if path.starts_with("/") || path.starts_with("blob://") {
         path.clone()
+    } else if path == "." {
+        root.clone()
     } else if path.starts_with("./") {
-        "${root}/${path[2..]}"
+        let rest = path[2..]
+        if rest == "." {
+            root.clone()
+        } else {
+            "${root}/${rest}"
+        }
+    } else if path.ends_with("/.") {
+        "${root}/${path[0..path.len() - 2]}"
     } else {
         "${root}/${path}"
     }
@@ -306,19 +371,49 @@ fn ev_user_message(prompt: str) -> str {
     "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}"
 }
 
-fn ev_user_message_input(prompt: str, input_id: str, delivery: str, admitted_seq: u64, source_kind: str) -> str {
+fn ev_user_message_input(prompt: str, input_id: str, delivery: str, admitted_seq: u64, source_kind: str, attachments_json: str) -> str {
     let escaped = json_escape(prompt)
     let id_esc = json_escape(input_id)
     let source_esc = json_escape(source_kind)
-    "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"${source_esc}\",\"inputId\":\"${id_esc}\"},\"inputId\":\"${id_esc}\",\"delivery\":\"${delivery}\"},\"surfaceOp\":\"append\",\"sourceEventSeqs\":[${admitted_seq}]}"
+    "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}${attachments_json}],\"source\":{\"kind\":\"${source_esc}\",\"inputId\":\"${id_esc}\"},\"inputId\":\"${id_esc}\",\"delivery\":\"${delivery}\"},\"surfaceOp\":\"append\",\"sourceEventSeqs\":[${admitted_seq}]}"
+}
+
+// attachments_content_json renders light attachment references (blobHash +
+// mimeType only; bytes live in the BlobStore) as extra user/message content
+// blocks, prefixed by a comma so it can be spliced after the text block.
+fn attachments_content_json(attachments: Vec<AttachmentJson>) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < attachments.len() {
+        let a = attachments[i]
+        let hash_esc = json_escape(a.blobHash.clone())
+        let mime_esc = json_escape(a.mimeType.clone())
+        let name_esc = json_escape(a.name.clone() ?? "")
+        let block_type = if a.type == "image_url" { "image_url" } else { "file" }
+        out = "${out},{\"type\":\"${block_type}\",\"blobHash\":\"${hash_esc}\",\"mimeType\":\"${mime_esc}\",\"name\":\"${name_esc}\"}"
+        i = i + 1
+    }
+    out
 }
 
 fn default_system_history_json() -> str {
     "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"}]}}"
 }
 
-fn ev_system_message() -> str {
-    "{\"type\":\"system/message\",\"data\":{\"message\":${default_system_history_json()},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"}"
+// The full system history for a session: the base prompt plus the host-provided
+// static context (workspace root, OS, AGENTS.md excerpt, skill index) as one
+// additional text block. Empty context degrades to the base prompt alone.
+fn system_history_json(system_context: str) -> str {
+    if system_context.len() == 0 {
+        default_system_history_json()
+    } else {
+        let ctx_esc = json_escape(system_context)
+        "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\\n\\n${ctx_esc}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"You are ruyi.\"},{\"name\":\"context\",\"text\":\"${ctx_esc}\"}]}}"
+    }
+}
+
+fn ev_system_message(system_context: str) -> str {
+    "{\"type\":\"system/message\",\"data\":{\"message\":${system_history_json(system_context)},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"}"
 }
 
 fn ev_control_applied(input_id: str, control: str, outcome: str) -> str {
@@ -499,7 +594,7 @@ fn step_snapshot(session_id: str, workspace_root: str, policy_preset: str, polic
     .Some(())
 }
 
-fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, lsp_enabled: bool, mcp_tools: Vec<McpToolJson>, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, lsp_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -541,13 +636,13 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
     }
     if !has_system {
         if projection.nodes.len() == 0 {
-            let sys_seq = log_one(ev_system_message(), next_id, mut pending)?
+            let sys_seq = log_one(ev_system_message(system_context.clone()), next_id, mut pending)?
             next_id = next_id + 1
-            projection.nodes.push(ModelNode { seq: sys_seq, kind: "system".clone(), json: default_system_history_json() })
+            projection.nodes.push(ModelNode { seq: sys_seq, kind: "system".clone(), json: system_history_json(system_context.clone()) })
         } else {
             let old_nodes = projection.nodes
             let rebuilt = Vec.new<ModelNode>()
-            rebuilt.push(ModelNode { seq: 0, kind: "system".clone(), json: default_system_history_json() })
+            rebuilt.push(ModelNode { seq: 0, kind: "system".clone(), json: system_history_json(system_context.clone()) })
             for node in move old_nodes {
                 rebuilt.push(node)
             }
@@ -557,10 +652,11 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
 
     let user_message_seq: u64 = 0
     let user_source_json: str = ""
+    let user_attachments_json = attachments_content_json(attachments.clone())
     match input_id.clone() {
         .Some(id) => {
             let seq = admitted_seq ?? 0
-            user_message_seq = log_one(ev_user_message_input(prompt, id.clone(), delivery, seq, source_kind), next_id, mut pending)?
+            user_message_seq = log_one(ev_user_message_input(prompt, id.clone(), delivery, seq, source_kind, user_attachments_json.clone()), next_id, mut pending)?
             let id_esc = json_escape(id)
             let source_esc = json_escape(source_kind)
             user_source_json = "{\"inputId\":\"${id_esc}\",\"kind\":\"${source_esc}\"}"
@@ -571,16 +667,17 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
         }
     }
     next_id = next_id + 1;
-    let user_history_json = "{\"id\":\"msg_user_${user_message_seq}\",\"role\":\"user\",\"content\":[{\"text\":\"${prompt_esc}\",\"type\":\"text\"}],\"source\":${user_source_json}}"
+    let user_history_json = "{\"id\":\"msg_user_${user_message_seq}\",\"role\":\"user\",\"content\":[{\"text\":\"${prompt_esc}\",\"type\":\"text\"}${user_attachments_json}],\"source\":${user_source_json}}"
     let _ = log_ok(ev_step_start(turn, r2.state.step), next_id, mut pending)?;
     next_id = next_id + 1;
 
     let active_model_esc = if route_model_esc.len() > 0 { route_model_esc.clone() } else { model_esc.clone() }
-    let config_json = "{\"provider\":\"deepseek\",\"model\":\"${active_model_esc}\",\"thinkingMode\":\"auto\"}"
+    let thinking_mode_esc = json_escape(thinking_mode.clone())
+    let config_json = "{\"provider\":\"deepseek\",\"model\":\"${active_model_esc}\",\"thinkingMode\":\"${thinking_mode_esc}\"}"
     let patch_tool_json = if patch_enabled { ",{\"name\":\"patch\",\"description\":\"Apply a unified diff patch atomically inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"patch\":{\"type\":\"string\"}},\"required\":[\"patch\"]}}" } else { "" }
     let lsp_tool_json = if lsp_enabled { ",{\"name\":\"lsp\",\"description\":\"Query a configured language server (definition, references, hover, documentSymbol)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"definition\",\"references\",\"hover\",\"documentSymbol\"]},\"path\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"character\":{\"type\":\"integer\"}},\"required\":[\"op\",\"path\"]}}" } else { "" }
     let mcp_suffix_json = mcp_tools_suffix_json(mcp_tools)
-    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace or a spilled blob:// handle range\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}${lsp_tool_json}${mcp_suffix_json}]"
+    let tools_json = "[{\"name\":\"read\",\"description\":\"Read a UTF-8 text file inside the workspace or a spilled blob:// handle range\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},{\"name\":\"list_dir\",\"description\":\"List entries of a directory inside the workspace (respects .gitignore)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},{\"name\":\"glob\",\"description\":\"Find workspace files matching a glob pattern (respects .gitignore)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"pattern\"]}},{\"name\":\"grep\",\"description\":\"Search workspace file contents with a regular expression (respects .gitignore)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"glob\":{\"type\":\"string\"},\"caseSensitive\":{\"type\":\"boolean\"},\"maxResults\":{\"type\":\"integer\"}},\"required\":[\"pattern\"]}},{\"name\":\"write\",\"description\":\"Create or overwrite a UTF-8 text file inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in a workspace file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"shell\",\"description\":\"Run a shell command inside the workspace sandbox\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"workdir\":{\"type\":\"string\"},\"timeoutMs\":{\"type\":\"integer\"},\"background\":{\"type\":\"boolean\"},\"pty\":{\"type\":\"boolean\"}},\"required\":[\"command\"]}},{\"name\":\"question\",\"description\":\"Ask the user a clarifying question and wait for their answer\",\"parameters\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\"},\"header\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"question\"]}}${patch_tool_json}${lsp_tool_json}${mcp_suffix_json}]"
     let header_json = "{\"config\":${config_json},\"tools\":${tools_json},\"adapterVersion\":\"deepseek-adapter/0.0.1\",\"projectionVersion\":\"0\",\"profileVersion\":\"1-verified\"}"
     let header_id = sha256_hex_text("hdr.v2|${header_json}")
     let series_broken = prior_last_revert_seq > prior_last_dispatch_seq || prior_last_replace_seq > prior_last_dispatch_seq
@@ -842,54 +939,62 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
             if finish_reason == "tool_calls" && tool_calls.len() > 0 {
                 let act = advance(state, Signal.ThinkToolCalls)?
                 state = act.state
-                // §5.3 / I9: pipeline read-only `read` batches concurrently over EHABI
-                // while keeping every mutating or interactive tool strictly serial.
-                let all_parallel_reads = tool_calls.len() >= 2 && !loop_abort
-                if all_parallel_reads {
-                    let check_view = tool_calls.view_of()
-                    let ci: u64 = 0
-                    while ci < check_view.len() {
-                        if !is_parallel_read_tool(check_view[ci].name) {
-                            all_parallel_reads = false
-                            ci = check_view.len()
-                        } else {
-                            let c_sig = call_signature(check_view[ci].name.clone(), check_view[ci].argumentsRaw.clone())
-                            if c_sig == last_call_sig && repeat_call_trips(consecutive_same_calls) {
-                                all_parallel_reads = false
-                                ci = check_view.len()
-                            } else {
-                                match decode_args<ReadArgs>(check_view[ci].argumentsRaw.clone()) {
-                                    .Some(_) => { ci = ci + 1 }
-                                    .None => {
-                                        all_parallel_reads = false
-                                        ci = check_view.len()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if all_parallel_reads {
+                // §5.3 / I9: contiguous runs of read-only `read` calls run concurrently
+                // over EHABI; any mutating or interactive tool stays strictly serial.
+                // A run is the longest contiguous stretch of non-tripped read calls; a call
+                // that trips the L1 repeat guard is left to the serial path so one blocked
+                // item never poisons the rest of the batch.
+                let tc_total = tool_calls.len()
+                let ti: u64 = 0
+                while ti < tc_total {
+                    let run_end: u64 = if loop_abort { ti } else { parallel_run_end(tool_calls.view_of(), ti, last_call_sig.clone(), consecutive_same_calls) }
+                    if run_end > ti + 1 {
                     let batch_call_ids = Vec.new<str>()
                     let batch_eff_ids = Vec.new<str>()
                     let batch_rpc_ids = Vec.new<u64>()
-                    let batch_paths = Vec.new<str>()
-                    let batch_tokens = Vec.new<str>()
-                    let batch_offsets = Vec.new<Option<u64>>()
-                    let batch_limits = Vec.new<Option<u64>>()
+                    let batch_tool_names = Vec.new<str>()
+                    let batch_params = Vec.new<str>()
                     let batch_failed_sigs = Vec.new<str>()
-                    for call in move tool_calls {
+                    let b_i: u64 = ti
+                    while b_i < run_end {
+                        let call = match tool_calls.get_cloned(b_i) { .Some(value) => value, .None => return .None }
                         let call_id = call.id.clone()
                         let tool_name = call.name.clone()
                         let arguments_raw = call.argumentsRaw.clone()
                         let _ = log_ok(ev_tool_call(turn, cur_step, call_id.clone(), tool_name.clone(), arguments_raw.clone()), next_id, mut pending)?
                         next_id = next_id + 1
-                        let args = decode_args<ReadArgs>(arguments_raw.clone())?
-                        let resolved = resolve_path(workspace_root, args.path)
                         eff_counter = eff_counter + 1
                         let tool_eff = "eff_fs_${eff_counter}"
-                        let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id.clone(), "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
                         let args_hash = sha256_hex_text(arguments_raw.clone())
+                        let token = ""
+                        let params = ""
+                        if tool_name == "read" {
+                            let args = decode_args<ReadArgs>(arguments_raw.clone())?
+                            let resolved = resolve_path(workspace_root, args.path)
+                            token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id.clone(), "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                            params = fs_read_params(resolved, token.clone(), .Some(call_id.clone()), args.offset, args.limit)
+                        } else if tool_name == "list_dir" {
+                            let args = decode_args<ListDirArgs>(arguments_raw.clone())?
+                            let resolved = resolve_path(workspace_root, args.path)
+                            token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id.clone(), "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                            params = fs_list_dir_params(resolved, token.clone(), .Some(call_id.clone()), args.depth)
+                        } else if tool_name == "glob" {
+                            let args = decode_args<GlobArgs>(arguments_raw.clone())?
+                            let base = match args.path {
+                                .Some(p) => resolve_path(workspace_root, p)
+                                .None => workspace_root.clone()
+                            }
+                            token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id.clone(), "FsRead", "read", base.clone(), false, policy_preset, policy_digest, now_ms)
+                            params = fs_glob_params(args.pattern, base, token.clone(), .Some(call_id.clone()))
+                        } else if tool_name == "grep" {
+                            let args = decode_args<GrepArgs>(arguments_raw.clone())?
+                            let base = match args.path {
+                                .Some(p) => resolve_path(workspace_root, p)
+                                .None => workspace_root.clone()
+                            }
+                            token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id.clone(), "FsRead", "read", base.clone(), false, policy_preset, policy_digest, now_ms)
+                            params = fs_grep_params(args.pattern, base, args.glob ?? "", args.caseSensitive, args.maxResults, token.clone(), .Some(call_id.clone()))
+                        }
                         let _ = log_ok(ev_effect_intent_with_token(tool_eff.clone(), "FsRead", call_id.clone(), args_hash, token.clone()), next_id, mut pending)?
                         next_id = next_id + 1
                         let rpc_id = next_id
@@ -904,21 +1009,16 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                         batch_call_ids.push(call_id)
                         batch_eff_ids.push(tool_eff)
                         batch_rpc_ids.push(rpc_id)
-                        batch_paths.push(resolved)
-                        batch_tokens.push(token)
-                        batch_offsets.push(args.offset)
-                        batch_limits.push(args.limit)
+                        batch_tool_names.push(tool_name)
+                        batch_params.push(params)
                         batch_failed_sigs.push(arguments_raw)
+                        b_i = b_i + 1
                     }
                     let si: u64 = 0
                     while si < batch_rpc_ids.len() {
-                        let p_path = (batch_paths.get(si) ?? "").clone()
-                        let p_tok = (batch_tokens.get(si) ?? "").clone()
-                        let p_cid = (batch_call_ids.get(si) ?? "").clone()
-                        let p_off = batch_offsets.get(si) ?? .None
-                        let p_lim = batch_limits.get(si) ?? .None
+                        let p_params = (batch_params.get(si) ?? "").clone()
                         let p_id = batch_rpc_ids.get(si) ?? 0
-                        if !fs_read_send(p_path, p_tok, .Some(p_cid), p_off, p_lim, p_id) {
+                        if !fs_params_send(p_params, p_id) {
                             return .None
                         }
                         si = si + 1
@@ -929,6 +1029,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                         let r_cid = (batch_call_ids.get(ri) ?? "").clone()
                         let r_eff = (batch_eff_ids.get(ri) ?? "").clone()
                         let r_args = (batch_failed_sigs.get(ri) ?? "").clone()
+                        let r_tool = (batch_tool_names.get(ri) ?? "read").clone()
                         let read = try { batch_results.get(ri)? } catch { std.NotFound { .. } => return .None }
                         if read.ok {
                             let content = match read.content {
@@ -964,13 +1065,15 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                             entry_seqs.push(result_seq)
                             entry_kinds.push("tool".clone())
                             history_json = "${history_json},${result_history}"
-                            let fsig = failure_signature("read", r_args, code)
+                            let fsig = failure_signature(r_tool, r_args, code)
                             failure_sigs.push(fsig)
                         }
                         ri = ri + 1
                     }
-                } else {
-                for call in move tool_calls {
+                    ti = run_end
+                    } else {
+                    let one_slice = tool_calls.slice(ti, ti + 1)
+                    for call in move one_slice {
                     let call_id = call.id.clone()
                     let tool_name = call.name.clone()
                     let arguments_raw = call.argumentsRaw.clone()
@@ -1070,6 +1173,204 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                             }
                             .None => {
                                 let text = "read requires a JSON object with a string path"
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
+                            }
+                        }
+                    } else if tool_name == "list_dir" {
+                        match decode_args<ListDirArgs>(arguments_raw) {
+                            .Some(args) => {
+                                let resolved = resolve_path(workspace_root, args.path)
+                                eff_counter = eff_counter + 1
+                                let tool_eff = "eff_fs_${eff_counter}"
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                                let args_hash = sha256_hex_text(arguments_raw)
+                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let search_id = next_id
+                                next_id = next_id + 1
+                                let search = fs_search_call(fs_list_dir_params(resolved, token, .Some(call_id.clone()), args.depth), search_id, mut pending)?
+                                if search.ok {
+                                    let content = match search.content {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let result_history = tool_result_history(call_id, content)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, content), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    step_progress = true
+                                } else {
+                                    let code = match search.error {
+                                        .Some(err) => err.code.clone(),
+                                        .None => "IO_ERROR"
+                                    }
+                                    let message = match search.error {
+                                        .Some(err) => err.message.clone(),
+                                        .None => "list_dir failed"
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "${code}: ${message}"
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = code.clone()
+                                }
+                            }
+                            .None => {
+                                let text = "list_dir requires a JSON object with a string path"
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
+                            }
+                        }
+                    } else if tool_name == "glob" {
+                        match decode_args<GlobArgs>(arguments_raw) {
+                            .Some(args) => {
+                                let resolved = match args.path {
+                                    .Some(p) => resolve_path(workspace_root, p)
+                                    .None => workspace_root.clone()
+                                }
+                                eff_counter = eff_counter + 1
+                                let tool_eff = "eff_fs_${eff_counter}"
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                                let args_hash = sha256_hex_text(arguments_raw)
+                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let search_id = next_id
+                                next_id = next_id + 1
+                                let search = fs_search_call(fs_glob_params(args.pattern, resolved, token, .Some(call_id.clone())), search_id, mut pending)?
+                                if search.ok {
+                                    let content = match search.content {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let result_history = tool_result_history(call_id, content)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, content), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    step_progress = true
+                                } else {
+                                    let code = match search.error {
+                                        .Some(err) => err.code.clone(),
+                                        .None => "IO_ERROR"
+                                    }
+                                    let message = match search.error {
+                                        .Some(err) => err.message.clone(),
+                                        .None => "glob failed"
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "${code}: ${message}"
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = code.clone()
+                                }
+                            }
+                            .None => {
+                                let text = "glob requires a JSON object with a string pattern"
+                                let result_history = tool_result_history(call_id, text)
+                                let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
+                                next_id = next_id + 1
+                                entry_jsons.push(result_history.clone())
+                                entry_seqs.push(result_seq)
+                                entry_kinds.push("tool".clone())
+                                history_json = "${history_json},${result_history}"
+                                call_failed = true
+                                failure_code = "INVALID_ARGS"
+                            }
+                        }
+                    } else if tool_name == "grep" {
+                        match decode_args<GrepArgs>(arguments_raw) {
+                            .Some(args) => {
+                                let resolved = match args.path {
+                                    .Some(p) => resolve_path(workspace_root, p)
+                                    .None => workspace_root.clone()
+                                }
+                                eff_counter = eff_counter + 1
+                                let tool_eff = "eff_fs_${eff_counter}"
+                                let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                                let args_hash = sha256_hex_text(arguments_raw)
+                                let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+                                next_id = next_id + 1
+                                let search_id = next_id
+                                next_id = next_id + 1
+                                let search = fs_search_call(fs_grep_params(args.pattern, resolved, args.glob ?? "", args.caseSensitive, args.maxResults, token, .Some(call_id.clone())), search_id, mut pending)?
+                                if search.ok {
+                                    let content = match search.content {
+                                        .Some(value) => value,
+                                        .None => ""
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let result_history = tool_result_history(call_id, content)
+                                    let result_seq = log_one(ev_tool_result_ok(turn, cur_step, call_id, content), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    step_progress = true
+                                } else {
+                                    let code = match search.error {
+                                        .Some(err) => err.code.clone(),
+                                        .None => "IO_ERROR"
+                                    }
+                                    let message = match search.error {
+                                        .Some(err) => err.message.clone(),
+                                        .None => "grep failed"
+                                    }
+                                    let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    let text = "${code}: ${message}"
+                                    let result_history = tool_result_history(call_id, text)
+                                    let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, code), next_id, mut pending)?
+                                    next_id = next_id + 1
+                                    entry_jsons.push(result_history.clone())
+                                    entry_seqs.push(result_seq)
+                                    entry_kinds.push("tool".clone())
+                                    history_json = "${history_json},${result_history}"
+                                    call_failed = true
+                                    failure_code = code.clone()
+                                }
+                            }
+                            .None => {
+                                let text = "grep requires a JSON object with a string pattern"
                                 let result_history = tool_result_history(call_id, text)
                                 let result_seq = log_one(ev_tool_result_error(turn, cur_step, call_id, text, "INVALID_ARGS"), next_id, mut pending)?
                                 next_id = next_id + 1
@@ -1722,6 +2023,8 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                         }
                     }
                 }
+                    ti = ti + 1
+                    }
                 }
 
                 if step_progress {
@@ -1771,10 +2074,11 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, workspace_roo
                         match steer_claim.input {
                             .Some(steer_in) => {
                                 let steer_seq = steer_in.admittedSeq ?? 0
-                                let msg_seq = log_one(ev_user_message_input(steer_in.text.clone(), steer_in.inputId.clone(), steer_in.delivery.clone(), steer_seq, "steer"), next_id, mut pending)?
+                                let steer_attachments_json = attachments_content_json(steer_in.attachments ?? Vec.new<AttachmentJson>())
+                                let msg_seq = log_one(ev_user_message_input(steer_in.text.clone(), steer_in.inputId.clone(), steer_in.delivery.clone(), steer_seq, "steer", steer_attachments_json.clone()), next_id, mut pending)?
                                 next_id = next_id + 1
                                 let steer_esc = json_escape(steer_in.text.clone())
-                                let steer_json = "{\"id\":\"msg_steer_${msg_seq}\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${steer_esc}\"}],\"source\":{\"kind\":\"steer\"}}"
+                                let steer_json = "{\"id\":\"msg_steer_${msg_seq}\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${steer_esc}\"}${steer_attachments_json}],\"source\":{\"kind\":\"steer\"}}"
                                 entry_jsons.push(steer_json.clone())
                                 entry_seqs.push(msg_seq)
                                 entry_kinds.push("user".clone())
@@ -1934,7 +2238,21 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let patch_enabled = init.result.patchEnabled ?? false
     let lsp_enabled = init.result.lspEnabled ?? false
     let mcp_tools = mcp_tools_from(init.result.mcpTools)
-    run_turn(session_id, model_esc, initial_route_esc, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, lsp_enabled, mcp_tools, false, .None, .None, "user", "user", prompt, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    let system_context = match init.result.systemContext {
+        .Some(c) => c.clone()
+        .None => "".clone()
+    }
+    let attachments_empty = Vec.new<AttachmentJson>()
+    // Read the folded thinking policy at the turn boundary (same contract as serve_exec):
+    // the value goes into request/header.config.thinkingMode and the requestHash.
+    let policy_id = next_id
+    next_id = next_id + 1
+    let policy = policy_get(policy_id, mut pending)?
+    let thinking_mode = match policy.thinking {
+        .Some(t) => if t.len() > 0 { t.clone() } else { "auto".clone() }
+        .None => "auto".clone()
+    }
+    run_turn(session_id, model_esc, initial_route_esc, thinking_mode, workspace_root, policy_preset, mut policy_digest, 1, context_window, patch_enabled, lsp_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -1955,6 +2273,11 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let patch_enabled = init.result.patchEnabled ?? false
     let lsp_enabled = init.result.lspEnabled ?? false
     let mcp_tools = mcp_tools_from(init.result.mcpTools)
+    let system_context = match init.result.systemContext {
+        .Some(c) => c.clone()
+        .None => "".clone()
+    }
+    let thinking_mode = "auto".clone()
     let start_read_id = next_id
     next_id = next_id + 1
     let turn: u64 = match log_read(start_read_id, mut pending) {
@@ -1983,6 +2306,10 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                         .Some(r) => json_escape(r)
                         .None => route_model_esc.clone()
                     }
+                    thinking_mode = match policy.thinking {
+                        .Some(t) => if t.len() > 0 { t.clone() } else { "auto".clone() }
+                        .None => "auto".clone()
+                    }
                     let mcp_id = next_id
                     next_id = next_id + 1
                     match mcp_list(mcp_id, mut pending) {
@@ -2001,7 +2328,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                         }
                         .None => input.delivery.clone()
                     }
-                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, mcp_tools, true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, policy_preset.clone(), mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
                 }
             }
             .None => {}

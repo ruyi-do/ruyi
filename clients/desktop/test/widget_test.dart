@@ -549,6 +549,8 @@ class _TestRepo implements WorkbenchRepository {
     String? sessionId,
     List<String>? workspaceRoots,
     String mode = 'real',
+    bool worktree = false,
+    String? worktreeBase,
   }) async {
     createCalls.add((mode: mode, roots: workspaceRoots ?? const <String>[]));
     return (sessionId: sessionId ?? 'ses_new', mode: mode);

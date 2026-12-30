@@ -16,19 +16,19 @@ import (
 )
 
 type mcpServerStatus struct {
-	Name      string            `json:"name"`
-	Transport string            `json:"transport"`
-	Target    string            `json:"target"`
-	Command   string            `json:"command,omitempty"`
-	URL       string            `json:"url,omitempty"`
+	Name       string   `json:"name"`
+	Transport  string   `json:"transport"`
+	Target     string   `json:"target"`
+	Command    string   `json:"command,omitempty"`
+	URL        string   `json:"url,omitempty"`
 	Args       []string `json:"args,omitempty"`
 	EnvKeys    []string `json:"envKeys,omitempty"`
 	HeaderKeys []string `json:"headerKeys,omitempty"`
 	Enabled    bool     `json:"enabled"`
-	Status    string            `json:"status"` // disabled | connected | connecting | error | configured_unattached
-	ToolCount int               `json:"toolCount"`
-	Error     string            `json:"error,omitempty"`
-	Tools     []string          `json:"tools,omitempty"`
+	Status     string   `json:"status"` // disabled | connected | connecting | error | configured_unattached
+	ToolCount  int      `json:"toolCount"`
+	Error      string   `json:"error,omitempty"`
+	Tools      []string `json:"tools,omitempty"`
 }
 
 type skillSummary struct {
@@ -118,17 +118,17 @@ func (s *Server) buildMcpServersResponse() map[string]any {
 			}
 		}
 		item := mcpServerStatus{
-			Name:      name,
-			Transport: transport,
-			Target:    strings.TrimSpace(target),
-			Command:   cmdStr,
-			URL:       urlStr,
+			Name:       name,
+			Transport:  transport,
+			Target:     strings.TrimSpace(target),
+			Command:    cmdStr,
+			URL:        urlStr,
 			Args:       args,
 			EnvKeys:    sortedMapKeys(mapToStringMap(entry["env"])),
 			HeaderKeys: sortedMapKeys(mapToStringMap(entry["headers"])),
 			Enabled:    !disabled,
-			Status:    mcpclient.StatusConfiguredUnattached,
-			Tools:     []string{},
+			Status:     mcpclient.StatusConfiguredUnattached,
+			Tools:      []string{},
 		}
 		if disabled {
 			item.Status = mcpclient.StatusDisabled
@@ -724,13 +724,7 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	outContent := updateSkillFrontmatter(string(existing), name, desc, disabled, skillText)
-	tmp := skillPath + ".tmp"
-	if err := os.WriteFile(tmp, []byte(outContent), 0o600); err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
-		return
-	}
-	if err := os.Rename(tmp, skillPath); err != nil {
-		_ = os.Remove(tmp)
+	if err := writeSkillFileAtomic(skillPath, []byte(outContent)); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
@@ -744,6 +738,39 @@ func (s *Server) handleSkillPut(w http.ResponseWriter, r *http.Request) {
 			Enabled:     !disabled,
 		},
 	})
+}
+
+// writeSkillFileAtomic writes content to path via a same-directory temp file
+// created with os.CreateTemp, then renames it into place. Concurrent saves no
+// longer share a fixed .tmp name and can no longer clobber each other.
+func writeSkillFileAtomic(path string, content []byte) error {
+	dir := filepath.Dir(path)
+	tmpFile, err := os.CreateTemp(dir, ".skill-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := tmpFile.Name()
+	cleanup := func() {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmp)
+	}
+	if err := tmpFile.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmpFile.Write(content); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func (s *Server) handleSkillDelete(w http.ResponseWriter, r *http.Request) {

@@ -31,6 +31,9 @@ pub struct InitializeResult {
     pub patchEnabled: Option<bool>
     pub mcpTools: Option<Vec<McpToolJson>>
     pub lspEnabled: Option<bool>
+    // Host-provided static context (workspace root, OS, AGENTS.md, skill index).
+    // Written once as the system/message when the session log has no system node.
+    pub systemContext: Option<str>
 }
 
 @derive(std.Json)
@@ -134,6 +137,7 @@ pub struct PolicyStateJson {
     pub preset: Option<str>
     pub savedRules: Option<Vec<SavedRuleJson>>
     pub route: Option<str>
+    pub thinking: Option<str>
 }
 
 @derive(std.Json)
@@ -179,6 +183,15 @@ struct QuestionResponse {
 }
 
 @derive(std.Json)
+pub struct AttachmentJson {
+    pub type: str
+    pub blobHash: str
+    pub mimeType: str
+    pub name: Option<str>
+    pub sizeBytes: Option<u64>
+}
+
+@derive(std.Json)
 pub struct ClaimedInputJson {
     pub inputId: str
     pub delivery: str
@@ -187,6 +200,7 @@ pub struct ClaimedInputJson {
     pub text: str
     pub control: Option<str>
     pub admittedSeq: Option<u64>
+    pub attachments: Option<Vec<AttachmentJson>>
 }
 
 @derive(std.Json)
@@ -543,6 +557,86 @@ pub fn fs_read_send(path: str, token_json: str, call_id: Option<str>, offset: Op
     let params = "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
     let frame = "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"fs.read\",\"params\":${params}}"
     write_line(frame)
+}
+
+/// Builds fs.read params for a plain file read (offset/limit optional).
+pub fn fs_read_params(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>) -> str {
+    let escaped_path = json_escape(path)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    let off_suffix = match offset {
+        .Some(v) => ",\"offset\":${v}"
+        .None => ""
+    }
+    let lim_suffix = match limit {
+        .Some(v) => ",\"limit\":${v}"
+        .None => ""
+    }
+    "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
+}
+
+/// Builds fs.read params for the read-only list_dir search op.
+pub fn fs_list_dir_params(path: str, token_json: str, call_id: Option<str>, depth: Option<u64>) -> str {
+    let escaped_path = json_escape(path)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    let depth_suffix = match depth {
+        .Some(v) => ",\"depth\":${v}"
+        .None => ""
+    }
+    "{\"op\":\"list_dir\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${depth_suffix}}"
+}
+
+/// Builds fs.read params for the read-only glob search op.
+pub fn fs_glob_params(pattern: str, path: str, token_json: str, call_id: Option<str>) -> str {
+    let escaped_pattern = json_escape(pattern)
+    let escaped_path = json_escape(path)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    "{\"op\":\"glob\",\"pattern\":\"${escaped_pattern}\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}}"
+}
+
+/// Builds fs.read params for the read-only grep search op.
+pub fn fs_grep_params(pattern: str, path: str, glob: str, case_sensitive: Option<bool>, max_results: Option<u64>, token_json: str, call_id: Option<str>) -> str {
+    let escaped_pattern = json_escape(pattern)
+    let escaped_path = json_escape(path)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    let glob_suffix = if glob.len() > 0 { ",\"glob\":\"${json_escape(glob)}\"" } else { "" }
+    let case_suffix = match case_sensitive {
+        .Some(v) => if v { ",\"caseSensitive\":true" } else { ",\"caseSensitive\":false" }
+        .None => ""
+    }
+    let max_suffix = match max_results {
+        .Some(v) => ",\"maxResults\":${v}"
+        .None => ""
+    }
+    "{\"op\":\"grep\",\"pattern\":\"${escaped_pattern}\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${glob_suffix}${case_suffix}${max_suffix}}"
+}
+
+/// Sends an already-built fs.read params JSON without waiting for the reply.
+pub fn fs_params_send(params_json: str, id: u64) -> bool needs { std.sys.Stdio } {
+    let frame = "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"fs.read\",\"params\":${params_json}}"
+    write_line(frame)
+}
+
+/// Blocking fs.read request for a search op; result shape is ReadResultJson.
+pub fn fs_search_call(params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    let line = rpc_request("fs.read", params_json, id, mut pending)?
+    let response: ReadResponse = decode_line<ReadResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
 }
 
 /// Reads responses until every id in `ids` has been received, returning decoded

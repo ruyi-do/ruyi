@@ -385,6 +385,7 @@ class TimelineCard extends Equatable {
     this.errorCode,
     this.rawPrompt,
     this.imagePaths,
+    this.attachmentBlobs,
   });
 
   final int seq;
@@ -423,6 +424,9 @@ class TimelineCard extends Equatable {
   final String? rawPrompt;
   final List<String>? imagePaths;
 
+  /// BlobStore content hashes for multimodal user-message attachments.
+  final List<String>? attachmentBlobs;
+
   TimelineCard copyWith({
     int? seq,
     TimelineCardKind? kind,
@@ -448,6 +452,7 @@ class TimelineCard extends Equatable {
     String? errorCode,
     String? rawPrompt,
     List<String>? imagePaths,
+    List<String>? attachmentBlobs,
   }) {
     return TimelineCard(
       seq: seq ?? this.seq,
@@ -474,6 +479,7 @@ class TimelineCard extends Equatable {
       errorCode: errorCode ?? this.errorCode,
       rawPrompt: rawPrompt ?? this.rawPrompt,
       imagePaths: imagePaths ?? this.imagePaths,
+      attachmentBlobs: attachmentBlobs ?? this.attachmentBlobs,
     );
   }
 
@@ -503,7 +509,45 @@ class TimelineCard extends Equatable {
         errorCode,
         rawPrompt,
         imagePaths,
+        attachmentBlobs,
       ];
+}
+
+/// A multimodal attachment submitted with a prompt. Binary content is sent as
+/// base64 in the request body (the host stores it in its BlobStore and puts
+/// only a light blobHash reference in the event log).
+class WorkbenchAttachment extends Equatable {
+  const WorkbenchAttachment({
+    required this.name,
+    required this.mimeType,
+    required this.sizeBytes,
+    this.dataBase64,
+    this.path,
+  });
+
+  final String name;
+  final String mimeType;
+  final int sizeBytes;
+  final String? dataBase64;
+
+  /// Optional local path the bytes came from (used for thumbnail previews).
+  final String? path;
+
+  /// Wire payload for POST /sessions/{id}/prompt. The host requires exactly one
+  /// of dataBase64 or path, so when inline bytes are present the local preview
+  /// `path` is never sent (it is a UI-only field, not an upload source).
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'name': name,
+        'mimeType': mimeType,
+        'sizeBytes': sizeBytes,
+        if (dataBase64 != null)
+          'dataBase64': dataBase64
+        else if (path != null)
+          'path': path,
+      };
+
+  @override
+  List<Object?> get props => [name, mimeType, sizeBytes, dataBase64, path];
 }
 
 class SessionSummaryEntity extends Equatable {
@@ -808,6 +852,46 @@ class GitStatusEntity extends Equatable {
 
   @override
   List<Object?> get props => [isRepo, branch, dirty, changedCount];
+}
+
+class WorktreeStatusEntity extends Equatable {
+  const WorktreeStatusEntity({
+    this.sessionId = '',
+    this.exists = false,
+    this.path = '',
+    this.repoRoot = '',
+    this.branch = '',
+    this.baseBranch = '',
+    this.dirty = false,
+    this.changedCount = 0,
+    this.ahead = 0,
+    this.behind = 0,
+  });
+
+  final String sessionId;
+  final bool exists;
+  final String path;
+  final String repoRoot;
+  final String branch;
+  final String baseBranch;
+  final bool dirty;
+  final int changedCount;
+  final int ahead;
+  final int behind;
+
+  @override
+  List<Object?> get props => [
+        sessionId,
+        exists,
+        path,
+        repoRoot,
+        branch,
+        baseBranch,
+        dirty,
+        changedCount,
+        ahead,
+        behind,
+      ];
 }
 
 class McpServerStatusEntity extends Equatable {

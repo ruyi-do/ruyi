@@ -1,6 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+Map<String, dynamic> _decodeJsonMap(String text) {
+  final decoded = jsonDecode(text);
+  if (decoded is Map<String, dynamic>) return decoded;
+  if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  return <String, dynamic>{};
+}
 
 class RuyiApiException implements Exception {
   const RuyiApiException(this.statusCode, this.path, this.body);
@@ -26,6 +35,7 @@ class RuyiApiClient {
   final String? clientToken;
   final HttpClient _http;
   bool _closed = false;
+  static const int _isolateDecodeThreshold = 64 * 1024;
 
   void close() {
     if (_closed) return;
@@ -56,10 +66,10 @@ class RuyiApiClient {
       throw RuyiApiException(res.statusCode, path, text);
     }
     if (text.trim().isEmpty) return <String, dynamic>{};
-    final decoded = jsonDecode(text);
-    if (decoded is Map<String, dynamic>) return decoded;
-    if (decoded is Map) return Map<String, dynamic>.from(decoded);
-    return <String, dynamic>{};
+    if (text.length >= _isolateDecodeThreshold) {
+      return await Isolate.run(() => _decodeJsonMap(text));
+    }
+    return _decodeJsonMap(text);
   }
 
   Future<String> requestText(
@@ -78,6 +88,28 @@ class RuyiApiClient {
       throw RuyiApiException(res.statusCode, path, text);
     }
     return text;
+  }
+
+  /// Fetches raw bytes (e.g. GET /blobs/{hash} for attachment thumbnails).
+  Future<Uint8List> requestBytes(
+    String method,
+    String path, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final req = await _http.openUrl(method, uri).timeout(timeout);
+    if (clientToken != null && clientToken!.isNotEmpty) {
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
+    }
+    final res = await req.close().timeout(timeout);
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in res) {
+      builder.add(chunk);
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw RuyiApiException(res.statusCode, path, utf8.decode(builder.takeBytes()));
+    }
+    return builder.takeBytes();
   }
 
   Future<Map<String, dynamic>> health() =>

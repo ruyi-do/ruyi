@@ -121,6 +121,13 @@ class _FakeRepo implements WorkbenchRepository {
     stageRevertCalls.add((snapshotId: snapshotId, targetSeq: targetSeq, paths: paths));
   }
 
+  final List<({String path, String patch})> revertHunkCalls = <({String path, String patch})>[];
+
+  @override
+  Future<void> revertHunk(String sessionId, {required String path, required String patch}) async {
+    revertHunkCalls.add((path: path, patch: patch));
+  }
+
   @override
   Future<JobOutputEntity> getJobOutput(
     String sessionId,
@@ -161,7 +168,12 @@ class _FakeRepo implements WorkbenchRepository {
       );
 
   @override
-  Future<void> prompt(String sessionId, {required String text, String delivery = 'steer'}) async {
+  Future<void> prompt(
+    String sessionId, {
+    required String text,
+    String delivery = 'steer',
+    List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[],
+  }) async {
     promptCalls.add(text);
     if (promptError != null) throw promptError!;
   }
@@ -430,6 +442,20 @@ void main() {
       expect(bloc.state.activeJobOutput?.content, 'hello world');
       expect(bloc.state.activeJobOutput?.eof, isTrue);
       expect(bloc.state.jobs.first.status, 'exited');
+      await bloc.close();
+    });
+
+    test('revertHunk forwards path and patch through the repository', () async {
+      final repo = _FakeRepo();
+      final bloc = WorkbenchBloc(repository: repo);
+      bloc.add(const WorkbenchHostConnected());
+      await _settle();
+
+      bloc.add(const WorkbenchRevertHunkRequested(path: 'lib/a.dart', patch: 'diff body'));
+      await _settle();
+      expect(repo.revertHunkCalls, hasLength(1));
+      expect(repo.revertHunkCalls.first.path, 'lib/a.dart');
+      expect(repo.revertHunkCalls.first.patch, 'diff body');
       await bloc.close();
     });
 

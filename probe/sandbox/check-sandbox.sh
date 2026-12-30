@@ -38,10 +38,26 @@ case "$(uname -s)" in
     fi
     LANDLOCK=false
     if [ -e /sys/kernel/security/landlock ] || grep -q "landlock" /proc/filesystems 2>/dev/null; then LANDLOCK=true; fi
+    # GAP-01: verify the bwrap --tmpfs masking of sensitive dirs (~/.ruyi/auth.json
+    # etc.) actually hides contents from inside the sandbox. Use a throwaway HOME
+    # so the probe never depends on real credentials.
+    MASK_OK=false
+    if [ "$BWRAP" = true ]; then
+      MASK_HOME=$(mktemp -d "${TMPDIR:-/tmp}/ruyi-mask-home.XXXXXX")
+      mkdir -p "$MASK_HOME/.ruyi"
+      printf 'probe-secret' > "$MASK_HOME/.ruyi/auth.json"
+      # Mask the temp HOME's .ruyi with tmpfs; reading auth.json inside must fail.
+      if bwrap --ro-bind / / --tmpfs "$MASK_HOME/.ruyi" --unshare-net /bin/sh -c "cat '$MASK_HOME/.ruyi/auth.json'" >/dev/null 2>&1; then
+        MASK_OK=false
+      else
+        MASK_OK=true
+      fi
+      rm -rf "$MASK_HOME"
+    fi
     # Host Linux shell sandbox enforces mount + network isolation via bwrap;
     # report Landlock honestly as advisory metadata on kernels that omit it (e.g. Azure CI).
     PASS="$BWRAP"
-    printf '{"bwrap":%s,"landlock":%s,"pass":%s}\n' "$BWRAP" "$LANDLOCK" "$PASS"
+    printf '{"bwrap":%s,"landlock":%s,"sensitive_dir_masked":%s,"pass":%s}\n' "$BWRAP" "$LANDLOCK" "$MASK_OK" "$PASS"
     [ "$PASS" = true ]
     ;;
   *)

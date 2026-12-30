@@ -3,10 +3,13 @@ package ehabi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strconv"
+	"strings"
 
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/provider"
 )
 
 // PolicyRule field order is stable for host JSON responses; policyDigest is a
@@ -258,6 +261,21 @@ func (s *Server) policyRoute(sessionID string) string {
 	_, _, _, _, _, route := s.syncPolicyCacheLocked(sessionID)
 	s.mu.Unlock()
 	return route
+}
+
+// verifyThinkingMode is the host-side guard for the kernel-declared
+// request/header.config.thinkingMode. The kernel owns that field (it reads the
+// folded policy at the turn boundary and writes the value into the header it
+// hashes); the host must not silently rewrite it. This guard only rejects a
+// level the host would not accept — a mismatch with the folded policy is not
+// an error because a user can switch thinking mid-turn, in which case the
+// in-flight kernel keeps the mode it declared in its header.
+func verifyThinkingMode(kernelMode string) error {
+	mode := strings.ToLower(strings.TrimSpace(kernelMode))
+	if mode != "" && !provider.ValidThinkingMode(mode) {
+		return errors.New("llm.call thinkingMode " + strconv.Quote(kernelMode) + " is not a valid thinking level")
+	}
+	return nil
 }
 
 // PolicyRoute returns the latest route override recorded via policy/set{key:"route"}.

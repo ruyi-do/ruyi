@@ -472,6 +472,32 @@ void main() {
   });
 
   registerLiveDaemonTest();
+
+  test('RuyiApiClient.requestJson decodes large payloads via Isolate.run', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    final items = List<Map<String, dynamic>>.generate(
+      1200,
+      (i) => {'seq': i, 'text': 'payload-' * 8},
+    );
+    final encoded = jsonEncode({'events': items, 'hasMore': false});
+    expect(encoded.length, greaterThan(64 * 1024));
+
+    server.listen((req) async {
+      req.response.headers.contentType = ContentType.json;
+      req.response.write(encoded);
+      await req.response.close();
+    });
+
+    final client = RuyiApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+    addTearDown(client.close);
+
+    final decoded = await client.requestJson('GET', '/sessions/ses_big/events');
+    expect(decoded['hasMore'], false);
+    expect((decoded['events'] as List).length, 1200);
+    expect(((decoded['events'] as List).last as Map)['seq'], 1199);
+  });
 }
 
 class _FakeAuthRepo implements AuthRepository {

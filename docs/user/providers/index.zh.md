@@ -21,6 +21,10 @@
 POST /sessions/{id}/mode {"route":"provider/model"}
 ```
 
+## 推理强度（thinking）
+
+会话内 **推理强度** 下拉对应宿主 `POST /sessions/{id}/mode {"thinking":"…"}`，可选档位：`auto`（按模型默认）、`off`、`on`、`low`、`medium`、`high`、`max`。`off` 关闭思考；`on` 与 `low`/`medium`/`high`/`max` 在 DeepSeek `thinking` 对象上映射为 `{type:"enabled"}`；支持 `reasoning_effort` 的兼容 provider 直接透传档位值。档位会写入 `request/header.config.thinkingMode` 并计入请求哈希，切换档位会产生新的 `request/header`（`reason:"change"`）并按冷启动计账。
+
 ## 当前限制
 
 自定义 `ruyi.json` providers 配置文件目前仅在 `provider.Registry` 代码层支持，`cmd/ruyi-host` 默认不自动读取；日常使用内置 provider + `~/.ruyi/auth.json` 或环境变量即可。

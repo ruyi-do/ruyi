@@ -184,7 +184,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     context.read<WorkbenchBloc>().add(WorkbenchInspectorTabSelected(tab));
   }
 
-  void _submitPrompt() {
+  void _submitPrompt([List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[]]) {
     final text = _promptCtrl.text.trim();
     if (text.isEmpty) return;
     final wb = context.read<WorkbenchBloc>();
@@ -240,7 +240,11 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         wb.add(const WorkbenchPresetChanged('build'));
         return;
     }
-    wb.add(WorkbenchPromptSubmitted(text: text, delivery: _delivery));
+    wb.add(WorkbenchPromptSubmitted(
+      text: text,
+      delivery: _delivery,
+      attachments: attachments,
+    ));
   }
 
   Future<void> _openNewSessionDialog({
@@ -268,6 +272,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       preset: req.preset,
       approval: req.approval,
       initialPrompt: req.initialPrompt,
+      worktree: req.worktree,
     ));
   }
 
@@ -884,6 +889,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                               delivery: _delivery,
                                               onDeliveryChanged: (v) => setState(() => _delivery = v),
                                               onSubmit: _submitPrompt,
+                                              onSubmitWithAttachments: _submitPrompt,
                                             ),
                                           ],
                                         );
@@ -1284,6 +1290,7 @@ class _NewSessionRequest {
     this.preset,
     this.approval,
     this.initialPrompt,
+    this.worktree = false,
   });
 
   final String workspaceRoot;
@@ -1292,6 +1299,7 @@ class _NewSessionRequest {
   final String? preset;
   final String? approval;
   final String? initialPrompt;
+  final bool worktree;
 }
 
 class _NewSessionDialog extends StatefulWidget {
@@ -1323,6 +1331,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
   String _approval = 'ask';
   String? _model;
   late String _thinking;
+  bool _worktree = false;
   List<String> _recent = const <String>[];
 
   @override
@@ -1394,6 +1403,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       preset: _preset,
       approval: _approval,
       initialPrompt: prompt.isEmpty ? null : prompt,
+      worktree: _worktree,
     ));
   }
 
@@ -1547,6 +1557,56 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                       ),
                   },
                   style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                ),
+                const SizedBox(height: 14),
+                InkWell(
+                  onTap: () => setState(() => _worktree = !_worktree),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: palette.bgSubtle,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: palette.borderHairline),
+                    ),
+                    child: Row(
+                      children: [
+                        HugeIcon(
+                          icon: HugeIcons.strokeRoundedGitBranch,
+                          size: 16,
+                          color: _worktree ? palette.accent : palette.textMuted,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                tr(context, en: 'Worktree isolation', zh: 'Worktree 隔离'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                tr(
+                                  context,
+                                  en: 'Create an isolated git worktree and branch for this session',
+                                  zh: '为本会话创建独立的 Git Worktree 与分支',
+                                ),
+                                style: TextStyle(fontSize: 11, color: palette.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: _worktree,
+                          onChanged: (v) => setState(() => _worktree = v),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 14),
                 Row(

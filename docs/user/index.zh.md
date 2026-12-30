@@ -6,7 +6,7 @@
 
 - **初次使用**：先看[安装与运行](./guide/installation.zh.md)，再跟着[快速开始](./guide/quick-start.zh.md)完成第一个会话任务。
 - **配置模型**：查看[模型与认证](./providers/index.zh.md)配置 API Key 或环境变量。
-- **日常操作**：按功能查阅[工作区与会话](./features/workspace-sessions.zh.md)、[审批、模式与沙箱](./features/approvals-sandbox.zh.md)、[Diff 与 Revert](./features/diff-revert.zh.md)、[后台任务 Jobs & PTY](./features/jobs-pty.zh.md)。
+- **日常操作**：按功能查阅[工作区与会话](./features/workspace-sessions.zh.md)、[审批、模式与沙箱](./features/approvals-sandbox.zh.md)、[Diff 与 Revert](./features/diff-revert.zh.md)、[后台任务 Jobs & PTY](./features/jobs-pty.zh.md)、[扩展与子代理（配置校验预览）](./features/extensions-subagents.zh.md)。
 - **设置与排障**：查看[设置与运维](./settings/index.zh.md)与[常见排障](./guide/troubleshooting.zh.md)。
 - **隐私与安全**：查看[隐私与数据流](../privacy.zh.md)与 [SECURITY.md](../../SECURITY.md)。
 

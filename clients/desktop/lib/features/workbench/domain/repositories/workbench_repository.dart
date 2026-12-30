@@ -8,14 +8,24 @@ abstract interface class WorkbenchRepository {
     String? sessionId,
     List<String>? workspaceRoots,
     String mode = 'real',
+    bool worktree = false,
+    String? worktreeBase,
   });
+  Future<WorktreeStatusEntity> getWorktreeStatus(String sessionId);
+  Future<List<WorktreeStatusEntity>> listWorktrees();
+  Future<void> removeWorktree(String sessionId, {bool force = false});
   Future<void> resumeSession(String sessionId);
   Future<({String childId, int copiedEvents})> forkSession(String sessionId, {int? upToSeq});
-  Future<void> archiveSession(String sessionId, {bool archived = true});
-  Future<void> deleteSession(String sessionId);
+  Future<void> archiveSession(String sessionId, {bool archived = true, bool cleanupWorktree = false});
+  Future<void> deleteSession(String sessionId, {bool cleanupWorktree = false});
   Future<void> interruptSession(String sessionId);
   Future<void> compactSession(String sessionId);
-  Future<void> prompt(String sessionId, {required String text, String delivery = 'steer'});
+  Future<void> prompt(
+    String sessionId, {
+    required String text,
+    String delivery = 'steer',
+    List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[],
+  });
   Future<void> setMode(
     String sessionId, {
     String? preset,
@@ -51,6 +61,7 @@ abstract interface class WorkbenchRepository {
   });
   Future<void> commitRevert(String sessionId, {int? targetSeq});
   Future<void> cancelRevert(String sessionId, {int? targetSeq});
+  Future<void> revertHunk(String sessionId, {required String path, required String patch});
   Future<List<JobEntity>> listJobs(String sessionId);
   Future<JobOutputEntity> getJobOutput(String sessionId, String jobId, {int offset = 0, int limit = 65536});
   Stream<({String event, Map<String, dynamic> data})> subscribeJobOutputStream(

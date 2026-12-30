@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -1380,40 +1377,15 @@ class _DiffFileCardState extends State<_DiffFileCard> {
   Future<void> _revertHunk(BuildContext context, int startIndex) async {
     if (widget.workspaceRoot.isEmpty) return;
     final patch = _patchForHunk(startIndex);
-    try {
-      final proc = await Process.start(
-        'git',
-        ['-C', widget.workspaceRoot, 'apply', '--reverse', '--whitespace=nowarn', '-'],
-        workingDirectory: widget.workspaceRoot,
-      );
-      proc.stdin.write(patch);
-      await proc.stdin.close();
-      final stderrText = await proc.stderr.transform(utf8.decoder).join();
-      final code = await proc.exitCode;
-      if (!context.mounted) return;
-      if (code == 0) {
-        RuyiToast.show(
-          context,
-          tr(context, en: 'Hunk reverted in workspace', zh: '已在工作区回滚该 hunk'),
-          kind: RuyiToastKind.success,
-        );
-        final bloc = context.read<WorkbenchBloc>();
-        bloc.add(WorkbenchDiffScopeChanged(scope: bloc.state.diffScope));
-      } else {
-        RuyiToast.show(
-          context,
-          tr(
-            context,
-            en: 'Hunk revert failed (file may have changed): ${stderrText.trim()}',
-            zh: 'hunk 回滚失败（文件可能已变化）：${stderrText.trim()}',
-          ),
-          kind: RuyiToastKind.error,
-        );
-      }
-    } catch (e) {
-      if (!context.mounted) return;
-      RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
-    }
+    final bloc = context.read<WorkbenchBloc>();
+    bloc.add(
+      WorkbenchRevertHunkRequested(path: widget.section.path, patch: patch),
+    );
+    RuyiToast.show(
+      context,
+      tr(context, en: 'Hunk revert requested', zh: '已请求回滚该 hunk'),
+      kind: RuyiToastKind.info,
+    );
   }
 
   @override

@@ -1,0 +1,16 @@
+namespace ruyi_kernel
+
+// Unit tests for GAP-09 multimodal attachment content blocks.
+
+fn att_with_name(t: str, hash: str, mime: str, name: str) -> AttachmentJson {
+    AttachmentJson { type: t.clone(), blobHash: hash.clone(), mimeType: mime.clone(), name: .Some(name.clone()), sizeBytes: .Some(12) }
+}
+
+test "attachments_content_json emits image_url block per attachment" {
+    let atts = Vec.new<AttachmentJson>()
+    atts.push(att_with_name("image_url", "abc123", "image/png", "shot.png"))
+    let json = attachments_content_json(atts)
+    assert json.len() > 0
+    assert json.contains("\"blobHash\":\"abc123\"")
+    assert json.contains("\"type\":\"image_url\"")
+}

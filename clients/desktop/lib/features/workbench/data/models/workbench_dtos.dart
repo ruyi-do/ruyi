@@ -40,6 +40,21 @@ class WorkbenchDtos {
     );
   }
 
+  static WorktreeStatusEntity worktreeStatusFromJson(Map<String, dynamic> json) {
+    return WorktreeStatusEntity(
+      sessionId: (json['sessionId'] as String?) ?? '',
+      exists: json['exists'] == true,
+      path: (json['path'] as String?) ?? '',
+      repoRoot: (json['repoRoot'] as String?) ?? '',
+      branch: (json['branch'] as String?) ?? '',
+      baseBranch: (json['baseBranch'] as String?) ?? '',
+      dirty: json['dirty'] == true,
+      changedCount: (json['changedCount'] as num?)?.toInt() ?? 0,
+      ahead: (json['ahead'] as num?)?.toInt() ?? 0,
+      behind: (json['behind'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   static SessionSummaryEntity sessionSummaryFromJson(Map<String, dynamic> json) {
     return SessionSummaryEntity(
       sessionId: (json['sessionId'] as String?) ?? '',

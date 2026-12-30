@@ -13,6 +13,14 @@ import '../../domain/usecases/event_projector.dart';
 import 'workbench_event.dart';
 import 'workbench_state.dart';
 
+Map<String, WorktreeStatusEntity> _worktreesToMap(List<WorktreeStatusEntity> items) {
+  final out = <String, WorktreeStatusEntity>{};
+  for (final item in items) {
+    if (item.exists) out[item.sessionId] = item;
+  }
+  return out;
+}
+
 class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   WorkbenchBloc({
     required WorkbenchRepository repository,
@@ -40,6 +48,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchQuestionAnswered>(_onQuestionAnswered);
     on<WorkbenchSnapshotDiffRequested>(_onSnapshotDiff);
     on<WorkbenchStageRevertRequested>(_onStageRevert);
+    on<WorkbenchRevertHunkRequested>(_onRevertHunk);
     on<WorkbenchCommitRevertRequested>(_onCommitRevert);
     on<WorkbenchCancelRevertRequested>(_onCancelRevert);
     on<WorkbenchJobOutputRequested>(_onJobOutput);
@@ -56,6 +65,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchStreamErrorOccurred>(_onStreamError);
     on<WorkbenchSummariesReceived>(_onSummariesReceived);
     on<WorkbenchGitStatusRefreshRequested>(_onGitStatusRefresh);
+    on<WorkbenchWorktreeRefreshRequested>(_onWorktreeRefresh);
     on<WorkbenchRetryPrompt>(_onRetryPrompt);
     on<WorkbenchForkAtSeq>(_onForkAtSeq);
     on<WorkbenchRollbackToSnapshot>(_onRollbackToSnapshot);
@@ -304,6 +314,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       final provRes = await _repo.listProviders();
       final modRes = await _repo.listModels();
       final sessions = await _repo.listSessions();
+      var worktrees = state.worktrees;
+      try {
+        worktrees = _worktreesToMap(await _repo.listWorktrees());
+      } catch (_) {
+        // Best-effort: older hosts or fake repositories have no worktree surface.
+      }
       String resolvedActiveModel = state.activeModel;
       if (resolvedActiveModel.isEmpty) {
         resolvedActiveModel = modRes.defaultModel;
@@ -324,6 +340,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         models: modRes.models,
         activeModel: resolvedActiveModel,
         sessions: sessions,
+        worktrees: worktrees,
       ));
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
@@ -342,6 +359,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       final created = await _repo.createSession(
         workspaceRoots: <String>[event.workspaceRoot],
         mode: event.mode,
+        worktree: event.worktree,
+        worktreeBase: event.worktreeBase,
       );
       String? modeError;
       if (created.sessionId.isNotEmpty &&
@@ -777,6 +796,22 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     } catch (_) {
       // Non-fatal in non-git or offline contexts.
     }
+    try {
+      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+    } catch (_) {
+      // Non-fatal: worktree listing is optional.
+    }
+  }
+
+  Future<void> _onWorktreeRefresh(
+    WorkbenchWorktreeRefreshRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    try {
+      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+    } catch (_) {
+      // Non-fatal: worktree listing is optional.
+    }
   }
 
   void _onStreamDeltasReceived(
@@ -815,7 +850,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchPromptSubmitted event,
     Emitter<WorkbenchState> emit,
   ) async {
-    await _submitPrompt(event.text, emit, delivery: event.delivery);
+    await _submitPrompt(
+      event.text,
+      emit,
+      delivery: event.delivery,
+      attachments: event.attachments,
+    );
   }
 
   Future<void> _onRetryPrompt(
@@ -829,12 +869,18 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     String rawText,
     Emitter<WorkbenchState> emit, {
     String delivery = 'steer',
+    List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[],
   }) async {
     final sid = state.activeSessionId;
     final trimmed = rawText.trim();
     if (sid == null || trimmed.isEmpty) return;
     try {
-      await _repo.prompt(sid, text: trimmed, delivery: delivery);
+      await _repo.prompt(
+        sid,
+        text: trimmed,
+        delivery: delivery,
+        attachments: attachments,
+      );
       if (isClosed) return;
       final prev = state.inputHistory[sid] ?? const <String>[];
       final nextHist = <String>[...prev];
@@ -1009,7 +1055,11 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     try {
-      await _repo.archiveSession(event.sessionId, archived: event.archived);
+      await _repo.archiveSession(
+        event.sessionId,
+        archived: event.archived,
+        cleanupWorktree: event.cleanupWorktree,
+      );
       if (event.archived &&
           !state.showArchived &&
           state.activeSessionId == event.sessionId) {
@@ -1046,7 +1096,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     try {
-      await _repo.deleteSession(event.sessionId);
+      await _repo.deleteSession(event.sessionId, cleanupWorktree: event.cleanupWorktree);
       if (state.activeSessionId == event.sessionId) {
         await _cancelStream();
         ++_selectToken;
@@ -1197,6 +1247,21 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         snapshotId: event.snapshotId,
         paths: event.paths,
       );
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
+      await _refreshSessionAuxiliary(sid, emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onRevertHunk(
+    WorkbenchRevertHunkRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.revertHunk(sid, path: event.path, patch: event.patch);
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {

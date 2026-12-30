@@ -157,6 +157,40 @@ func TestContractsCatalogs(t *testing.T) {
 	if _, ok := methods.Methods["log.read"]; !ok {
 		t.Fatal("methods.json missing log.read")
 	}
+	// GAP-06: ehabi.initialize must declare the bounded static system context.
+	if initMethod, ok := methods.Methods["ehabi.initialize"].(map[string]any); ok {
+		result, _ := initMethod["result"].(map[string]any)
+		if _, ok := result["systemContext"]; !ok {
+			t.Fatal("methods.json ehabi.initialize result missing systemContext")
+		}
+	} else {
+		t.Fatal("methods.json ehabi.initialize entry missing")
+	}
+	// GAP-02: policy.get must declare the folded thinking level the kernel reads
+	// at the turn boundary to fill request/header.config.thinkingMode.
+	if pg, ok := methods.Methods["policy.get"].(map[string]any); ok {
+		result, _ := pg["result"].(map[string]any)
+		if _, ok := result["thinking"]; !ok {
+			t.Fatal("methods.json policy.get result missing thinking")
+		}
+	} else {
+		t.Fatal("methods.json policy.get entry missing")
+	}
+	// GAP-07: fs.read multiplexes the read-only search ops (list_dir/glob/grep)
+	// through an optional op field so the EHABI method count stays at 20.
+	if fr, ok := methods.Methods["fs.read"].(map[string]any); ok {
+		params, _ := fr["params"].(map[string]any)
+		if _, ok := params["op"]; !ok {
+			t.Fatal("methods.json fs.read params missing op for list_dir/glob/grep")
+		}
+		for _, f := range []string{"pattern", "glob", "depth", "caseSensitive", "maxResults"} {
+			if _, ok := params[f]; !ok {
+				t.Fatalf("methods.json fs.read params missing %s", f)
+			}
+		}
+	} else {
+		t.Fatal("methods.json fs.read entry missing")
+	}
 	if _, ok := methods.Notifications["$/cancelRequest"]; !ok {
 		t.Fatal("methods.json missing $/cancelRequest notification")
 	}

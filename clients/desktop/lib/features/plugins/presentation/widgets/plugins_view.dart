@@ -905,6 +905,22 @@ class _PluginsViewState extends State<PluginsView> {
                     height: 1,
                     color: palette.borderHairline.withValues(alpha: 0.7),
                   ),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(18, 8, 16, 8),
+                    color: palette.bgSubtle,
+                    child: Text(
+                      tr(
+                        context,
+                        en: 'Extensions & subagents: configuration-validation preview — runtime execution is not enabled yet.',
+                        zh: '扩展与子代理：配置校验预览，运行时暂未启用',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
                   Expanded(
                     child: _loading
                         ? const Center(child: CircularProgressIndicator())

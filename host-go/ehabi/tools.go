@@ -31,6 +31,15 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		}
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.read outcome"}})
 	}
+	// list_dir / glob / grep are read-only search ops multiplexed over fs.read
+	// (the EHABI method count stays at 20). They carry op != "" / "read".
+	var opProbe struct {
+		Op string `json:"op"`
+	}
+	_ = json.Unmarshal(rawParams, &opProbe)
+	if opProbe.Op != "" && opProbe.Op != "read" {
+		return s.handleFsSearch(id, rawParams, sessionID, key)
+	}
 	var p struct {
 		Path   string            `json:"path"`
 		CallID string            `json:"callId"`

@@ -20,7 +20,7 @@
   "methods": {
     "ehabi.initialize": {
       "params": { "protocolVersion": "string", "kernelVersion": "string", "sessionId": "SessionId", "capabilities": "string[]" },
-      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?", "lspEnabled": "boolean?" }
+      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?", "lspEnabled": "boolean?", "systemContext": "string?" }
     },
     "log.append": {
       "params": { "sessionId": "SessionId", "events": "EventInput[]" },
@@ -32,7 +32,8 @@
     },
     "inbox.claim": {
       "params": { "sessionId": "SessionId", "boundary": "step|idle", "waitMs": "number?" },
-      "result": { "input": "InputRecord|null", "eventSeq": "number?" }
+      "result": { "input": "InputRecord|null", "eventSeq": "number?" },
+      "notes": "InputRecord may carry attachments: [{type: image_url|file, blobHash, mimeType, name?}] (light references only; bytes live in the BlobStore). The kernel echoes them as user/message content blocks."
     },
     "llm.call": {
       "params": { "effectId": "EffectId", "request": "PreparedCall", "token": "CapabilityToken" },
@@ -40,8 +41,8 @@
       "result": { "finishReason": "stop|tool_calls|length|error|aborted", "blocks": "ContentBlock[]", "usage": "TokenUsage?", "failure": "LlmFailure?" }
     },
     "fs.read": {
-      "params": { "path": "string", "token": "CapabilityToken", "callId": "CallId?" },
-      "result": { "ok": "boolean", "path": "string?", "content": "string?", "size": "number?", "error": "EhabiOpError?" }
+      "params": { "path": "string", "token": "CapabilityToken", "callId": "CallId?", "offset": "number?", "limit": "number?", "op": "read|list_dir|glob|grep?", "pattern": "string?", "glob": "string?", "depth": "number?", "caseSensitive": "boolean?", "maxResults": "number?" },
+      "result": { "ok": "boolean", "path": "string?", "content": "string?", "size": "number?", "error": "EhabiOpError?", "truncated": "boolean?" }
     },
     "fs.write": {
       "params": { "path": "string", "content": "string", "token": "CapabilityToken" },
@@ -73,7 +74,7 @@
     },
     "policy.get": {
       "params": {},
-      "result": { "policyDigest": "string", "preset": "string", "approval": "ask|never", "savedRules": "SavedRule[]" }
+      "result": { "policyDigest": "string", "preset": "string", "approval": "ask|never", "savedRules": "SavedRule[]", "route": "string?", "thinking": "string?" }
     },
     "snapshot.create": {
       "params": { "turn": "number", "step": "number", "phase": "pre|post", "token": "CapabilityToken" },

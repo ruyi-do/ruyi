@@ -305,6 +305,7 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 			"approval":     approval,
 			"savedRules":   rules,
 			"route":        s.policyRoute(sid),
+			"thinking":     s.policyThinking(sid),
 		})
 	case "inbox.claim":
 		resp = s.handleInboxClaim(ctx, req.ID, req.Params, sid)
@@ -402,11 +403,19 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"contextWindow":   s.contextWindow,
 		"patchEnabled":    s.patchEnabled,
 		"lspEnabled":      s.lsp.HasServers(),
+		"systemContext":   BuildSystemContext(firstRoot(s.roots)),
 	}
 	if mcpTools := s.listMcpTools(); len(mcpTools) > 0 {
 		res["mcpTools"] = mcpTools
 	}
 	return okResp(id, res)
+}
+
+func firstRoot(roots []string) string {
+	if len(roots) == 0 {
+		return ""
+	}
+	return roots[0]
 }
 
 func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
@@ -551,6 +560,9 @@ func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMes
 			}
 			if control, ok := content["control"].(string); ok && control != "" {
 				inMap["control"] = control
+			}
+			if atts, ok := content["attachments"].([]any); ok && len(atts) > 0 {
+				inMap["attachments"] = atts
 			}
 			if len(item.Source) > 0 {
 				var src map[string]any

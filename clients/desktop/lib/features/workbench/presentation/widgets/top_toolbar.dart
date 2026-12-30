@@ -12,6 +12,7 @@ import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/bloc/host_state.dart';
 import '../../domain/entities/workbench_entities.dart';
+import 'worktree_branch_badge.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -108,6 +109,7 @@ class TopToolbar extends StatelessWidget {
                       buildWhen: (prev, next) =>
                           prev.activeSessionId != next.activeSessionId ||
                           prev.sessions != next.sessions ||
+                          prev.worktrees != next.worktrees ||
                           prev.turnRunning != next.turnRunning ||
                           prev.showAuditCards != next.showAuditCards,
                       builder: (context, wbState) {
@@ -179,6 +181,13 @@ class TopToolbar extends StatelessWidget {
                                     color: palette.warning,
                                   ),
                                 ),
+                              ),
+                            ],
+                            if (activeSession != null &&
+                                (wbState.worktrees[activeSession.sessionId]?.exists ?? false)) ...[
+                              const SizedBox(width: 6),
+                              WorktreeBranchBadge(
+                                worktree: wbState.worktrees[activeSession.sessionId]!,
                               ),
                             ],
                             if (wbState.turnRunning) ...[

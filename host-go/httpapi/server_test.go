@@ -600,6 +600,187 @@ func TestServerForkContractAndModeInheritance(t *testing.T) {
 	}
 }
 
+func TestServerForkPreservesEventMetadata(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_meta_src"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed parent failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := store.Append("ses_meta_src", []eventstore.EventInput{
+		{Type: "system/message", Data: map[string]any{"message": map[string]any{"id": "m0", "role": "system", "content": []any{map[string]any{"type": "text", "text": "sys"}}}}, SurfaceOp: json.RawMessage(`"append"`)},
+		{Type: "user/message", Data: map[string]any{"content": []any{map[string]any{"type": "text", "text": "u1"}}, "source": map[string]any{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`)},
+		{Type: "assistant/message", Data: map[string]any{"message": map[string]any{"id": "a1", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "a1"}}}}, SurfaceOp: json.RawMessage(`"append"`), Ignorable: true},
+		{Type: "compaction/summary", Data: map[string]any{"summary": "compacted", "replacedSeqs": []int{1, 2}, "sourceEventSeqs": []int{1, 2}, "strategy": "mechanical"}, SurfaceOp: json.RawMessage(`{"op":"replace","startSeq":1,"endSeq":2}`), SourceEventSeqs: json.RawMessage(`[1,2]`)},
+		{Type: "user/message", Data: map[string]any{"content": []any{map[string]any{"type": "text", "text": "u2"}}, "source": map[string]any{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`)},
+	}); err != nil {
+		t.Fatalf("append parent events: %v", err)
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_meta_src/fork", strings.NewReader(`{"sessionId":"ses_meta_child"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("fork failed: %d %s", w.Code, w.Body.String())
+	}
+
+	evs, err := store.ReadAfter("ses_meta_child", -1)
+	if err != nil {
+		t.Fatalf("read child events: %v", err)
+	}
+	if len(evs) != 6 || evs[5].Type != "session/end-seed" {
+		t.Fatalf("unexpected child event count/types: %+v", evs)
+	}
+	// surfaceOp round-trips verbatim.
+	if string(evs[1].SurfaceOp) != `"append"` {
+		t.Fatalf("append surfaceOp lost: %q", string(evs[1].SurfaceOp))
+	}
+	if string(evs[3].SurfaceOp) != `{"op":"replace","startSeq":1,"endSeq":2}` {
+		t.Fatalf("replace surfaceOp lost: %q", string(evs[3].SurfaceOp))
+	}
+	// sourceEventSeqs round-trips verbatim.
+	if string(evs[3].SourceEventSeqs) != `[1,2]` {
+		t.Fatalf("sourceEventSeqs lost: %q", string(evs[3].SourceEventSeqs))
+	}
+	// ignorable round-trips.
+	if !evs[2].Ignorable {
+		t.Fatalf("ignorable flag lost on assistant/message")
+	}
+	if evs[1].Ignorable {
+		t.Fatalf("unexpected ignorable on user/message")
+	}
+}
+
+func TestServerForkUpToSeqTruncationPolicy(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_cut_src"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed parent failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := store.Append("ses_cut_src", []eventstore.EventInput{
+		{Type: "user/message", Data: map[string]any{"content": []any{map[string]any{"type": "text", "text": "u1"}}, "source": map[string]any{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`)},                                                                                       // seq 0
+		{Type: "assistant/message", Data: map[string]any{"message": map[string]any{"id": "a1", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "a1"}}}}, SurfaceOp: json.RawMessage(`"append"`)},                                                                // seq 1
+		{Type: "user/message", Data: map[string]any{"content": []any{map[string]any{"type": "text", "text": "u2"}}, "source": map[string]any{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`)},                                                                                       // seq 2
+		{Type: "compaction/summary", Data: map[string]any{"summary": "compacted", "replacedSeqs": []int{0, 2}, "sourceEventSeqs": []int{0, 2}, "strategy": "mechanical"}, SurfaceOp: json.RawMessage(`{"op":"replace","startSeq":0,"endSeq":2}`), SourceEventSeqs: json.RawMessage(`[0,2]`)}, // seq 3
+		{Type: "user/message", Data: map[string]any{"content": []any{map[string]any{"type": "text", "text": "u3"}}, "source": map[string]any{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`)},                                                                                       // seq 4
+	}); err != nil {
+		t.Fatalf("append parent events: %v", err)
+	}
+
+	// Cutting at the summary keeps the summary with its replace range and provenance.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_cut_src/fork", strings.NewReader(`{"sessionId":"ses_cut_ok","upToSeq":3}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("cut at summary should succeed: %d %s", w.Code, w.Body.String())
+	}
+	evs, err := store.ReadAfter("ses_cut_ok", -1)
+	if err != nil || len(evs) != 5 || evs[3].Type != "compaction/summary" {
+		t.Fatalf("unexpected cut=3 child events: %+v err=%v", evs, err)
+	}
+	if string(evs[3].SurfaceOp) != `{"op":"replace","startSeq":0,"endSeq":2}` {
+		t.Fatalf("replace surfaceOp not preserved after cut: %q", string(evs[3].SurfaceOp))
+	}
+
+	// Cutting before the summary drops the summary (child sees pre-compaction state) and
+	// must not leave a dangling replace reference.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_cut_src/fork", strings.NewReader(`{"sessionId":"ses_cut_before","upToSeq":2}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("cut before range should succeed: %d %s", w.Code, w.Body.String())
+	}
+	evs, err = store.ReadAfter("ses_cut_before", -1)
+	if err != nil || len(evs) != 4 || evs[3].Type != "session/end-seed" {
+		t.Fatalf("unexpected cut=2 child events: %+v err=%v", evs, err)
+	}
+
+	// upToSeq == -1 keeps its original meaning: an empty copy (allowed by validation).
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_cut_src/fork", strings.NewReader(`{"sessionId":"ses_cut_neg","upToSeq":-1}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("upToSeq=-1 should succeed: %d %s", w.Code, w.Body.String())
+	}
+	evs, err = store.ReadAfter("ses_cut_neg", -1)
+	if err != nil || len(evs) != 1 || evs[0].Type != "session/end-seed" {
+		t.Fatalf("upToSeq=-1 should copy zero events plus end-seed, got %+v err=%v", evs, err)
+	}
+
+	// Defensive guard: a crafted compaction/summary whose replace range ends past the cut
+	// would degrade to append in the kernel and re-expose hidden messages -> reject.
+	if _, err := store.Append("ses_cut_src", []eventstore.EventInput{
+		{Type: "compaction/summary", Data: map[string]any{"summary": "wide", "replacedSeqs": []int{0, 6}, "sourceEventSeqs": []int{0, 6}, "strategy": "mechanical"}, SurfaceOp: json.RawMessage(`{"op":"replace","startSeq":0,"endSeq":6}`)}, // seq 5
+	}); err != nil {
+		t.Fatalf("append crafted summary: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_cut_src/fork", strings.NewReader(`{"sessionId":"ses_cut_split","upToSeq":5}`)))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "FORK_CUT_CONFLICT") {
+		t.Fatalf("expected 409 FORK_CUT_CONFLICT for split replace range, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestServerForkUpToSeqDanglingStagedRevertIsHarmless(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_rev_cut_src"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed parent failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := store.Append("ses_rev_cut_src", []eventstore.EventInput{
+		{Type: "user/message", Data: map[string]any{"content": []any{map[string]any{"type": "text", "text": "u1"}}, "source": map[string]any{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`)},
+		{Type: "assistant/message", Data: map[string]any{"message": map[string]any{"id": "a1", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "a1"}}}}, SurfaceOp: json.RawMessage(`"append"`)},
+		{Type: "revert/staged", Data: map[string]any{"targetSeq": 0, "snapshotId": "s1"}},
+		{Type: "revert/committed", Data: map[string]any{"targetSeq": 0, "snapshotId": "s1"}},
+		{Type: "user/message", Data: map[string]any{"content": []any{map[string]any{"type": "text", "text": "u2"}}, "source": map[string]any{"kind": "user"}}, SurfaceOp: json.RawMessage(`"append"`)},
+	}); err != nil {
+		t.Fatalf("append parent events: %v", err)
+	}
+
+	// upToSeq=2 keeps revert/staged (seq 2) but drops its revert/committed (seq 3).
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_rev_cut_src/fork", strings.NewReader(`{"sessionId":"ses_rev_cut_child","upToSeq":2}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("dangling staged fork should succeed: %d %s", w.Code, w.Body.String())
+	}
+	evs, err := store.ReadAfter("ses_rev_cut_child", -1)
+	if err != nil {
+		t.Fatalf("read child events: %v", err)
+	}
+	if len(evs) != 4 || evs[2].Type != "revert/staged" || evs[3].Type != "session/end-seed" {
+		t.Fatalf("expected dangling revert/staged copied verbatim, got %+v", evs)
+	}
+	// A lone revert/staged hides nothing: the kernel only hides via revert/committed.
+	for _, ev := range evs {
+		if ev.Type == "revert/committed" {
+			t.Fatalf("revert/committed should have been cut off, got %+v", ev)
+		}
+	}
+	// upToSeq=3 includes the committed pair and both are copied.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_rev_cut_src/fork", strings.NewReader(`{"sessionId":"ses_rev_cut_pair","upToSeq":3}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("paired revert fork should succeed: %d %s", w.Code, w.Body.String())
+	}
+	evs, err = store.ReadAfter("ses_rev_cut_pair", -1)
+	if err != nil || len(evs) != 5 || evs[2].Type != "revert/staged" || evs[3].Type != "revert/committed" || evs[4].Type != "session/end-seed" {
+		t.Fatalf("expected paired revert events copied, got %+v err=%v", evs, err)
+	}
+}
+
 func TestServerControlValidation(t *testing.T) {
 	store, err := eventstore.Open(":memory:")
 	if err != nil {

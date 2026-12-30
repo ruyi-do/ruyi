@@ -6,6 +6,10 @@
 
 在桌面端 Diff 面板中可以查看 Shadow-Git 快照的 unified diff（对应接口 `GET /sessions/{id}/snapshots/diff`）。
 
+## 单 Hunk 回滚
+
+在 Diff 面板的 hunk 上点击回滚会调用宿主接口 `POST /sessions/{id}/diff/revert-hunk`（请求体 `{path, patch}`），由宿主校验相对路径收口（拒绝 traversal、symlink 逃逸与 `.git`/`.ssh` 等敏感目录）、记录审计事件并执行反向补丁；`dry-run` 与 `replay` 模式只做校验不写盘。桌面端不再自行调用 `git apply --reverse`。
+
 ## 执行 Revert / Redo
 
 1. **Stage Revert**：暂存需要回滚的区间。

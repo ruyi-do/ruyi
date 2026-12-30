@@ -54,8 +54,6 @@ func (s *Server) handleJobOutputStream(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 
-	ticker := time.NewTicker(120 * time.Millisecond)
-	defer ticker.Stop()
 	heartbeat := time.NewTicker(10 * time.Second)
 	defer heartbeat.Stop()
 
@@ -63,7 +61,7 @@ func (s *Server) handleJobOutputStream(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Err() != nil {
 			return
 		}
-		slice, exists := s.jobs.PeekOutput(jobID, offset, 65536)
+		slice, changed, exists := s.jobs.PeekOutputNotify(jobID, offset, 65536)
 		if !exists {
 			send("done", map[string]any{"offset": offset, "eof": true, "missing": true})
 			return
@@ -96,7 +94,7 @@ func (s *Server) handleJobOutputStream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-ticker.C:
+		case <-changed:
 		case <-heartbeat.C:
 			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
 				return

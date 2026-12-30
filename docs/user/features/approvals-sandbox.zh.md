@@ -24,13 +24,14 @@
 以下限制由内核与宿主双重拒绝，无法通过审批规则放宽：
 
 - 工作区外路径访问
-- 敏感目录（`.git`、`.ssh`、`.aws`、`.gnupg`、`.kube` 等）
+- 敏感目录（`.git`、`.ssh`、`.aws`、`.gnupg`、`.kube`、`.config/gcloud` 以及 `~/.ruyi` 下的 `auth.json`、`sessions.db` 等）
 - `plan` 模式下的写操作
 - read-before-edit 新鲜度检查
 
 ## Capability Token 与 OS 沙箱
 
 - 写、编辑、Shell、Snapshot 等能力类 Effect 必须携带一次性 Capability Token（绑定 `session` / `kind` / `op` / `resource` / `preset` / `policyDigest`），宿主会二次校验并核验宿主折叠的 `policyDigest`。
-- Shell 在 Seatbelt（macOS）或 `bwrap`（Linux）沙箱内执行，并清洗环境变量。
+- Shell 在 Seatbelt（macOS）或 `bwrap`（Linux）沙箱内执行，并清洗环境变量；沙箱内系统级拒绝读取上述敏感目录（Seatbelt `deny file-read*` / `bwrap --tmpfs` 掩蔽）。
+- 平台支持边界：沙箱仅在 macOS（Seatbelt）与 Linux（`bwrap`）可用；其他平台（含 Windows）的 `shell.exec` 返回 `SANDBOX_UNAVAILABLE`。
 - `fs.patch` 默认关闭，仅当宿主以 `--enable-patch` 启动时开放。
 - 宿主 HTTP API 默认启用 Origin CSRF 防护与常量时间 Bearer token 校验。

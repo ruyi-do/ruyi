@@ -33,6 +33,7 @@
     "revert/staged",
     "revert/committed",
     "revert/cancelled",
+    "revert/hunk",
     "job/started",
     "job/exited",
     "job/killed",

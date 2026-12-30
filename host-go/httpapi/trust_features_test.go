@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/jobs"
@@ -429,5 +430,54 @@ func TestJobOutputStreamSSE(t *testing.T) {
 	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_job/jobs/unknown/output/stream", nil))
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("unknown job stream should 404, got %d", w.Code)
+	}
+}
+
+func TestJobOutputStreamLiveNotify(t *testing.T) {
+	store := openTestStore(t)
+	if _, err := store.OpenSession("ses_job_live", []string{t.TempDir()}, "real"); err != nil {
+		t.Fatal(err)
+	}
+	jm := jobs.NewManager()
+	job, err := jm.Register("job_live", "ses_job_live", "shell", 12346, &nopWriteCloser{})
+	if err != nil {
+		t.Fatalf("register job: %v", err)
+	}
+	srv := New(Options{Store: store, Jobs: jm, DefaultRoots: []string{t.TempDir()}})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/sessions/ses_job_live/jobs/job_live/output/stream?offset=0")
+	if err != nil {
+		t.Fatalf("open stream: %v", err)
+	}
+	defer resp.Body.Close()
+
+	start := time.Now()
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		job.AppendOutput([]byte("live-chunk\n"), 4096)
+		time.Sleep(5 * time.Millisecond)
+		jm.MarkDone("job_live", 0)
+	}()
+
+	var buf strings.Builder
+	tmp := make([]byte, 4096)
+	for {
+		n, rErr := resp.Body.Read(tmp)
+		if n > 0 {
+			buf.Write(tmp[:n])
+		}
+		if strings.Contains(buf.String(), "event: done") || rErr != nil {
+			break
+		}
+	}
+	elapsed := time.Since(start)
+	body := buf.String()
+	if !strings.Contains(body, "live-chunk") || !strings.Contains(body, "event: done") {
+		t.Fatalf("unexpected live job stream body: %s", body)
+	}
+	if elapsed > 80*time.Millisecond {
+		t.Fatalf("live job stream too slow (expected event-driven wakeup): %v", elapsed)
 	}
 }

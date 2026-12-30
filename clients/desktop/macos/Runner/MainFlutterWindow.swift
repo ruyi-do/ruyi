@@ -26,6 +26,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     self.backgroundColor = NSColor.windowBackgroundColor
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    self.registerForDraggedTypes([.fileURL])
 
     let channel = FlutterMethodChannel(
       name: "run.oldbird.ruyi/native",
@@ -211,6 +212,28 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
               NSApp.terminate(nil)
             }
           }
+        }
+
+      case "readClipboardImage":
+        // Return an image currently on the pasteboard (screenshot / copied
+        // image) so the composer can attach it without a file path.
+        let pb = NSPasteboard.general
+        if let png = pb.data(forType: .png) {
+          result([
+            "mimeType": "image/png",
+            "dataBase64": png.base64EncodedString(),
+            "name": "clipboard.png",
+          ])
+        } else if let tiff = pb.data(forType: .tiff),
+                  let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) {
+          result([
+            "mimeType": "image/png",
+            "dataBase64": png.base64EncodedString(),
+            "name": "clipboard.png",
+          ])
+        } else {
+          result(nil)
         }
 
       default:
@@ -446,5 +469,36 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       return "launch_failed"
     }
     return "started"
+  }
+
+  // MARK: - File drag & drop (Finder -> composer)
+
+  /// Override NSWindow/NSDraggingDestination entry so files dropped on the
+  /// window are forwarded to Flutter as a fileDropped event.
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    if fileDropPaths(sender).isEmpty { return [] }
+    return .copy
+  }
+
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    if fileDropPaths(sender).isEmpty { return [] }
+    return .copy
+  }
+
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    let paths = fileDropPaths(sender)
+    guard !paths.isEmpty else { return false }
+    DispatchQueue.main.async {
+      self.nativeChannel?.invokeMethod("fileDropped", arguments: ["paths": paths])
+    }
+    return true
+  }
+
+  private func fileDropPaths(_ info: NSDraggingInfo) -> [String] {
+    let pb = info.draggingPasteboard
+    let urls = pb.readObjects(forClasses: [NSURL.self], options: [
+      .urlReadingFileURLsOnly: true,
+    ]) as? [URL] ?? []
+    return urls.filter { $0.isFileURL }.map { $0.path }
   }
 }

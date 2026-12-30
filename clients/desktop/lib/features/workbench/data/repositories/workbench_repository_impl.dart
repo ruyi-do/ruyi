@@ -54,6 +54,8 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     String? sessionId,
     List<String>? workspaceRoots,
     String mode = 'real',
+    bool worktree = false,
+    String? worktreeBase,
   }) async {
     final data = await _apiManager.requireClient().requestJson(
       'POST',
@@ -63,11 +65,42 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
         if (workspaceRoots != null && workspaceRoots.isNotEmpty)
           'workspaceRoots': workspaceRoots,
         'mode': mode,
+        if (worktree) 'worktree': true,
+        if (worktree && worktreeBase != null && worktreeBase.isNotEmpty)
+          'worktreeBase': worktreeBase,
       },
     );
     return (
       sessionId: (data['sessionId'] as String?) ?? '',
       mode: (data['mode'] as String?) ?? mode,
+    );
+  }
+
+  @override
+  Future<WorktreeStatusEntity> getWorktreeStatus(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/worktree',
+    );
+    return WorkbenchDtos.worktreeStatusFromJson(data);
+  }
+
+  @override
+  Future<List<WorktreeStatusEntity>> listWorktrees() async {
+    final data = await _apiManager.requireClient().requestJson('GET', '/worktrees');
+    final raw = data['worktrees'] as List<dynamic>? ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => WorkbenchDtos.worktreeStatusFromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<void> removeWorktree(String sessionId, {bool force = false}) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/worktree/remove',
+      body: <String, dynamic>{'force': force},
     );
   }
 
@@ -96,19 +129,27 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
-  Future<void> archiveSession(String sessionId, {bool archived = true}) async {
+  Future<void> archiveSession(
+    String sessionId, {
+    bool archived = true,
+    bool cleanupWorktree = false,
+  }) async {
     await _apiManager.requireClient().requestJson(
       'POST',
       '/sessions/${Uri.encodeComponent(sessionId)}/archive',
-      body: <String, dynamic>{'archived': archived},
+      body: <String, dynamic>{
+        'archived': archived,
+        if (cleanupWorktree) 'cleanupWorktree': true,
+      },
     );
   }
 
   @override
-  Future<void> deleteSession(String sessionId) async {
+  Future<void> deleteSession(String sessionId, {bool cleanupWorktree = false}) async {
+    final suffix = cleanupWorktree ? '?cleanupWorktree=true' : '';
     await _apiManager.requireClient().requestJson(
       'DELETE',
-      '/sessions/${Uri.encodeComponent(sessionId)}',
+      '/sessions/${Uri.encodeComponent(sessionId)}$suffix',
     );
   }
 
@@ -134,11 +175,17 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     String sessionId, {
     required String text,
     String delivery = 'steer',
+    List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[],
   }) async {
     await _apiManager.requireClient().requestJson(
       'POST',
       '/sessions/${Uri.encodeComponent(sessionId)}/prompt',
-      body: <String, dynamic>{'text': text, 'delivery': delivery},
+      body: <String, dynamic>{
+        'text': text,
+        'delivery': delivery,
+        if (attachments.isNotEmpty)
+          'attachments': attachments.map((a) => a.toJson()).toList(growable: false),
+      },
     );
   }
 
@@ -325,6 +372,20 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
       'POST',
       '/sessions/${Uri.encodeComponent(sessionId)}/revert/cancel',
       body: <String, dynamic>{'targetSeq': ?targetSeq},
+    );
+  }
+
+  @override
+  Future<void> revertHunk(
+    String sessionId, {
+    required String path,
+    required String patch,
+  }) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/diff/revert-hunk',
+      body: <String, dynamic>{'path': path, 'patch': patch},
+      timeout: const Duration(seconds: 60),
     );
   }
 

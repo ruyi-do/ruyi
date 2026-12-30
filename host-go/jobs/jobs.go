@@ -82,6 +82,14 @@ type ActiveJob struct {
 	status     string
 	killTimer  *time.Timer
 	outputBlob string
+	changed    chan struct{}
+}
+
+func (j *ActiveJob) signalLocked() {
+	if j.changed != nil {
+		close(j.changed)
+		j.changed = nil
+	}
 }
 
 func (j *ActiveJob) SetCallID(callID string) {
@@ -189,15 +197,22 @@ func (j *ActiveJob) AppendOutput(p []byte, maxBytes int) {
 	}
 	rem := maxBytes - j.buf.Len()
 	if rem <= 0 {
-		j.truncated = true
+		if !j.truncated {
+			j.truncated = true
+			j.signalLocked()
+		}
 		return
 	}
 	if len(p) > rem {
 		j.buf.Write(p[:rem])
 		j.truncated = true
+		j.signalLocked()
 		return
 	}
-	j.buf.Write(p)
+	if len(p) > 0 {
+		j.buf.Write(p)
+		j.signalLocked()
+	}
 }
 
 // OutputBytes returns a copy of the retained in-memory output for jobID.
@@ -227,11 +242,22 @@ func (m *Manager) SetOutputBlob(jobID, hash string) {
 }
 
 func (m *Manager) PeekOutput(jobID string, offset, limit int) (OutputSlice, bool) {
+	slice, _, ok := m.peekOutput(jobID, offset, limit, false)
+	return slice, ok
+}
+
+// PeekOutputNotify returns the current output slice along with a channel that closes
+// on the next output append, truncation, job exit, or eviction.
+func (m *Manager) PeekOutputNotify(jobID string, offset, limit int) (OutputSlice, <-chan struct{}, bool) {
+	return m.peekOutput(jobID, offset, limit, true)
+}
+
+func (m *Manager) peekOutput(jobID string, offset, limit int, wantNotify bool) (OutputSlice, <-chan struct{}, bool) {
 	m.mu.Lock()
 	j, ok := m.active[jobID]
 	m.mu.Unlock()
 	if !ok {
-		return OutputSlice{}, false
+		return OutputSlice{}, nil, false
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -253,14 +279,22 @@ func (m *Manager) PeekOutput(jobID string, offset, limit int) (OutputSlice, bool
 	if end > total {
 		end = total
 	}
+	eof := j.closed && end >= total
+	var ch <-chan struct{}
+	if wantNotify && !eof {
+		if j.changed == nil {
+			j.changed = make(chan struct{})
+		}
+		ch = j.changed
+	}
 	return OutputSlice{
 		Content:    string(data[offset:end]),
 		Offset:     offset,
 		NextOffset: end,
 		TotalBytes: total,
 		Truncated:  j.truncated,
-		EOF:        j.closed && end >= total,
-	}, true
+		EOF:        eof,
+	}, ch, true
 }
 
 func (m *Manager) WriteInput(jobID, data string) (int, error) {
@@ -309,6 +343,7 @@ func (m *Manager) retainExitedLocked(sessionID, jobID string) {
 				old.killTimer = nil
 			}
 			old.buf.Reset()
+			old.signalLocked()
 			old.mu.Unlock()
 		}
 	}
@@ -351,6 +386,7 @@ func (m *Manager) Kill(jobID string) bool {
 	}
 	sid := j.SessionID
 	killedSummary := j.summaryLocked()
+	j.signalLocked()
 	j.mu.Unlock()
 	m.decActiveLocked(sid)
 	m.retainExitedLocked(sid, jobID)
@@ -387,6 +423,7 @@ func (m *Manager) markFinished(jobID string, exitCode int, status string) {
 		}
 		newlyClosed = true
 		exitSummary = j.summaryLocked()
+		j.signalLocked()
 	}
 	j.mu.Unlock()
 
@@ -477,6 +514,7 @@ func (m *Manager) KillSession(sessionID string) {
 			killed = append(killed, j.summaryLocked())
 			pgids = append(pgids, j.PGID)
 		}
+		j.signalLocked()
 		j.mu.Unlock()
 	}
 	delete(m.exitedOrder, sessionID)

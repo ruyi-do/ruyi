@@ -32,7 +32,7 @@ func TestResolvePathConfinementAndAtomicWrite(t *testing.T) {
 	if _, err := ResolvePath([]string{root}, ".ssh/id_rsa", true); !errors.Is(err, ErrPathDenied) {
 		t.Fatalf("expected ErrPathDenied on .ssh, got %v", err)
 	}
-	for _, sensitive := range []string{".GIT/config", "sub/.SSH/id_rsa", ".AWS/credentials", ".GnuPG/secring", ".KUBE/config"} {
+	for _, sensitive := range []string{".GIT/config", "sub/.SSH/id_rsa", ".AWS/credentials", ".GnuPG/secring", ".KUBE/config", ".ruyi/auth.json"} {
 		if _, err := ResolvePath([]string{root}, sensitive, true); !errors.Is(err, ErrPathDenied) {
 			t.Fatalf("expected ErrPathDenied on case-variant sensitive path %q, got %v", sensitive, err)
 		}

@@ -28,15 +28,24 @@ type ShadowGit struct {
 	RootDir      string
 	MaxFileBytes int64
 	GitBinary    string
-	initCache    sync.Map
+	WorktreeRoot string
+	// GitTimeout overrides defaultGitTimeout per git invocation when > 0.
+	// Zero keeps the 30s safety bound; the opt-in 100k-file benchmark raises
+	// it to time a cold snapshot whose git add exceeds that bound.
+	GitTimeout time.Duration
+	initCache  sync.Map
 }
 
 func New(rootDir string) *ShadowGit {
-	return &ShadowGit{
+	sg := &ShadowGit{
 		RootDir:      rootDir,
 		MaxFileBytes: DefaultMaxFileBytes,
 		GitBinary:    "git",
 	}
+	if rootDir != "" {
+		sg.WorktreeRoot = filepath.Join(filepath.Dir(rootDir), "worktrees")
+	}
+	return sg
 }
 
 func safeRelPath(raw string) (string, bool) {
@@ -84,7 +93,11 @@ func (s *ShadowGit) repoDir(sessionID, worktree string) string {
 }
 
 func (s *ShadowGit) gitCmd(repoDir, worktree string, args []string, stdin []byte, withIndex bool) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), defaultGitTimeout)
+	timeout := defaultGitTimeout
+	if s.GitTimeout > 0 {
+		timeout = s.GitTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.GitBinary, append([]string{"--git-dir", repoDir}, args...)...)
 	cmd.Dir = worktree

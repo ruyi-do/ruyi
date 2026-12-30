@@ -29,6 +29,8 @@ final class WorkbenchCreateSessionRequested extends WorkbenchEvent {
     this.preset,
     this.approval,
     this.initialPrompt,
+    this.worktree = false,
+    this.worktreeBase,
   });
 
   final String workspaceRoot;
@@ -37,10 +39,20 @@ final class WorkbenchCreateSessionRequested extends WorkbenchEvent {
   final String? preset;
   final String? approval;
   final String? initialPrompt;
+  final bool worktree;
+  final String? worktreeBase;
 
   @override
-  List<Object?> get props =>
-      [workspaceRoot, mode, model, preset, approval, initialPrompt];
+  List<Object?> get props => [
+        workspaceRoot,
+        mode,
+        model,
+        preset,
+        approval,
+        initialPrompt,
+        worktree,
+        worktreeBase,
+      ];
 }
 
 final class WorkbenchSelectSessionRequested extends WorkbenchEvent {
@@ -53,13 +65,18 @@ final class WorkbenchSelectSessionRequested extends WorkbenchEvent {
 }
 
 final class WorkbenchPromptSubmitted extends WorkbenchEvent {
-  const WorkbenchPromptSubmitted({required this.text, this.delivery = 'steer'});
+  const WorkbenchPromptSubmitted({
+    required this.text,
+    this.delivery = 'steer',
+    this.attachments = const <WorkbenchAttachment>[],
+  });
 
   final String text;
   final String delivery;
+  final List<WorkbenchAttachment> attachments;
 
   @override
-  List<Object?> get props => [text, delivery];
+  List<Object?> get props => [text, delivery, attachments];
 }
 
 final class WorkbenchPresetChanged extends WorkbenchEvent {
@@ -102,22 +119,28 @@ final class WorkbenchForkRequested extends WorkbenchEvent {
 }
 
 final class WorkbenchArchiveSessionRequested extends WorkbenchEvent {
-  const WorkbenchArchiveSessionRequested(this.sessionId, {this.archived = true});
+  const WorkbenchArchiveSessionRequested(
+    this.sessionId, {
+    this.archived = true,
+    this.cleanupWorktree = false,
+  });
 
   final String sessionId;
   final bool archived;
+  final bool cleanupWorktree;
 
   @override
-  List<Object?> get props => [sessionId, archived];
+  List<Object?> get props => [sessionId, archived, cleanupWorktree];
 }
 
 final class WorkbenchDeleteSessionRequested extends WorkbenchEvent {
-  const WorkbenchDeleteSessionRequested(this.sessionId);
+  const WorkbenchDeleteSessionRequested(this.sessionId, {this.cleanupWorktree = false});
 
   final String sessionId;
+  final bool cleanupWorktree;
 
   @override
-  List<Object?> get props => [sessionId];
+  List<Object?> get props => [sessionId, cleanupWorktree];
 }
 
 final class WorkbenchArchivedFilterToggled extends WorkbenchEvent {
@@ -192,6 +215,16 @@ final class WorkbenchStageRevertRequested extends WorkbenchEvent {
 
   @override
   List<Object?> get props => [targetSeq, snapshotId, paths];
+}
+
+final class WorkbenchRevertHunkRequested extends WorkbenchEvent {
+  const WorkbenchRevertHunkRequested({required this.path, required this.patch});
+
+  final String path;
+  final String patch;
+
+  @override
+  List<Object?> get props => [path, patch];
 }
 
 final class WorkbenchCommitRevertRequested extends WorkbenchEvent {
@@ -307,6 +340,10 @@ final class WorkbenchSummariesReceived extends WorkbenchEvent {
 
   @override
   List<Object?> get props => [summaries, isSnapshot];
+}
+
+final class WorkbenchWorktreeRefreshRequested extends WorkbenchEvent {
+  const WorkbenchWorktreeRefreshRequested();
 }
 
 final class WorkbenchGitStatusRefreshRequested extends WorkbenchEvent {
