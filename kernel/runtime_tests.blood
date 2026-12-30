@@ -182,3 +182,55 @@ test "skill tool schema, params, prompt, and result wrapper are pure-testable" {
     let truncated = skill_result_text("demo", "# Body", true)
     assert truncated == "<skill name=\"demo\">\n# Body\n</skill>\n[skill truncated]"
 }
+
+test "job control tool schemas, args, params, and result text are pure-testable" {
+    let schema = job_tools_json()
+    assert schema.contains("\"name\":\"job_output\"")
+    assert schema.contains("\"name\":\"job_input\"")
+    assert schema.contains("\"name\":\"job_kill\"")
+    assert schema.contains("\"required\":[\"jobId\"]")
+    assert schema.contains("\"required\":[\"jobId\",\"data\"]")
+    let out_parsed = decode_args<JobOutputArgs>("{\"jobId\":\"job_1\",\"offset\":5,\"limit\":10}") ?? JobOutputArgs { jobId: "".clone(), offset: .None, limit: .None }
+    assert out_parsed.jobId == "job_1"
+    assert (out_parsed.offset ?? 0) == 5
+    assert (out_parsed.limit ?? 0) == 10
+    assert decode_args<JobOutputArgs>("{\"jobId\":\"job_1\"}").is_some()
+    assert decode_args<JobOutputArgs>("{\"offset\":5}").is_none()
+    assert decode_args<JobInputArgs>("{\"jobId\":\"job_1\",\"data\":\"hello\"}").is_some()
+    assert decode_args<JobInputArgs>("{\"jobId\":\"job_1\"}").is_none()
+    assert decode_args<JobKillArgs>("{\"jobId\":\"job_1\"}").is_some()
+    assert decode_args<JobKillArgs>("{}").is_none()
+
+    let out_params = job_output_params("job_1", .Some(5), .Some(10), "call_1", "{\"capId\":\"cap_1\"}")
+    assert out_params.contains("\"op\":\"job_output\"")
+    assert out_params.contains("\"jobId\":\"job_1\"")
+    assert out_params.contains("\"offset\":5")
+    assert out_params.contains("\"limit\":10")
+    assert out_params.contains("\"callId\":\"call_1\"")
+    assert out_params.contains("\"token\":{\"capId\":\"cap_1\"}")
+    let out_default = job_output_params("job_1", .None, .None, "call_1", "{}")
+    assert !out_default.contains("\"offset\"")
+    assert !out_default.contains("\"limit\"")
+    let in_params = job_input_params("job_1", "hello", "call_2", "{}")
+    assert in_params.contains("\"op\":\"job_input\"")
+    assert in_params.contains("\"jobId\":\"job_1\"")
+    assert in_params.contains("\"data\":\"hello\"")
+    assert in_params.contains("\"callId\":\"call_2\"")
+    let kill_params = job_kill_params("job_1", "call_3", "{}")
+    assert kill_params.contains("\"op\":\"job_kill\"")
+    assert kill_params.contains("\"jobId\":\"job_1\"")
+    assert kill_params.contains("\"callId\":\"call_3\"")
+    assert !kill_params.contains("\"offset\"")
+
+    let out_text = job_output_result_text("job_1", "running", .None, "hello", 0, 5, 11, false, false)
+    assert out_text.contains("job job_1: status=running")
+    assert out_text.contains("offset=0 nextOffset=5 totalBytes=11 truncated=false eof=false")
+    assert out_text.contains("\nhello")
+    let out_done = job_output_result_text("job_1", "exited", .Some(0), "", 0, 0, 0, false, true)
+    assert out_done.contains("exit=0")
+    assert !out_done.contains("\n")
+    assert job_input_result_text("job_1", "running", 7).contains("wrote 7 bytes to job job_1")
+    assert job_kill_result_text("job_1", "killed", true).contains("job job_1: status=killed killed=true")
+    assert job_kill_result_text("job_1", "exited", false).contains("status=exited killed=false")
+    assert base_system_prompt().contains("job_output")
+}
