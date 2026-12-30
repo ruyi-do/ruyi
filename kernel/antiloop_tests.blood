@@ -53,3 +53,10 @@ test "token and time budgets clamp to hard caps and trip at limit" {
     assert !time_budget_trips(599999, TURN_TIME_BUDGET_MS_HARD)
     assert time_budget_trips(600000, TURN_TIME_BUDGET_MS_HARD)
 }
+
+test "effective_turn_tokens excludes prompt-cache hits without underflow" {
+    assert effective_turn_tokens(20000, 18000, 500) == 2500
+    assert effective_turn_tokens(20000, 0, 500) == 20500
+    assert effective_turn_tokens(5000, 6000, 300) == 300
+    assert !token_budget_trips(effective_turn_tokens(210000, 185000, 2500), TURN_TOKEN_BUDGET_HARD)
+}

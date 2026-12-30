@@ -28,9 +28,21 @@ pub fn clamp_turn_time_budget_ms(requested: u64) -> u64 {
     }
 }
 
-/// L3: trips once accumulated tokens for the turn reach or exceed the hard budget.
+/// L3: trips once accumulated effective tokens for the turn reach or exceed the hard budget.
 pub fn token_budget_trips(used_tokens: u64, budget: u64) -> bool {
     budget > 0 && used_tokens >= budget
+}
+
+/// Counts billable/effective tokens toward the per-turn budget by excluding prompt-cache hits.
+/// Uncached runaway loops still hit TURN_TOKEN_BUDGET_HARD while high-cache large-repo turns
+/// are not prematurely terminated after ~11 steps.
+pub fn effective_turn_tokens(input_tokens: u64, cache_read_tokens: u64, output_tokens: u64) -> u64 {
+    let uncached = if input_tokens >= cache_read_tokens {
+        input_tokens - cache_read_tokens
+    } else {
+        0
+    }
+    uncached + output_tokens
 }
 
 /// L3: trips once elapsed wall-clock milliseconds for the turn reach or exceed the budget.

@@ -1081,7 +1081,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             llm_retries = 0
             match outcome.usage {
                 .Some(u) => {
-                    turn_tokens_used = turn_tokens_used + u.inputTokens + u.outputTokens
+                    turn_tokens_used = turn_tokens_used + effective_turn_tokens(u.inputTokens, u.cacheReadTokens, u.outputTokens)
                 }
                 .None => {}
             }
