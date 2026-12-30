@@ -76,6 +76,41 @@ void main() {
     expect(script, contains('--keychain-profile'));
   });
 
+  test('package-macos-desktop.sh signs, notarizes, staples, and verifies the DMG', () {
+    final script = File('../../scripts/package-macos-desktop.sh').readAsStringSync();
+    expect(script, contains('notarytool submit'));
+    expect(script, contains('--output-format json'));
+    expect(script, contains('stapler staple'));
+    expect(script, contains('stapler validate'));
+    expect(script, contains('spctl --assess'));
+    expect(script, contains('--options runtime --timestamp'));
+    expect(script, contains('APPLE_API_KEY_ID'));
+    expect(script, contains('REQUIRE_NOTARIZATION'));
+    expect(script, contains('incomplete Apple ID notarization credentials'));
+  });
+
+  test('release workflow provisions the API key and requires notarization', () {
+    final workflow = File('../../.github/workflows/release.yml').readAsStringSync();
+    expect(workflow, contains('MACOS_CERT_P12'));
+    expect(workflow, contains('APPLE_API_KEY'));
+    expect(workflow, contains('APPLE_API_ISSUER'));
+    expect(workflow, contains('appstoreconnect_api_key.p8'));
+    expect(workflow, contains('REQUIRE_NOTARIZATION'));
+  });
+
+  test('user-facing docs do not ask users to clear quarantine with xattr', () {
+    for (final path in [
+      '../../README.md',
+      '../../README.zh-CN.md',
+      '../../docs/user-guide.md',
+      '../../docs/user/guide/installation.zh.md',
+      '../../docs/user/guide/troubleshooting.zh.md',
+      'lib/core/host/daemon_manager.dart',
+    ]) {
+      expect(File(path).readAsStringSync(), isNot(contains('xattr -cr')), reason: path);
+    }
+  });
+
   test('blockingUnconfiguredProvider ignores unconfigured deepseek when magpie is usable', () {
     const deepseek = ProviderEntity(
       id: 'deepseek',

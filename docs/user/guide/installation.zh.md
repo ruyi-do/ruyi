@@ -18,11 +18,7 @@ shasum -a 256 -c Ruyi-<version>-darwin-arm64.dmg.sha256
 
 3. 打开 DMG，将 `Ruyi.app` 拖入「应用程序」。`.app` 的 `Contents/Resources/bin/` 内已内嵌 `ruyi-host` 与 `ruyi_kernel`。
 
-> **首次打开提示（Gatekeeper）**：当前 Release 默认使用 ad-hoc 签名、尚未经过 Apple 公证（Notarization）。若首次双击提示「无法验证开发者」或「已损坏」，请执行以下命令移除隔离属性后重新打开（或在「系统设置 → 隐私与安全性」中点击「仍要打开」）：
->
-> ```sh
-> xattr -cr /Applications/Ruyi.app
-> ```
+> **Gatekeeper**：正式 Release 使用 Developer ID Application 证书签名，并已通过 Apple 公证（Notarization）与票据装订（Stapling），首次打开无需手动移除隔离属性。若提示「无法验证开发者」或「已损坏」，请核对 `.sha256` 并重新从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载完整 DMG。
 
 ## 方式二：从源码运行或打包
 

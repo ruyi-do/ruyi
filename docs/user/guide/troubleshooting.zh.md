@@ -9,11 +9,7 @@
 
 ## 首次打开 DMG 提示「无法验证开发者」或「已损坏」
 
-当前 Release 构建使用 ad-hoc 签名、尚未经过 Apple 公证。运行以下命令移除隔离属性后重新打开（或在「系统设置 → 隐私与安全性」中点击「仍要打开」）：
-
-```sh
-xattr -cr /Applications/Ruyi.app
-```
+正式 Release 使用 Developer ID Application 证书签名，并已通过 Apple 公证（Notarization）与票据装订（Stapling），正常情况下无需手动移除隔离属性。若仍出现该提示，请先核对 `.sha256` 并重新从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载完整 DMG；若校验一致仍被拦截，请在 [Issues](https://github.com/ruyi-do/ruyi/issues) 反馈并附上系统版本与提示截图。
 
 ## 模型调用返回 401 或提示未配置
 

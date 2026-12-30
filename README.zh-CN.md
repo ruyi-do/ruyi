@@ -40,11 +40,7 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 
 ### 方式一：下载 DMG（macOS 15+ Apple Silicon）
 
-从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.8.1-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。首次打开若被 Gatekeeper 拦截（默认 ad-hoc 签名）：
-
-```sh
-xattr -cr /Applications/Ruyi.app
-```
+从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.8.1-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。Release DMG 使用 Developer ID Application 证书签名，并已通过 Apple 公证与票据装订，首次打开无需手动移除隔离属性。
 
 ### 方式二：从源码运行 / 打包
 

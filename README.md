@@ -40,11 +40,7 @@ Ruyi stores all session facts in an **append-only SQLite event log**. A determin
 
 ### Option 1: Release DMG (macOS 15+ Apple Silicon)
 
-Download `Ruyi-0.8.1-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. If Gatekeeper blocks the first launch (ad-hoc signed):
-
-```sh
-xattr -cr /Applications/Ruyi.app
-```
+Download `Ruyi-0.8.1-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. Release DMGs are signed with a Developer ID Application certificate and notarized / stapled by Apple, so Gatekeeper accepts the app on first launch.
 
 ### Option 2: Run or package from source
 

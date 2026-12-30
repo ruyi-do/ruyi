@@ -258,8 +258,8 @@ class HostDaemonManager {
           if (Platform.isMacOS && code == 137) {
             addrCompleter.completeError(
               StateError(
-                'macOS blocked embedded ruyi-host (SIGKILL / code 137, Gatekeeper quarantine). '
-                'Copy Ruyi.app to /Applications and run: xattr -cr /Applications/Ruyi.app$detail',
+                'macOS terminated embedded ruyi-host (SIGKILL / code 137). '
+                'Reinstall Ruyi.app from the official signed Release DMG and check the host log.$detail',
               ),
             );
           } else {
