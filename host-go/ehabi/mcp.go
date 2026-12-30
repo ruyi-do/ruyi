@@ -88,6 +88,7 @@ func (s *Server) handleMcpCall(ctx context.Context, id, rawParams json.RawMessag
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
+	s.markStepUncontrolled()
 	content, isError, err := s.mcp.CallTool(callCtx, p.Name, args)
 	if err != nil {
 		return okResp(id, map[string]any{

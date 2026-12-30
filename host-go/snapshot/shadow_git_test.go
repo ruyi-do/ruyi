@@ -222,6 +222,81 @@ func TestSafeRelPathCaseInsensitiveGitAndFastPath(t *testing.T) {
 	}
 }
 
+func TestShadowGitCreateSnapshotPathsAndOversizedParity(t *testing.T) {
+	ws := t.TempDir()
+	store := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+
+	_ = os.WriteFile(filepath.Join(root, "keep.txt"), []byte("keep-v1"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "edit.txt"), []byte("edit-v1"), 0o644)
+
+	sg := New(store)
+	sg.MaxFileBytes = 64
+
+	// Cold repo: CreateSnapshotPaths must fall back to full CreateSnapshot and capture all files.
+	oid1, err := sg.CreateSnapshotPaths("ses_paths", root, "cold-fallback", []string{"edit.txt"})
+	if err != nil || len(oid1) < 40 {
+		t.Fatalf("cold CreateSnapshotPaths failed: oid=%q err=%v", oid1, err)
+	}
+	// Empty paths reuses parent OID.
+	oidSame, err := sg.CreateSnapshotPaths("ses_paths", root, "empty", nil)
+	if err != nil || oidSame != oid1 {
+		t.Fatalf("empty CreateSnapshotPaths expected %s, got %s err=%v", oid1, oidSame, err)
+	}
+	// Modify edit.txt, create new.txt, delete keep.txt via CreateSnapshotPaths (mixing rel + abs).
+	_ = os.WriteFile(filepath.Join(root, "edit.txt"), []byte("edit-v2"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "new.txt"), []byte("new-v1"), 0o644)
+	_ = os.Remove(filepath.Join(root, "keep.txt"))
+	oid2, err := sg.CreateSnapshotPaths("ses_paths", root, "inc", []string{
+		"edit.txt",
+		filepath.Join(root, "new.txt"),
+		"keep.txt",
+	})
+	if err != nil || oid2 == oid1 {
+		t.Fatalf("incremental CreateSnapshotPaths failed: oid2=%q err=%v", oid2, err)
+	}
+	diffPaths, err := sg.DiffPaths("ses_paths", root, oid1, oid2)
+	if err != nil {
+		t.Fatalf("DiffPaths failed: %v", err)
+	}
+	want := map[string]bool{"edit.txt": true, "new.txt": true, "keep.txt": true}
+	if len(diffPaths) != len(want) {
+		t.Fatalf("DiffPaths = %v, want 3 paths", diffPaths)
+	}
+	for _, p := range diffPaths {
+		if !want[p] {
+			t.Fatalf("unexpected diff path %q", p)
+		}
+	}
+	// Traversal and .git paths must be rejected with ErrPathDenied.
+	if _, err := sg.CreateSnapshotPaths("ses_paths", root, "bad", []string{"../escape.txt"}); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("expected ErrPathDenied for traversal, got %v", err)
+	}
+	if _, err := sg.CreateSnapshotPaths("ses_paths", root, "bad-git", []string{".git/config"}); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("expected ErrPathDenied for .git, got %v", err)
+	}
+
+	// Untracked oversized file must not cause spurious commits on warm CreateSnapshot.
+	_ = os.WriteFile(filepath.Join(root, "huge.bin"), bytes.Repeat([]byte("x"), 128), 0o644)
+	oid3, err := sg.CreateSnapshot("ses_paths", root, "warm-with-huge")
+	if err != nil {
+		t.Fatalf("warm CreateSnapshot with huge file failed: %v", err)
+	}
+	if oid3 != oid2 {
+		t.Fatalf("expected unchanged oid %s when only untracked oversized file added, got %s", oid2, oid3)
+	}
+	// Tracked file growing past MaxFileBytes must be removed from index.
+	_ = os.WriteFile(filepath.Join(root, "edit.txt"), bytes.Repeat([]byte("y"), 128), 0o644)
+	oid4, err := sg.CreateSnapshot("ses_paths", root, "warm-oversize-tracked")
+	if err != nil || oid4 == oid3 {
+		t.Fatalf("expected tracked oversize removal to produce new oid, got %s err=%v", oid4, err)
+	}
+	diffOver, err := sg.DiffPaths("ses_paths", root, oid3, oid4)
+	if err != nil || len(diffOver) != 1 || diffOver[0] != "edit.txt" {
+		t.Fatalf("expected diff [edit.txt], got %v err=%v", diffOver, err)
+	}
+}
+
 func BenchmarkShadowGitRestore40Files(b *testing.B) {
 	ws := b.TempDir()
 	store := b.TempDir()

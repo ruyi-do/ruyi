@@ -582,7 +582,39 @@ func (s *Server) handleSnapshotCreate(id, rawParams json.RawMessage, sessionID s
 		return okResp(id, res)
 	}
 	label := fmt.Sprintf("snapshot %s turn=%d step=%d phase=%s", sessionID, p.Turn, p.Step, p.Phase)
-	repoOid, err := s.snapshots.CreateSnapshot(sessionID, root, label)
+	var repoOid string
+	var err error
+	if p.Phase == "pre" {
+		repoOid, err = s.snapshots.CreateSnapshot(sessionID, root, label)
+		if err == nil {
+			s.resetStepSnapshot(p.Turn, p.Step, repoOid)
+		}
+	} else {
+		hasActiveJobs := s.jobs != nil && s.jobs.ActiveCount(sessionID) > 0
+		s.mu.Lock()
+		sameStep := s.snapState.preOID != "" && s.snapState.turn == p.Turn && s.snapState.step == p.Step
+		preOID := s.snapState.preOID
+		uncontrolled := s.snapState.uncontrolled
+		var dirtyPaths []string
+		if sameStep && !uncontrolled && !hasActiveJobs && len(s.snapState.dirtyPaths) > 0 {
+			dirtyPaths = make([]string, 0, len(s.snapState.dirtyPaths))
+			for dp := range s.snapState.dirtyPaths {
+				dirtyPaths = append(dirtyPaths, dp)
+			}
+			sort.Strings(dirtyPaths)
+		}
+		s.snapState = stepSnapshotState{}
+		s.mu.Unlock()
+
+		switch {
+		case sameStep && !uncontrolled && !hasActiveJobs && len(dirtyPaths) == 0:
+			repoOid = preOID
+		case sameStep && !uncontrolled && !hasActiveJobs && len(dirtyPaths) > 0:
+			repoOid, err = s.snapshots.CreateSnapshotPaths(sessionID, root, label, dirtyPaths)
+		default:
+			repoOid, err = s.snapshots.CreateSnapshot(sessionID, root, label)
+		}
+	}
 	if err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "SNAPSHOT_FAILED", "message": err.Error()}})
 	}
@@ -670,6 +702,7 @@ func (s *Server) handleSnapshotRestore(id, rawParams json.RawMessage, sessionID 
 	if len(s.roots) > 0 {
 		root = s.roots[0]
 	}
+	s.markStepUncontrolled()
 	restored, deleted, rErr := s.snapshots.RestorePaths(sessionID, root, rec.RepoOID, p.Paths)
 	if restored == nil {
 		restored = []string{}

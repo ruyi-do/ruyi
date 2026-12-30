@@ -193,6 +193,7 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 	if err := workspace.AtomicWrite(resolved, []byte(p.Content), 0o644); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
 	}
+	s.markStepDirtyPath(resolved)
 	contentHash := workspace.SHA256Text(p.Content)
 	if s.store != nil && sessionID != "" {
 		obs := map[string]any{
@@ -295,6 +296,7 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 	if err := workspace.AtomicWrite(resolved, []byte(next), 0o644); err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "IO_ERROR", "message": err.Error()}})
 	}
+	s.markStepDirtyPath(resolved)
 	if s.store != nil && sessionID != "" {
 		obs := map[string]any{
 			"path":        resolved,
@@ -379,6 +381,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
+	s.markStepUncontrolled()
 	if p.Background {
 		if s.jobs == nil || sessionID == "" {
 			return okResp(id, map[string]any{

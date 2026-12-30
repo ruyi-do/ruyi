@@ -129,75 +129,91 @@ func (s *ShadowGit) gitCmd(repoDir, worktree string, args []string, stdin []byte
 	return stdout.Bytes(), nil
 }
 
-// CreateSnapshot updates the persistent shadow index and commits refs/ruyi/shadow.
-func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (string, error) {
-	realRoot, err := filepath.EvalSymlinks(worktree)
-	if err != nil {
-		return "", err
+const shadowRepoPerfConfig = `
+[core]
+	preloadIndex = true
+	untrackedCache = true
+	fsync = none
+[feature]
+	manyFiles = true
+[index]
+	version = 4
+	skipHash = true
+`
+
+func (s *ShadowGit) ensureRepo(repoDir, realRoot string) error {
+	if _, ok := s.initCache.Load(repoDir); ok {
+		return nil
 	}
-	repoDir := s.repoDir(sessionID, realRoot)
-	if _, ok := s.initCache.Load(repoDir); !ok {
-		if _, err := os.Stat(filepath.Join(repoDir, "HEAD")); os.IsNotExist(err) {
-			if err := os.MkdirAll(repoDir, 0o700); err != nil {
-				return "", err
-			}
-			if _, err := s.gitCmd(repoDir, realRoot, []string{"init", "--bare", repoDir}, nil, false); err != nil {
-				return "", err
-			}
+	headPath := filepath.Join(repoDir, "HEAD")
+	if _, err := os.Stat(headPath); os.IsNotExist(err) {
+		if err := os.MkdirAll(repoDir, 0o700); err != nil {
+			return err
 		}
-		s.initCache.Store(repoDir, struct{}{})
-	}
-	indexFile := filepath.Join(repoDir, "index")
-	_, idxErr := os.Stat(indexFile)
-	isNew := os.IsNotExist(idxErr)
-	if isNew {
-		if _, err := s.gitCmd(repoDir, realRoot, []string{"read-tree", "--empty"}, nil, true); err != nil {
-			return "", err
-		}
-	}
-	listed, err := s.gitCmd(repoDir, realRoot, []string{"ls-files", "--modified", "--deleted", "--others", "--exclude-standard", "-z"}, nil, true)
-	if err != nil {
-		return "", err
-	}
-	var toAdd, toRemove []string
-	seen := map[string]bool{}
-	for _, raw := range strings.Split(string(listed), "\x00") {
-		if raw == "" || seen[raw] {
-			continue
-		}
-		seen[raw] = true
-		safe, ok := safeRelPath(raw)
-		if !ok {
-			continue
-		}
-		full := filepath.Join(realRoot, safe)
-		info, lErr := os.Lstat(full)
-		if lErr != nil || info.IsDir() || (info.Mode()&os.ModeSymlink == 0 && info.Size() > s.MaxFileBytes) {
-			if !isNew {
-				toRemove = append(toRemove, safe)
-			}
-			continue
-		}
-		toAdd = append(toAdd, safe)
-	}
-	if len(toRemove) > 0 {
-		if _, err := s.gitCmd(repoDir, realRoot, []string{"update-index", "--force-remove", "-z", "--stdin"}, []byte(strings.Join(toRemove, "\x00")+"\x00"), true); err != nil {
-			return "", err
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"init", "--bare", repoDir}, nil, false); err != nil {
+			return err
 		}
 	}
-	if len(toAdd) > 0 {
-		if _, err := s.gitCmd(repoDir, realRoot, []string{"add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"}, []byte(strings.Join(toAdd, "\x00")+"\x00"), true); err != nil {
-			return "", err
+	// Point HEAD at refs/ruyi/shadow so `git status` compares index against the
+	// latest shadow commit without needing a separate symbolic-ref subprocess.
+	if headRaw, err := os.ReadFile(headPath); err != nil || strings.TrimSpace(string(headRaw)) != "ref: refs/ruyi/shadow" {
+		_ = os.WriteFile(headPath, []byte("ref: refs/ruyi/shadow\n"), 0o600)
+	}
+	// Enable parallel preloadIndex, untrackedCache, index v4, and skipHash once
+	// per shadow repo to cut warm snapshot scans on large repositories.
+	cfgPath := filepath.Join(repoDir, "config")
+	if cfgRaw, err := os.ReadFile(cfgPath); err == nil && !strings.Contains(string(cfgRaw), "untrackedCache") {
+		f, fErr := os.OpenFile(cfgPath, os.O_APPEND|os.O_WRONLY, 0o600)
+		if fErr == nil {
+			_, _ = f.WriteString(shadowRepoPerfConfig)
+			_ = f.Close()
+		}
+	}
+	s.initCache.Store(repoDir, struct{}{})
+	return nil
+}
+
+func (s *ShadowGit) readShadowRef(repoDir, realRoot string) string {
+	if raw, err := os.ReadFile(filepath.Join(repoDir, "refs", "ruyi", "shadow")); err == nil {
+		if oid := strings.TrimSpace(string(raw)); isValidOid(oid) {
+			return oid
 		}
 	}
 	parentBytes, parentErr := s.gitCmd(repoDir, realRoot, []string{"rev-parse", "--verify", "-q", "refs/ruyi/shadow"}, nil, false)
-	parent := ""
 	if parentErr == nil {
-		parent = strings.TrimSpace(string(parentBytes))
+		return strings.TrimSpace(string(parentBytes))
 	}
-	if !isNew && len(toAdd) == 0 && len(toRemove) == 0 && parent != "" {
-		return parent, nil
+	return ""
+}
+
+func writeShadowRefAtomic(repoDir, oid string) error {
+	refPath := filepath.Join(repoDir, "refs", "ruyi", "shadow")
+	refDir := filepath.Dir(refPath)
+	if err := os.MkdirAll(refDir, 0o700); err != nil {
+		return err
 	}
+	tmp, err := os.CreateTemp(refDir, ".shadow-ref-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.WriteString(oid + "\n"); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, refPath); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
+}
+
+func (s *ShadowGit) commitIndex(repoDir, realRoot, parent, label string) (string, error) {
 	treeBytes, err := s.gitCmd(repoDir, realRoot, []string{"write-tree"}, nil, true)
 	if err != nil {
 		return "", err
@@ -213,14 +229,183 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 		return "", err
 	}
 	oid := strings.TrimSpace(string(oidBytes))
-	updArgs := []string{"update-ref", "refs/ruyi/shadow", oid}
-	if parent != "" {
-		updArgs = append(updArgs, parent)
-	}
-	if _, err := s.gitCmd(repoDir, realRoot, updArgs, nil, false); err != nil {
-		return "", err
+	if err := writeShadowRefAtomic(repoDir, oid); err != nil {
+		updArgs := []string{"update-ref", "refs/ruyi/shadow", oid}
+		if parent != "" {
+			updArgs = append(updArgs, parent)
+		}
+		if _, uErr := s.gitCmd(repoDir, realRoot, updArgs, nil, false); uErr != nil {
+			return "", uErr
+		}
 	}
 	return oid, nil
+}
+
+// CreateSnapshot updates the persistent shadow index and commits refs/ruyi/shadow.
+func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return "", err
+	}
+	repoDir := s.repoDir(sessionID, realRoot)
+	if err := s.ensureRepo(repoDir, realRoot); err != nil {
+		return "", err
+	}
+	indexFile := filepath.Join(repoDir, "index")
+	_, idxErr := os.Stat(indexFile)
+	isNew := os.IsNotExist(idxErr)
+
+	var toAdd, toRemove []string
+	indexDirty := false
+
+	if isNew {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"read-tree", "--empty"}, nil, true); err != nil {
+			return "", err
+		}
+		_, _ = s.gitCmd(repoDir, realRoot, []string{"update-index", "--index-version", "4", "--untracked-cache"}, nil, true)
+		listed, err := s.gitCmd(repoDir, realRoot, []string{"ls-files", "--others", "--exclude-standard", "-z"}, nil, true)
+		if err != nil {
+			return "", err
+		}
+		seen := map[string]bool{}
+		for _, raw := range strings.Split(string(listed), "\x00") {
+			if raw == "" || seen[raw] {
+				continue
+			}
+			seen[raw] = true
+			safe, ok := safeRelPath(raw)
+			if !ok {
+				continue
+			}
+			full := filepath.Join(realRoot, safe)
+			info, lErr := os.Lstat(full)
+			if lErr != nil || info.IsDir() || (info.Mode()&os.ModeSymlink == 0 && info.Size() > s.MaxFileBytes) {
+				continue
+			}
+			toAdd = append(toAdd, safe)
+		}
+	} else {
+		// Warm path: `git status --porcelain=v1 -z -uall --no-renames` leverages
+		// multi-threaded preloadIndex and untrackedCache, avoiding single-threaded
+		// full-tree stat scans in `git ls-files`.
+		statusOut, err := s.gitCmd(repoDir, realRoot, []string{"status", "--porcelain=v1", "-z", "-uall", "--no-renames"}, nil, true)
+		if err != nil {
+			return "", err
+		}
+		seen := map[string]bool{}
+		for _, entry := range strings.Split(string(statusOut), "\x00") {
+			if len(entry) < 4 || entry[2] != ' ' {
+				continue
+			}
+			x, y := entry[0], entry[1]
+			raw := entry[3:]
+			safe, ok := safeRelPath(raw)
+			if !ok || seen[safe] {
+				continue
+			}
+			seen[safe] = true
+			full := filepath.Join(realRoot, safe)
+			info, lErr := os.Lstat(full)
+			skipOrOversize := lErr != nil || info.IsDir() || (info.Mode()&os.ModeSymlink == 0 && info.Size() > s.MaxFileBytes)
+			if x == '?' && y == '?' {
+				if !skipOrOversize {
+					toAdd = append(toAdd, safe)
+				}
+				continue
+			}
+			if skipOrOversize {
+				toRemove = append(toRemove, safe)
+				continue
+			}
+			if y != ' ' {
+				toAdd = append(toAdd, safe)
+			} else if x != ' ' {
+				indexDirty = true
+			}
+		}
+	}
+
+	if len(toRemove) > 0 {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"update-index", "--force-remove", "-z", "--stdin"}, []byte(strings.Join(toRemove, "\x00")+"\x00"), true); err != nil {
+			return "", err
+		}
+	}
+	if len(toAdd) > 0 {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"update-index", "--add", "--replace", "-z", "--stdin"}, []byte(strings.Join(toAdd, "\x00")+"\x00"), true); err != nil {
+			return "", err
+		}
+	}
+	parent := s.readShadowRef(repoDir, realRoot)
+	if !isNew && len(toAdd) == 0 && len(toRemove) == 0 && !indexDirty && parent != "" {
+		return parent, nil
+	}
+	return s.commitIndex(repoDir, realRoot, parent, label)
+}
+
+// CreateSnapshotPaths updates only the specified paths in the persistent shadow
+// index and commits refs/ruyi/shadow, avoiding a full-worktree scan when the
+// caller knows the exact set of controlled mutations (e.g. fs.write/edit/patch).
+// Falls back to CreateSnapshot if the shadow repo or index is not initialized.
+func (s *ShadowGit) CreateSnapshotPaths(sessionID, worktree, label string, paths []string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return "", err
+	}
+	repoDir := s.repoDir(sessionID, realRoot)
+	if err := s.ensureRepo(repoDir, realRoot); err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(filepath.Join(repoDir, "index")); os.IsNotExist(err) {
+		return s.CreateSnapshot(sessionID, worktree, label)
+	}
+	parent := s.readShadowRef(repoDir, realRoot)
+	if parent == "" {
+		return s.CreateSnapshot(sessionID, worktree, label)
+	}
+	if len(paths) == 0 {
+		return parent, nil
+	}
+	var toAdd, toRemove []string
+	seen := make(map[string]bool, len(paths))
+	for _, raw := range paths {
+		rel := raw
+		if filepath.IsAbs(rel) {
+			r, rErr := filepath.Rel(realRoot, rel)
+			if rErr != nil {
+				return "", fmt.Errorf("%w: %s", ErrPathDenied, raw)
+			}
+			rel = filepath.ToSlash(r)
+		}
+		safe, ok := safeRelPath(rel)
+		if !ok {
+			return "", fmt.Errorf("%w: %s", ErrPathDenied, raw)
+		}
+		if seen[safe] {
+			continue
+		}
+		seen[safe] = true
+		full := filepath.Join(realRoot, safe)
+		info, lErr := os.Lstat(full)
+		if lErr != nil || info.IsDir() || (info.Mode()&os.ModeSymlink == 0 && info.Size() > s.MaxFileBytes) {
+			toRemove = append(toRemove, safe)
+			continue
+		}
+		toAdd = append(toAdd, safe)
+	}
+	if len(toRemove) == 0 && len(toAdd) == 0 {
+		return parent, nil
+	}
+	if len(toRemove) > 0 {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"update-index", "--force-remove", "-z", "--stdin"}, []byte(strings.Join(toRemove, "\x00")+"\x00"), true); err != nil {
+			return "", err
+		}
+	}
+	if len(toAdd) > 0 {
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"update-index", "--add", "--replace", "-z", "--stdin"}, []byte(strings.Join(toAdd, "\x00")+"\x00"), true); err != nil {
+			return "", err
+		}
+	}
+	return s.commitIndex(repoDir, realRoot, parent, label)
 }
 
 // DiffPaths returns paths that differ between two shadow commits.

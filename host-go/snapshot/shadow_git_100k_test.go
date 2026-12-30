@@ -84,6 +84,24 @@ func TestShadowGitSnapshot100kFiles(t *testing.T) {
 	p50 := ms(warm[(len(warm)-1)/2])
 	p95 := ms(warm[len(warm)*95/100])
 
+	// Controlled-write fast path: CreateSnapshotPaths on 1 changed file (no full-tree scan).
+	warmPaths := make([]time.Duration, 0, iters)
+	for i := 0; i < iters; i++ {
+		rel := fmt.Sprintf("d000/f%06d.txt", i)
+		p := filepath.Join(root, rel)
+		if err := os.WriteFile(p, []byte(fmt.Sprintf("path-warmed-%d", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if _, err := sg.CreateSnapshotPaths("ses_bench100k", root, "post", []string{rel}); err != nil {
+			t.Fatalf("warm CreateSnapshotPaths %d: %v", i, err)
+		}
+		warmPaths = append(warmPaths, time.Since(start))
+	}
+	sort.Slice(warmPaths, func(i, j int) bool { return warmPaths[i] < warmPaths[j] })
+	pathsP50 := ms(warmPaths[(len(warmPaths)-1)/2])
+	pathsP95 := ms(warmPaths[len(warmPaths)*95/100])
+
 	out := map[string]any{
 		"files":          files,
 		"setupMs":        createMs,
@@ -92,6 +110,9 @@ func TestShadowGitSnapshot100kFiles(t *testing.T) {
 		"warmP50Ms":      p50,
 		"warmP95Ms":      p95,
 		"warmMaxMs":      ms(warm[len(warm)-1]),
+		"pathsP50Ms":     pathsP50,
+		"pathsP95Ms":     pathsP95,
+		"pathsMaxMs":     ms(warmPaths[len(warmPaths)-1]),
 		"oid":            oid,
 	}
 	raw, _ := json.Marshal(out)

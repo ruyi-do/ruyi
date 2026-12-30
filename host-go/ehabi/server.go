@@ -85,6 +85,48 @@ type Server struct {
 	resolvedQuestions map[string]bool
 	policyCache       policyFoldCache
 	shellHome         string
+	snapState         stepSnapshotState
+}
+
+type stepSnapshotState struct {
+	turn         int
+	step         int
+	preOID       string
+	uncontrolled bool
+	dirtyPaths   map[string]struct{}
+}
+
+func (s *Server) resetStepSnapshot(turn, step int, preOID string) {
+	s.mu.Lock()
+	s.snapState = stepSnapshotState{
+		turn:   turn,
+		step:   step,
+		preOID: preOID,
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) markStepDirtyPath(absPath string) {
+	if len(s.roots) == 0 {
+		return
+	}
+	rel, err := filepath.Rel(s.roots[0], absPath)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		s.snapState.uncontrolled = true
+		return
+	}
+	if s.snapState.dirtyPaths == nil {
+		s.snapState.dirtyPaths = map[string]struct{}{}
+	}
+	s.snapState.dirtyPaths[filepath.ToSlash(rel)] = struct{}{}
+}
+
+func (s *Server) markStepUncontrolled() {
+	s.mu.Lock()
+	s.snapState.uncontrolled = true
+	s.mu.Unlock()
 }
 
 // sessionShellHome returns a lazily created ephemeral HOME/TMPDIR scoped to

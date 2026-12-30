@@ -345,6 +345,7 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 				"error": map[string]string{"code": "IO_ERROR", "message": err.Error()},
 			})
 		}
+		s.markStepDirtyPath(st.resolved)
 		files = append(files, patchFileResult{
 			Path:       st.resolved,
 			BeforeHash: st.beforeHash,
