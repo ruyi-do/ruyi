@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：70.5%**（77.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：71.4%**（78.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -11,7 +11,7 @@
 | :--- | ---: | ---: | ---: |
 | 任务循环与规划 | 15 | 11.0 | 73.3% |
 | 委派、并行与后台作业 | 12 | 8.0 | 66.7% |
-| 工具面与执行 | 15 | 10.0 | 66.7% |
+| 工具面与执行 | 15 | 11.0 | 73.3% |
 | 扩展与自动化 | 10 | 4.0 | 40.0% |
 | 上下文与记忆 | 10 | 9.0 | 90.0% |
 | 模型与 provider | 10 | 6.0 | 60.0% |
@@ -42,7 +42,7 @@
 | `tools.lsp` | LSP 定义、引用、悬停、符号与诊断 | 1 | 部分 | host-go/lsp 已接入 lsp.query；默认关闭需 ruyi.json 配置 |
 | `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 部分 | host-go/mcpclient; MCP 保存规则已可用；无 resources/prompts |
 | `tools.skills` | 模型自动发现并调用 Skill | 2 | 已实现 | kernel/runtime.blood skill tool; host-go/ehabi/skill.go fs.read op=skill; host-go/skills ReadBody |
-| `tools.websearch` | 内置 Web 搜索 | 1 | 缺失 | 无 web_search 工具 |
+| `tools.websearch` | 内置 Web 搜索 | 1 | 已实现 | host-go/ehabi/websearch.go fs.read op=websearch; kernel websearch tool + approval saved rule; live_kernel_websearch_test.go |
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
 | `tools.media` | 图片附件与多模态输入 | 1 | 已实现 | host-go/ehabi/attachments.go; provider vision |
 | `tools.browser` | 浏览器自动化与 computer use | 2 | 缺失 | 无浏览器/桌面控制工具 |

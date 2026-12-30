@@ -223,8 +223,8 @@
       "category": "tools",
       "name": "内置 Web 搜索",
       "weight": 1,
-      "status": "missing",
-      "evidence": "无 web_search 工具"
+      "status": "implemented",
+      "evidence": "host-go/ehabi/websearch.go fs.read op=websearch; kernel websearch tool + approval saved rule; live_kernel_websearch_test.go"
     },
     {
       "id": "tools.webfetch",
