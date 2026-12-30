@@ -327,8 +327,8 @@
       "category": "ctx",
       "name": "分层/子目录 AGENTS.md 与路径级规则",
       "weight": 1,
-      "status": "partial",
-      "evidence": "host-go/ehabi/systemcontext.go 支持 ~/.ruyi/AGENTS.md 用户规则、根规则与深度<=3 的嵌套 AGENTS.md；缺路径级 glob 规则"
+      "status": "implemented",
+      "evidence": "host-go/ehabi/systemcontext.go 分层规则 + rules.go 路径级 .ruyi/rules/*.md 匹配并附加到 fs.read 结果"
     },
     {
       "id": "ctx.memory",
@@ -383,8 +383,8 @@
       "category": "model",
       "name": "原生 Anthropic Messages API",
       "weight": 1,
-      "status": "missing",
-      "evidence": "adapter 仅 /chat/completions"
+      "status": "implemented",
+      "evidence": "host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6"
     },
     {
       "id": "model.responses",
