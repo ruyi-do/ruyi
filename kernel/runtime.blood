@@ -1509,7 +1509,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                             keep_i = keep_i + 1
                         }
                         let summary_esc = json_escape(summary.clone())
-                        let summary_entry = "{\"id\":\"msg_summary_${compact_seq}\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
+                        let summary_entry = "{\"id\":\"msg_summary_${compact_seq}\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
                         next_jsons.push(summary_entry)
                         next_seqs.push(compact_seq)
                         next_kinds.push("summary".clone())
@@ -1688,7 +1688,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                 keep_i = keep_i + 1
                             }
                             let summary_esc = json_escape(summary.clone())
-                            let summary_entry = "{\"id\":\"msg_summary_${compact_seq}\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
+                            let summary_entry = "{\"id\":\"msg_summary_${compact_seq}\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
                             next_jsons.push(summary_entry)
                             next_seqs.push(compact_seq)
                             next_kinds.push("summary".clone())

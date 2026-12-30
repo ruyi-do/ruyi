@@ -115,3 +115,15 @@ test "project_log hides surface events inside committed revert ranges" {
     assert projected.last_revert_seq == 4
     assert projected.max_turn == 3
 }
+
+test "project_log renders compaction summary as a user message" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"sys\"}]}},\"surfaceOp\":\"append\"},{\"seq\":1,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u1\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"a1\"}]}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"tool/result\",\"data\":{\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"c1\",\"content\":[{\"type\":\"text\",\"text\":\"r1\"}]}},\"surfaceOp\":\"append\"},{\"seq\":4,\"type\":\"compaction/summary\",\"data\":{\"summary\":\"compacted\",\"replacedSeqs\":[2,3],\"sourceEventSeqs\":[2,3],\"strategy\":\"mechanical\"},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":2,\"endSeq\":3},\"sourceEventSeqs\":[2,3]},{\"seq\":5,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u2\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}]}"
+    let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
+    assert events.len() == 6
+    let projected = project_log(events)
+    assert projected.nodes.len() == 4
+    let summary = projected.nodes.get(2) ?? ModelNode { seq: 99, kind: "", json: "" }
+    assert summary.kind == "summary"
+    assert summary.seq == 4
+    assert summary.json == "{\"id\":\"msg_summary_4\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\ncompacted\"}]}"
+}

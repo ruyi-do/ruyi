@@ -211,7 +211,7 @@ fn render_surface(event_type: str, data: std.json.Value, seq: u64) -> Option<Ren
     } else if event_type == "compaction/summary" {
         let summary = json_field_str(data, "summary") ?? ""
         let summary_esc = json_escape(summary)
-        let json = "{\"id\":\"msg_summary_${seq}\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
+        let json = "{\"id\":\"msg_summary_${seq}\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Compaction summary:\\n${summary_esc}\"}]}"
         .Some(RenderedSurface { kind: "summary".clone(), json: json })
     } else {
         .None
