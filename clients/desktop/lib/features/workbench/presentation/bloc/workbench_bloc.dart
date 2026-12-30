@@ -49,6 +49,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchSnapshotDiffRequested>(_onSnapshotDiff);
     on<WorkbenchStageRevertRequested>(_onStageRevert);
     on<WorkbenchRevertHunkRequested>(_onRevertHunk);
+    on<WorkbenchCommitWorkspaceRequested>(_onCommitWorkspace);
+    on<WorkbenchWorktreeMergeRequested>(_onWorktreeMerge);
     on<WorkbenchCommitRevertRequested>(_onCommitRevert);
     on<WorkbenchCancelRevertRequested>(_onCancelRevert);
     on<WorkbenchJobOutputRequested>(_onJobOutput);
@@ -1284,6 +1286,50 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     }
   }
 
+  Future<void> _onCommitWorkspace(
+    WorkbenchCommitWorkspaceRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.commitWorkspace(sid, message: event.message, paths: event.paths);
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
+      await _refreshSessionAuxiliary(sid, emit);
+      await _refreshWorktrees(emit);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onWorktreeMerge(
+    WorkbenchWorktreeMergeRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null) return;
+    try {
+      await _repo.mergeWorktree(sid, message: event.message);
+      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
+      await _refreshSessionAuxiliary(sid, emit);
+      await _refreshWorktrees(emit);
+      try {
+        final status = await _repo.getWorkspaceGitStatus();
+        emit(state.copyWith(gitStatus: status));
+      } catch (_) {}
+    } catch (e) {
+      emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _refreshWorktrees(Emitter<WorkbenchState> emit) async {
+    try {
+      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+    } catch (_) {
+      // Non-fatal: worktree listing is optional.
+    }
+  }
+
   Future<void> _onCancelRevert(
     WorkbenchCancelRevertRequested event,
     Emitter<WorkbenchState> emit,
@@ -1505,7 +1551,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchInspectorTabSelected event,
     Emitter<WorkbenchState> emit,
   ) {
-    final tab = event.tab.clamp(0, 2);
+    final tab = event.tab.clamp(0, 3);
     if (event.toggleIfActive && state.inspectorOpen && state.inspectorTab == tab) {
       emit(state.copyWith(inspectorOpen: false));
       return;
@@ -1815,4 +1861,3 @@ class _CachedSessionView {
   final Map<int, TurnTrustStats> trustByTurn;
   final List<PlanStep> planSteps;
 }
-

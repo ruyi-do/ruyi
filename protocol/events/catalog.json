@@ -34,6 +34,8 @@
     "revert/committed",
     "revert/cancelled",
     "revert/hunk",
+    "git/committed",
+    "git/merged",
     "job/started",
     "job/exited",
     "job/killed",

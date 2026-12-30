@@ -185,6 +185,7 @@ func main() {
 		Extensions:   extReg,
 		Snapshots:    snaps,
 		Worktrees:    shadowWorktreeService{snaps: snaps},
+		Git:          shadowWorktreeService{snaps: snaps},
 		MCP:          mcpMgr,
 		DefaultRoots: []string{ws},
 	})

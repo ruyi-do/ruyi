@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -9,7 +11,10 @@ import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/ansi_parser.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
+import '../../../../app/di/injection.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
+import '../../domain/entities/workbench_entities.dart';
+import '../../domain/repositories/workbench_repository.dart';
 import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
@@ -92,6 +97,26 @@ class InspectorPane extends StatelessWidget {
                               ),
                             ),
                           ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            onTap: () => onSelectTab(3),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: selectedTab == 3 ? palette.bgSubtle : Colors.transparent,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                tr(context, en: 'Files', zh: '文件'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: selectedTab == 3 ? FontWeight.w600 : FontWeight.w400,
+                                  color: selectedTab == 3 ? palette.textPrimary : palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -99,7 +124,9 @@ class InspectorPane extends StatelessWidget {
                     Expanded(
                       child: selectedTab == 2
                           ? const _JobsInspector()
-                          : const _DiffInspector(),
+                          : selectedTab == 3
+                              ? const _FilesInspector()
+                              : const _DiffInspector(),
                     ),
                   ],
                 ),
@@ -909,6 +936,41 @@ class _DiffInspectorState extends State<_DiffInspector> {
     );
   }
 
+  Future<void> _openCommitDialog(BuildContext context) async {
+    final message = await showDialog<String>(
+      context: context,
+      builder: (ctx) => const _CommitMessageDialog(),
+    );
+    if (message == null || message.isEmpty || !context.mounted) return;
+    context.read<WorkbenchBloc>().add(WorkbenchCommitWorkspaceRequested(message: message));
+    RuyiToast.show(
+      context,
+      tr(context, en: 'Commit requested', zh: '已请求提交'),
+      kind: RuyiToastKind.info,
+    );
+  }
+
+  Future<void> _confirmMergeWorktree(BuildContext context, WorktreeStatusEntity wt) async {
+    final base = wt.baseBranch.isEmpty ? 'base' : wt.baseBranch;
+    final ok = await showRuyiConfirmDialog(
+      context,
+      title: tr(context, en: 'Merge worktree back?', zh: '合并 Worktree 回基线？'),
+      message: tr(
+        context,
+        en: 'Merge ${wt.branch} into $base in ${wt.repoRoot}. The main repository must be clean and checked out on $base; conflicts are rejected before touching it.',
+        zh: '将分支 ${wt.branch} 合并回 $base（主仓库：${wt.repoRoot}）。主仓库需干净且位于 $base；有冲突会在改动前被拒绝。',
+      ),
+      confirmLabel: tr(context, en: 'Merge', zh: '合并'),
+    );
+    if (!ok || !context.mounted) return;
+    context.read<WorkbenchBloc>().add(const WorkbenchWorktreeMergeRequested());
+    RuyiToast.show(
+      context,
+      tr(context, en: 'Merge requested', zh: '已请求合并'),
+      kind: RuyiToastKind.info,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -920,12 +982,29 @@ class _DiffInspectorState extends State<_DiffInspector> {
           pState.lastPreSnapSeq != nState.lastPreSnapSeq ||
           pState.snapshots != nState.snapshots ||
           pState.activeDiff != nState.activeDiff ||
-          pState.diffScope != nState.diffScope,
+          pState.diffScope != nState.diffScope ||
+          pState.worktrees != nState.worktrees ||
+          pState.activeSessionId != nState.activeSessionId ||
+          pState.sessions != nState.sessions ||
+          pState.gitRefreshNonce != nState.gitRefreshNonce,
       builder: (context, state) {
         if (state.activeSessionId != null) {
           _scheduleCommentsLoad(state.activeSessionId!);
         }
         final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
+        final activeWorktree = state.activeSessionId == null
+            ? null
+            : state.worktrees[state.activeSessionId];
+        SessionEntity? activeSession;
+        if (state.activeSessionId != null) {
+          for (final s in state.sessions) {
+            if (s.sessionId == state.activeSessionId) {
+              activeSession = s;
+              break;
+            }
+          }
+        }
+        final isRealSession = activeSession == null || activeSession.mode.isEmpty || activeSession.mode == 'real';
         final diff = state.activeDiff;
         final sections = diff == null
             ? const <DiffFileSection>[]
@@ -937,6 +1016,52 @@ class _DiffInspectorState extends State<_DiffInspector> {
 
         return Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: BorderSide(color: palette.borderHairline),
+                      foregroundColor: palette.textPrimary,
+                      backgroundColor: palette.bgSubtle,
+                      textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                    ),
+                    onPressed: state.activeSessionId == null || !isRealSession
+                        ? null
+                        : () => _openCommitDialog(context),
+                    child: Text(tr(context, en: 'Commit changes', zh: '提交更改')),
+                  ),
+                  if (isRealSession && activeWorktree != null && activeWorktree.exists && activeWorktree.ahead > 0)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        side: BorderSide(color: palette.borderHairline),
+                        foregroundColor: palette.textPrimary,
+                        backgroundColor: palette.bgSubtle,
+                        textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                      ),
+                      onPressed: activeWorktree.dirty
+                          ? null
+                          : () => _confirmMergeWorktree(context, activeWorktree),
+                      child: Text(
+                        tr(
+                          context,
+                          en: 'Merge into ${activeWorktree.baseBranch.isEmpty ? 'base' : activeWorktree.baseBranch}',
+                          zh: '合并回 ${activeWorktree.baseBranch.isEmpty ? '基线' : activeWorktree.baseBranch}',
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
             if (state.lastPreSnapId != null || state.stagedRevertSeq != null) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -1865,6 +1990,252 @@ class _DiffLineRow extends StatelessWidget {
   }
 }
 
+
+class _FilesInspector extends StatefulWidget {
+  const _FilesInspector();
+
+  @override
+  State<_FilesInspector> createState() => _FilesInspectorState();
+}
+
+class _FilesInspectorState extends State<_FilesInspector> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _debounce;
+  List<WorkspaceFileEntity> _files = const <WorkspaceFileEntity>[];
+  bool _loading = false;
+  bool _everLoaded = false;
+  String? _error;
+  String _loadedRoot = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scheduleLoad(String root) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () => _load(root));
+  }
+
+  Future<void> _load(String root) async {
+    _debounce?.cancel();
+    if (!mounted) return;
+    final query = _searchCtrl.text.trim();
+    setState(() {
+      _loading = true;
+      _error = null;
+      _loadedRoot = root;
+      _everLoaded = true;
+    });
+    try {
+      final files = await sl<WorkbenchRepository>().listWorkspaceFiles(
+        root: root.isEmpty ? null : root,
+        query: query.isEmpty ? null : query,
+        limit: 200,
+      );
+      if (!mounted) return;
+      setState(() {
+        _files = files;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+        _files = const <WorkspaceFileEntity>[];
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final activeSession = context.select<WorkbenchBloc, SessionEntity?>((b) {
+      final id = b.state.activeSessionId;
+      if (id == null) return null;
+      for (final s in b.state.sessions) {
+        if (s.sessionId == id) return s;
+      }
+      return null;
+    });
+    final hostRoot = context.select((HostBloc b) => b.state.workspaceRoot);
+    final root = activeSession != null && activeSession.workspaceRoots.isNotEmpty
+        ? activeSession.workspaceRoots.first
+        : hostRoot;
+    if ((!_everLoaded || root != _loadedRoot) && !_loading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load(root);
+      });
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: TextField(
+            controller: _searchCtrl,
+            onChanged: (_) => _scheduleLoad(root),
+            style: const TextStyle(fontSize: 12),
+            decoration: InputDecoration(
+              hintText: tr(context, en: 'Filter files…', zh: '筛选文件…'),
+              isDense: true,
+            ),
+          ),
+        ),
+        if (root.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    root,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => _load(root),
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Text(
+                      tr(context, en: 'Refresh', zh: '刷新'),
+                      style: TextStyle(fontSize: 10.5, color: palette.textSecondary),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const Divider(height: 1),
+        Expanded(
+          child: _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11.5, color: palette.error),
+                    ),
+                  ),
+                )
+              : _loading && _files.isEmpty
+                  ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+                  : _files.isEmpty
+                      ? Center(
+                          child: Text(
+                            root.isEmpty
+                                ? tr(context, en: 'Open a workspace first', zh: '请先打开工作区')
+                                : tr(context, en: 'No matching files', zh: '没有匹配的文件'),
+                            style: TextStyle(fontSize: 12, color: palette.textMuted),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                          itemCount: _files.length,
+                          itemBuilder: (context, i) {
+                            final file = _files[i];
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () => showRuyiFilePreview(
+                                context,
+                                workspaceRoot: root,
+                                relativePath: file.path,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                                child: Text(
+                                  file.path,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontFamily: 'Menlo',
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+        ),
+      ],
+    );
+  }
+}
+class _CommitMessageDialog extends StatefulWidget {
+  const _CommitMessageDialog();
+
+  @override
+  State<_CommitMessageDialog> createState() => _CommitMessageDialogState();
+}
+
+class _CommitMessageDialogState extends State<_CommitMessageDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        tr(context, en: 'Commit workspace changes', zh: '提交工作区更改'),
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr(
+                context,
+                en: 'Stages and commits all uncommitted changes in this session workspace. Review the Uncommitted diff first.',
+                zh: '将暂存并提交此会话工作区内的全部未提交改动；请先用「未提交」Diff 审查。',
+              ),
+              style: TextStyle(fontSize: 12, color: context.palette.textSecondary),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _ctrl,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(
+                hintText: tr(context, en: 'Commit message', zh: '提交信息'),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            final message = _ctrl.text.trim();
+            if (message.isEmpty) return;
+            Navigator.of(context).pop(message);
+          },
+          child: Text(tr(context, en: 'Commit', zh: '提交')),
+        ),
+      ],
+    );
+  }
+}
 class _JobsInspector extends StatefulWidget {
   const _JobsInspector();
 

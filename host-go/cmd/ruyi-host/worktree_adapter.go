@@ -50,3 +50,32 @@ func (a shadowWorktreeService) WorktreeList() ([]httpapi.WorktreeStatus, error) 
 func (a shadowWorktreeService) RemoveWorktree(sessionID string, force bool) error {
 	return a.snaps.RemoveWorktree(sessionID, force)
 }
+
+// CommitWorkspace adapts snapshot.ShadowGit.CommitWorkspace to httpapi.GitService.
+func (a shadowWorktreeService) CommitWorkspace(sessionID, workspaceRoot, message string, paths []string) (httpapi.GitCommitResult, error) {
+	res, err := a.snaps.CommitWorkspace(sessionID, workspaceRoot, message, paths)
+	if err != nil {
+		return httpapi.GitCommitResult{}, err
+	}
+	return httpapi.GitCommitResult{
+		Commit:  res.Commit,
+		Branch:  res.Branch,
+		Message: res.Message,
+		Files:   res.Files,
+	}, nil
+}
+
+// MergeWorktree adapts snapshot.ShadowGit.MergeWorktree to httpapi.GitService.
+func (a shadowWorktreeService) MergeWorktree(sessionID, message string) (httpapi.GitMergeResult, error) {
+	res, err := a.snaps.MergeWorktree(sessionID, message)
+	if err != nil {
+		return httpapi.GitMergeResult{}, err
+	}
+	return httpapi.GitMergeResult{
+		Merged:     res.Merged,
+		Commit:     res.Commit,
+		Branch:     res.Branch,
+		BaseBranch: res.BaseBranch,
+		Message:    res.Message,
+	}, nil
+}

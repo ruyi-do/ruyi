@@ -49,6 +49,7 @@ type Options struct {
 	Extensions   *extensions.Registry
 	Snapshots    SnapshotService
 	Worktrees    WorktreeService
+	Git          GitService
 	MCP          *mcpclient.Manager
 	DefaultRoots []string
 }
@@ -64,6 +65,7 @@ type Server struct {
 	extensions   *extensions.Registry
 	snapshots    SnapshotService
 	worktrees    WorktreeService
+	git          GitService
 	mcp          *mcpclient.Manager
 	defaultRoots []string
 	mux          *http.ServeMux
@@ -95,6 +97,7 @@ func New(opts Options) *Server {
 		extensions:   opts.Extensions,
 		snapshots:    opts.Snapshots,
 		worktrees:    opts.Worktrees,
+		git:          opts.Git,
 		mcp:          opts.MCP,
 		defaultRoots: append([]string(nil), opts.DefaultRoots...),
 		mux:          http.NewServeMux(),
@@ -138,6 +141,8 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /worktrees", s.handleListWorktrees)
 	s.mux.HandleFunc("GET /sessions/{id}/worktree", s.handleGetWorktree)
 	s.mux.HandleFunc("POST /sessions/{id}/worktree/remove", s.handleRemoveWorktree)
+	s.mux.HandleFunc("POST /sessions/{id}/worktree/merge", s.handleWorktreeMerge)
+	s.mux.HandleFunc("POST /sessions/{id}/git/commit", s.handleGitCommit)
 	s.mux.HandleFunc("POST /sessions/{id}/resume", s.handleResumeSession)
 	s.mux.HandleFunc("POST /sessions/{id}/fork", s.handleForkSession)
 	s.mux.HandleFunc("POST /sessions/{id}/interrupt", s.handleInterruptSession)
@@ -296,6 +301,8 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/worktrees":                           map[string]any{"get": map[string]string{"summary": "List managed session worktrees"}},
 			"/sessions/{id}/worktree":              map[string]any{"get": map[string]string{"summary": "Get session worktree branch, dirty and ahead/behind status"}},
 			"/sessions/{id}/worktree/remove":       map[string]any{"post": map[string]string{"summary": "Safely remove a session worktree"}},
+			"/sessions/{id}/worktree/merge":        map[string]any{"post": map[string]string{"summary": "Merge a committed session worktree branch back into its base branch"}},
+			"/sessions/{id}/git/commit":            map[string]any{"post": map[string]string{"summary": "Stage and commit selected workspace changes through the host"}},
 			"/sessions/{id}/resume":                map[string]any{"post": map[string]string{"summary": "Recover interrupted state and restart kernel"}},
 			"/sessions/{id}/fork":                  map[string]any{"post": map[string]string{"summary": "Fork session history into a new session"}},
 			"/sessions/{id}/interrupt":             map[string]any{"post": map[string]string{"summary": "Cancel pending admitted inputs and active effects"}},

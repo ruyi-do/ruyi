@@ -105,6 +105,46 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Future<({String commit, String branch})> commitWorkspace(
+    String sessionId, {
+    required String message,
+    List<String>? paths,
+  }) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/git/commit',
+      body: <String, dynamic>{
+        'message': message,
+        if (paths != null && paths.isNotEmpty) 'paths': paths,
+      },
+      timeout: const Duration(seconds: 60),
+    );
+    return (
+      commit: (data['commit'] as String?) ?? '',
+      branch: (data['branch'] as String?) ?? '',
+    );
+  }
+
+  @override
+  Future<({String commit, String baseBranch})> mergeWorktree(
+    String sessionId, {
+    String? message,
+  }) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/worktree/merge',
+      body: <String, dynamic>{
+        if (message != null && message.trim().isNotEmpty) 'message': message.trim(),
+      },
+      timeout: const Duration(seconds: 60),
+    );
+    return (
+      commit: (data['commit'] as String?) ?? '',
+      baseBranch: (data['baseBranch'] as String?) ?? '',
+    );
+  }
+
+  @override
   Future<void> resumeSession(String sessionId) async {
     await _apiManager.requireClient().requestJson(
       'POST',

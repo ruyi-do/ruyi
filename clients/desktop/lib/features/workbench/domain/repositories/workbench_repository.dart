@@ -14,6 +14,15 @@ abstract interface class WorkbenchRepository {
   Future<WorktreeStatusEntity> getWorktreeStatus(String sessionId);
   Future<List<WorktreeStatusEntity>> listWorktrees();
   Future<void> removeWorktree(String sessionId, {bool force = false});
+  Future<({String commit, String branch})> commitWorkspace(
+    String sessionId, {
+    required String message,
+    List<String>? paths,
+  });
+  Future<({String commit, String baseBranch})> mergeWorktree(
+    String sessionId, {
+    String? message,
+  });
   Future<void> resumeSession(String sessionId);
   Future<({String childId, int copiedEvents})> forkSession(String sessionId, {int? upToSeq});
   Future<void> archiveSession(String sessionId, {bool archived = true, bool cleanupWorktree = false});

@@ -227,6 +227,25 @@ final class WorkbenchRevertHunkRequested extends WorkbenchEvent {
   List<Object?> get props => [path, patch];
 }
 
+final class WorkbenchCommitWorkspaceRequested extends WorkbenchEvent {
+  const WorkbenchCommitWorkspaceRequested({required this.message, this.paths});
+
+  final String message;
+  final List<String>? paths;
+
+  @override
+  List<Object?> get props => [message, paths];
+}
+
+final class WorkbenchWorktreeMergeRequested extends WorkbenchEvent {
+  const WorkbenchWorktreeMergeRequested({this.message});
+
+  final String? message;
+
+  @override
+  List<Object?> get props => [message];
+}
+
 final class WorkbenchCommitRevertRequested extends WorkbenchEvent {
   const WorkbenchCommitRevertRequested();
 }
