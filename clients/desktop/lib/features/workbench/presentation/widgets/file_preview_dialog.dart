@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -9,10 +10,12 @@ import 'package:path/path.dart' as p;
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/code_highlighter.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import 'mermaid_preview.dart';
+import 'timeline_pane.dart';
 
 Future<void> showRuyiFilePreview(
   BuildContext context, {
@@ -62,6 +65,8 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
   bool get _isTable => _tableExts.contains(p.extension(widget.fullPath).toLowerCase());
   bool get _isMermaid =>
       {'.mmd', '.mermaid'}.contains(p.extension(widget.fullPath).toLowerCase());
+  bool get _isMarkdown =>
+      {'.md', '.markdown', '.mdx'}.contains(p.extension(widget.fullPath).toLowerCase());
   bool get _isPdfOrHtml =>
       {'.pdf', '.html', '.htm'}.contains(p.extension(widget.fullPath).toLowerCase());
 
@@ -74,48 +79,38 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
     }
   }
 
-  Future<void> _load() async {
+  void _load() {
     if (widget.fullPath.isEmpty) {
-      setState(() {
-        _loading = false;
-        _error = tr(context, en: 'No file path available', zh: '没有可用的文件路径');
-      });
+      _loading = false;
+      _error = tr(context, en: 'No file path available', zh: '没有可用的文件路径');
       return;
     }
     final file = File(widget.fullPath);
     if (!file.existsSync()) {
-      setState(() {
-        _loading = false;
-        _error = tr(context, en: 'File not found on disk', zh: '磁盘上不存在该文件');
-      });
+      _loading = false;
+      _error = tr(context, en: 'File not found on disk', zh: '磁盘上不存在该文件');
       return;
     }
     if (_isImage || _isPdfOrHtml) {
-      setState(() => _loading = false);
+      _loading = false;
       return;
     }
     try {
-      final size = await file.length();
-      final slice = size > _maxTextBytes
-          ? await file.openRead(0, _maxTextBytes).transform(const SystemEncoding().decoder).join()
-          : await file.readAsString();
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        if (_isTable) {
-          _table = _parseTable(slice);
-        } else {
-          _text = size > _maxTextBytes
-              ? '$slice\n\n… ${tr(context, en: 'truncated for preview', zh: '预览已截断')}'
-              : slice;
-        }
-      });
+      final bytes = file.readAsBytesSync();
+      final truncated = bytes.length > _maxTextBytes;
+      final capped = truncated ? bytes.sublist(0, _maxTextBytes) : bytes;
+      final slice = utf8.decode(capped, allowMalformed: true);
+      _loading = false;
+      if (_isTable) {
+        _table = _parseTable(slice);
+      } else {
+        _text = truncated
+            ? '$slice\n\n… ${tr(context, en: 'truncated for preview', zh: '预览已截断')}'
+            : slice;
+      }
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
+      _loading = false;
+      _error = e.toString();
     }
   }
 
@@ -387,21 +382,49 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                             ],
                                           ),
                                         )
-                                      : SingleChildScrollView(
-                                      padding: const EdgeInsets.all(14),
-                                      child: SingleChildScrollView(
-                                        scrollDirection: Axis.horizontal,
-                                        child: SelectableText(
-                                          _text ?? '',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            height: 1.5,
-                                            fontFamily: 'Menlo',
-                                            color: palette.textPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                                      : _isMarkdown
+                                          ? SingleChildScrollView(
+                                              padding: const EdgeInsets.all(16),
+                                              child: SelectionArea(
+                                                child: FormattedMarkdownBody(
+                                                  body: _text ?? '',
+                                                  parseFences: true,
+                                                ),
+                                              ),
+                                            )
+                                          : SingleChildScrollView(
+                                              padding: const EdgeInsets.all(14),
+                                              child: SingleChildScrollView(
+                                                scrollDirection: Axis.horizontal,
+                                                child: Row(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      List.generate(
+                                                        (_text ?? '').split('\n').length,
+                                                        (i) => '${i + 1}',
+                                                      ).join('\n'),
+                                                      textAlign: TextAlign.right,
+                                                      style: RuyiTextStyles.mono.copyWith(
+                                                        height: 1.55,
+                                                        color: palette.textMuted,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 10),
+                                                    SelectableText.rich(
+                                                      highlightCode(
+                                                        _text ?? '',
+                                                        palette: palette,
+                                                        baseStyle: RuyiTextStyles.mono.copyWith(
+                                                          height: 1.55,
+                                                          color: palette.textPrimary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
             ),
           ],
         ),

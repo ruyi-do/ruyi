@@ -10,6 +10,7 @@ import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/ansi_parser.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/code_highlighter.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../app/di/injection.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
@@ -1950,6 +1951,15 @@ class _DiffLineRow extends StatelessWidget {
     };
     final showNumbers = line.kind != DiffLineKind.fileHeader &&
         line.kind != DiffLineKind.hunk;
+    final lineStyle = TextStyle(
+      fontSize: 11,
+      fontFamily: 'Menlo',
+      color: fg,
+      fontWeight: line.kind == DiffLineKind.fileHeader
+          ? FontWeight.w600
+          : FontWeight.normal,
+    );
+    final plain = line.kind == DiffLineKind.fileHeader || line.kind == DiffLineKind.hunk;
     return Container(
       width: double.infinity,
       color: bg,
@@ -1989,18 +1999,12 @@ class _DiffLineRow extends StatelessWidget {
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              child: Text(
-                line.text,
-                softWrap: false,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontFamily: 'Menlo',
-                  color: fg,
-                  fontWeight: line.kind == DiffLineKind.fileHeader
-                      ? FontWeight.w600
-                      : FontWeight.normal,
-                ),
-              ),
+              child: plain
+                  ? Text(line.text, softWrap: false, style: lineStyle)
+                  : Text.rich(
+                      highlightCode(line.text, palette: palette, baseStyle: lineStyle),
+                      softWrap: false,
+                    ),
             ),
           ),
           if (onComment != null)
@@ -2028,6 +2032,56 @@ class _DiffLineRow extends StatelessWidget {
 }
 
 
+class _FileTreeEntry {
+  _FileTreeEntry({required this.name, required this.path, required this.isDir});
+
+  final String name;
+  final String path;
+  final bool isDir;
+  final Map<String, _FileTreeEntry> children = <String, _FileTreeEntry>{};
+}
+
+_FileTreeEntry _buildFileTree(List<WorkspaceFileEntity> files) {
+  final root = _FileTreeEntry(name: '', path: '', isDir: true);
+  for (final file in files) {
+    final parts = file.path.split('/');
+    var cur = root;
+    var acc = '';
+    for (var i = 0; i < parts.length; i++) {
+      final part = parts[i];
+      if (part.isEmpty) continue;
+      acc = acc.isEmpty ? part : '$acc/$part';
+      final isDir = i < parts.length - 1;
+      cur = cur.children.putIfAbsent(
+        part,
+        () => _FileTreeEntry(name: part, path: acc, isDir: isDir),
+      );
+    }
+  }
+  return root;
+}
+
+List<({int depth, _FileTreeEntry node})> _visibleFileTree(
+  _FileTreeEntry root,
+  Set<String> collapsed,
+) {
+  final out = <({int depth, _FileTreeEntry node})>[];
+  void walk(_FileTreeEntry node, int depth) {
+    final kids = node.children.values.toList()
+      ..sort((a, b) {
+        if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    for (final kid in kids) {
+      out.add((depth: depth, node: kid));
+      if (kid.isDir && !collapsed.contains(kid.path)) {
+        walk(kid, depth + 1);
+      }
+    }
+  }
+  walk(root, 0);
+  return out;
+}
 class _FilesInspector extends StatefulWidget {
   const _FilesInspector();
 
@@ -2043,6 +2097,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
   bool _everLoaded = false;
   String? _error;
   String _loadedRoot = '';
+  final Set<String> _collapsedDirs = <String>{};
 
   @override
   void dispose() {
@@ -2172,31 +2227,112 @@ class _FilesInspectorState extends State<_FilesInspector> {
                             style: TextStyle(fontSize: 12, color: palette.textMuted),
                           ),
                         )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-                          itemCount: _files.length,
-                          itemBuilder: (context, i) {
-                            final file = _files[i];
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(6),
-                              onTap: () => showRuyiFilePreview(
-                                context,
-                                workspaceRoot: root,
-                                relativePath: file.path,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                                child: Text(
-                                  file.path,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontFamily: 'Menlo',
-                                    color: palette.textPrimary,
+                      : Builder(
+                          builder: (context) {
+                            final hasQuery = _searchCtrl.text.trim().isNotEmpty;
+                            final entries = _visibleFileTree(
+                              _buildFileTree(_files),
+                              hasQuery ? const <String>{} : _collapsedDirs,
+                            );
+                            return ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                              itemCount: entries.length,
+                              itemBuilder: (context, i) {
+                                final entry = entries[i];
+                                final node = entry.node;
+                                final collapsed = _collapsedDirs.contains(node.path);
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: node.isDir
+                                      ? () => setState(() {
+                                            if (!_collapsedDirs.remove(node.path)) {
+                                              _collapsedDirs.add(node.path);
+                                            }
+                                          })
+                                      : () => showRuyiFilePreview(
+                                            context,
+                                            workspaceRoot: root,
+                                            relativePath: node.path,
+                                          ),
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      6 + entry.depth * 12.0,
+                                      5,
+                                      2,
+                                      5,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        HugeIcon(
+                                          icon: node.isDir
+                                              ? (collapsed
+                                                  ? HugeIcons.strokeRoundedArrowRight01
+                                                  : HugeIcons.strokeRoundedArrowDown01)
+                                              : HugeIcons.strokeRoundedFile02,
+                                          size: 12,
+                                          color: palette.textMuted,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Expanded(
+                                          child: Tooltip(
+                                            message: node.path,
+                                            child: Text(
+                                              node.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: RuyiTextStyles.caption.copyWith(
+                                                fontFamily: node.isDir ? null : 'Menlo',
+                                                fontWeight: node.isDir
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w400,
+                                                color: node.isDir
+                                                    ? palette.textSecondary
+                                                    : palette.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (!node.isDir)
+                                          Tooltip(
+                                            message: tr(
+                                              context,
+                                              en: 'Add @ reference',
+                                              zh: '添加 @ 引用',
+                                            ),
+                                            child: InkWell(
+                                              borderRadius: BorderRadius.circular(4),
+                                              onTap: () {
+                                                context.read<WorkbenchBloc>().add(
+                                                      WorkbenchDraftAppended('@${node.path} '),
+                                                    );
+                                                RuyiToast.show(
+                                                  context,
+                                                  tr(
+                                                    context,
+                                                    en: 'Reference added to composer',
+                                                    zh: '已把引用添加到输入框',
+                                                  ),
+                                                  kind: RuyiToastKind.success,
+                                                );
+                                              },
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(3),
+                                                child: Text(
+                                                  '@',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: palette.accent,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ),
+                                );
+                              },
                             );
                           },
                         ),

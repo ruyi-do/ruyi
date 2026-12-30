@@ -11,6 +11,7 @@ import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/code_highlighter.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
@@ -1525,7 +1526,7 @@ class FormattedMarkdownBody extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.all(12),
                     child: Text.rich(
-                      _highlightCode(
+                      highlightCode(
                         seg.text,
                         palette: palette,
                         baseStyle: TextStyle(
@@ -1954,51 +1955,6 @@ class _MarkdownProse extends StatelessWidget {
     }
     return Text.rich(TextSpan(style: base, children: spans));
   }
-}
-
-final RegExp _codeTokenRe = RegExp(
-  r'(//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'
-  r"'(?:\\.|[^'\\])*'"
-  r'|\b(?:func|fn|def|class|struct|enum|interface|type|package|import|export|from|return|if|else|for|while|switch|case|break|continue|const|var|let|final|async|await|try|catch|throw|new|true|false|null|nil|none|pub|mut|impl)\b|\b\d+(?:\.\d+)?\b)',
-);
-
-TextSpan _highlightCode(
-  String code, {
-  required RuyiPalette palette,
-  required TextStyle baseStyle,
-}) {
-  if (code.length > 24000) {
-    return TextSpan(text: code, style: baseStyle);
-  }
-  final spans = <TextSpan>[];
-  var cursor = 0;
-  for (final m in _codeTokenRe.allMatches(code)) {
-    if (m.start > cursor) {
-      spans.add(TextSpan(text: code.substring(cursor, m.start)));
-    }
-    final tok = m.group(0)!;
-    Color? color;
-    FontWeight? weight;
-    if (tok.startsWith('//') || tok.startsWith('#') || tok.startsWith('/*')) {
-      color = palette.textMuted;
-    } else if (tok.startsWith('"') || tok.startsWith("'")) {
-      color = palette.diffAddedText;
-    } else if (RegExp(r'^\d').hasMatch(tok)) {
-      color = palette.warning;
-    } else {
-      color = palette.blue;
-      weight = FontWeight.w500;
-    }
-    spans.add(TextSpan(
-      text: tok,
-      style: TextStyle(color: color, fontWeight: weight),
-    ));
-    cursor = m.end;
-  }
-  if (cursor < code.length) {
-    spans.add(TextSpan(text: code.substring(cursor)));
-  }
-  return TextSpan(style: baseStyle, children: spans);
 }
 
 

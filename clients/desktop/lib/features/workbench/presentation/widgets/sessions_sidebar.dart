@@ -16,6 +16,8 @@ import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 
+enum _SessionListFilter { all, running, unread }
+
 class SessionsSidebar extends StatefulWidget {
   const SessionsSidebar({
     super.key,
@@ -37,6 +39,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
   final Set<String> _collapsedRoots = <String>{};
   String _query = '';
   bool _searching = false;
+  _SessionListFilter _filter = _SessionListFilter.all;
 
   @override
   void dispose() {
@@ -186,6 +189,13 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
 
         final visibleSessions = state.sessions.where((s) {
           if (!state.showArchived && s.archivedAt != null) return false;
+          final running = (s.sessionId == state.activeSessionId && state.turnRunning) ||
+              (state.sessionSummaries[s.sessionId]?.turnRunning == true);
+          if (_filter == _SessionListFilter.running && !running) return false;
+          if (_filter == _SessionListFilter.unread &&
+              !state.unreadSessionIds.contains(s.sessionId)) {
+            return false;
+          }
           if (query.isEmpty) return true;
           final ws = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : '';
           return s.sessionId.toLowerCase().contains(query) ||
@@ -362,6 +372,51 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                       ),
                     ),
                   Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+                    child: Row(
+                      children: [
+                        for (final opt in [
+                          (_SessionListFilter.all, tr(context, en: 'All', zh: '全部')),
+                          (_SessionListFilter.running, tr(context, en: 'Running', zh: '运行中')),
+                          (_SessionListFilter.unread, tr(context, en: 'Unread', zh: '未读')),
+                        ])
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: () => setState(() => _filter = opt.$1),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 3),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: _filter == opt.$1
+                                        ? palette.bgSubtle
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    opt.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: _filter == opt.$1
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: _filter == opt.$1
+                                          ? palette.textPrimary
+                                          : palette.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
                     child: Row(
                       children: [
@@ -404,12 +459,17 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                     ),
                   ),
                   Expanded(
-                    child: query.isNotEmpty && visibleSessions.isEmpty
+                    child: (query.isNotEmpty || _filter != _SessionListFilter.all) &&
+                            visibleSessions.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 16),
                               child: Text(
-                                l10n.noMatchingSessions,
+                                query.isNotEmpty
+                                    ? l10n.noMatchingSessions
+                                    : _filter == _SessionListFilter.running
+                                        ? tr(context, en: 'No running sessions', zh: '没有运行中的会话')
+                                        : tr(context, en: 'No unread sessions', zh: '没有未读会话'),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 12,
@@ -842,6 +902,7 @@ class _SessionRowState extends State<_SessionRow> {
           borderRadius: BorderRadius.circular(8),
           child: InkWell(
             onTap: widget.onTap,
+            onDoubleTap: widget.onRename,
             borderRadius: BorderRadius.circular(8),
             hoverColor: Colors.transparent,
             child: AnimatedContainer(

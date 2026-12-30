@@ -247,4 +247,51 @@ void main() {
     expect(find.text('Worktree isolation'), findsOneWidget);
     await _tearDownHarness(tester, h);
   });
+
+  testWidgets('sidebar unread filter can be toggled back to all sessions', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pumpWorkbench(tester, repo);
+    expect(find.text('Test session'), findsWidgets);
+    await tester.tap(find.text('Unread'));
+    await tester.pump();
+    expect(find.text('No unread sessions'), findsOneWidget);
+    await tester.tap(find.text('All'));
+    await tester.pump();
+    expect(find.text('Test session'), findsWidgets);
+    await _tearDownHarness(tester, h);
+  });
+
+  testWidgets('Markdown file preview renders headings instead of raw markdown',
+      (tester) async {
+    File('${tmpDir.path}/README.md').writeAsStringSync('# Release Notes\n\nBody text\n');
+    final session = SessionEntity(
+      sessionId: 'ses_md',
+      workspaceRoots: [tmpDir.path],
+      createdAt: 1000,
+      updatedAt: 2000,
+      title: 'Markdown session',
+    );
+    final repo = FakeWorkbenchRepo(
+      sessions: [session],
+      workspaceFiles: const [WorkspaceFileEntity(path: 'README.md', name: 'README.md')],
+    );
+    final h = await _pumpWorkbench(tester, repo);
+    h.wbBloc.add(const WorkbenchInspectorTabSelected(3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('README.md'), findsWidgets);
+    await tester.tap(find.text('README.md').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    for (var i = 0; i < 3; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Release Notes'), findsOneWidget);
+    expect(find.text('Body text'), findsOneWidget);
+    await _tearDownHarness(tester, h);
+  });
 }

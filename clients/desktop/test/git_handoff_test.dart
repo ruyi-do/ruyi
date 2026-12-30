@@ -347,11 +347,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('Files'), findsOneWidget);
-    expect(find.text('lib/main.dart'), findsOneWidget);
+    expect(find.text('lib'), findsOneWidget);
+    expect(find.text('main.dart'), findsOneWidget);
     expect(repo.listFilesCalls, isNotEmpty);
     expect(repo.listFilesCalls.last.root, tmpDir.path);
 
-    await tester.tap(find.text('lib/main.dart'));
+    await tester.tap(find.text('@'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(wbBloc.state.drafts['ses_files'] ?? '', contains('@lib/main.dart'));
+
+    await tester.tap(find.text('main.dart'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Add to chat'), findsOneWidget);
