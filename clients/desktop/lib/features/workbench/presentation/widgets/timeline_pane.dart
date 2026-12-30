@@ -879,19 +879,43 @@ class _CardItemState extends State<_CardItem> {
   late bool _expanded;
   bool _hovered = false;
 
+  bool _isBenignToolMiss(TimelineCard card) {
+    if (card.kind != TimelineCardKind.tool || card.toolStatus != 'error') {
+      return false;
+    }
+    if (card.toolName != 'read' && card.toolName != 'lsp') {
+      return false;
+    }
+    final detail = card.toolOutput ?? card.body;
+    if (!detail.contains('NOT_FOUND')) return false;
+    if (detail.contains('sensitive directory') || detail.contains('escapes workspace')) {
+      return false;
+    }
+    return true;
+  }
+
+  bool _isCancelledAttempt(TimelineCard card) {
+    if (card.kind != TimelineCardKind.error) return false;
+    final code = (card.errorCode ?? '').toUpperCase();
+    if (code == 'CANCELLED' || code == 'INTERRUPTED') return true;
+    return card.body.toLowerCase().contains('context canceled');
+  }
+
   @override
   void initState() {
     super.initState();
     _expanded = (widget.card.kind != TimelineCardKind.reasoning &&
             widget.card.kind != TimelineCardKind.tool &&
             widget.card.kind != TimelineCardKind.audit) ||
-        widget.card.toolStatus == 'error';
+        (widget.card.toolStatus == 'error' && !_isBenignToolMiss(widget.card));
   }
 
   @override
   void didUpdateWidget(covariant _CardItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.card.toolStatus == 'error' && oldWidget.card.toolStatus != 'error') {
+    if (widget.card.toolStatus == 'error' &&
+        oldWidget.card.toolStatus != 'error' &&
+        !_isBenignToolMiss(widget.card)) {
       setState(() => _expanded = true);
     }
   }
@@ -1035,8 +1059,9 @@ class _CardItemState extends State<_CardItem> {
       final isToolResult = !isReasoning &&
           card.toolName == null &&
           card.title.startsWith('tool/result');
-      final isErrorResult =
-          card.toolStatus == 'error' || (isToolResult && card.title.contains('error'));
+      final isBenignMiss = !isReasoning && _isBenignToolMiss(card);
+      final isErrorResult = !isBenignMiss &&
+          (card.toolStatus == 'error' || (isToolResult && card.title.contains('error')));
       final isRunning = !isReasoning && card.toolStatus == 'running';
       final isInterrupted = !isReasoning && card.toolStatus == 'interrupted';
       final isOk = !isReasoning && card.toolStatus == 'ok';
@@ -1121,13 +1146,15 @@ class _CardItemState extends State<_CardItem> {
                             size: 13.5,
                             color: isErrorResult
                                 ? palette.error
-                                : isInterrupted
-                                    ? palette.warning
-                                    : isOk
-                                        ? palette.success
-                                        : isCompact
-                                            ? palette.textMuted
-                                            : palette.textSecondary,
+                                : isBenignMiss
+                                    ? palette.textMuted
+                                    : isInterrupted
+                                        ? palette.warning
+                                        : isOk
+                                            ? palette.success
+                                            : isCompact
+                                                ? palette.textMuted
+                                                : palette.textSecondary,
                           ),
                         ),
                       if (isCompact)
@@ -1152,10 +1179,22 @@ class _CardItemState extends State<_CardItem> {
                             fontFamily: 'Menlo',
                             color: isErrorResult
                                 ? palette.error
-                                : palette.textPrimary,
+                                : isBenignMiss
+                                    ? palette.textSecondary
+                                    : palette.textPrimary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (isBenignMiss) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            tr(context, en: 'not found', zh: '未找到'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ],
                         if (card.meta != null && card.meta!.isNotEmpty) ...[
                           const SizedBox(width: 8),
                           Expanded(
@@ -1386,11 +1425,22 @@ class _CardItemState extends State<_CardItem> {
 
     if (card.kind == TimelineCardKind.approval || card.kind == TimelineCardKind.error) {
       final isError = card.kind == TimelineCardKind.error;
-      final accentColor = isError ? palette.error : palette.warning;
-      final bgColor = isError ? palette.errorBg : palette.warningBg;
-      final borderColor = isError
-          ? palette.errorBorder.withValues(alpha: 0.7)
-          : palette.warningBorder.withValues(alpha: 0.5);
+      final isCancelled = _isCancelledAttempt(card);
+      final accentColor = isCancelled
+          ? palette.textSecondary
+          : isError
+              ? palette.error
+              : palette.warning;
+      final bgColor = isCancelled
+          ? palette.bgSidebar
+          : isError
+              ? palette.errorBg
+              : palette.warningBg;
+      final borderColor = isCancelled
+          ? palette.borderHairline
+          : isError
+              ? palette.errorBorder.withValues(alpha: 0.7)
+              : palette.warningBorder.withValues(alpha: 0.5);
       return Container(
         width: double.infinity,
         margin: EdgeInsets.only(
@@ -1409,20 +1459,24 @@ class _CardItemState extends State<_CardItem> {
                       Row(
                         children: [
                           HugeIcon(
-                            icon: isError
-                                ? HugeIcons.strokeRoundedAlertCircle
-                                : HugeIcons.strokeRoundedShield01,
+                            icon: isCancelled
+                                ? HugeIcons.strokeRoundedCancelCircle
+                                : isError
+                                    ? HugeIcons.strokeRoundedAlertCircle
+                                    : HugeIcons.strokeRoundedShield01,
                             size: 14,
                             color: accentColor,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              card.title == 'assistant/attempt'
-                                  ? l10n.requestFailed
-                                  : card.title == 'approval/asked'
-                                      ? l10n.approvalRequested
-                                      : card.title,
+                              isCancelled
+                                  ? tr(context, en: 'Request canceled', zh: '已取消请求')
+                                  : card.title == 'assistant/attempt'
+                                      ? l10n.requestFailed
+                                      : card.title == 'approval/asked'
+                                          ? l10n.approvalRequested
+                                          : card.title,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11.5,
@@ -1431,7 +1485,7 @@ class _CardItemState extends State<_CardItem> {
                               ),
                             ),
                           ),
-                          if (card.errorCode != null && card.errorCode!.isNotEmpty) ...[
+                          if (!isCancelled && card.errorCode != null && card.errorCode!.isNotEmpty) ...[
                             const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),

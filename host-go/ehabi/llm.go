@@ -3,6 +3,7 @@ package ehabi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -180,6 +181,14 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		}
 	}, tools...)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+			return okResp(id, map[string]any{
+				"finishReason": "aborted",
+				"failure":      map[string]string{"code": "CANCELLED", "message": "request canceled"},
+				"blocksJson":   "[]",
+				"toolCalls":    []any{},
+			})
+		}
 		return okResp(id, map[string]any{
 			"finishReason": "error",
 			"failure":      map[string]string{"code": "PROVIDER_ERROR", "message": err.Error()},

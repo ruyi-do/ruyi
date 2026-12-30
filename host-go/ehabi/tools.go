@@ -3,6 +3,7 @@ package ehabi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -91,7 +92,11 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	}
 	resolved, err := workspace.ResolvePath(s.roots, p.Path, false)
 	if err != nil {
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "PATH_DENIED", "message": err.Error()}})
+		code := "PATH_DENIED"
+		if errors.Is(err, workspace.ErrNotFound) {
+			code = "NOT_FOUND"
+		}
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": err.Error()}})
 	}
 	digest, _, _, _ := s.foldedPolicy(sessionID)
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
@@ -241,7 +246,11 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 	}
 	resolved, err := workspace.ResolvePath(s.roots, p.Path, false)
 	if err != nil {
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "PATH_DENIED", "message": err.Error()}})
+		code := "PATH_DENIED"
+		if errors.Is(err, workspace.ErrNotFound) {
+			code = "NOT_FOUND"
+		}
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": err.Error()}})
 	}
 	digest, _, _, _ := s.foldedPolicy(sessionID)
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
