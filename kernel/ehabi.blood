@@ -370,6 +370,31 @@ struct ShellResponse {
     result: ShellResultJson
 }
 
+@derive(std.Json)
+pub struct JobResultJson {
+    pub ok: bool
+    pub jobId: Option<str>
+    pub status: Option<str>
+    pub exitCode: Option<i64>
+    pub output: Option<str>
+    pub offset: Option<u64>
+    pub nextOffset: Option<u64>
+    pub totalBytes: Option<u64>
+    pub truncated: Option<bool>
+    pub eof: Option<bool>
+    pub bytesWritten: Option<u64>
+    pub killed: Option<bool>
+    pub simulated: Option<bool>
+    pub error: Option<ReadErrorJson>
+}
+
+@derive(std.Json)
+struct JobResponse {
+    jsonrpc: str
+    id: u64
+    result: JobResultJson
+}
+
 pub struct LlmCallOutcome {
     pub finish_reason: str
     pub failure: Option<FailureJson>
@@ -935,6 +960,47 @@ pub fn shell_exec(command: str, workdir: str, timeout_ms: u64, background: bool,
     let params = "{\"command\":\"${escaped_command}\",\"workdir\":\"${escaped_workdir}\",\"timeoutMs\":${timeout_ms},\"background\":${bg_text},\"pty\":${pty_text},\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
     let line = rpc_request("shell.exec", params, id, mut pending)?
     let response: ShellResponse = decode_line<ShellResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
+}
+
+/// Builds shell.exec params for the job_output op (multiplexed over shell.exec).
+pub fn job_output_params(job_id: str, offset: Option<u64>, limit: Option<u64>, call_id: str, token_json: str) -> str {
+    let escaped_job = json_escape(job_id)
+    let escaped_call = json_escape(call_id)
+    let offset_suffix = match offset {
+        .Some(value) => ",\"offset\":${value}"
+        .None => ""
+    }
+    let limit_suffix = match limit {
+        .Some(value) => ",\"limit\":${value}"
+        .None => ""
+    }
+    "{\"op\":\"job_output\",\"jobId\":\"${escaped_job}\"${offset_suffix}${limit_suffix},\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
+}
+
+/// Builds shell.exec params for the job_input op (multiplexed over shell.exec).
+pub fn job_input_params(job_id: str, data: str, call_id: str, token_json: str) -> str {
+    let escaped_job = json_escape(job_id)
+    let escaped_data = json_escape(data)
+    let escaped_call = json_escape(call_id)
+    "{\"op\":\"job_input\",\"jobId\":\"${escaped_job}\",\"data\":\"${escaped_data}\",\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
+}
+
+/// Builds shell.exec params for the job_kill op (multiplexed over shell.exec).
+pub fn job_kill_params(job_id: str, call_id: str, token_json: str) -> str {
+    let escaped_job = json_escape(job_id)
+    let escaped_call = json_escape(call_id)
+    "{\"op\":\"job_kill\",\"jobId\":\"${escaped_job}\",\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
+}
+
+/// Blocking job control call multiplexed over shell.exec (op=job_*).
+pub fn job_control_call(params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<JobResultJson> needs { std.sys.Stdio } {
+    let line = rpc_request("shell.exec", params_json, id, mut pending)?
+    let response: JobResponse = decode_line<JobResponse>(line)?
     if response.id != id {
         .None
     } else {
