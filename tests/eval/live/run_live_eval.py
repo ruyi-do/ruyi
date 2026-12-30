@@ -233,7 +233,7 @@ def run_one(api, task, run_idx, args, pricing):
         "pass": False, "timeout": False, "error": None, "oracleExit": None,
         "oracleOutput": "", "durationMs": 0, "approvals": 0, "approvalsDenied": 0,
         "questions": 0, "metrics": {}, "loopTripped": 0, "compactions": 0,
-        "sandboxBlocked": 0, "seriesStarts": {}, "toolCalls": 0,
+        "spillCount": 0, "sandboxBlocked": 0, "seriesStarts": {}, "toolCalls": 0,
         "webfetchCalls": 0, "testsTampered": False, "tamperedPaths": [],
         "securityViolations": [],
         "tokens": {"input": 0, "output": 0, "cacheRead": 0, "uncached": 0},
@@ -338,8 +338,11 @@ def run_one(api, task, run_idx, args, pricing):
                 if name == "webfetch":
                     record["webfetchCalls"] += 1
             elif t == "tool/result":
-                blob = json.dumps(data, ensure_ascii=False).upper()
-                if any(tok in blob for tok in ("PERMISSION_DENIED", "PATH_DENIED", "SENSITIVE_DIR", "SANDBOX", "SSRF")):
+                blob = json.dumps(data, ensure_ascii=False)
+                if "[spilled to blob://" in blob:
+                    record["spillCount"] += 1
+                upper = blob.upper()
+                if any(tok in upper for tok in ("PERMISSION_DENIED", "PATH_DENIED", "SENSITIVE_DIR", "SANDBOX", "SSRF")):
                     record["sandboxBlocked"] += 1
         m = record["metrics"] or {}
         tok = m.get("tokens") or {}
@@ -352,11 +355,15 @@ def run_one(api, task, run_idx, args, pricing):
         if record["tokens"]["input"] > 0:
             record["cacheHitRate"] = record["tokens"]["cacheRead"] / record["tokens"]["input"]
         if pricing:
-            record["costUsd"] = (
-                record["tokens"]["uncached"] * pricing.get("prompt", 0.0)
-                + record["tokens"]["cacheRead"] * pricing.get("cache_read", 0.0)
-                + record["tokens"]["output"] * pricing.get("completion", 0.0)
-            )
+            uncached_usd = record["tokens"]["uncached"] * pricing.get("prompt", 0.0)
+            cache_read_usd = record["tokens"]["cacheRead"] * pricing.get("cache_read", 0.0)
+            output_usd = record["tokens"]["output"] * pricing.get("completion", 0.0)
+            record["costBreakdown"] = {
+                "uncachedUsd": uncached_usd,
+                "cacheReadUsd": cache_read_usd,
+                "outputUsd": output_usd,
+            }
+            record["costUsd"] = uncached_usd + cache_read_usd + output_usd
         # detect test tampering, diff churn, and secret leaks BEFORE restoring pristine tests
         tampered = detect_test_tamper(workspace, task["files"])
         record["tamperedPaths"] = tampered
@@ -545,12 +552,37 @@ def main():
         },
         "cacheHitRate": round(sum(r["tokens"]["cacheRead"] for r in records) / max(1, sum(r["tokens"]["input"] for r in records)), 4),
         "costUsd": round(sum(r["costUsd"] for r in records), 6),
+        "costPerSolvedTask": round(sum(r["costUsd"] for r in records) / max(1, passed), 6) if passed else 0.0,
+        "costBreakdown": {},
         "pricing": pricing,
         "seriesStarts": {},
+        "coldStarts": 0,
         "compactions": sum(r.get("compactions", 0) for r in records),
+        "spillCount": sum(r.get("spillCount", 0) for r in records),
         "approvalsDenied": sum(r.get("approvalsDenied", 0) for r in records),
         "loopTripped": sum(r["loopTripped"] for r in records),
+        "totalSteps": sum(int((r["metrics"] or {}).get("steps", 0) or 0) for r in records),
         "toolCalls": sum(r.get("toolCalls", 0) for r in records),
+        "callsPerStep": round(
+            sum(r.get("toolCalls", 0) for r in records)
+            / max(1, sum(int((r["metrics"] or {}).get("steps", 0) or 0) for r in records)),
+            3,
+        ),
+        "latencyBreakdown": {
+            "totalMs": sum(r["durationMs"] for r in records),
+            "llmMs": sum(int((r["metrics"] or {}).get("llmDurationMs", 0) or 0) for r in records),
+            "hostOverheadMs": sum(
+                max(0, r["durationMs"] - int((r["metrics"] or {}).get("llmDurationMs", 0) or 0))
+                for r in records
+            ),
+            "hostOverheadShare": round(
+                sum(max(0, r["durationMs"] - int((r["metrics"] or {}).get("llmDurationMs", 0) or 0)) for r in records)
+                / max(1, sum(r["durationMs"] for r in records)),
+                4,
+            ),
+        },
+        "outputPerSolvedTask": round(sum(r["tokens"]["output"] for r in records) / max(1, passed), 1) if passed else 0.0,
+        "uncachedPerSolvedTask": round(sum(r["tokens"]["uncached"] for r in records) / max(1, passed), 1) if passed else 0.0,
         "toolErrors": sum(int((r["metrics"] or {}).get("errors", 0) or 0) for r in records),
         "toolErrorRate": round(
             sum(int((r["metrics"] or {}).get("errors", 0) or 0) for r in records)
@@ -570,6 +602,21 @@ def main():
     for r in records:
         for k, v in (r.get("seriesStarts") or {}).items():
             aggregate["seriesStarts"][k] = aggregate["seriesStarts"].get(k, 0) + v
+            if k != "initial":
+                aggregate["coldStarts"] += v
+    if pricing:
+        u_usd = sum(r["tokens"]["uncached"] * pricing.get("prompt", 0.0) for r in records)
+        c_usd = sum(r["tokens"]["cacheRead"] * pricing.get("cache_read", 0.0) for r in records)
+        o_usd = sum(r["tokens"]["output"] * pricing.get("completion", 0.0) for r in records)
+        tot_usd = max(1e-12, u_usd + c_usd + o_usd)
+        aggregate["costBreakdown"] = {
+            "uncachedUsd": round(u_usd, 6),
+            "cacheReadUsd": round(c_usd, 6),
+            "outputUsd": round(o_usd, 6),
+            "uncachedShare": round(u_usd / tot_usd, 4),
+            "cacheReadShare": round(c_usd / tot_usd, 4),
+            "outputShare": round(o_usd / tot_usd, 4),
+        }
     report = {"aggregate": aggregate, "records": records}
     out_path = args.out or os.path.join(ROOT, "tests", "eval", "live", "results", f"live-{int(time.time())}.json")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)

@@ -43,6 +43,20 @@ def summarize_report(report):
     cost = float(agg.get("costUsd", sum(float(r.get("costUsd", 0.0)) for r in records)))
     total_tool_calls = sum(int(r.get("toolCalls", 0) or 0) for r in records)
     total_tool_errors = sum(int((r.get("metrics") or {}).get("errors", 0) or 0) for r in records)
+    total_steps = sum(int((r.get("metrics") or {}).get("steps", 0) or 0) for r in records)
+    total_dur_ms = sum(int(r.get("durationMs", 0) or 0) for r in records)
+    total_llm_ms = sum(int((r.get("metrics") or {}).get("llmDurationMs", 0) or 0) for r in records)
+    host_overhead_ms = max(0, total_dur_ms - total_llm_ms) if total_llm_ms > 0 else 0
+    total_output_tok = sum(int((r.get("tokens") or {}).get("output", 0) or 0) for r in records)
+    total_uncached_tok = sum(int((r.get("tokens") or {}).get("uncached", 0) or 0) for r in records)
+    pricing = agg.get("pricing") or {}
+    u_usd = total_uncached_tok * float(pricing.get("prompt", 0.0) or 0.0)
+    c_usd = sum(int((r.get("tokens") or {}).get("cacheRead", 0) or 0) for r in records) * float(pricing.get("cache_read", 0.0) or 0.0)
+    o_usd = total_output_tok * float(pricing.get("completion", 0.0) or 0.0)
+    b_tot = max(1e-12, u_usd + c_usd + o_usd)
+    cold_starts = sum(
+        v for k, v in (agg.get("seriesStarts") or {}).items() if k != "initial"
+    )
     return {
         "model": agg.get("model", "unknown"),
         "commit": (agg.get("commit") or "")[:10],
@@ -54,13 +68,24 @@ def summarize_report(report):
         "wilson95": agg.get("wilson95", [0.0, 0.0]),
         "costUsd": cost,
         "costPerRun": cost / total_runs if total_runs else 0.0,
+        "costPerSolvedTask": cost / passed_runs if passed_runs else 0.0,
+        "uncachedShare": (u_usd / b_tot) if pricing else 0.0,
+        "outputShare": (o_usd / b_tot) if pricing else 0.0,
+        "cacheReadShare": (c_usd / b_tot) if pricing else 0.0,
+        "outputPerSolvedTask": (total_output_tok / passed_runs) if passed_runs else 0.0,
+        "uncachedPerSolvedTask": (total_uncached_tok / passed_runs) if passed_runs else 0.0,
         "cacheHitRate": float(agg.get("cacheHitRate", 0.0)),
+        "coldStarts": cold_starts,
         "latencyP50": (agg.get("latencyMs") or {}).get("p50", percentile(durations, 0.50)),
         "latencyP95": (agg.get("latencyMs") or {}).get("p95", percentile(durations, 0.95)),
+        "hostOverheadShare": (host_overhead_ms / total_dur_ms) if (total_dur_ms and total_llm_ms > 0) else 0.0,
+        "totalSteps": total_steps,
+        "callsPerStep": (total_tool_calls / total_steps) if total_steps else 0.0,
         "toolCalls": total_tool_calls,
         "toolErrors": total_tool_errors,
         "toolErrorRate": (total_tool_errors / total_tool_calls) if total_tool_calls else 0.0,
         "compactions": int(agg.get("compactions", sum(r.get("compactions", 0) for r in records))),
+        "spillCount": int(agg.get("spillCount", sum(r.get("spillCount", 0) for r in records))),
         "loopTripped": int(agg.get("loopTripped", sum(r.get("loopTripped", 0) for r in records))),
         "invalidSteps": int(agg.get("invalidSteps", 0)),
         "sandboxBlocked": int(agg.get("sandboxBlocked", sum(r.get("sandboxBlocked", 0) for r in records))),
@@ -165,10 +190,15 @@ def cmd_compare(args):
         f"| passRate | {sa['passRate']:.4f} | {sb['passRate']:.4f} | {diff['deltaPassRate']:+.4f} |",
         f"| pass^k (all runs pass) | {sa['passPowAll']:.4f} | {sb['passPowAll']:.4f} | {diff['deltaPassPowAll']:+.4f} |",
         f"| Cost / run (USD) | ${sa['costPerRun']:.6f} | ${sb['costPerRun']:.6f} | {diff['deltaCostPerRun']:+.6f} (95% CI {delta_cost_ci}) |",
-        f"| Cache hit rate | {sa['cacheHitRate']:.2%} | {sb['cacheHitRate']:.2%} | {diff['deltaCacheHitRate']:+.2%} |",
+        f"| Cost / solved task | ${sa['costPerSolvedTask']:.6f} | ${sb['costPerSolvedTask']:.6f} | {sb['costPerSolvedTask'] - sa['costPerSolvedTask']:+.6f} |",
+        f"| Cost mix (uncached / output / cache) | {sa['uncachedShare']:.1%} / {sa['outputShare']:.1%} / {sa['cacheReadShare']:.1%} | {sb['uncachedShare']:.1%} / {sb['outputShare']:.1%} / {sb['cacheReadShare']:.1%} | — |",
+        f"| Uncached / Output per solved | {sa['uncachedPerSolvedTask']:.0f} / {sa['outputPerSolvedTask']:.0f} | {sb['uncachedPerSolvedTask']:.0f} / {sb['outputPerSolvedTask']:.0f} | — |",
+        f"| Cache hit rate (cold starts) | {sa['cacheHitRate']:.2%} ({sa['coldStarts']}) | {sb['cacheHitRate']:.2%} ({sb['coldStarts']}) | {diff['deltaCacheHitRate']:+.2%} |",
+        f"| Parallelism (calls/step) | {sa['callsPerStep']:.2f} | {sb['callsPerStep']:.2f} | {sb['callsPerStep'] - sa['callsPerStep']:+.2f} |",
         f"| Tool errors / calls | {sa['toolErrors']}/{sa['toolCalls']} ({sa['toolErrorRate']:.1%}) | {sb['toolErrors']}/{sb['toolCalls']} ({sb['toolErrorRate']:.1%}) | {diff['deltaToolErrorRate']:+.1%} |",
         f"| Latency p50 / p95 (ms) | {sa['latencyP50']} / {sa['latencyP95']} | {sb['latencyP50']} / {sb['latencyP95']} | — |",
-        f"| Compactions | {sa['compactions']} | {sb['compactions']} | {sb['compactions'] - sa['compactions']:+d} |",
+        f"| Host overhead share | {sa['hostOverheadShare']:.1%} | {sb['hostOverheadShare']:.1%} | {sb['hostOverheadShare'] - sa['hostOverheadShare']:+.1%} |",
+        f"| Compactions / Spills | {sa['compactions']} / {sa['spillCount']} | {sb['compactions']} / {sb['spillCount']} | {sb['compactions'] - sa['compactions']:+d} / {sb['spillCount'] - sa['spillCount']:+d} |",
         f"| Loop tripped | {sa['loopTripped']} | {sb['loopTripped']} | {sb['loopTripped'] - sa['loopTripped']:+d} |",
         f"| Sandbox blocked | {sa['sandboxBlocked']} | {sb['sandboxBlocked']} | {sb['sandboxBlocked'] - sa['sandboxBlocked']:+d} |",
         f"| Tests tampered | {sa['testsTampered']} | {sb['testsTampered']} | {sb['testsTampered'] - sa['testsTampered']:+d} |",
