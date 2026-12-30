@@ -121,3 +121,27 @@ func TestInitializeReturnsSystemContext(t *testing.T) {
 		t.Fatalf("systemContext missing AGENTS.md content: %s", ctx)
 	}
 }
+
+func TestBuildSystemContextIncludesAgentsFileLargerThan4300Bytes(t *testing.T) {
+	isolateSkillEnv(t)
+	ws := t.TempDir()
+	head := "# Repo rules\n"
+	tail := "\nRULE_TAIL_MARKER preserved to the end.\n"
+	rules := head + strings.Repeat("rule line content for padding length\n", 220) + tail
+	if len(rules) <= 4300 {
+		t.Fatalf("fixture must exceed 4300 bytes: got %d", len(rules))
+	}
+	if err := os.WriteFile(filepath.Join(ws, "AGENTS.md"), []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := BuildSystemContext(ws)
+	if strings.Contains(ctx, "[truncated]") {
+		t.Fatalf("AGENTS.md under AgentsFileMaxBytes must not be truncated:\n%s", ctx)
+	}
+	if !strings.Contains(ctx, strings.TrimRight(rules, "\n")) {
+		t.Fatalf("system context must include the full AGENTS.md content")
+	}
+	if len(ctx) > SystemContextMaxBytes+len("\n[truncated]") {
+		t.Fatalf("system context exceeds budget: %d > %d", len(ctx), SystemContextMaxBytes)
+	}
+}
