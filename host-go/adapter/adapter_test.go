@@ -3,10 +3,13 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"ruyi.local/host/provider"
 )
@@ -322,6 +325,259 @@ func TestStreamSanitizesErrorAndSurfacesRetryAfter(t *testing.T) {
 	}
 }
 
+func TestStreamErrorClassificationByStatusAndBody(t *testing.T) {
+	cases := []struct {
+		name       string
+		status     int
+		retryAfter string
+		body       string
+		wantCode   string
+		wantText   string
+	}{
+		{"unauthorized", 401, "", `invalid api key`, "AUTH", "HTTP_401: invalid api key"},
+		{"forbidden", 403, "", `forbidden`, "AUTH", "HTTP_403: forbidden"},
+		{"rate limited", 429, "12", `rate limited`, "RATE_LIMITED", "HTTP_429 (retry-after=12): rate limited"},
+		{"request timeout", 408, "", `request timeout`, "TIMEOUT", "HTTP_408: request timeout"},
+		{"gateway timeout", 504, "", `gateway timeout`, "TIMEOUT", "HTTP_504: gateway timeout"},
+		{"server error", 500, "", `internal server error`, "TRANSPORT", "HTTP_500: internal server error"},
+		{"service unavailable", 503, "3", `service unavailable`, "TRANSPORT", "HTTP_503 (retry-after=3): service unavailable"},
+		{"context length", 400, "", `This model's maximum context length is 8192 tokens`, "CONTEXT_WINDOW_EXCEEDED", "HTTP_400:"},
+		{"context window", 400, "", `context window exceeded`, "CONTEXT_WINDOW_EXCEEDED", "HTTP_400:"},
+		{"max tokens", 422, "", `max_tokens is too large`, "CONTEXT_WINDOW_EXCEEDED", "HTTP_422:"},
+		{"too long", 400, "", `The input is too long for this model`, "CONTEXT_WINDOW_EXCEEDED", "HTTP_400:"},
+		{"reasoning passed back", 400, "", `messages[1].reasoning_content: must be passed back to the API`, "REASONING_REPLAY_REJECTED", "HTTP_400:"},
+		{"reasoning required", 400, "", `reasoning_content is required for assistant messages with tool_calls`, "REASONING_REPLAY_REJECTED", "HTTP_400:"},
+		{"reasoning missing", 422, "", `missing reasoning_content in assistant message`, "REASONING_REPLAY_REJECTED", "HTTP_422:"},
+		{"invalid request", 400, "", `invalid parameter: temperature`, "INVALID_REQUEST", "HTTP_400: invalid parameter: temperature"},
+		{"unprocessable", 422, "", `unprocessable entity`, "INVALID_REQUEST", "HTTP_422: unprocessable entity"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.retryAfter != "" {
+					w.Header().Set("Retry-After", tc.retryAfter)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x"}
+			err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {})
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			var se *StreamError
+			if !errors.As(err, &se) {
+				t.Fatalf("expected *StreamError, got %T: %v", err, err)
+			}
+			if se.Code != tc.wantCode || se.StatusCode != tc.status {
+				t.Fatalf("got code=%q status=%d, want code=%q status=%d (err=%v)", se.Code, se.StatusCode, tc.wantCode, tc.status, err)
+			}
+			if tc.retryAfter != "" && se.RetryAfter != tc.retryAfter {
+				t.Fatalf("RetryAfter=%q, want %q", se.RetryAfter, tc.retryAfter)
+			}
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Fatalf("error text %q does not contain %q", err.Error(), tc.wantText)
+			}
+		})
+	}
+}
+
+func TestStreamMissingAPIKeyIsTypedAuthError(t *testing.T) {
+	c := &Client{ProviderName: "DeepSeek", BaseURL: "http://127.0.0.1:1"}
+	err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {})
+	var se *StreamError
+	if !errors.As(err, &se) || se.Code != "AUTH" {
+		t.Fatalf("expected AUTH *StreamError, got %T: %v", err, err)
+	}
+	if !strings.HasPrefix(err.Error(), "AUTH:") {
+		t.Fatalf("expected AUTH: prefix, got %q", err.Error())
+	}
+}
+
+func TestStreamNetworkErrorsAreTyped(t *testing.T) {
+	t.Run("timeout", func(t *testing.T) {
+		block := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-block:
+			}
+		}))
+		defer func() {
+			close(block)
+			srv.Close()
+		}()
+		c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", HTTPClient: &http.Client{Timeout: 40 * time.Millisecond}}
+		err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {})
+		var se *StreamError
+		if !errors.As(err, &se) || se.Code != "TIMEOUT" {
+			t.Fatalf("expected TIMEOUT *StreamError, got %T: %v", err, err)
+		}
+	})
+	t.Run("transport", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		url := srv.URL
+		srv.Close()
+		c := &Client{ProviderName: "Test", BaseURL: url, APIKey: "sk-x"}
+		err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {})
+		var se *StreamError
+		if !errors.As(err, &se) || se.Code != "TRANSPORT" {
+			t.Fatalf("expected TRANSPORT *StreamError, got %T: %v", err, err)
+		}
+	})
+}
+
+func TestStreamErrorEventClassification(t *testing.T) {
+	cases := []struct {
+		name     string
+		event    string
+		wantCode string
+	}{
+		{"context", `{"error":{"message":"This model's maximum context length is 8192 tokens","type":"invalid_request_error","code":"context_length_exceeded"}}`, "CONTEXT_WINDOW_EXCEEDED"},
+		{"reasoning", `{"error":{"message":"reasoning_content is required for assistant messages with tool calls","type":"invalid_request_error"}}`, "REASONING_REPLAY_REJECTED"},
+		{"generic", `{"error":{"message":"bad request","type":"invalid_request_error"}}`, "INVALID_REQUEST"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"before\"}}]}\n\n"))
+				_, _ = w.Write([]byte("data: " + tc.event + "\n\n"))
+				_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"after\"}}]}\n\n"))
+				_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			}))
+			defer srv.Close()
+			c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x"}
+			var chunks []StreamChunk
+			err := c.Stream(context.Background(), "m", nil, "off", func(ch StreamChunk) {
+				chunks = append(chunks, ch)
+			})
+			var se *StreamError
+			if !errors.As(err, &se) || se.Code != tc.wantCode {
+				t.Fatalf("expected %s *StreamError, got %T: %v", tc.wantCode, err, err)
+			}
+			for _, ch := range chunks {
+				if ch.Text == "after" || ch.Done {
+					t.Fatalf("stream must return immediately on error event, got chunk %+v", ch)
+				}
+			}
+			if strings.Contains(err.Error(), "\n") || len(err.Error()) > 600 {
+				t.Fatalf("unexpected stream error text (len=%d): %q", len(err.Error()), err.Error())
+			}
+		})
+	}
+}
+
+func TestStreamIdleTimeoutCancelsStalledStream(t *testing.T) {
+	canceled := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-r.Context().Done():
+			close(canceled)
+		case <-time.After(3 * time.Second):
+		}
+	}))
+	defer srv.Close()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", StreamIdleTimeout: 60 * time.Millisecond}
+	start := time.Now()
+	err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {})
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("idle timeout took too long: %s", time.Since(start))
+	}
+	var se *StreamError
+	if !errors.As(err, &se) || se.Code != "TIMEOUT" {
+		t.Fatalf("expected TIMEOUT *StreamError, got %T: %v", err, err)
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("idle timeout must not be misclassified as user cancel: %v", err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle timeout did not cancel the in-flight request")
+	}
+}
+
+func TestStreamIdleTimeoutResetsOnEachLine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		for i := 0; i < 4; i++ {
+			_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"tok%d\"}}]}\n\n", i)
+			if flusher != nil {
+				flusher.Flush()
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}))
+	defer srv.Close()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", StreamIdleTimeout: 80 * time.Millisecond}
+	var text strings.Builder
+	if err := c.Stream(context.Background(), "m", nil, "off", func(ch StreamChunk) { text.WriteString(ch.Text) }); err != nil {
+		t.Fatalf("stream should survive lines arriving faster than idle timeout: %v", err)
+	}
+	if text.String() != "tok0tok1tok2tok3" {
+		t.Fatalf("unexpected streamed text: %q", text.String())
+	}
+}
+
+func TestStreamIdleTimeoutStartsAfterHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(60 * time.Millisecond)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", StreamIdleTimeout: 20 * time.Millisecond}
+	if err := c.Stream(context.Background(), "m", nil, "off", func(StreamChunk) {}); err != nil {
+		t.Fatalf("idle timeout must start after response headers: %v", err)
+	}
+}
+
+func TestStreamUserCancelRemainsContextCanceled(t *testing.T) {
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		close(started)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+		}
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-started
+		cancel()
+	}()
+	c := &Client{ProviderName: "Test", BaseURL: srv.URL, APIKey: "sk-x", StreamIdleTimeout: 5 * time.Second}
+	err := c.Stream(ctx, "m", nil, "off", func(StreamChunk) {})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled for user cancel, got %T: %v", err, err)
+	}
+	var se *StreamError
+	if errors.As(err, &se) {
+		t.Fatalf("user cancel must not be wrapped as StreamError: %+v", se)
+	}
+}
 func BenchmarkStreamSSE(b *testing.B) {
 	var payload strings.Builder
 	for i := 0; i < 64; i++ {
