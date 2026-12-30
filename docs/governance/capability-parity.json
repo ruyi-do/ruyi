@@ -519,8 +519,8 @@
       "category": "ws",
       "name": "全局与会话内搜索",
       "weight": 1,
-      "status": "missing",
-      "evidence": "无会话全文搜索路由/UI"
+      "status": "partial",
+      "evidence": "侧栏会话过滤 + 命令面板会话/工作区文件搜索；缺事件正文全文搜索"
     },
     {
       "id": "ws.concurrent",
@@ -575,24 +575,24 @@
       "category": "ui",
       "name": "Provider/Skills/MCP 设置与本地化",
       "weight": 1,
-      "status": "partial",
-      "evidence": "已有插件/设置视图；自定义 provider 仍需手改 ruyi.json"
+      "status": "implemented",
+      "evidence": "Provider Keys/Settings 对话框、Plugins 视图管理 Skills/MCP、中英本地化；自定义 provider 仍走 ruyi.json"
     },
     {
       "id": "ui.search",
       "category": "ui",
       "name": "命令面板与全局搜索",
       "weight": 1,
-      "status": "missing",
-      "evidence": "无全局搜索/命令面板"
+      "status": "implemented",
+      "evidence": "clients/desktop command palette (_CommandPaletteDialog: actions/sessions/workspace files) + sidebar search/filter; Cmd+K"
     },
     {
       "id": "ui.notify",
       "category": "ui",
       "name": "通知、Dock、菜单栏与系统集成",
       "weight": 1,
-      "status": "partial",
-      "evidence": "有 Dock 审批提示；无通知中心/菜单栏常驻"
+      "status": "implemented",
+      "evidence": "macOS UNUserNotificationCenter postNotification + Dock badge (setDockBadge) + flashDock wired in workbench_bloc"
     },
     {
       "id": "ui.dist",

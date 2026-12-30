@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：76.8%**（84.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：79.1%**（87.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -16,8 +16,8 @@
 | 上下文与记忆 | 10 | 10.0 | 100.0% |
 | 模型与 provider | 10 | 9.0 | 90.0% |
 | 权限与安全 | 10 | 9.0 | 90.0% |
-| 工作区与会话 | 8 | 6.5 | 81.2% |
-| 桌面体验与集成 | 10 | 5.5 | 55.0% |
+| 工作区与会话 | 8 | 7.0 | 87.5% |
+| 桌面体验与集成 | 10 | 7.5 | 75.0% |
 | 评测与可观测 | 10 | 8.5 | 85.0% |
 
 ## 能力清单
@@ -79,16 +79,16 @@
 | `ws.log` | 追加式 SQLite 事件日志与崩溃恢复 | 1 | 已实现 | host-go/eventstore/store.go; host-go/ehabi/recovery.go |
 | `ws.worktree` | Worktree 隔离、提交与合并 | 1 | 已实现 | host-go/httpapi worktree routes; clients/desktop |
 | `ws.diff` | Shadow-Git 快照、Diff、Hunk 回滚与两段式 Revert | 1 | 已实现 | host-go/snapshot; host-go/httpapi hunk_revert.go |
-| `ws.search` | 全局与会话内搜索 | 1 | 缺失 | 无会话全文搜索路由/UI |
+| `ws.search` | 全局与会话内搜索 | 1 | 部分 | 侧栏会话过滤 + 命令面板会话/工作区文件搜索；缺事件正文全文搜索 |
 | `ws.concurrent` | 多会话并发运行与后台焦点保持 | 1 | 部分 | 宿主可并行；桌面 WorkbenchBloc 单焦点（历史审计） |
 | `ws.git` | Git 状态、Commit 与分支操作 | 1 | 已实现 | host-go/httpapi git_commit.go |
 | `ui.desktop` | 原生 macOS Flutter 工作台 | 1 | 已实现 | clients/desktop |
 | `ui.approval` | 审批/提问 Dock 与快捷键 | 1 | 已实现 | clients/desktop interaction_dock; docs approvals |
 | `ui.terminal` | 终端与 Jobs 面板 | 1 | 已实现 | clients/desktop inspector_terminal_tab |
 | `ui.diff` | Diff、检查器与文件预览 | 1 | 已实现 | clients/desktop inspector_pane; diff_parser |
-| `ui.settings` | Provider/Skills/MCP 设置与本地化 | 1 | 部分 | 已有插件/设置视图；自定义 provider 仍需手改 ruyi.json |
-| `ui.search` | 命令面板与全局搜索 | 1 | 缺失 | 无全局搜索/命令面板 |
-| `ui.notify` | 通知、Dock、菜单栏与系统集成 | 1 | 部分 | 有 Dock 审批提示；无通知中心/菜单栏常驻 |
+| `ui.settings` | Provider/Skills/MCP 设置与本地化 | 1 | 已实现 | Provider Keys/Settings 对话框、Plugins 视图管理 Skills/MCP、中英本地化；自定义 provider 仍走 ruyi.json |
+| `ui.search` | 命令面板与全局搜索 | 1 | 已实现 | clients/desktop command palette (_CommandPaletteDialog: actions/sessions/workspace files) + sidebar search/filter; Cmd+K |
+| `ui.notify` | 通知、Dock、菜单栏与系统集成 | 1 | 已实现 | macOS UNUserNotificationCenter postNotification + Dock badge (setDockBadge) + flashDock wired in workbench_bloc |
 | `ui.dist` | 签名、公证、自动更新与分发 | 1 | 部分 | 有 updater 与打包脚本；公证依赖 CI Secrets |
 | `ui.multi` | 多窗口、项目分组与多任务视图 | 1 | 缺失 | 单窗口单焦点工作台 |
 | `ui.platform` | 跨平台客户端、IDE 插件、Web/移动与远程 | 1 | 缺失 | 仅 macOS 15+ arm64 桌面端 |
