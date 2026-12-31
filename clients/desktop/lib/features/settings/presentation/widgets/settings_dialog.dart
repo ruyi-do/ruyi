@@ -513,13 +513,30 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       final sessionsCount = summaries is List ? summaries.length : 0;
       final blobCount = blobList is List ? blobList.length : 0;
       final kernelOk = health['kernelAvailable'] == true;
+      final capsRaw = health['capabilities'];
+      final capParts = <String>[];
+      if (capsRaw is Map) {
+        bool capOn(String key) {
+          final entry = capsRaw[key];
+          return entry is Map && entry['available'] == true;
+        }
+
+        capParts.addAll([
+          '${capsRaw['platform'] ?? '?'}',
+          'sandbox ${capOn('sandbox') ? 'on' : 'off'}',
+          'pty ${capOn('pty') ? 'on' : 'off'}',
+          'browser ${capOn('browser') ? 'on' : 'off'}',
+          'computer-use ${capOn('computerUse') ? 'on' : 'off'}',
+        ]);
+      }
+      final capSuffix = capParts.isEmpty ? '' : ' · ${capParts.join(' · ')}';
       setState(() {
         _busy = false;
         _statusOk = true;
         _summary = tr(
           context,
-          en: 'host ${health['version'] ?? '?'} · kernel ${kernelOk ? 'ok' : 'missing'} · $sessionsCount sessions · $blobCount blobs',
-          zh: '宿主 ${health['version'] ?? '?'} · 内核 ${kernelOk ? '正常' : '缺失'} · $sessionsCount 个会话 · $blobCount 个对象',
+          en: 'host ${health['version'] ?? '?'} · kernel ${kernelOk ? 'ok' : 'missing'} · $sessionsCount sessions · $blobCount blobs$capSuffix',
+          zh: '宿主 ${health['version'] ?? '?'} · 内核 ${kernelOk ? '正常' : '缺失'} · $sessionsCount 个会话 · $blobCount 个对象$capSuffix',
         );
         _status = null;
       });

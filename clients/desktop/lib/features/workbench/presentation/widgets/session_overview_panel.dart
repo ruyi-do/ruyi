@@ -587,20 +587,27 @@ class _ContextUsageSection extends StatelessWidget {
         ? metrics!.contextTokens
         : (metrics?.inputTokens ?? 0);
     final cacheTokens = metrics?.cacheReadTokens ?? 0;
+    final cacheWriteTokens = metrics?.cacheWriteTokens ?? 0;
     final outputTokens = metrics?.outputTokens ?? 0;
-    final inputOnly = ((metrics?.inputTokens ?? 0) - cacheTokens).clamp(0, 1 << 30);
+    final inputOnly =
+        ((metrics?.inputTokens ?? 0) - cacheTokens - cacheWriteTokens).clamp(0, 1 << 30);
     final totalForBar = contextLimit <= 0 ? 1 : contextLimit;
     final usedFlex = (contextTokens / totalForBar * 1000).round().clamp(0, 1000);
     final remFlex = (1000 - usedFlex).clamp(0, 1000);
-    final cumulativeSum = cacheTokens + inputOnly + outputTokens;
+    final cumulativeSum = cacheTokens + cacheWriteTokens + inputOnly + outputTokens;
     int cacheFlex = 0;
+    int cacheWriteFlex = 0;
     int inputFlex = 0;
     int outFlex = 0;
     if (usedFlex > 0) {
       if (cumulativeSum > 0) {
         cacheFlex = (usedFlex * cacheTokens / cumulativeSum).round().clamp(0, usedFlex);
-        inputFlex = (usedFlex * inputOnly / cumulativeSum).round().clamp(0, usedFlex - cacheFlex);
-        outFlex = (usedFlex - cacheFlex - inputFlex).clamp(0, usedFlex);
+        cacheWriteFlex =
+            (usedFlex * cacheWriteTokens / cumulativeSum).round().clamp(0, usedFlex - cacheFlex);
+        inputFlex = (usedFlex * inputOnly / cumulativeSum)
+            .round()
+            .clamp(0, usedFlex - cacheFlex - cacheWriteFlex);
+        outFlex = (usedFlex - cacheFlex - cacheWriteFlex - inputFlex).clamp(0, usedFlex);
       } else {
         inputFlex = usedFlex;
       }
@@ -642,6 +649,7 @@ class _ContextUsageSection extends StatelessWidget {
             contextLimit: contextLimit,
             contextTokens: contextTokens,
             cacheTokens: cacheTokens,
+            cacheWriteTokens: cacheWriteTokens,
             inputOnly: inputOnly,
             outputTokens: outputTokens,
           ),
@@ -702,6 +710,8 @@ class _ContextUsageSection extends StatelessWidget {
               children: [
                 if (cacheFlex > 0)
                   Expanded(flex: cacheFlex, child: Container(color: palette.accent)),
+                if (cacheWriteFlex > 0)
+                  Expanded(flex: cacheWriteFlex, child: Container(color: palette.warning)),
                 if (inputFlex > 0)
                   Expanded(flex: inputFlex, child: Container(color: palette.blue)),
                 if (outFlex > 0)
@@ -892,11 +902,12 @@ void _showContextBreakdownDialog(
   required int contextLimit,
   required int contextTokens,
   required int cacheTokens,
+  required int cacheWriteTokens,
   required int inputOnly,
   required int outputTokens,
 }) {
   final remaining = (contextLimit - contextTokens).clamp(0, contextLimit);
-  final cumulativeTotal = cacheTokens + inputOnly + outputTokens;
+  final cumulativeTotal = cacheTokens + cacheWriteTokens + inputOnly + outputTokens;
   final metrics = state.session.metrics;
   showDialog<void>(
     context: context,
@@ -995,6 +1006,7 @@ void _showContextBreakdownDialog(
               ),
               const SizedBox(height: 4),
               row(palette.accent, tr(ctx, en: 'Cache read', zh: '缓存读取'), cacheTokens, denom: cumDenom),
+              row(palette.warning, tr(ctx, en: 'Cache write', zh: '缓存写入'), cacheWriteTokens, denom: cumDenom),
               row(palette.blue, tr(ctx, en: 'Fresh input', zh: '新增输入'), inputOnly, denom: cumDenom),
               row(palette.success, tr(ctx, en: 'Model output', zh: '模型输出'), outputTokens, denom: cumDenom),
               if (metrics != null) ...[
@@ -1014,6 +1026,14 @@ void _showContextBreakdownDialog(
                           ? '${(metrics.cacheHitRate * 100).toStringAsFixed(0)}%'
                           : 'n/a',
                       label: tr(ctx, en: 'cache hit', zh: '缓存命中'),
+                    ),
+                    _ContextFootStat(
+                      value: '${metrics.compactions}',
+                      label: tr(ctx, en: 'compactions', zh: '压缩次数'),
+                    ),
+                    _ContextFootStat(
+                      value: '${metrics.seriesStartsTotal}',
+                      label: tr(ctx, en: 'series starts', zh: '系列冷启动'),
                     ),
                     _ContextFootStat(
                       value: '${metrics.toolResults}',

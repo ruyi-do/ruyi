@@ -313,14 +313,20 @@ void main() {
         'eventCount': 5,
         'toolResults': 1,
         'errors': 0,
-        'tokens': {'input': 100, 'output': 50, 'cacheRead': 40, 'context': 150},
-        'cache': {'hitRate': 0.4},
+        'compactions': 2,
+        'seriesStartsTotal': 3,
+        'tokens': {'input': 100, 'output': 50, 'cacheRead': 40, 'cacheWrite': 10, 'context': 150},
+        'cache': {'hitRate': 0.4, 'cacheReported': true},
         'throughput': {'llmDurationMs': 2000},
         'cost': {'totalUsd': 0.002},
         'quality': {'turns': 1, 'steps': 2},
       });
       expect(metrics.tps, closeTo(25.0, 0.001));
       expect(metrics.contextTokens, 150);
+      expect(metrics.cacheWriteTokens, 10);
+      expect(metrics.uncachedInputTokens, 50);
+      expect(metrics.compactions, 2);
+      expect(metrics.seriesStartsTotal, 3);
 
       // Minimal payloads fall back safely without throwing.
       expect(WorkbenchDtos.sessionFromJson({}).mode, 'real');

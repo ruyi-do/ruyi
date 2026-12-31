@@ -335,6 +335,19 @@ void main() {
     expect(unreported.cacheReported, isFalse);
   });
 
+  test('WorkbenchDtos.metricsFromJson maps cache attribution without server totals', () {
+    final metrics = WorkbenchDtos.metricsFromJson({
+      'tokens': {'input': 1000, 'output': 200, 'cacheRead': 400, 'cacheWrite': 100},
+      'cache': {'hitRate': 0.4, 'cacheReported': true},
+      'seriesStartsByReason': {'initial': 1, 'compaction': 2},
+    });
+    expect(metrics.cacheReadTokens, 400);
+    expect(metrics.cacheWriteTokens, 100);
+    expect(metrics.uncachedInputTokens, 500);
+    expect(metrics.seriesStartsTotal, 3);
+    expect(metrics.compactions, 0);
+  });
+
   test('WorkbenchDtos.questionFromJson keeps all nested questions in prompt', () {
     final q = WorkbenchDtos.questionFromJson({
       'questionId': 'q_1',

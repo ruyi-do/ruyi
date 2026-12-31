@@ -289,6 +289,26 @@ class WorkbenchDtos {
     if (tps <= 0 && llmDurationMs > 0 && outputTokens > 0) {
       tps = outputTokens / (llmDurationMs / 1000.0);
     }
+    final cacheWriteTokens = (tokens['cacheWrite'] as num?)?.toInt() ??
+        (cache['cacheWriteTokens'] as num?)?.toInt() ??
+        0;
+    final cacheReadTokens = (tokens['cacheRead'] as num?)?.toInt() ??
+        (cache['cacheReadTokens'] as num?)?.toInt() ??
+        0;
+    var seriesStartsTotal = (json['seriesStartsTotal'] as num?)?.toInt() ??
+        (cache['seriesStartsTotal'] as num?)?.toInt() ??
+        0;
+    if (seriesStartsTotal == 0) {
+      final byReason = json['seriesStartsByReason'];
+      if (byReason is Map) {
+        for (final value in byReason.values) {
+          if (value is num) seriesStartsTotal += value.toInt();
+        }
+      }
+    }
+    final rawUncached = inputTokens - cacheReadTokens - cacheWriteTokens;
+    final uncachedInputTokens = (cache['uncachedInputTokens'] as num?)?.toInt() ??
+        (rawUncached < 0 ? 0 : rawUncached);
     return MetricsEntity(
       turns: (quality['turns'] as num?)?.toInt() ?? (json['turns'] as num?)?.toInt() ?? 0,
       steps: (quality['steps'] as num?)?.toInt() ?? (json['steps'] as num?)?.toInt() ?? 0,
@@ -297,13 +317,17 @@ class WorkbenchDtos {
       errors: (json['errors'] as num?)?.toInt() ?? 0,
       inputTokens: inputTokens,
       outputTokens: outputTokens,
-      cacheReadTokens: (tokens['cacheRead'] as num?)?.toInt() ??
-          (cache['cacheReadTokens'] as num?)?.toInt() ??
-          0,
+      cacheReadTokens: cacheReadTokens,
       cacheHitRate: (cache['hitRate'] as num?)?.toDouble() ??
           (json['cacheHitRate'] as num?)?.toDouble() ??
           0.0,
       cacheReported: (cache['cacheReported'] as bool?) ?? true,
+      cacheWriteTokens: cacheWriteTokens,
+      uncachedInputTokens: uncachedInputTokens,
+      compactions: (json['compactions'] as num?)?.toInt() ??
+          (cache['compactions'] as num?)?.toInt() ??
+          0,
+      seriesStartsTotal: seriesStartsTotal,
       totalCostUsd: (cost['totalUsd'] as num?)?.toDouble() ??
           (json['totalCostUsd'] as num?)?.toDouble() ??
           0.0,
