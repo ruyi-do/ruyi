@@ -128,6 +128,7 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		VerifyCommand:        m.VerifyCommand,
 		AutoRestoreSnapshots: m.AutoRestoreSnapshots,
 		ContextWindow:        m.ContextWindow,
+		InitialModel:         model,
 		TurnTokenBudget:      m.TurnTokenBudget,
 		TurnTimeBudgetMs:     m.TurnTimeBudgetMs,
 		WorkspaceRoots:       roots,

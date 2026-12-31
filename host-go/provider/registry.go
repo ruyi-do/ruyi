@@ -515,6 +515,33 @@ func (r *Registry) DefaultModel() string {
 	return r.defaultModel
 }
 
+// ContextLimit returns the declared context window for a provider/model ref.
+// An empty ref resolves to the registry default model. Unknown models return 0
+// so callers can keep their conservative fallback.
+func (r *Registry) ContextLimit(ref string) int {
+	ref = strings.TrimSpace(ref)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	defaultRef := r.defaultModel
+	if ref == "" {
+		ref = defaultRef
+	}
+	defaultProvider := "deepseek"
+	if parsedDefault := ParseModelRef(defaultRef, "deepseek"); parsedDefault.ProviderID != "" {
+		defaultProvider = parsedDefault.ProviderID
+	}
+	parsed := ParseModelRef(ref, defaultProvider)
+	def, ok := r.providers[parsed.ProviderID]
+	if !ok {
+		return 0
+	}
+	model, ok := def.Models[parsed.ModelID]
+	if !ok || model.ContextLimit <= 0 {
+		return 0
+	}
+	return model.ContextLimit
+}
+
 // Routing returns a copy of the normalized routing configuration.
 func (r *Registry) Routing() RoutingConfig {
 	r.mu.RLock()

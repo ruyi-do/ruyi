@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	maxCompactPromptBytes  = 128 * 1024
+	maxCompactPromptBytes  = 2 * 1024 * 1024
 	maxCompactSummaryBytes = 16 * 1024
 )
 
@@ -26,7 +26,7 @@ const compactSummarizePrompt = `Summarize the following compacted conversation c
 - Open tasks and next steps: remaining work in order.
 - Key file paths and identifiers: exact paths, symbols, IDs, branch and commit references.
 
-Keep it concise, do not invent facts, and quote paths, commands, and identifiers verbatim.
+Format the result as Markdown. The next model will only see this checkpoint plus the recent tail, so preserve decisions, constraints, exact paths/commands, and unfinished steps. Keep it concise, do not invent facts, and quote paths, commands, and identifiers verbatim.
 
 `
 
@@ -55,11 +55,132 @@ func truncateUTF8Bytes(s string, maxBytes int) string {
 	return s[:cut]
 }
 
+func suffixUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := len(s) - maxBytes
+	for cut < len(s) && !utf8.RuneStart(s[cut]) {
+		cut++
+	}
+	return s[cut:]
+}
+
+// compactPromptBudgetBytes derives a conservative input budget from the
+// summary model's real context window, leaving room for output and instructions.
+func compactPromptBudgetBytes(contextWindow int) int {
+	if contextWindow <= 0 {
+		contextWindow = DefaultContextWindow
+	}
+	budget := contextWindow * 165 / 100
+	if budget < 64*1024 {
+		budget = 64 * 1024
+	}
+	if budget > maxCompactPromptBytes {
+		budget = maxCompactPromptBytes
+	}
+	return budget
+}
+
+// compactPromptInput keeps the original goal at the head and the newest work at
+// the tail when the compacted span exceeds the summary model's input budget.
+func compactPromptInput(texts []string, maxBytes int) string {
+	joined := strings.Join(texts, "\n---\n")
+	if maxBytes <= 0 || len(joined) <= maxBytes {
+		return joined
+	}
+	const omission = "\n\n[... middle context omitted to fit the summary model window ...]\n\n"
+	if maxBytes <= len(omission)+2 {
+		return truncateUTF8Bytes(joined, maxBytes)
+	}
+	available := maxBytes - len(omission)
+	headBytes := available * 2 / 5
+	tailBytes := available - headBytes
+	return truncateUTF8Bytes(joined, headBytes) + omission + suffixUTF8Bytes(joined, tailBytes)
+}
+
+func compactEntryText(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !strings.HasPrefix(trimmed, "{") {
+		return trimmed
+	}
+	var msg struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &msg); err != nil {
+		return trimmed
+	}
+	if msg.Role == "" && len(msg.Content) == 0 {
+		return trimmed
+	}
+	role := msg.Role
+	switch role {
+	case "tool-result", "tool":
+		role = "tool result"
+	case "":
+		role = "context"
+	}
+	content := compactContentText(msg.Content)
+	if content == "" {
+		return trimmed
+	}
+	return role + ": " + content
+}
+
+func compactContentText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return strings.TrimSpace(text)
+	}
+	var blocks []map[string]any
+	if json.Unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	parts := make([]string, 0, len(blocks))
+	reasoningParts := make([]string, 0, len(blocks))
+	for _, block := range blocks {
+		blockType, _ := block["type"].(string)
+		switch blockType {
+		case "text":
+			if value, ok := block["text"].(string); ok && strings.TrimSpace(value) != "" {
+				parts = append(parts, strings.TrimSpace(value))
+			}
+		case "reasoning":
+			if value, ok := block["text"].(string); ok && strings.TrimSpace(value) != "" {
+				reasoningParts = append(reasoningParts, strings.TrimSpace(value))
+			} else if value, ok := block["thinking"].(string); ok && strings.TrimSpace(value) != "" {
+				reasoningParts = append(reasoningParts, strings.TrimSpace(value))
+			}
+		case "tool-call", "tool_use":
+			name, _ := block["name"].(string)
+			args, _ := block["argumentsRaw"].(string)
+			if args == "" {
+				if input, ok := block["input"]; ok {
+					if encoded, err := json.Marshal(input); err == nil {
+						args = string(encoded)
+					}
+				}
+			}
+			if name != "" {
+				parts = append(parts, strings.TrimSpace("tool_call "+name+" "+args))
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return strings.Join(reasoningParts, "\n")
+	}
+	return strings.Join(parts, "\n")
+}
+
 func buildMechanicalSummary(texts []string) string {
 	var b strings.Builder
 	b.WriteString("Compacted context summary:\n")
 	for _, t := range texts {
-		line := strings.TrimSpace(t)
+		line := strings.TrimSpace(compactEntryText(t))
 		if line == "" {
 			continue
 		}
@@ -94,6 +215,7 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 	}
 	summary := buildMechanicalSummary(p.Texts)
 	strategy := "mechanical"
+	fallbackReason := "provider registry not configured"
 
 	if s.mode == ModeDryRun {
 		res := map[string]any{
@@ -110,10 +232,18 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 	var usedModel, fallbackFrom string
 
 	if s.providers != nil {
-		joined := truncateUTF8Bytes(strings.Join(p.Texts, "\n---\n"), maxCompactPromptBytes)
+		requestedModel := strings.TrimSpace(p.Model)
+		if requestedModel == "" {
+			requestedModel = s.policyRoute(s.sessionID)
+		}
+		if requestedModel == "" {
+			requestedModel = s.initialModel
+		}
+		promptBudget := compactPromptBudgetBytes(s.contextWindowForRoute(requestedModel))
+		joined := compactPromptInput(p.Texts, promptBudget)
 		prompt := compactSummarizePrompt + joined
 		rr := s.streamWithRouting(ctx, routedStreamRequest{
-			PrimaryRef:        p.Model,
+			PrimaryRef:        requestedModel,
 			ThinkingMode:      "off",
 			Messages:          []adapter.Message{{Role: "user", Content: prompt}},
 			MaxTextBytes:      maxCompactSummaryBytes,
@@ -128,13 +258,28 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 			if trimmed := strings.TrimSpace(rr.Text); trimmed != "" {
 				summary = trimmed
 				strategy = "model"
+				fallbackReason = ""
+			} else {
+				fallbackReason = "model returned an empty summary"
 			}
+		} else if rr.FailureCode != "" {
+			fallbackReason = rr.FailureCode
+			if strings.TrimSpace(rr.FailureMsg) != "" {
+				fallbackReason += ": " + strings.TrimSpace(rr.FailureMsg)
+			}
+		} else if rr.FinishReason != "" && rr.FinishReason != "stop" {
+			fallbackReason = "model finish reason " + rr.FinishReason
+		} else {
+			fallbackReason = "model summary unavailable"
 		}
 	}
 	res := map[string]any{
 		"summary":    summary,
 		"strategy":   strategy,
 		"durationMs": durationMs,
+	}
+	if strategy != "model" && fallbackReason != "" {
+		res["fallbackReason"] = fallbackReason
 	}
 	hasUsage := promptTok > 0 || outTok > 0 || cacheRead > 0 || cacheWrite > 0
 	if hasUsage {

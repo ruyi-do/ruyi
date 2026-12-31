@@ -52,6 +52,7 @@ type Options struct {
 	AutoRestoreSnapshots bool
 	WorkspaceRoots       []string
 	ContextWindow        int
+	InitialModel         string
 	TurnTokenBudget      uint64
 	TurnTimeBudgetMs     uint64
 	Notify               NotifyFn
@@ -59,32 +60,34 @@ type Options struct {
 }
 
 type Server struct {
-	store                *eventstore.Store
-	blobs                *blob.Store
-	providers            *provider.Registry
-	snapshots            *snapshot.ShadowGit
-	jobs                 *jobs.Manager
-	lsp                  *lsp.Manager
-	mcp                  McpClient
-	mode                 string
-	fixtures             *FixtureStore
-	patchEnabled         bool
-	webfetchEnabled      bool
-	writeApprovalEnabled bool
-	webSearchEndpoint    string
-	verifyCommand        string
-	verifyTimeout        time.Duration
-	verifyMaxOutput      int
-	webFetchResolver     webFetchResolver
-	webFetchDial         webFetchDialFunc
-	autoRestoreSnapshots bool
-	verifier             *capability.Verifier
-	roots                []string
-	contextWindow        int
-	turnTokenBudget      uint64
-	turnTimeBudgetMs     uint64
-	notify               NotifyFn
-	onStream             StreamDeltaFn
+	store                 *eventstore.Store
+	blobs                 *blob.Store
+	providers             *provider.Registry
+	snapshots             *snapshot.ShadowGit
+	jobs                  *jobs.Manager
+	lsp                   *lsp.Manager
+	mcp                   McpClient
+	mode                  string
+	fixtures              *FixtureStore
+	patchEnabled          bool
+	webfetchEnabled       bool
+	writeApprovalEnabled  bool
+	webSearchEndpoint     string
+	verifyCommand         string
+	verifyTimeout         time.Duration
+	verifyMaxOutput       int
+	webFetchResolver      webFetchResolver
+	webFetchDial          webFetchDialFunc
+	autoRestoreSnapshots  bool
+	verifier              *capability.Verifier
+	roots                 []string
+	contextWindow         int
+	contextWindowOverride int
+	initialModel          string
+	turnTokenBudget       uint64
+	turnTimeBudgetMs      uint64
+	notify                NotifyFn
+	onStream              StreamDeltaFn
 
 	mu                sync.Mutex
 	initialized       bool
@@ -175,38 +178,63 @@ func NewServer(opts Options) *Server {
 	if cw <= 0 {
 		cw = DefaultContextWindow
 	}
-	return &Server{
-		store:                opts.Store,
-		blobs:                opts.Blobs,
-		providers:            opts.Providers,
-		snapshots:            opts.Snapshots,
-		jobs:                 opts.Jobs,
-		lsp:                  opts.LSP,
-		mcp:                  opts.MCP,
-		mode:                 NormalizeMode(opts.Mode),
-		fixtures:             opts.Fixtures,
-		patchEnabled:         opts.PatchEnabled,
-		webfetchEnabled:      opts.WebfetchEnabled,
-		writeApprovalEnabled: opts.WriteApprovalEnabled,
-		webSearchEndpoint:    opts.WebSearchEndpoint,
-		verifyCommand:        strings.TrimSpace(opts.VerifyCommand),
-		verifyTimeout:        verifyDefaultTimeout,
-		verifyMaxOutput:      verifyDefaultMaxOutput,
-		autoRestoreSnapshots: opts.AutoRestoreSnapshots,
-		verifier:             capability.NewVerifier(),
-		roots:                roots,
-		contextWindow:        cw,
-		turnTokenBudget:      opts.TurnTokenBudget,
-		turnTimeBudgetMs:     opts.TurnTimeBudgetMs,
-		notify:               opts.Notify,
-		onStream:             opts.OnStream,
-		activeCtx:            map[string]context.CancelFunc{},
-		pendingApprovals:     map[string]*pendingApproval{},
-		resolvedApprovals:    map[string]bool{},
-		pendingQuestions:     map[string]*pendingQuestion{},
-		resolvedQuestions:    map[string]bool{},
-		hookTimeout:          defaultHookTimeout,
+	override := opts.ContextWindow
+	if override < 0 {
+		override = 0
 	}
+	return &Server{
+		store:                 opts.Store,
+		blobs:                 opts.Blobs,
+		providers:             opts.Providers,
+		snapshots:             opts.Snapshots,
+		jobs:                  opts.Jobs,
+		lsp:                   opts.LSP,
+		mcp:                   opts.MCP,
+		mode:                  NormalizeMode(opts.Mode),
+		fixtures:              opts.Fixtures,
+		patchEnabled:          opts.PatchEnabled,
+		webfetchEnabled:       opts.WebfetchEnabled,
+		writeApprovalEnabled:  opts.WriteApprovalEnabled,
+		webSearchEndpoint:     opts.WebSearchEndpoint,
+		verifyCommand:         strings.TrimSpace(opts.VerifyCommand),
+		verifyTimeout:         verifyDefaultTimeout,
+		verifyMaxOutput:       verifyDefaultMaxOutput,
+		autoRestoreSnapshots:  opts.AutoRestoreSnapshots,
+		verifier:              capability.NewVerifier(),
+		roots:                 roots,
+		contextWindow:         cw,
+		contextWindowOverride: override,
+		initialModel:          strings.TrimSpace(opts.InitialModel),
+		turnTokenBudget:       opts.TurnTokenBudget,
+		turnTimeBudgetMs:      opts.TurnTimeBudgetMs,
+		notify:                opts.Notify,
+		onStream:              opts.OnStream,
+		activeCtx:             map[string]context.CancelFunc{},
+		pendingApprovals:      map[string]*pendingApproval{},
+		resolvedApprovals:     map[string]bool{},
+		pendingQuestions:      map[string]*pendingQuestion{},
+		resolvedQuestions:     map[string]bool{},
+		hookTimeout:           defaultHookTimeout,
+	}
+}
+
+// contextWindowForRoute resolves the active model's declared window. An
+// explicit server override wins; otherwise the routed provider/model metadata
+// is authoritative, with DefaultContextWindow only as the final fallback.
+func (s *Server) contextWindowForRoute(route string) int {
+	if s.contextWindowOverride > 0 {
+		return s.contextWindowOverride
+	}
+	if s.providers != nil {
+		ref := strings.TrimSpace(route)
+		if ref == "" {
+			ref = s.initialModel
+		}
+		if limit := s.providers.ContextLimit(ref); limit > 0 {
+			return limit
+		}
+	}
+	return s.contextWindow
 }
 
 func (s *Server) trackActive(parent context.Context, reqID json.RawMessage, effectID string) (context.Context, func()) {
@@ -408,13 +436,15 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 		}
 	case "policy.get":
 		digest, preset, approval, rules := s.foldedPolicy(sid)
+		route := s.policyRoute(sid)
 		resp = okResp(req.ID, map[string]any{
-			"policyDigest": digest,
-			"preset":       preset,
-			"approval":     approval,
-			"savedRules":   rules,
-			"route":        s.policyRoute(sid),
-			"thinking":     s.policyThinking(sid),
+			"policyDigest":  digest,
+			"preset":        preset,
+			"approval":      approval,
+			"savedRules":    rules,
+			"route":         route,
+			"thinking":      s.policyThinking(sid),
+			"contextWindow": s.contextWindowForRoute(route),
 		})
 	case "inbox.claim":
 		resp = s.handleInboxClaim(ctx, req.ID, req.Params, sid)
@@ -511,7 +541,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"savedRules":           saved,
 		"preset":               preset,
 		"route":                s.policyRoute(p.SessionID),
-		"contextWindow":        s.contextWindow,
+		"contextWindow":        s.contextWindowForRoute(s.policyRoute(p.SessionID)),
 		"patchEnabled":         s.patchEnabled,
 		"webfetchEnabled":      s.webfetchEnabled,
 		"verifyEnabled":        s.verifyCommand != "",

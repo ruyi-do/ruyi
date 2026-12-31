@@ -285,6 +285,43 @@ func TestDiscoverOpenAIModelsForMagpie(t *testing.T) {
 	}
 }
 
+func TestRegistryContextLimitResolvesModelRefs(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	_ = os.WriteFile(cfgPath, []byte(`{
+		"model": "acme/nested/big",
+		"providers": {
+			"acme": {
+				"name": "Acme",
+				"baseUrl": "https://example.com/v1",
+				"models": {
+					"nested/big": {"contextLimit": 777000},
+					"small": {"contextLimit": 32000}
+				}
+			}
+		}
+	}`), 0o600)
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: filepath.Join(t.TempDir(), "auth.json"),
+		ConfigPaths:  []string{cfgPath},
+	})
+	if got := r.ContextLimit("acme/nested/big"); got != 777000 {
+		t.Fatalf("ContextLimit(acme/nested/big) = %d, want 777000", got)
+	}
+	if got := r.ContextLimit(""); got != 777000 {
+		t.Fatalf("ContextLimit(default) = %d, want 777000", got)
+	}
+	if got := r.ContextLimit("acme/small"); got != 32000 {
+		t.Fatalf("ContextLimit(acme/small) = %d, want 32000", got)
+	}
+	if got := r.ContextLimit("acme/missing"); got != 0 {
+		t.Fatalf("ContextLimit(unknown model) = %d, want 0", got)
+	}
+	if got := r.ContextLimit("missing/model"); got != 0 {
+		t.Fatalf("ContextLimit(unknown provider) = %d, want 0", got)
+	}
+}
+
 func TestRegistryConfigAndNoSecretLeak(t *testing.T) {
 	dir := t.TempDir()
 	authPath := filepath.Join(dir, "auth.json")

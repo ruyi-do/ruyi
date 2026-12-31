@@ -12,6 +12,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 )
 
@@ -52,6 +53,60 @@ func TestTruncateRunesAndUTF8Bytes(t *testing.T) {
 	cut := truncateUTF8Bytes(cjk, 5)
 	if !utf8.ValidString(cut) || cut != "你" {
 		t.Fatalf("expected clean UTF-8 boundary cut, got %q", cut)
+	}
+	suffix := suffixUTF8Bytes("abc你好", 6)
+	if !utf8.ValidString(suffix) || suffix != "你好" {
+		t.Fatalf("expected clean UTF-8 suffix, got %q", suffix)
+	}
+}
+
+func TestCompactPromptBudgetAndHeadTailRetention(t *testing.T) {
+	if got := compactPromptBudgetBytes(128000); got != 211200 {
+		t.Fatalf("128k window budget = %d, want 211200", got)
+	}
+	if got := compactPromptBudgetBytes(1000000); got != 1650000 {
+		t.Fatalf("1M window budget = %d, want 1650000", got)
+	}
+	if got := compactPromptBudgetBytes(2000000); got != maxCompactPromptBytes {
+		t.Fatalf("2M window budget = %d, want hard cap %d", got, maxCompactPromptBytes)
+	}
+	head := "ORIGINAL_GOAL_MARKER"
+	tail := "LATEST_PROGRESS_MARKER"
+	long := head + strings.Repeat("x", 5000) + tail
+	got := compactPromptInput([]string{long}, 1000)
+	if len(got) > 1200 {
+		t.Fatalf("bounded prompt input too large: %d", len(got))
+	}
+	if !strings.Contains(got, head) || !strings.Contains(got, tail) {
+		t.Fatalf("bounded prompt input must preserve both ends: %q", got)
+	}
+	if !strings.Contains(got, "middle context omitted") {
+		t.Fatalf("bounded prompt input must disclose omission: %q", got)
+	}
+}
+
+func TestBuildMechanicalSummaryExtractsReadableMessageText(t *testing.T) {
+	got := buildMechanicalSummary([]string{
+		`{"role":"user","content":[{"type":"text","text":"Fix the cache bug"}]}`,
+		`{"role":"assistant","content":[{"type":"reasoning","thinking":"long internal reasoning that must not crowd out the answer"},{"type":"text","text":"I will patch compact.go"},{"type":"tool-call","id":"c1","name":"edit","argumentsRaw":"{\"path\":\"host-go/ehabi/compact.go\"}"}]}`,
+		`{"role":"tool-result","toolCallId":"c1","content":[{"type":"text","text":"wrote 42 bytes"}]}`,
+	})
+	for _, want := range []string{
+		"user: Fix the cache bug",
+		"assistant: I will patch compact.go",
+		"tool_call edit",
+		"host-go/ehabi/compact.go",
+		"tool result: wrote 42 bytes",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("mechanical summary missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"toolCallId"`) || strings.Contains(got, `"type":"text"`) {
+		t.Fatalf("mechanical summary leaked raw message JSON:\n%s", got)
+	}
+	if strings.Contains(got, "long internal reasoning") {
+		t.Fatalf("mechanical summary should prefer visible text over reasoning:\n%s", got)
 	}
 }
 
@@ -100,7 +155,7 @@ func TestHandleCompactSummarizePreservesLongInputAndStructuredPrompt(t *testing.
 	tailMarker := "LATE_CONTEXT_MARKER retained decision tail"
 	long := "BEGIN_CONTEXT\n" + strings.Repeat("earlier context line host-go/ehabi/compact.go\n", 1600) + "\n" + tailMarker
 	if len(long) <= 64*1024 || len(long) >= 128*1024 {
-		t.Fatalf("fixture must fit between legacy 64KiB and raised 128KiB prompt caps: got %d bytes", len(long))
+		t.Fatalf("fixture must fit between legacy 64KiB and legacy 128KiB prompt caps: got %d bytes", len(long))
 	}
 
 	reqJSON, _ := json.Marshal(map[string]any{
@@ -140,6 +195,44 @@ func TestHandleCompactSummarizePreservesLongInputAndStructuredPrompt(t *testing.
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("compaction prompt missing required preservation item %q", want)
 		}
+	}
+}
+
+func TestHandleCompactSummarizeRetainsLatestTailOnHugeCompactionInput(t *testing.T) {
+	var capturedPrompt string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var captured struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&captured)
+		if len(captured.Messages) > 0 {
+			capturedPrompt = captured.Messages[0].Content
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"## Objective\\nkept\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer ts.Close()
+
+	srv := newCompactTestServer(t, ts.URL)
+	long := "FIRST_GOAL_MARKER\n" + strings.Repeat("x", 700*1024) + "\nLATEST_PROGRESS_MARKER"
+	reqJSON, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "compact.summarize",
+		"params":  map[string]any{"texts": []string{long}, "model": "local/mock-1"},
+	})
+	resp := srv.Handle(context.Background(), reqJSON)
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("compact.summarize failed: %+v", resp)
+	}
+	if !strings.Contains(capturedPrompt, "FIRST_GOAL_MARKER") ||
+		!strings.Contains(capturedPrompt, "LATEST_PROGRESS_MARKER") {
+		t.Fatalf("compaction prompt must retain both the goal head and latest progress tail")
+	}
+	if !strings.Contains(capturedPrompt, "middle context omitted") {
+		t.Fatalf("compaction prompt must disclose omitted middle context")
 	}
 }
 
@@ -223,6 +316,9 @@ func TestHandleCompactSummarizeMechanicalAndFallbackTelemetry(t *testing.T) {
 		if res["strategy"] != "mechanical" {
 			t.Fatalf("expected mechanical strategy, got %+v", res)
 		}
+		if res["fallbackReason"] != "provider registry not configured" {
+			t.Fatalf("expected fallbackReason for missing provider, got %+v", res)
+		}
 		if dur, ok := res["durationMs"].(int64); !ok || dur != 0 {
 			t.Fatalf("expected durationMs=0 without provider, got %#v", res["durationMs"])
 		}
@@ -244,6 +340,9 @@ func TestHandleCompactSummarizeMechanicalAndFallbackTelemetry(t *testing.T) {
 		res := resp.Result.(map[string]any)
 		if res["strategy"] != "mechanical" {
 			t.Fatalf("expected mechanical fallback, got %+v", res)
+		}
+		if reason, _ := res["fallbackReason"].(string); strings.TrimSpace(reason) == "" {
+			t.Fatalf("expected non-empty fallbackReason on HTTP 500, got %+v", res)
 		}
 		if dur, ok := res["durationMs"].(int64); !ok || dur < 0 {
 			t.Fatalf("expected non-negative durationMs on fallback, got %#v", res["durationMs"])
@@ -300,6 +399,66 @@ func TestHandleCompactSummarizeReplayLegacyFixture(t *testing.T) {
 	}
 	if _, has := res["durationMs"]; has {
 		t.Fatalf("legacy replay must remain unmodified: %+v", res)
+	}
+}
+
+func TestHandleCompactSummarizeUsesSessionRouteWhenModelMissing(t *testing.T) {
+	var hits int
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"## Objective\\nFinish the task\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer ts.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"local": map[string]any{
+				"name":         "Local Mock",
+				"baseUrl":      ts.URL,
+				"authOptional": true,
+				"models":       map[string]any{"mock-1": map[string]any{"name": "Mock 1"}},
+			},
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		AuthFilePath: "/nonexistent/auth.json",
+		ConfigPaths:  []string{cfgPath},
+		DefaultModel: "missing/none",
+	})
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.OpenSession("ses_compact_route", []string{t.TempDir()}, ModeReal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append("ses_compact_route", []eventstore.EventInput{{
+		Type: "policy/set",
+		Data: map[string]string{"key": "route", "value": "local/mock-1"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(Options{Store: store, Providers: reg, WorkspaceRoots: []string{t.TempDir()}})
+	initResp := srv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_compact_route"}}`))
+	if initResp == nil || initResp.Error != nil {
+		t.Fatalf("initialize failed: %+v", initResp)
+	}
+	resp := srv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":2,"method":"compact.summarize","params":{"texts":["alpha"]}}`))
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("compact.summarize failed: %+v", resp)
+	}
+	res := resp.Result.(map[string]any)
+	if res["strategy"] != "model" || res["usedModel"] != "local/mock-1" {
+		t.Fatalf("expected session route model summary, got %+v", res)
+	}
+	if hits != 1 {
+		t.Fatalf("expected one model hit, got %d", hits)
 	}
 }
 
