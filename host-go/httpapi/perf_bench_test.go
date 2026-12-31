@@ -190,3 +190,52 @@ func BenchmarkGetEventsPage(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkStreamReplayHistory(b *testing.B) {
+	store := openBenchStore(b)
+	const sid = "ses_bench_replay"
+	if _, err := store.OpenSession(sid, []string{b.TempDir()}, "real"); err != nil {
+		b.Fatal(err)
+	}
+	pad := strings.Repeat("x", 256)
+	seed := make([]eventstore.EventInput, 0, 5000)
+	for i := 0; i < 5000; i++ {
+		seed = append(seed, eventstore.EventInput{
+			Type: "assistant/message",
+			Data: map[string]any{"text": pad, "i": i},
+			Time: int64(1000 + i),
+		})
+	}
+	if _, err := store.Append(sid, seed); err != nil {
+		b.Fatal(err)
+	}
+	srv := New(Options{Store: store})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	target := fmt.Sprintf("%s/sessions/%s/stream?after=-1", ts.URL, sid)
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			b.Fatal(err)
+		}
+		br := bufio.NewReader(resp.Body)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				b.Fatalf("read replay: %v", err)
+			}
+			if strings.HasPrefix(line, "id: 4999") {
+				break
+			}
+		}
+		cancel()
+		resp.Body.Close()
+	}
+}

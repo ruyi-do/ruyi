@@ -30,6 +30,7 @@ Environment:
 | `BenchmarkSearchSessionMessagesPage/cjk` | Same corpus, CJK query (`部署`) | 3,418,893 | 147,129 | 713 | Case-neutral Unicode `instr(payload_json, ?)` prefilter |
 | `BenchmarkSearchSessionMessagesPageManySessions/ascii` | 200 sessions × 10 events, ASCII search | 7,615,756 | 958,724 | 9,016 | Lazy fallback titles only for matching sessions |
 | `BenchmarkSearchSessionMessagesPageManySessions/cjk` | Same corpus, CJK query | 6,354,694 | 958,713 | 9,016 | 200-session library, 20 matching sessions |
+| `BenchmarkStreamReplayHistory` | 5,000 × ~256 B events full SSE replay over HTTP | 11,532,890 | 13,252,303 | 100,037 | 64 KiB batched baseline flush; 24.1 ms → 11.5 ms (~2.1×) vs per-event flush |
 | `BenchmarkStreamSSE` | 64 streamed LLM chunks (loopback) | 79,769 | 85,002 | 232 | `scanner.Bytes()` zero-alloc line loop |
 | `BenchmarkShadowGitRestore40Files` | Batched restore of 40 files | 31,936,168 | 283,189 | 2,510 | 2 git subprocesses (`ls-tree` + `cat-file --batch`) |
 

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -64,12 +65,26 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		defer unsubDelta()
 	}
 
-	send := func(ev eventstore.Event) {
+	encodeEvent := func(ev eventstore.Event) ([]byte, bool) {
 		b, err := json.Marshal(ev)
 		if err != nil {
+			return nil, false
+		}
+		frame := make([]byte, 0, len(b)+40)
+		frame = append(frame, "id: "...)
+		frame = strconv.AppendInt(frame, int64(ev.Seq), 10)
+		frame = append(frame, "\nevent: session.event\ndata "...)
+		frame = append(frame, b...)
+		frame = append(frame, "\n\n"...)
+		return frame, true
+	}
+
+	send := func(ev eventstore.Event) {
+		frame, ok := encodeEvent(ev)
+		if !ok {
 			return
 		}
-		_, _ = fmt.Fprintf(w, "id: %d\nevent: session.event\ndata: %s\n\n", ev.Seq, string(b))
+		_, _ = w.Write(frame)
 		flusher.Flush()
 	}
 
@@ -87,12 +102,34 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lastSeq := after
+	// Replaying a long session one event per flush costs one syscall per row.
+	// Batch the backlog into chunks and flush on a byte threshold, then flush
+	// the remainder before switching to live events.
+	const replayFlushBytes = 64 << 10
+	var replay bytes.Buffer
+	flushReplay := func() {
+		if replay.Len() == 0 {
+			return
+		}
+		_, _ = w.Write(replay.Bytes())
+		replay.Reset()
+		flusher.Flush()
+	}
 	for _, ev := range baseline {
-		if ev.Seq > lastSeq {
-			lastSeq = ev.Seq
-			send(ev)
+		if ev.Seq <= lastSeq {
+			continue
+		}
+		lastSeq = ev.Seq
+		frame, ok := encodeEvent(ev)
+		if !ok {
+			continue
+		}
+		replay.Write(frame)
+		if replay.Len() >= replayFlushBytes {
+			flushReplay()
 		}
 	}
+	flushReplay()
 	const deltaFlushWindow = 16 * time.Millisecond
 	coalescer := newStreamDeltaCoalescer(deltaFlushWindow, sendDelta)
 	defer coalescer.close()
