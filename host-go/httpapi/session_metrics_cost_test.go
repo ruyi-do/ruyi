@@ -88,6 +88,7 @@ type testMetricsResponse struct {
 	LLMDurationMs     int64          `json:"llmDurationMs"`
 	TPS               float64        `json:"tps"`
 	Compactions       int            `json:"compactions"`
+	SessionCount      int            `json:"sessionCount"`
 	SeriesStartsTotal int            `json:"seriesStartsTotal"`
 	SeriesStarts      map[string]int `json:"seriesStartsByReason"`
 	Tokens            struct {
@@ -212,6 +213,73 @@ func TestServerSessionMetricsTreatsCacheWriteAsCacheReported(t *testing.T) {
 	body := fetchTestMetrics(t, srv, "ses_cache_write_only")
 	if !body.Cache.CacheReported || body.Cache.CacheWriteTokens != 300 || body.Cache.UncachedInputTokens != 500 {
 		t.Fatalf("cache write should count as reported cache data: %+v", body.Cache)
+	}
+}
+
+func TestServerGlobalMetricsAggregatesAcrossSessions(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		Env:          map[string]string{"DEEPSEEK_API_KEY": "k"},
+		AuthFilePath: "/nonexistent/auth.json",
+		DefaultModel: "deepseek/deepseek-flash",
+	})
+	srv := New(Options{Store: store, Providers: reg, DefaultRoots: []string{"/tmp"}})
+	for _, id := range []string{"ses_g1", "ses_g2"} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"`+id+`"}`)))
+		if w.Code != http.StatusCreated {
+			t.Fatalf("seed %s failed: %d %s", id, w.Code, w.Body.String())
+		}
+	}
+	_, err = store.Append("ses_g1", []eventstore.EventInput{
+		{Type: "turn/start", Data: map[string]any{"turn": 1}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "changeReason": "initial"}},
+		{Type: "assistant/message", Data: map[string]any{
+			"usage": map[string]any{"inputTokens": 1000, "outputTokens": 100, "cacheReadTokens": 400, "cacheWriteTokens": 100, "durationMs": 1000},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append ses_g1: %v", err)
+	}
+	_, err = store.Append("ses_g2", []eventstore.EventInput{
+		{Type: "turn/start", Data: map[string]any{"turn": 1}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "changeReason": "compaction"}},
+		{Type: "compaction/summary", Data: map[string]any{
+			"summary": "s",
+			"usage":   map[string]any{"inputTokens": 500, "outputTokens": 50, "cacheReadTokens": 300, "durationMs": 500},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append ses_g2: %v", err)
+	}
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("global metrics failed: %d %s", w.Code, w.Body.String())
+	}
+	var body testMetricsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode global metrics: %v", err)
+	}
+	if body.SessionCount != 2 || body.Compactions != 1 || body.SeriesStartsTotal != 2 {
+		t.Fatalf("unexpected global counters: %+v", body)
+	}
+	if body.Tokens.Input != 1500 || body.Tokens.Output != 150 || body.Tokens.CacheRead != 700 || body.Tokens.CacheWrite != 100 {
+		t.Fatalf("unexpected global tokens: %+v", body.Tokens)
+	}
+	if body.Cache.UncachedInputTokens != 700 || !body.Cache.CacheReported {
+		t.Fatalf("unexpected global cache: %+v", body.Cache)
+	}
+	wantHit := 700.0 / 1500.0
+	if body.Cache.HitRate < wantHit-1e-9 || body.Cache.HitRate > wantHit+1e-9 {
+		t.Fatalf("global hitRate = %.9f, want %.9f", body.Cache.HitRate, wantHit)
+	}
+	if body.LLMDurationMs != 1500 || body.SeriesStarts["initial"] != 1 || body.SeriesStarts["compaction"] != 1 {
+		t.Fatalf("unexpected global throughput/series: %+v", body)
 	}
 }
 

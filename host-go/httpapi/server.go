@@ -138,6 +138,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("PUT /providers/{id}", s.handleProviderPut)
 	s.mux.HandleFunc("DELETE /providers/{id}", s.handleProviderDelete)
 	s.mux.HandleFunc("GET /models", s.handleModels)
+	s.mux.HandleFunc("GET /metrics", s.handleGlobalMetrics)
 	s.mux.HandleFunc("GET /fixtures", s.handleExportFixtures)
 	s.mux.HandleFunc("POST /fixtures/import", s.handleImportFixtures)
 	s.mux.HandleFunc("GET /blobs", s.handleListBlobs)
@@ -341,6 +342,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 				"delete": map[string]string{"summary": "Delete a custom provider definition"},
 			},
 			"/models":                      map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
+			"/metrics":                     map[string]any{"get": map[string]string{"summary": "Aggregate metrics across all sessions"}},
 			"/blobs":                       map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
 			"/blobs/gc":                    map[string]any{"post": map[string]string{"summary": "Garbage-collect unreferenced blobs"}},
 			"/blobs/{hash}":                map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},

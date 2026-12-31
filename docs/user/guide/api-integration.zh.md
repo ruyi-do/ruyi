@@ -36,6 +36,7 @@ ruyi-host --host 127.0.0.1 --port 8788 \
 | `POST /sessions/{id}/mode` | 切换 `preset`、`approval`、模型 `route` 与 `thinking` |
 | `POST /sessions/{id}/control` | 应用 `compact`、`mode.set` 等控制输入 |
 | `GET /sessions/{id}/metrics` | Token、缓存读/写与未缓存输入归因、压缩次数、系列冷启动总数与原因、耗时及按实际模型计价的成本 |
+| `GET /metrics` | 跨全部会话聚合的同一组指标与 `sessionCount` |
 | `GET /sessions/{id}/snapshots/diff` | Shadow-Git 快照差异 |
 | `POST /sessions/{id}/revert/stage`、`/revert/commit`、`/revert/cancel` | 两段式回滚 |
 | `POST /sessions/{id}/git/commit` | 提交会话工作树改动 |

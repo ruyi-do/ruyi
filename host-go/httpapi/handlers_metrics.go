@@ -8,22 +8,48 @@ import (
 	"ruyi.local/host/provider"
 )
 
-func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
-	ses, ok := s.requireSession(w, r.PathValue("id"))
-	if !ok {
-		return
+type metricsAccumulator struct {
+	turns, steps, toolResults, approvalsAsked, approvalsDecided, errorsCount int
+	compactions, seriesStartsTotal                                           int
+	inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens             int64
+	contextTokens, llmDurationMs                                             int64
+	totalCost                                                                float64
+	cacheReported                                                            bool
+	seriesStartsByReason                                                     map[string]int
+}
+
+func newMetricsAccumulator() *metricsAccumulator {
+	return &metricsAccumulator{seriesStartsByReason: map[string]int{}}
+}
+
+func (a *metricsAccumulator) merge(b *metricsAccumulator) {
+	a.turns += b.turns
+	a.steps += b.steps
+	a.toolResults += b.toolResults
+	a.approvalsAsked += b.approvalsAsked
+	a.approvalsDecided += b.approvalsDecided
+	a.errorsCount += b.errorsCount
+	a.compactions += b.compactions
+	a.seriesStartsTotal += b.seriesStartsTotal
+	a.inputTokens += b.inputTokens
+	a.outputTokens += b.outputTokens
+	a.cacheReadTokens += b.cacheReadTokens
+	a.cacheWriteTokens += b.cacheWriteTokens
+	a.contextTokens += b.contextTokens
+	a.llmDurationMs += b.llmDurationMs
+	a.totalCost += b.totalCost
+	a.cacheReported = a.cacheReported || b.cacheReported
+	for reason, count := range b.seriesStartsByReason {
+		a.seriesStartsByReason[reason] += count
 	}
-	events, err := s.store.ReadAfter(ses.SessionID, -1)
+}
+
+func (s *Server) collectSessionMetrics(sessionID string) (*metricsAccumulator, int, error) {
+	events, err := s.store.ReadAfter(sessionID, -1)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
-		return
+		return nil, 0, err
 	}
-	var turns, steps, toolResults, approvalsAsked, approvalsDecided, errorsCount int
-	var compactions, seriesStartsTotal int
-	var inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, contextTokens, llmDurationMs int64
-	var totalCost float64
-	cacheReported := false
-	seriesStartsByReason := map[string]int{}
+	acc := newMetricsAccumulator()
 	llmStartByEffect := map[string]int64{}
 	// recordUsage aggregates tokens for the session while pricing this record
 	// with the model that produced it. An empty modelRef uses the default model.
@@ -31,46 +57,46 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		var recInput, recOutput, recCache int64
 		if v, ok := u["inputTokens"].(float64); ok {
 			iv := int64(v)
-			inputTokens += iv
+			acc.inputTokens += iv
 			recInput = iv
 			if iv > 0 {
-				contextTokens = iv
+				acc.contextTokens = iv
 			}
 		}
 		if v, ok := u["outputTokens"].(float64); ok {
 			ov := int64(v)
-			outputTokens += ov
+			acc.outputTokens += ov
 			recOutput = ov
 		}
 		if v, ok := u["cacheReadTokens"].(float64); ok {
-			cacheReported = true
+			acc.cacheReported = true
 			cv := int64(v)
-			cacheReadTokens += cv
+			acc.cacheReadTokens += cv
 			recCache = cv
 		}
 		if v, ok := u["cacheWriteTokens"].(float64); ok {
-			cacheReported = true
-			cacheWriteTokens += int64(v)
+			acc.cacheReported = true
+			acc.cacheWriteTokens += int64(v)
 		}
 		if v, ok := u["durationMs"].(float64); ok && v > 0 {
-			llmDurationMs += int64(v)
+			acc.llmDurationMs += int64(v)
 		}
-		totalCost += s.estimateCostUSD(modelRef, recInput, recOutput, recCache)
+		acc.totalCost += s.estimateCostUSD(modelRef, recInput, recOutput, recCache)
 	}
 	for _, ev := range events {
 		var data map[string]any
 		_ = json.Unmarshal(ev.Data, &data)
 		switch ev.Type {
 		case "turn/start":
-			turns++
+			acc.turns++
 		case "step/start":
-			steps++
+			acc.steps++
 		case "tool/result":
-			toolResults++
+			acc.toolResults++
 		case "approval/asked":
-			approvalsAsked++
+			acc.approvalsAsked++
 		case "approval/decided":
-			approvalsDecided++
+			acc.approvalsDecided++
 		case "effect/intent":
 			if kind, _ := data["kind"].(string); kind == "LLMCall" {
 				if effID, _ := data["effectId"].(string); effID != "" {
@@ -80,7 +106,7 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		case "effect/outcome":
 			st, _ := data["status"].(string)
 			if st == "error" {
-				errorsCount++
+				acc.errorsCount++
 			}
 			if u, ok := data["usage"].(map[string]any); ok {
 				recordUsage(u, "")
@@ -89,9 +115,9 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 				if startMs, ok := llmStartByEffect[effID]; ok {
 					delete(llmStartByEffect, effID)
 					if d, ok := data["durationMs"].(float64); ok && d > 0 {
-						llmDurationMs += int64(d)
+						acc.llmDurationMs += int64(d)
 					} else if st == "ok" && ev.Time > startMs {
-						llmDurationMs += ev.Time - startMs
+						acc.llmDurationMs += ev.Time - startMs
 					}
 				}
 			}
@@ -109,85 +135,129 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 				if reason == "" {
 					reason = "unknown"
 				}
-				seriesStartsByReason[reason]++
-				seriesStartsTotal++
+				acc.seriesStartsByReason[reason]++
+				acc.seriesStartsTotal++
 			}
 		case "compaction/summary":
-			compactions++
+			acc.compactions++
 			usedModel, _ := data["usedModel"].(string)
 			usage, _ := data["usage"].(map[string]any)
 			if usage != nil {
 				recordUsage(usage, usedModel)
 			}
-			llmDurationMs += compactionExtraDurationMs(data, usage)
+			acc.llmDurationMs += compactionExtraDurationMs(data, usage)
 		case "subagent/completed":
 			usedModel, _ := data["usedModel"].(string)
 			if u, ok := data["usage"].(map[string]any); ok {
 				recordUsage(u, usedModel)
 			}
 			if d, ok := data["durationMs"].(float64); ok && d > 0 {
-				llmDurationMs += int64(d)
+				acc.llmDurationMs += int64(d)
 			}
 		}
 	}
+	return acc, len(events), nil
+}
+
+func (a *metricsAccumulator) toJSON(sessionID string, eventCount, sessionCount int) map[string]any {
 	hitRate := 0.0
-	if inputTokens > 0 {
-		hitRate = float64(cacheReadTokens) / float64(inputTokens)
+	if a.inputTokens > 0 {
+		hitRate = float64(a.cacheReadTokens) / float64(a.inputTokens)
 		if hitRate > 1 {
 			hitRate = 1
 		}
 	}
 	tps := 0.0
-	if llmDurationMs > 0 && outputTokens > 0 {
-		tps = float64(outputTokens) / (float64(llmDurationMs) / 1000.0)
+	if a.llmDurationMs > 0 && a.outputTokens > 0 {
+		tps = float64(a.outputTokens) / (float64(a.llmDurationMs) / 1000.0)
 	}
-	uncachedInputTokens := inputTokens - cacheReadTokens - cacheWriteTokens
+	uncachedInputTokens := a.inputTokens - a.cacheReadTokens - a.cacheWriteTokens
 	if uncachedInputTokens < 0 {
 		uncachedInputTokens = 0
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"sessionId":        ses.SessionID,
-		"eventCount":       len(events),
-		"turns":            turns,
-		"steps":            steps,
-		"toolResults":      toolResults,
-		"approvalsAsked":   approvalsAsked,
-		"approvalsDecided": approvalsDecided,
-		"errors":           errorsCount,
-		"compactions":      compactions,
-		"contextTokens":    contextTokens,
-		"llmDurationMs":    llmDurationMs,
+	out := map[string]any{
+		"eventCount":       eventCount,
+		"sessionCount":     sessionCount,
+		"turns":            a.turns,
+		"steps":            a.steps,
+		"toolResults":      a.toolResults,
+		"approvalsAsked":   a.approvalsAsked,
+		"approvalsDecided": a.approvalsDecided,
+		"errors":           a.errorsCount,
+		"compactions":      a.compactions,
+		"contextTokens":    a.contextTokens,
+		"llmDurationMs":    a.llmDurationMs,
 		"tps":              tps,
 		"tokens": map[string]int64{
-			"input":      inputTokens,
-			"output":     outputTokens,
-			"cacheRead":  cacheReadTokens,
-			"cacheWrite": cacheWriteTokens,
-			"context":    contextTokens,
-			"total":      inputTokens + outputTokens,
+			"input":      a.inputTokens,
+			"output":     a.outputTokens,
+			"cacheRead":  a.cacheReadTokens,
+			"cacheWrite": a.cacheWriteTokens,
+			"context":    a.contextTokens,
+			"total":      a.inputTokens + a.outputTokens,
 		},
 		"cache": map[string]any{
-			"inputTokens":         inputTokens,
-			"cacheReadTokens":     cacheReadTokens,
-			"cacheWriteTokens":    cacheWriteTokens,
+			"inputTokens":         a.inputTokens,
+			"cacheReadTokens":     a.cacheReadTokens,
+			"cacheWriteTokens":    a.cacheWriteTokens,
 			"uncachedInputTokens": uncachedInputTokens,
 			"hitRate":             hitRate,
-			"cacheReported":       cacheReported,
+			"cacheReported":       a.cacheReported,
 		},
-		"seriesStartsByReason": seriesStartsByReason,
-		"seriesStartsTotal":    seriesStartsTotal,
+		"seriesStartsByReason": a.seriesStartsByReason,
+		"seriesStartsTotal":    a.seriesStartsTotal,
 		"throughput": map[string]any{
-			"llmDurationMs": llmDurationMs,
+			"llmDurationMs": a.llmDurationMs,
 			"tps":           tps,
 		},
 		"cost": map[string]any{
-			"totalUsd": totalCost,
+			"totalUsd": a.totalCost,
 		},
 		"quality": map[string]any{
-			"turns": turns,
-			"steps": steps,
+			"turns": a.turns,
+			"steps": a.steps,
 		},
-	})
+	}
+	if sessionID != "" {
+		out["sessionId"] = sessionID
+	}
+	return out
+}
+
+func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
+	ses, ok := s.requireSession(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	acc, eventCount, err := s.collectSessionMetrics(ses.SessionID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, acc.toJSON(ses.SessionID, eventCount, 1))
+}
+
+func (s *Server) handleGlobalMetrics(w http.ResponseWriter, _ *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	sessions, err := s.store.ListSessions(true)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	agg := newMetricsAccumulator()
+	eventCount := 0
+	for _, ses := range sessions {
+		acc, count, err := s.collectSessionMetrics(ses.SessionID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		agg.merge(acc)
+		eventCount += count
+	}
+	writeJSON(w, http.StatusOK, agg.toJSON("", eventCount, len(sessions)))
 }
 
 // compactionExtraDurationMs returns top-level durationMs only when usage.durationMs
