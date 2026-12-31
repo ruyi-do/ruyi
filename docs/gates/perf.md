@@ -26,8 +26,10 @@ Environment:
 | `BenchmarkEventStoreAppend` | In-memory SQLite append + notify | 34,816 | 3,346 | 80 | ~28,700 events/s (prepared statement) |
 | `BenchmarkEventStoreReadAfterFull1k` | 1,000 × 1 KiB events, full `log.read` (`afterSeq=-1`) | 946,857 | 2,983,154 | 15,685 | Baseline full-log reload |
 | `BenchmarkEventStoreReadAfterTail1k` | Same log, incremental `afterSeq=998` | 9,198 | 3,688 | 46 | ~103× faster tail read; kernel folds only appended events |
-| `BenchmarkSearchSessionMessagesPage/ascii` | 10 sessions × 200 events, paginated ASCII search | 5,275,733 | 692,851 | 1,873 | `instr(lower(payload_json), ?)` prefilter + exact Go fold |
-| `BenchmarkSearchSessionMessagesPage/cjk` | Same corpus, CJK query (`部署`) | 4,014,277 | 692,835 | 1,873 | Case-neutral Unicode `instr(payload_json, ?)` prefilter |
+| `BenchmarkSearchSessionMessagesPage/ascii` | 10 sessions × 200 events, paginated ASCII search | 4,519,528 | 147,144 | 713 | `instr(lower(payload_json), ?)` prefilter + exact Go fold |
+| `BenchmarkSearchSessionMessagesPage/cjk` | Same corpus, CJK query (`部署`) | 3,418,893 | 147,129 | 713 | Case-neutral Unicode `instr(payload_json, ?)` prefilter |
+| `BenchmarkSearchSessionMessagesPageManySessions/ascii` | 200 sessions × 10 events, ASCII search | 7,615,756 | 958,724 | 9,016 | Lazy fallback titles only for matching sessions |
+| `BenchmarkSearchSessionMessagesPageManySessions/cjk` | Same corpus, CJK query | 6,354,694 | 958,713 | 9,016 | 200-session library, 20 matching sessions |
 | `BenchmarkStreamSSE` | 64 streamed LLM chunks (loopback) | 79,769 | 85,002 | 232 | `scanner.Bytes()` zero-alloc line loop |
 | `BenchmarkShadowGitRestore40Files` | Batched restore of 40 files | 31,936,168 | 283,189 | 2,510 | 2 git subprocesses (`ls-tree` + `cat-file --batch`) |
 

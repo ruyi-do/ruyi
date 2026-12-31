@@ -304,7 +304,7 @@ func seedSearchBenchmark(b *testing.B, sessions, eventsPerSession int) *Store {
 		inputs := make([]EventInput, eventsPerSession)
 		for ei := range inputs {
 			text := base + " filler"
-			if ei%25 == 0 {
+			if si%10 == 9 && ei%50 == 0 {
 				text = base + " needle 部署"
 			}
 			inputs[ei] = EventInput{
@@ -326,6 +326,28 @@ func seedSearchBenchmark(b *testing.B, sessions, eventsPerSession int) *Store {
 
 func BenchmarkSearchSessionMessagesPage(b *testing.B) {
 	s := seedSearchBenchmark(b, 10, 200)
+	defer s.Close()
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"ascii", "needle"},
+		{"cjk", "部署"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := s.SearchSessionMessagesPage(tc.query, SearchSessionOptions{Limit: 20}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkSearchSessionMessagesPageManySessions(b *testing.B) {
+	s := seedSearchBenchmark(b, 200, 10)
 	defer s.Close()
 	for _, tc := range []struct {
 		name  string

@@ -354,32 +354,22 @@ type searchSessionInfo struct {
 	updatedAt int64
 }
 
-// searchSessions loads session ids and effective display titles. A session with
-// an empty stored title falls back to its first user/message text, mirroring
-// GetSession / ListSessions.
+// searchSessions loads stored session metadata only. Fallback titles for
+// untitled sessions are resolved lazily for sessions that actually match, so
+// a search over a large library does not read every session's first prompt.
 func (s *Store) searchSessions() ([]searchSessionInfo, error) {
-	rows, err := s.db.Query(`SELECT s.id, s.title, s.updated_at,
-		CASE WHEN s.title = '' THEN COALESCE((
-			SELECT e.payload_json FROM event e
-			WHERE e.session_id = s.id AND e.type = 'user/message'
-			ORDER BY e.seq ASC LIMIT 1
-		), '') ELSE '' END
-		FROM session s`)
+	rows, err := s.db.Query(`SELECT id, title, updated_at FROM session`)
 	if err != nil {
 		return nil, err
 	}
-	type row struct {
-		info         searchSessionInfo
-		firstPayload string
-	}
-	loaded := make([]row, 0)
+	sessions := make([]searchSessionInfo, 0)
 	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.info.id, &r.info.title, &r.info.updatedAt, &r.firstPayload); err != nil {
+		var info searchSessionInfo
+		if err := rows.Scan(&info.id, &info.title, &info.updatedAt); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		loaded = append(loaded, r)
+		sessions = append(sessions, info)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
@@ -388,18 +378,19 @@ func (s *Store) searchSessions() ([]searchSessionInfo, error) {
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	out := make([]searchSessionInfo, 0, len(loaded))
-	for _, r := range loaded {
-		info := r.info
-		if info.title == "" && r.firstPayload != "" {
-			info.title = truncateTitle(messageTextFromPayload("user/message", []byte(r.firstPayload)))
-		}
-		if info.title == "" {
-			info.title = s.firstPromptTitle(info.id)
-		}
-		out = append(out, info)
+	return sessions, nil
+}
+
+func searchDisplayTitle(s *Store, info searchSessionInfo, cache map[string]string) string {
+	if title, ok := cache[info.id]; ok {
+		return title
 	}
-	return out, nil
+	title := info.title
+	if title == "" {
+		title = s.firstPromptTitle(info.id)
+	}
+	cache[info.id] = title
+	return title
 }
 
 // newestSearchableEvent returns the newest message event for a session, used to
@@ -531,12 +522,14 @@ func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOption
 		return SearchSessionPage{}, err
 	}
 	sessionByID := make(map[string]searchSessionInfo, len(sessions))
+	titleCache := make(map[string]string)
 	titleHits := make([]searchCandidate, 0)
 	titleMatchedSessions := 0
 	for _, info := range sessions {
 		sessionByID[info.id] = info
 		if includeTitles {
-			start, _, ok := findQueryMatch(info.title, lowerQuery)
+			title := searchDisplayTitle(s, info, titleCache)
+			start, _, ok := findQueryMatch(title, lowerQuery)
 			if !ok {
 				continue
 			}
@@ -553,11 +546,11 @@ func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOption
 			titleHits = append(titleHits, searchCandidate{
 				hit: SessionSearchHit{
 					SessionID:    info.id,
-					SessionTitle: info.title,
+					SessionTitle: title,
 					Seq:          seq,
 					Type:         evType,
 					Role:         searchRoleForType(evType),
-					Snippet:      buildSnippet(info.title, start, start+queryRunes),
+					Snippet:      buildSnippet(title, start, start+queryRunes),
 				},
 				time: evTime,
 			})
@@ -570,7 +563,7 @@ func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOption
 		if filter == "" {
 			maxTextHits += titleMatchedSessions
 		}
-		textHits, err = s.collectTextHits(lowerQuery, maxTextHits, sessionByID, allowedTypes)
+		textHits, err = s.collectTextHits(lowerQuery, maxTextHits, allowedTypes)
 		if err != nil {
 			return SearchSessionPage{}, err
 		}
@@ -609,7 +602,11 @@ func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOption
 	}
 	hits := make([]SessionSearchHit, end-start)
 	for i, c := range merged[start:end] {
-		hits[i] = c.hit
+		hit := c.hit
+		if info, ok := sessionByID[hit.SessionID]; ok {
+			hit.SessionTitle = searchDisplayTitle(s, info, titleCache)
+		}
+		hits[i] = hit
 	}
 	return SearchSessionPage{Hits: hits, HasMore: len(merged) > end, NextOffset: end}, nil
 }
@@ -619,7 +616,7 @@ func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOption
 // with instr(lower(payload_json), lower(?)) (which treats % and _ literally);
 // other queries scan message events so Unicode case folding and JSON escaping
 // cannot hide a match.
-func (s *Store) collectTextHits(lowerQuery string, maxHits int, sessions map[string]searchSessionInfo, allowedTypes map[string]bool) ([]searchCandidate, error) {
+func (s *Store) collectTextHits(lowerQuery string, maxHits int, allowedTypes map[string]bool) ([]searchCandidate, error) {
 	if maxHits <= 0 {
 		maxHits = SearchDefaultLimit
 	}
@@ -666,15 +663,13 @@ func (s *Store) collectTextHits(lowerQuery string, maxHits int, sessions map[str
 		if !ok {
 			continue
 		}
-		info := sessions[sessionID]
 		hits = append(hits, searchCandidate{
 			hit: SessionSearchHit{
-				SessionID:    sessionID,
-				SessionTitle: info.title,
-				Seq:          seq,
-				Type:         evType,
-				Role:         searchRoleForType(evType),
-				Snippet:      buildSnippet(text, start, end),
+				SessionID: sessionID,
+				Seq:       seq,
+				Type:      evType,
+				Role:      searchRoleForType(evType),
+				Snippet:   buildSnippet(text, start, end),
 			},
 			time: evTime,
 		})
