@@ -1,6 +1,8 @@
 package teams
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,6 +91,14 @@ func teamStreamID(teamID string) string {
 	return teamSessionPrefix + teamID
 }
 
+func newUniqueID(prefix string) (string, error) {
+	var rnd [8]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return "", fmt.Errorf("generate %s id: %w", prefix, err)
+	}
+	return prefix + "_" + hex.EncodeToString(rnd[:]), nil
+}
+
 func (m *Manager) ensureStore() error {
 	if m == nil || m.store == nil {
 		return errors.New("event store not configured")
@@ -102,7 +112,11 @@ func (m *Manager) CreateTeam(teamID, name, description, ownerSessionID string) (
 	}
 	id := strings.TrimSpace(teamID)
 	if id == "" {
-		id = fmt.Sprintf("t_%d", time.Now().UnixNano())
+		var err error
+		id, err = newUniqueID("t")
+		if err != nil {
+			return TeamState{}, err
+		}
 	}
 	if !validIDRe.MatchString(id) {
 		return TeamState{}, ErrInvalidTeamID
@@ -240,8 +254,12 @@ func (m *Manager) SendMessage(teamID, fromSessionID, toSessionID, body string) (
 		return Message{}, fmt.Errorf("%w: recipient %s", ErrNotTeamMember, to)
 	}
 	ts := m.now()
+	msgID, err := newUniqueID("msg")
+	if err != nil {
+		return Message{}, err
+	}
 	msg := Message{
-		MessageID:     fmt.Sprintf("msg_%d", time.Now().UnixNano()),
+		MessageID:     msgID,
 		TeamID:        tid,
 		FromSessionID: from,
 		ToSessionID:   to,
@@ -318,8 +336,12 @@ func (m *Manager) CreateTask(teamID, creatorSessionID, title, description string
 		return Task{}, fmt.Errorf("%w: creator %s", ErrNotTeamMember, creator)
 	}
 	ts := m.now()
+	taskID, err := newUniqueID("task")
+	if err != nil {
+		return Task{}, err
+	}
 	task := Task{
-		TaskID:           fmt.Sprintf("task_%d", time.Now().UnixNano()),
+		TaskID:           taskID,
 		TeamID:           tid,
 		Title:            title,
 		Description:      strings.TrimSpace(description),

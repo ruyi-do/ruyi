@@ -121,3 +121,70 @@ func TestTeamsMessagingAndAtomicTaskBoard(t *testing.T) {
 		t.Fatalf("recovered team state mismatch: %+v", reloaded)
 	}
 }
+
+func TestTeamsUniqueIDsBroadcastAndValidation(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	mgr := NewManager(store)
+	mgr.now = func() int64 { return 1000 }
+
+	if _, err := mgr.CreateTeam("../bad", "Bad", "", "ses_a"); !errors.Is(err, ErrInvalidTeamID) {
+		t.Fatalf("expected ErrInvalidTeamID, got %v", err)
+	}
+	st1, err := mgr.CreateTeam("", "One", "", "ses_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2, err := mgr.CreateTeam("", "Two", "", "ses_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st1.Team.TeamID == st2.Team.TeamID {
+		t.Fatalf("auto-generated team IDs collided: %s", st1.Team.TeamID)
+	}
+	teams, err := mgr.ListTeams()
+	if err != nil || len(teams) != 2 {
+		t.Fatalf("ListTeams = (%+v, %v), want 2", teams, err)
+	}
+
+	// Tight loop under frozen clock must never collide or overwrite tasks/messages.
+	seenTasks := map[string]bool{}
+	for i := 0; i < 20; i++ {
+		task, err := mgr.CreateTask(st1.Team.TeamID, "ses_a", "Task", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seenTasks[task.TaskID] {
+			t.Fatalf("task ID collided: %s", task.TaskID)
+		}
+		seenTasks[task.TaskID] = true
+	}
+	reloaded, err := mgr.GetTeam(st1.Team.TeamID)
+	if err != nil || len(reloaded.Tasks) != 20 {
+		t.Fatalf("expected 20 distinct tasks, got %d err=%v", len(reloaded.Tasks), err)
+	}
+	// Open task cannot be finished before claiming.
+	if _, err := mgr.FinishTask(st1.Team.TeamID, reloaded.Tasks[0].TaskID, "ses_a", "completed", "done"); !errors.Is(err, ErrTaskInvalidState) {
+		t.Fatalf("expected ErrTaskInvalidState for open task, got %v", err)
+	}
+	// Broadcast message with empty recipient defaults to "*".
+	if _, err := mgr.AddMember(st1.Team.TeamID, "ses_b", "worker"); err != nil {
+		t.Fatal(err)
+	}
+	m1, err := mgr.SendMessage(st1.Team.TeamID, "ses_a", "", "hello all")
+	if err != nil || m1.ToSessionID != "*" {
+		t.Fatalf("broadcast SendMessage = (%+v, %v)", m1, err)
+	}
+	m2, err := mgr.SendMessage(st1.Team.TeamID, "ses_a", "", "second")
+	if err != nil || m2.MessageID == m1.MessageID {
+		t.Fatalf("expected distinct message IDs: %q vs %q err=%v", m1.MessageID, m2.MessageID, err)
+	}
+	after, err := mgr.ListMessages(st1.Team.TeamID, "ses_b", m1.Seq)
+	if err != nil || len(after) != 1 || after[0].MessageID != m2.MessageID {
+		t.Fatalf("ListMessages afterSeq failed: %+v err=%v", after, err)
+	}
+}
