@@ -296,7 +296,7 @@
       "name": "定时任务与自动化触发",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/scheduler cron + JSON store; httpapi /schedules CRUD/run-now + StartScheduler; 桌面设置定时任务管理页（创建/编辑/启停/立即运行/删除）; docs/user/features/scheduled-tasks.zh.md"
+      "evidence": "host-go/scheduler cron + JSON store; httpapi /schedules CRUD/run-now + StartScheduler; 桌面设置定时任务管理页（创建/编辑/启停/立即运行/删除）; httpapi/schedules_test.go 覆盖到期触发经 StartSession 启动真实内核并完成模型回复; docs/user/features/scheduled-tasks.zh.md"
     },
     {
       "id": "ext.sdk",

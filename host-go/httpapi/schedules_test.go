@@ -10,11 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/provider"
 	"ruyi.local/host/scheduler"
+	"ruyi.local/host/snapshot"
 )
 
 func newScheduleTestHost(t *testing.T, defaultRoots []string) (*Server, *eventstore.Store, *httptest.Server, string) {
@@ -596,5 +600,117 @@ func TestStartSchedulerFiresAndStops(t *testing.T) {
 	sessions, _ := store.ListSessions(false)
 	if len(sessions) != 1 {
 		t.Fatalf("scheduler loop kept firing after cancel: %d sessions", len(sessions))
+	}
+}
+
+func TestFireDueStartsRealKernelAndRunsScheduledPrompt(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping scheduled kernel test", kernelBin)
+	}
+	home := filepath.Join(t.TempDir(), "ruyi-home")
+	t.Setenv("RUYI_HOME", home)
+	t.Setenv("HOME", t.TempDir())
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var bodies []string
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(raw))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"scheduled reply\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer llm.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"local": map[string]any{
+				"name":         "Local Mock",
+				"baseUrl":      llm.URL,
+				"authOptional": true,
+				"models":       map[string]any{"mock-1": map[string]any{"name": "Mock 1"}},
+			},
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		AuthFilePath: "/nonexistent/auth.json",
+		ConfigPaths:  []string{cfgPath},
+		DefaultModel: "local/mock-1",
+	})
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	sessions := ehabi.NewSessionManager(store, reg, snapshot.New(t.TempDir()), kernelBin, "local/mock-1")
+	defer sessions.StopAll()
+	srv := New(Options{
+		Store:        store,
+		Providers:    reg,
+		Sessions:     sessions,
+		DefaultRoots: []string{root},
+	})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	created := createSchedule(t, ts.URL, `{"name":"kernel","prompt":"scheduled prompt","cron":"* * * * *"}`)
+	c, err := scheduler.ParseCron("* * * * *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	due, err := c.Next(time.UnixMilli(int64(created["createdAt"].(float64))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fired := srv.FireDue(due.Add(time.Second)); fired != 1 {
+		t.Fatalf("FireDue fired=%d, want 1", fired)
+	}
+
+	listed, err := store.ListSessions(false)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("sessions = %+v, err=%v, want 1 scheduled session", listed, err)
+	}
+	sessionID := listed[0].SessionID
+	deadline := time.Now().Add(20 * time.Second)
+	sawAssistant := false
+	sawTurnEnd := false
+	var evs []eventstore.Event
+	for time.Now().Before(deadline) {
+		evs, _ = store.ReadAfter(sessionID, -1)
+		for _, ev := range evs {
+			if ev.Type == "assistant/message" && strings.Contains(string(ev.Data), "scheduled reply") {
+				sawAssistant = true
+			}
+			if ev.Type == "turn/end" {
+				sawTurnEnd = true
+			}
+		}
+		if sawAssistant && sawTurnEnd {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !sawAssistant {
+		t.Fatalf("scheduled session never produced kernel assistant reply: %+v", evs)
+	}
+	if !sawTurnEnd {
+		t.Fatalf("scheduled session never finished a turn: %+v", evs)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) == 0 || !strings.Contains(bodies[0], "scheduled prompt") {
+		t.Fatalf("kernel model request missing scheduled prompt (%d requests): %v", len(bodies), bodies)
 	}
 }

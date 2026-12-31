@@ -45,7 +45,7 @@
 
 - **OTLP 导出**只用 httptest，未接真实 OpenTelemetry Collector/Jaeger/Tempo；已支持通过 `Options.OTelWatermarkPath` 持久化导出水位（`otel_export.go` + `TestOTelWatermarkPersistsAcrossRestart`），真实 Collector 冒烟待补。
 - **在线评测基线滞后**：README 在线评测数据仍基于 0.8.0，本轮大量新能力（goal/verify/plan/subagent/hooks/notebook/PDF/MCP synthetic/extensions runtime 等）未纳入 0.9.x 在线校准；外部 benchmark converter 需用户提供 repo/image/test runner，未真正运行 SWE-bench/Terminal-Bench，也没有公开成绩。
-- **定时任务**桌面端已提供 **设置 → 定时任务** 管理页；宿主停机期间错过的触发不重放（最多补一次到期触发）；`StartSession` 的真实内核路径未端到端测试；cron 使用本地时区，无时区字段。
+- **定时任务**桌面端已提供 **设置 → 定时任务** 管理页；宿主停机期间错过的触发不重放（最多补一次到期触发）；到期触发经 `StartSession` 启动真实内核并完成一轮模型回复已有端到端测试（`httpapi/schedules_test.go`）；cron 使用本地时区，无时区字段。
 - **OTLP/scheduled/子代理等后台循环**的崩溃恢复与长时间运行资源占用未做专项测试。
 
 ### 桌面与平台
