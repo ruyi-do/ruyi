@@ -2,6 +2,51 @@ namespace ruyi_kernel
 
 // Runtime event JSON builders, history formatting, and step snapshot helper.
 
+struct ToolExecOutcome {
+    text: str,
+    ok: bool,
+    failure_code: str,
+    progress: bool,
+}
+
+fn record_tool_outcome(
+    outcome: ToolExecOutcome,
+    turn: u64,
+    cur_step: u64,
+    call_id: str,
+    mut entry_jsons: Vec<str>,
+    mut entry_seqs: Vec<u64>,
+    mut entry_kinds: Vec<str>,
+    mut history_json: str,
+    mut call_failed: bool,
+    mut failure_code: str,
+    mut step_progress: bool,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+) -> Option<()> needs { std.sys.Stdio } {
+    let text = outcome.text.clone()
+    let result_history = tool_result_history(call_id, text.clone())
+    let result_seq = if outcome.ok {
+        log_one(ev_tool_result_ok(turn, cur_step, call_id, text), next_id, mut pending)?
+    } else {
+        log_one(ev_tool_result_error(turn, cur_step, call_id, text, outcome.failure_code.clone()), next_id, mut pending)?
+    }
+    next_id = next_id + 1
+    entry_jsons.push(result_history.clone())
+    entry_seqs.push(result_seq)
+    entry_kinds.push("tool".clone())
+    history_json = "${history_json},${result_history}"
+    if outcome.ok {
+        if outcome.progress {
+            step_progress = true
+        }
+    } else {
+        call_failed = true
+        failure_code = outcome.failure_code.clone()
+    }
+    .Some(())
+}
+
 fn default_system_history_json() -> str {
     let base = json_escape(base_system_prompt())
     "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${base}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"${base}\"}]}}"

@@ -1,0 +1,158 @@
+namespace ruyi_kernel
+
+// Background job control tool execution helpers extracted from run_turn.
+
+fn exec_job_output_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<JobOutputArgs>(arguments_raw) {
+        .Some(args) => {
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_shell_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "job_output", args.jobId.clone(), false, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let job_rpc_id = next_id
+            next_id = next_id + 1
+            let params_json = job_output_params(args.jobId.clone(), args.offset, args.limit, call_id.clone(), token)
+            let jres = job_control_call(params_json, job_rpc_id, mut pending)?
+            if jres.ok {
+                let status = jres.status ?? "unknown"
+                let output = jres.output ?? ""
+                let offset = jres.offset ?? 0
+                let next_offset = jres.nextOffset ?? 0
+                let total_bytes = jres.totalBytes ?? 0
+                let truncated = jres.truncated ?? false
+                let eof = jres.eof ?? false
+                let text = job_output_result_text(args.jobId.clone(), status, jres.exitCode, output, offset, next_offset, total_bytes, truncated, eof)
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match jres.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "JOB_OUTPUT_FAILED"
+                }
+                let message = match jres.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "job_output failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "job_output requires a JSON object with a string jobId".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}
+
+fn exec_job_input_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<JobInputArgs>(arguments_raw) {
+        .Some(args) => {
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_shell_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "job_input", args.jobId.clone(), true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let job_rpc_id = next_id
+            next_id = next_id + 1
+            let params_json = job_input_params(args.jobId.clone(), args.data.clone(), call_id.clone(), token)
+            let jres = job_control_call(params_json, job_rpc_id, mut pending)?
+            if jres.ok {
+                let status = jres.status ?? "unknown"
+                let written = jres.bytesWritten ?? 0
+                let text = job_input_result_text(args.jobId.clone(), status, written)
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match jres.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "JOB_INPUT_FAILED"
+                }
+                let message = match jres.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "job_input failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "job_input requires a JSON object with string jobId and data".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}
+
+fn exec_job_kill_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<JobKillArgs>(arguments_raw) {
+        .Some(args) => {
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_shell_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "job_kill", args.jobId.clone(), true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let job_rpc_id = next_id
+            next_id = next_id + 1
+            let params_json = job_kill_params(args.jobId.clone(), call_id.clone(), token)
+            let jres = job_control_call(params_json, job_rpc_id, mut pending)?
+            if jres.ok {
+                let status = jres.status ?? "unknown"
+                let killed = jres.killed ?? false
+                let text = job_kill_result_text(args.jobId.clone(), status, killed)
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match jres.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "JOB_KILL_FAILED"
+                }
+                let message = match jres.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "job_kill failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "job_kill requires a JSON object with a string jobId".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}

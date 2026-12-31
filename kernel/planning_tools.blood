@@ -251,3 +251,112 @@ fn memory_tool_json() -> str {
     ",{\"name\":\"memory\",\"description\":\"Save durable user preferences, corrections, and project facts that persist across sessions; use add to append, replace to rewrite, clear to erase\",\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"add\",\"replace\",\"clear\"]},\"content\":{\"type\":\"string\"}},\"required\":[\"action\"]}}"
 }
 
+fn exec_todo_tool(
+    arguments_raw: str,
+    turn: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<TodoArgs>(arguments_raw) {
+        .Some(targs) => {
+            if !todo_items_valid(targs.todos.view_of()) {
+                return .Some(ToolExecOutcome {
+                    text: "todo requires a todos array of at most 50 objects, each with non-empty content (max 2000 bytes) and status pending, in_progress, or completed".clone(),
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+            }
+            let text = todo_result_text(targs.todos.view_of())
+            let _ = log_one(todo_event_json(targs.todos.view_of(), turn), next_id, mut pending)?
+            next_id = next_id + 1
+            .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "todo requires a JSON object with a todos array of objects containing content and status".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
+fn exec_plan_tool(
+    arguments_raw: str,
+    turn: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<PlanArgs>(arguments_raw) {
+        .Some(pargs) => {
+            if !plan_args_valid(pargs.steps.view_of(), pargs.explanation.clone()) {
+                return .Some(ToolExecOutcome {
+                    text: "plan requires a steps array of at most 30 objects, each with non-empty content (max 2000 bytes) and status pending, in_progress, or completed; explanation must be at most 4000 bytes".clone(),
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+            }
+            let text = plan_result_text(pargs.steps.view_of())
+            let _ = log_one(plan_event_json(pargs.steps.view_of(), pargs.explanation, turn), next_id, mut pending)?
+            next_id = next_id + 1
+            .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "plan requires a JSON object with a steps array of objects containing content and status".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
+fn exec_goal_tool(
+    arguments_raw: str,
+    turn: u64,
+    mut goal_text: str,
+    mut goal_active: bool,
+    mut goal_rounds: u64,
+    mut goal_max_rounds: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<GoalArgs>(arguments_raw) {
+        .Some(gargs) => {
+            let action = gargs.action.clone()
+            let raw_text = match gargs.text {
+                .Some(value) => value
+                .None => "".clone()
+            }
+            let trimmed_text = raw_text.trim()
+            let requested_max = goal_resolve_max_rounds(gargs.maxRounds)
+            if !goal_action_valid(action.clone()) || (action == "set" && !goal_args_valid(action.clone(), gargs.text.clone(), requested_max)) {
+                return .Some(ToolExecOutcome {
+                    text: "goal requires action set, complete, or clear; set needs non-empty text of at most 4000 bytes and maxRounds between 1 and 20".clone(),
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+            }
+            let next_goal = if action == "set" { trimmed_text.clone() } else if action == "complete" { goal_text.clone() } else { "".clone() }
+            let next_active = action == "set"
+            let next_rounds = if action == "set" { 0 } else { goal_rounds }
+            let next_max = if action == "set" { requested_max } else { goal_max_rounds }
+            let text = goal_result_text(action.clone(), trimmed_text.clone(), requested_max)
+            let _ = log_one(goal_event_json(next_goal.clone(), next_active, next_rounds, next_max, turn), next_id, mut pending)?
+            next_id = next_id + 1
+            goal_text = next_goal
+            goal_active = next_active
+            goal_rounds = next_rounds
+            goal_max_rounds = next_max
+            .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "goal requires a JSON object with an action string".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
