@@ -84,12 +84,26 @@ func TestServerSessionMetricsPricesPerRecordModel(t *testing.T) {
 	}
 }
 
-func TestServerSessionMetricsAggregatesCompactionSummary(t *testing.T) {
+type testMetricsResponse struct {
+	LLMDurationMs int64   `json:"llmDurationMs"`
+	TPS           float64 `json:"tps"`
+	Tokens        struct {
+		Input     int64 `json:"input"`
+		Output    int64 `json:"output"`
+		CacheRead int64 `json:"cacheRead"`
+	} `json:"tokens"`
+	Cost struct {
+		TotalUSD float64 `json:"totalUsd"`
+	} `json:"cost"`
+}
+
+func newTestMetricsServer(t *testing.T, sessionID string) (*Server, *eventstore.Store) {
+	t.Helper()
 	store, err := eventstore.Open(":memory:")
 	if err != nil {
 		t.Fatalf("eventstore.Open failed: %v", err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { _ = store.Close() })
 	reg := provider.NewRegistry(provider.RegistryOptions{
 		Env:          map[string]string{"DEEPSEEK_API_KEY": "k"},
 		AuthFilePath: "/nonexistent/auth.json",
@@ -97,11 +111,30 @@ func TestServerSessionMetricsAggregatesCompactionSummary(t *testing.T) {
 	})
 	srv := New(Options{Store: store, Providers: reg, DefaultRoots: []string{"/tmp"}})
 	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_cmp"}`)))
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"`+sessionID+`"}`)))
 	if w.Code != http.StatusCreated {
 		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
 	}
-	_, err = store.Append("ses_cmp", []eventstore.EventInput{
+	return srv, store
+}
+
+func fetchTestMetrics(t *testing.T, srv *Server, sessionID string) testMetricsResponse {
+	t.Helper()
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/"+sessionID+"/metrics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("metrics failed: %d %s", w.Code, w.Body.String())
+	}
+	var body testMetricsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode metrics: %v", err)
+	}
+	return body
+}
+
+func TestServerSessionMetricsAggregatesCompactionSummary(t *testing.T) {
+	srv, store := newTestMetricsServer(t, "ses_cmp")
+	_, err := store.Append("ses_cmp", []eventstore.EventInput{
 		// Top-level durationMs + usage without durationMs -> adds 1200ms.
 		{Type: "compaction/summary", Data: map[string]any{
 			"summary":    "s1",
@@ -125,26 +158,7 @@ func TestServerSessionMetricsAggregatesCompactionSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("append compaction events: %v", err)
 	}
-	w = httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_cmp/metrics", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("metrics failed: %d %s", w.Code, w.Body.String())
-	}
-	var body struct {
-		LLMDurationMs int64   `json:"llmDurationMs"`
-		TPS           float64 `json:"tps"`
-		Tokens        struct {
-			Input     int64 `json:"input"`
-			Output    int64 `json:"output"`
-			CacheRead int64 `json:"cacheRead"`
-		} `json:"tokens"`
-		Cost struct {
-			TotalUSD float64 `json:"totalUsd"`
-		} `json:"cost"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode metrics: %v", err)
-	}
+	body := fetchTestMetrics(t, srv, "ses_cmp")
 	if body.LLMDurationMs != 2300 {
 		t.Fatalf("expected llmDurationMs=2300, got %d", body.LLMDurationMs)
 	}
@@ -162,23 +176,8 @@ func TestServerSessionMetricsAggregatesCompactionSummary(t *testing.T) {
 }
 
 func TestServerSessionMetricsAggregatesSubagentCompleted(t *testing.T) {
-	store, err := eventstore.Open(":memory:")
-	if err != nil {
-		t.Fatalf("eventstore.Open failed: %v", err)
-	}
-	defer store.Close()
-	reg := provider.NewRegistry(provider.RegistryOptions{
-		Env:          map[string]string{"DEEPSEEK_API_KEY": "k"},
-		AuthFilePath: "/nonexistent/auth.json",
-		DefaultModel: "deepseek/deepseek-flash",
-	})
-	srv := New(Options{Store: store, Providers: reg, DefaultRoots: []string{"/tmp"}})
-	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_sub_m"}`)))
-	if w.Code != http.StatusCreated {
-		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
-	}
-	_, err = store.Append("ses_sub_m", []eventstore.EventInput{
+	srv, store := newTestMetricsServer(t, "ses_sub_m")
+	_, err := store.Append("ses_sub_m", []eventstore.EventInput{
 		{Type: "subagent/completed", Data: map[string]any{
 			"taskId":     "t1",
 			"ok":         true,
@@ -190,25 +189,7 @@ func TestServerSessionMetricsAggregatesSubagentCompleted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("append subagent/completed: %v", err)
 	}
-	w = httptest.NewRecorder()
-	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_sub_m/metrics", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("metrics failed: %d %s", w.Code, w.Body.String())
-	}
-	var body struct {
-		LLMDurationMs int64 `json:"llmDurationMs"`
-		Tokens        struct {
-			Input     int64 `json:"input"`
-			Output    int64 `json:"output"`
-			CacheRead int64 `json:"cacheRead"`
-		} `json:"tokens"`
-		Cost struct {
-			TotalUSD float64 `json:"totalUsd"`
-		} `json:"cost"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode metrics: %v", err)
-	}
+	body := fetchTestMetrics(t, srv, "ses_sub_m")
 	if body.LLMDurationMs != 1500 || body.Tokens.Input != 2000 || body.Tokens.Output != 400 || body.Tokens.CacheRead != 500 {
 		t.Fatalf("unexpected subagent metrics: %+v", body)
 	}

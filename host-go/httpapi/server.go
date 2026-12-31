@@ -1139,18 +1139,11 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			}
 		case "compaction/summary":
 			usedModel, _ := data["usedModel"].(string)
-			usageDurAdded := false
-			if u, ok := data["usage"].(map[string]any); ok {
-				recordUsage(u, usedModel)
-				if d, ok := u["durationMs"].(float64); ok && d > 0 {
-					usageDurAdded = true
-				}
+			usage, _ := data["usage"].(map[string]any)
+			if usage != nil {
+				recordUsage(usage, usedModel)
 			}
-			if !usageDurAdded {
-				if d, ok := data["durationMs"].(float64); ok && d > 0 {
-					llmDurationMs += int64(d)
-				}
-			}
+			llmDurationMs += compactionExtraDurationMs(data, usage)
 		case "subagent/completed":
 			usedModel, _ := data["usedModel"].(string)
 			if u, ok := data["usage"].(map[string]any); ok {
@@ -1208,6 +1201,20 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			"steps": steps,
 		},
 	})
+}
+
+// compactionExtraDurationMs returns top-level durationMs only when usage.durationMs
+// is absent or non-positive, avoiding double counting across compaction/summary events.
+func compactionExtraDurationMs(data, usage map[string]any) int64 {
+	if usage != nil {
+		if d, ok := usage["durationMs"].(float64); ok && d > 0 {
+			return 0
+		}
+	}
+	if d, ok := data["durationMs"].(float64); ok && d > 0 {
+		return int64(d)
+	}
+	return 0
 }
 
 // assistantMessageModelRef resolves the model ref carried by an assistant/message

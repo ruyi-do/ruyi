@@ -10,6 +10,17 @@ import (
 	"ruyi.local/host/provider"
 )
 
+type tokenUsage struct {
+	PromptTokens int
+	OutputTokens int
+	CacheRead    int
+	CacheWrite   int
+}
+
+func (u tokenUsage) hasAny() bool {
+	return u.PromptTokens > 0 || u.OutputTokens > 0 || u.CacheRead > 0 || u.CacheWrite > 0
+}
+
 type routedStreamRequest struct {
 	PrimaryRef        string
 	PromptCacheKey    string
@@ -30,15 +41,22 @@ type routedStreamResult struct {
 	Text         string
 	Reasoning    string
 	ToolCalls    []adapter.AssembledToolCall
-	PromptTokens int
-	OutputTokens int
-	CacheRead    int
-	CacheWrite   int
+	tokenUsage
 	UsedModel    string
 	FallbackFrom string
 	DurationMs   int64
 	FailureCode  string
 	FailureMsg   string
+}
+
+type attemptOutcome struct {
+	text         string
+	reasoning    string
+	toolCalls    []adapter.AssembledToolCall
+	usage        tokenUsage
+	finishReason string
+	emittedAny   bool
+	err          error
 }
 
 func (s *Server) streamWithRouting(ctx context.Context, req routedStreamRequest) routedStreamResult {
@@ -64,24 +82,25 @@ func (s *Server) streamWithRouting(ctx context.Context, req routedStreamRequest)
 
 	routing := s.providers.Routing()
 	health := s.providers.Health()
-	fullChain := s.providers.FallbackChain(primaryRef)
-	candidates := make([]string, 0, len(fullChain))
-	for _, ref := range fullChain {
-		if health.Allow(ref) {
-			candidates = append(candidates, ref)
-		}
-	}
-	if len(candidates) == 0 {
-		// All candidates have open circuits; probe the primary so recovery can happen.
-		candidates = []string{primaryRef}
-	}
-
+	candidates := selectHealthyCandidates(s.providers.FallbackChain(primaryRef), primaryRef, health)
 	initialBackoff := time.Duration(routing.InitialBackoffMs) * time.Millisecond
 	maxBackoff := time.Duration(routing.MaxBackoffMs) * time.Millisecond
+
 	lastCode := "PROVIDER_UNAVAILABLE"
 	lastMsg := "no healthy provider candidate available"
-	var lastPromptTok, lastOutTok, lastCacheRead, lastCacheWrite int
+	var lastUsage tokenUsage
 	var lastUsedModel string
+
+	failWith := func(finish, code, msg string, cancelled bool) routedStreamResult {
+		return finishRes(routedStreamResult{
+			Cancelled:    cancelled,
+			FinishReason: finish,
+			FailureCode:  code,
+			FailureMsg:   msg,
+			tokenUsage:   lastUsage,
+			UsedModel:    lastUsedModel,
+		})
+	}
 
 	for _, candRef := range candidates {
 		candParsed := provider.ParseModelRef(candRef, "deepseek")
@@ -93,215 +112,201 @@ func (s *Server) streamWithRouting(ctx context.Context, req routedStreamRequest)
 		if req.SkipEmptyAuth && strings.TrimSpace(apiKey) == "" && !candDef.AuthOptional {
 			continue
 		}
-		client := &adapter.Client{
-			ProviderName:   candDef.Name,
-			BaseURL:        candDef.BaseURL,
-			APIKey:         apiKey,
-			AuthOptional:   candDef.AuthOptional,
-			Headers:        s.providers.ResolveHeaders(candDef.ID),
-			Protocol:       candDef.Protocol,
-			ThinkingFormat: candDef.ThinkingFormat,
-			PromptCacheKey: req.PromptCacheKey,
-			MaxTokens:      anthropicModelMaxTokens(candDef, candParsed.ModelID),
-		}
+		canonicalRef := candDef.ID + "/" + candParsed.ModelID
+		client := s.newRoutedClient(candDef, candParsed.ModelID, apiKey, req.PromptCacheKey)
 		messages := req.Messages
 		if req.ResolveMessages != nil {
 			messages = req.ResolveMessages(candDef, candParsed.ModelID)
 		}
 
-		var candFailed bool
 		for attempt := 0; attempt <= routing.MaxRetries; attempt++ {
-			var textBuf, reasonBuf strings.Builder
-			var assembledCalls []adapter.AssembledToolCall
-			var promptTok, outTok, cacheRead, cacheWrite int
-			finish := "stop"
-			emittedAny := false
-
-			err := client.Stream(ctx, candParsed.ModelID, messages, req.ThinkingMode, func(ch adapter.StreamChunk) {
-				if ch.Reasoning != "" {
-					emittedAny = true
-					reasonBuf.WriteString(ch.Reasoning)
-					if req.OnDelta != nil {
-						req.OnDelta("reasoning-delta", ch.Reasoning)
-					}
-				}
-				if ch.Text != "" {
-					emittedAny = true
-					if req.MaxTextBytes > 0 {
-						if textBuf.Len() < req.MaxTextBytes {
-							rem := req.MaxTextBytes - textBuf.Len()
-							if len(ch.Text) > rem {
-								textBuf.WriteString(truncateUTF8Bytes(ch.Text, rem))
-							} else {
-								textBuf.WriteString(ch.Text)
-							}
-						}
-					} else {
-						textBuf.WriteString(ch.Text)
-					}
-					if req.OnDelta != nil {
-						req.OnDelta("text-delta", ch.Text)
-					}
-				}
-				if ch.FinishReason != "" {
-					finish = ch.FinishReason
-				}
-				if ch.PromptTokens > 0 {
-					promptTok = ch.PromptTokens
-				}
-				if ch.OutputTokens > 0 {
-					outTok = ch.OutputTokens
-				}
-				if ch.CacheRead > 0 {
-					cacheRead = ch.CacheRead
-				}
-				if ch.CacheWrite > 0 {
-					cacheWrite = ch.CacheWrite
-				}
-				if ch.Done && len(ch.ToolCalls) > 0 {
-					emittedAny = true
-					assembledCalls = ch.ToolCalls
-				}
-			}, req.Tools...)
-
-			if promptTok > 0 || outTok > 0 || cacheRead > 0 || cacheWrite > 0 {
-				lastPromptTok, lastOutTok, lastCacheRead, lastCacheWrite = promptTok, outTok, cacheRead, cacheWrite
-				lastUsedModel = candDef.ID + "/" + candParsed.ModelID
+			out := streamSingleAttempt(ctx, client, candParsed.ModelID, messages, req)
+			if out.usage.hasAny() {
+				lastUsage = out.usage
+				lastUsedModel = canonicalRef
 			}
 
-			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
-					return finishRes(routedStreamResult{
-						Cancelled:    true,
-						FinishReason: "aborted",
-						FailureCode:  "CANCELLED",
-						FailureMsg:   "request canceled",
-						PromptTokens: lastPromptTok,
-						OutputTokens: lastOutTok,
-						CacheRead:    lastCacheRead,
-						CacheWrite:   lastCacheWrite,
-						UsedModel:    lastUsedModel,
-					})
+			if out.err != nil {
+				if errors.Is(out.err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+					return failWith("aborted", "CANCELLED", "request canceled", true)
 				}
-				code := "TRANSPORT"
-				statusCode := 0
-				retryAfter := ""
-				var streamErr *adapter.StreamError
-				if errors.As(err, &streamErr) {
-					if streamErr.Code != "" {
-						code = streamErr.Code
-					}
-					statusCode = streamErr.StatusCode
-					retryAfter = streamErr.RetryAfter
-				} else if errors.Is(err, context.DeadlineExceeded) || isTimeoutErr(err) {
-					code = "TIMEOUT"
-				}
+				code, statusCode, retryAfter := classifyStreamError(out.err)
 				lastCode = code
-				lastMsg = err.Error()
+				lastMsg = out.err.Error()
 				health.RecordFailure(candRef, code, statusCode, lastMsg)
 
-				if emittedAny {
-					return finishRes(routedStreamResult{
-						FinishReason: "error",
-						FailureCode:  code,
-						FailureMsg:   lastMsg,
-						PromptTokens: lastPromptTok,
-						OutputTokens: lastOutTok,
-						CacheRead:    lastCacheRead,
-						CacheWrite:   lastCacheWrite,
-						UsedModel:    lastUsedModel,
-					})
+				if out.emittedAny {
+					return failWith("error", code, lastMsg, false)
 				}
 				if attempt < routing.MaxRetries && provider.IsRetryableFailure(code, statusCode) {
 					delay := provider.BackoffDelay(attempt, initialBackoff, maxBackoff, retryAfter, time.Now())
-					if delay > 0 {
-						timer := time.NewTimer(delay)
-						select {
-						case <-ctx.Done():
-							timer.Stop()
-							return finishRes(routedStreamResult{
-								Cancelled:    true,
-								FinishReason: "aborted",
-								FailureCode:  "CANCELLED",
-								FailureMsg:   "request canceled",
-								PromptTokens: lastPromptTok,
-								OutputTokens: lastOutTok,
-								CacheRead:    lastCacheRead,
-								CacheWrite:   lastCacheWrite,
-								UsedModel:    lastUsedModel,
-							})
-						case <-timer.C:
-						}
+					if !sleepWithContext(ctx, delay) {
+						return failWith("aborted", "CANCELLED", "request canceled", true)
 					}
 					continue
 				}
 				if !provider.IsFallbackableFailure(code, statusCode) {
-					return finishRes(routedStreamResult{
-						FinishReason: "error",
-						FailureCode:  code,
-						FailureMsg:   lastMsg,
-						PromptTokens: lastPromptTok,
-						OutputTokens: lastOutTok,
-						CacheRead:    lastCacheRead,
-						CacheWrite:   lastCacheWrite,
-						UsedModel:    lastUsedModel,
-					})
+					return failWith("error", code, lastMsg, false)
 				}
-				candFailed = true
 				break
 			}
-			if len(assembledCalls) > 0 && finish == "stop" {
-				finish = "tool_calls"
+
+			if len(out.toolCalls) > 0 && out.finishReason == "stop" {
+				out.finishReason = "tool_calls"
 			}
-			if finish == "stop" && textBuf.Len() == 0 && reasonBuf.Len() == 0 && len(assembledCalls) == 0 {
+			if out.finishReason == "stop" && out.text == "" && out.reasoning == "" && len(out.toolCalls) == 0 {
 				lastCode = "EMPTY_RESPONSE"
 				lastMsg = "provider returned an empty completion"
 				health.RecordFailure(candRef, lastCode, 0, lastMsg)
-				candFailed = true
 				break
 			}
-			if req.RequireStopFinish && finish != "stop" {
-				health.RecordSuccess(candRef)
+			health.RecordSuccess(candRef)
+			if req.RequireStopFinish && out.finishReason != "stop" {
 				return finishRes(routedStreamResult{
-					FinishReason: finish,
-					PromptTokens: lastPromptTok,
-					OutputTokens: lastOutTok,
-					CacheRead:    lastCacheRead,
-					CacheWrite:   lastCacheWrite,
-					UsedModel:    candDef.ID + "/" + candParsed.ModelID,
+					FinishReason: out.finishReason,
+					tokenUsage:   lastUsage,
+					UsedModel:    canonicalRef,
 					FallbackFrom: fallbackFromRef(candRef, primaryRef),
 				})
 			}
-			health.RecordSuccess(candRef)
 			return finishRes(routedStreamResult{
 				OK:           true,
-				FinishReason: finish,
-				Text:         textBuf.String(),
-				Reasoning:    reasonBuf.String(),
-				ToolCalls:    assembledCalls,
-				PromptTokens: promptTok,
-				OutputTokens: outTok,
-				CacheRead:    cacheRead,
-				CacheWrite:   cacheWrite,
-				UsedModel:    candRef,
+				FinishReason: out.finishReason,
+				Text:         out.text,
+				Reasoning:    out.reasoning,
+				ToolCalls:    out.toolCalls,
+				tokenUsage:   out.usage,
+				UsedModel:    canonicalRef,
 				FallbackFrom: fallbackFromRef(candRef, primaryRef),
 			})
 		}
-		if !candFailed {
-			break
-		}
 	}
 
-	return finishRes(routedStreamResult{
-		FinishReason: "error",
-		FailureCode:  lastCode,
-		FailureMsg:   lastMsg,
-		PromptTokens: lastPromptTok,
-		OutputTokens: lastOutTok,
-		CacheRead:    lastCacheRead,
-		CacheWrite:   lastCacheWrite,
-		UsedModel:    lastUsedModel,
-	})
+	return failWith("error", lastCode, lastMsg, false)
+}
+
+func selectHealthyCandidates(fullChain []string, primaryRef string, health *provider.HealthTracker) []string {
+	candidates := make([]string, 0, len(fullChain))
+	for _, ref := range fullChain {
+		if health.Allow(ref) {
+			candidates = append(candidates, ref)
+		}
+	}
+	if len(candidates) == 0 {
+		// All candidates have open circuits; probe the primary so recovery can happen.
+		return []string{primaryRef}
+	}
+	return candidates
+}
+
+func (s *Server) newRoutedClient(def provider.ProviderDefinition, modelID, apiKey, promptCacheKey string) *adapter.Client {
+	return &adapter.Client{
+		ProviderName:   def.Name,
+		BaseURL:        def.BaseURL,
+		APIKey:         apiKey,
+		AuthOptional:   def.AuthOptional,
+		Headers:        s.providers.ResolveHeaders(def.ID),
+		Protocol:       def.Protocol,
+		ThinkingFormat: def.ThinkingFormat,
+		PromptCacheKey: promptCacheKey,
+		MaxTokens:      anthropicModelMaxTokens(def, modelID),
+	}
+}
+
+func streamSingleAttempt(
+	ctx context.Context,
+	client *adapter.Client,
+	modelID string,
+	messages []adapter.Message,
+	req routedStreamRequest,
+) attemptOutcome {
+	var textBuf, reasonBuf strings.Builder
+	out := attemptOutcome{finishReason: "stop"}
+
+	out.err = client.Stream(ctx, modelID, messages, req.ThinkingMode, func(ch adapter.StreamChunk) {
+		if ch.Reasoning != "" {
+			out.emittedAny = true
+			reasonBuf.WriteString(ch.Reasoning)
+			if req.OnDelta != nil {
+				req.OnDelta("reasoning-delta", ch.Reasoning)
+			}
+		}
+		if ch.Text != "" {
+			out.emittedAny = true
+			appendCappedUTF8(&textBuf, ch.Text, req.MaxTextBytes)
+			if req.OnDelta != nil {
+				req.OnDelta("text-delta", ch.Text)
+			}
+		}
+		if ch.FinishReason != "" {
+			out.finishReason = ch.FinishReason
+		}
+		if ch.PromptTokens > 0 {
+			out.usage.PromptTokens = ch.PromptTokens
+		}
+		if ch.OutputTokens > 0 {
+			out.usage.OutputTokens = ch.OutputTokens
+		}
+		if ch.CacheRead > 0 {
+			out.usage.CacheRead = ch.CacheRead
+		}
+		if ch.CacheWrite > 0 {
+			out.usage.CacheWrite = ch.CacheWrite
+		}
+		if ch.Done && len(ch.ToolCalls) > 0 {
+			out.emittedAny = true
+			out.toolCalls = ch.ToolCalls
+		}
+	}, req.Tools...)
+
+	out.text = textBuf.String()
+	out.reasoning = reasonBuf.String()
+	return out
+}
+
+func appendCappedUTF8(buf *strings.Builder, chunk string, maxBytes int) {
+	if maxBytes <= 0 {
+		buf.WriteString(chunk)
+		return
+	}
+	if buf.Len() >= maxBytes {
+		return
+	}
+	rem := maxBytes - buf.Len()
+	if len(chunk) > rem {
+		buf.WriteString(truncateUTF8Bytes(chunk, rem))
+		return
+	}
+	buf.WriteString(chunk)
+}
+
+func classifyStreamError(err error) (code string, statusCode int, retryAfter string) {
+	code = "TRANSPORT"
+	var streamErr *adapter.StreamError
+	if errors.As(err, &streamErr) {
+		if streamErr.Code != "" {
+			code = streamErr.Code
+		}
+		return code, streamErr.StatusCode, streamErr.RetryAfter
+	}
+	if errors.Is(err, context.DeadlineExceeded) || isTimeoutErr(err) {
+		return "TIMEOUT", 0, ""
+	}
+	return code, 0, ""
+}
+
+func sleepWithContext(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return true
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func fallbackFromRef(candRef, primaryRef string) string {

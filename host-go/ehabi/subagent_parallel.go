@@ -235,32 +235,45 @@ func (s *Server) runOneIsolatedSubagent(
 			}
 		}
 	}
+	var transcript []adapter.Message
 	defer func() {
 		if !res.OK {
 			cleanupWorktree()
 		}
+		s.spillSubagentTranscript(&res, transcript)
 		s.recordSubagentCompletedEvent(sessionID, &res)
 	}()
 
 	// Run child LLM loop scoped to childRoot.
-	summary, wrote, tel, errCode, err := s.execSubagentLoop(ctx, sessionID, childRoot, modelRef, thinkingMode, mode, task.ID, taskText, maxSteps, approval, savedRules, approveFn)
+	summary, wrote, tel, errCode, err := s.execSubagentLoop(ctx, subagentLoopConfig{
+		sessionID:    sessionID,
+		childRoot:    childRoot,
+		modelRef:     modelRef,
+		thinkingMode: thinkingMode,
+		mode:         mode,
+		taskID:       task.ID,
+		taskText:     taskText,
+		maxSteps:     maxSteps,
+		approval:     approval,
+		savedRules:   savedRules,
+		approveFn:    approveFn,
+	})
 	res.Wrote = wrote
 	res.Steps = tel.steps
 	res.DurationMs = tel.durationMs
 	res.UsedModel = tel.usedModel
 	res.FallbackFrom = tel.fallbackFrom
 	res.Usage = tel.usage
+	transcript = tel.transcript
 	if err != nil {
 		res.Code = errCode
 		if res.Code == "" {
 			res.Code = "SUBAGENT_FAILED"
 		}
 		res.Error = err.Error()
-		s.spillSubagentTranscript(&res, tel.transcript)
 		return res
 	}
 	res.Text = summary
-	s.spillSubagentTranscript(&res, tel.transcript)
 
 	if mode == "write" && hasWorktree && merge {
 		if wrote {
@@ -284,35 +297,45 @@ func (s *Server) runOneIsolatedSubagent(
 	return res
 }
 
-func (s *Server) execSubagentLoop(
-	ctx context.Context,
-	sessionID, childRoot, modelRef, thinkingMode, mode, taskID, taskText string,
-	maxSteps int,
-	approval string,
-	savedRules []PolicyRule,
-	approveFn func(context.Context, string, string, string) bool,
-) (summary string, wrote bool, tel subagentLoopTelemetry, errCode string, err error) {
+type subagentLoopConfig struct {
+	sessionID    string
+	childRoot    string
+	modelRef     string
+	thinkingMode string
+	mode         string
+	taskID       string
+	taskText     string
+	maxSteps     int
+	approval     string
+	savedRules   []PolicyRule
+	approveFn    func(context.Context, string, string, string) bool
+}
+
+func (s *Server) execSubagentLoop(ctx context.Context, cfg subagentLoopConfig) (summary string, wrote bool, tel subagentLoopTelemetry, errCode string, err error) {
 	sysPrompt := "You are a read-only research subagent. Use read and list_dir to investigate the workspace and finish with a concise summary."
-	if mode == "write" {
+	if cfg.mode == "write" {
 		sysPrompt = "You are an isolated workspace subagent with write access in your own git worktree. Use read, list_dir, write, and edit to complete the task. Always read a file before editing it. Finish with a concise summary of changes."
 	}
 
-	tools := subagentToolSchemas(mode)
+	tools := subagentToolSchemas(cfg.mode)
 	messages := []adapter.Message{
 		{Role: "system", Content: sysPrompt},
-		{Role: "user", Content: taskText},
+		{Role: "user", Content: cfg.taskText},
 	}
+	defer func() {
+		tel.transcript = messages
+	}()
 	observed := map[string]bool{}
-	promptCacheKey := "ruyi-" + sessionID + "-sub-" + taskID
+	promptCacheKey := "ruyi-" + cfg.sessionID + "-sub-" + cfg.taskID
 
-	for step := 1; step <= maxSteps; step++ {
+	for step := 1; step <= cfg.maxSteps; step++ {
 		if ctx.Err() != nil {
 			return "", wrote, tel, "CANCELLED", ctx.Err()
 		}
 		rr := s.streamWithRouting(ctx, routedStreamRequest{
-			PrimaryRef:     modelRef,
+			PrimaryRef:     cfg.modelRef,
 			PromptCacheKey: promptCacheKey,
-			ThinkingMode:   thinkingMode,
+			ThinkingMode:   cfg.thinkingMode,
 			Messages:       messages,
 			Tools:          tools,
 		})
@@ -343,7 +366,6 @@ func (s *Server) execSubagentLoop(
 			return "", wrote, tel, code, errors.New(msg)
 		}
 		if len(rr.ToolCalls) == 0 {
-			tel.transcript = messages
 			if rr.FinishReason == "stop" {
 				return strings.TrimSpace(rr.Text), wrote, tel, "", nil
 			}
@@ -368,7 +390,7 @@ func (s *Server) execSubagentLoop(
 
 		// Execute each tool call strictly inside childRoot.
 		for _, tc := range rr.ToolCalls {
-			out, didWrite := execSubagentChildTool(ctx, childRoot, mode, taskID, tc.Name, tc.ArgumentsRaw, approval, savedRules, approveFn, observed)
+			out, didWrite := execSubagentChildTool(ctx, cfg.childRoot, cfg.mode, cfg.taskID, tc.Name, tc.ArgumentsRaw, cfg.approval, cfg.savedRules, cfg.approveFn, observed)
 			if didWrite {
 				wrote = true
 			}
@@ -379,10 +401,10 @@ func (s *Server) execSubagentLoop(
 			})
 		}
 	}
-	tel.transcript = messages
-	return "", wrote, tel, "SUBAGENT_STEP_LIMIT", fmt.Errorf("subagent reached maxSteps (%d)", maxSteps)
+	return "", wrote, tel, "SUBAGENT_STEP_LIMIT", fmt.Errorf("subagent reached maxSteps (%d)", cfg.maxSteps)
 }
 
+// spillSubagentTranscript is best-effort so audit persistence never masks the subagent outcome.
 func (s *Server) spillSubagentTranscript(res *SubagentTaskResult, transcript []adapter.Message) {
 	if s.blobs == nil || len(transcript) == 0 || res.TranscriptBlobRef != "" {
 		return
@@ -398,6 +420,7 @@ func (s *Server) spillSubagentTranscript(res *SubagentTaskResult, transcript []a
 	res.TranscriptBlobRef = rec.Hash
 }
 
+// recordSubagentCompletedEvent is best-effort so audit persistence never masks the subagent outcome.
 func (s *Server) recordSubagentCompletedEvent(sessionID string, res *SubagentTaskResult) {
 	if s.store == nil || sessionID == "" || res == nil {
 		return

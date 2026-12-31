@@ -29,7 +29,9 @@ test "calibrate_chars_per_token_x100 clamps to [150, 800] with 70/30 smoothing" 
     assert calibrate_chars_per_token_x100(100, 1000, 400) == 520
     // exact 400 sample preserves 400
     assert calibrate_chars_per_token_x100(100, 400, 400) == 400
+}
 
+test "estimate_tokens_calibrated uses fixed-point ratio with 400 fallback" {
     assert estimate_tokens_calibrated(0, 400) == 0
     assert estimate_tokens_calibrated(100, 0) == 25
     assert estimate_tokens_calibrated(101, 400) == estimate_tokens(101)
