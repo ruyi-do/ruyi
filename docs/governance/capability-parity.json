@@ -135,8 +135,8 @@
       "category": "delegate",
       "name": "并行可写子代理与工作树隔离",
       "weight": 2,
-      "status": "missing",
-      "evidence": "无子代理运行时与并行写隔离"
+      "status": "partial",
+      "evidence": "subagent mode=write 支持 write/edit/patch（无 shell）；顺序执行，缺并行与 worktree 隔离；live_kernel_subagent_write_test.go"
     },
     {
       "id": "delegate.teams",
@@ -655,8 +655,8 @@
       "category": "eval",
       "name": "实时 OTel/追踪持续上报",
       "weight": 1,
-      "status": "partial",
-      "evidence": "host-go/httpapi/otel.go 仅按需 JSON 导出"
+      "status": "implemented",
+      "evidence": "host-go/httpapi/otel_export.go StartOTelExporter/ExportPendingOTel；ruyi.json otelEndpoint/otelIntervalSeconds/otelHeaders；按完成回合重发完整 OTLP trace；docs/user/features/otel-export.zh.md"
     },
     {
       "id": "eval.gate",
