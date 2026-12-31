@@ -31,6 +31,7 @@ pub struct InitializeResult {
     pub patchEnabled: Option<bool>
     pub webfetchEnabled: Option<bool>
     pub verifyEnabled: Option<bool>
+    pub writeApprovalEnabled: Option<bool>
     pub mcpTools: Option<Vec<McpToolJson>>
     pub lspEnabled: Option<bool>
     // Host-provided static context (workspace root, OS, AGENTS.md, skill index).

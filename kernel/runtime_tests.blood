@@ -184,6 +184,38 @@ test "shell wildcard rules reject command chaining metacharacters" {
     assert !shell_allowed(rules, "git status > /tmp/out")
 }
 
+test "write rule matching and approval suggestion are pure-testable" {
+    let rules = Vec.new<LocalRule>()
+    rules.push(LocalRule { action: "write", resource: "/work/demo.txt" })
+    assert write_rule_allowed(rules, "write", "/work/demo.txt")
+    assert !write_rule_allowed(rules, "write", "/work/other.txt")
+    assert !write_rule_allowed(rules, "edit", "/work/demo.txt")
+    let wild = Vec.new<LocalRule>()
+    wild.push(LocalRule { action: "edit", resource: "/work/src/*" })
+    assert write_rule_allowed(wild, "edit", "/work/src/main.blood")
+    assert !write_rule_allowed(wild, "edit", "/work/tests/main.blood")
+    let empty = Vec.new<LocalRule>()
+    assert !write_rule_allowed(empty, "write", "/work/demo.txt")
+    assert write_suggestion("write", "/work/demo.txt") == .Some("{\"action\":\"write\",\"resource\":\"/work/demo.txt\"}")
+    assert write_suggestion("edit", "/work/quote\"path") == .Some("{\"action\":\"edit\",\"resource\":\"/work/quote\\\"path\"}")
+    assert write_suggestion("", "/work/demo.txt").is_none()
+    assert write_suggestion("write", "").is_none()
+}
+
+test "patch targets derive workspace paths for approval rules" {
+    let single = "--- a/one.txt\n+++ b/one.txt\n@@ -1 +1 @@\n-old\n+new\n"
+    let one = patch_target_paths("/work", single)
+    assert one.len() == 1
+    assert (one.get(0) ?? "") == "/work/one.txt"
+    let multi = "--- a/one.txt\t2026-01-01\n+++ b/one.txt\t2026-01-01\n@@ -1 +1 @@\n-a\n+b\n--- /dev/null\n+++ b/two.txt\n@@ -0,0 +1 @@\n+x\n"
+    let many = patch_target_paths("/work", multi)
+    assert many.len() == 2
+    assert (many.get(0) ?? "") == "/work/one.txt"
+    assert (many.get(1) ?? "") == "/work/two.txt"
+    let none = patch_target_paths("/work", "not a patch")
+    assert none.len() == 0
+}
+
 test "provider_from_model derives provider prefix" {
     assert provider_from_model("magpie/deepseek-v4.1-flash") == "magpie"
     assert provider_from_model("deepseek/deepseek-flash") == "deepseek"
