@@ -260,64 +260,22 @@ class _PluginsViewState extends State<PluginsView> {
   }
 
   Future<void> _editSkill(SkillEntry s) async {
-    final descCtrl = TextEditingController(text: s.description);
-    final bodyCtrl = TextEditingController(text: _skillBody(s.content));
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({String description, String body})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr(context, en: 'Edit skill', zh: '编辑技能')),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: descCtrl,
-                decoration: InputDecoration(
-                  labelText: tr(context, en: 'Description', zh: '描述'),
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: bodyCtrl,
-                minLines: 6,
-                maxLines: 12,
-                style: const TextStyle(fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback, fontSize: 12),
-                decoration: InputDecoration(
-                  labelText: tr(
-                    context,
-                    en: 'Instructions (Markdown)',
-                    zh: '指令（Markdown）',
-                  ),
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(context.l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(context.l10n.save),
-          ),
-        ],
+      builder: (_) => _EditSkillDialog(
+        initialDescription: s.description,
+        initialBody: _skillBody(s.content),
       ),
     );
-    if (saved == true && mounted) {
+    if (result != null && mounted) {
       try {
         if (!_apiAvailable) throw StateError('Host API is not connected');
         await sl<RuyiApiClientManager>().requireClient().requestJson(
               'PUT',
               '/skills/${Uri.encodeComponent(s.name)}',
               body: <String, dynamic>{
-                'description': descCtrl.text.trim(),
-                'body': bodyCtrl.text,
+                'description': result.description,
+                'body': result.body,
                 'enabled': _skillEnabled(s),
                 'path': s.skillFilePath,
                 if (widget.workspaceRoot.isNotEmpty) 'root': widget.workspaceRoot,
@@ -330,8 +288,6 @@ class _PluginsViewState extends State<PluginsView> {
         }
       }
     }
-    descCtrl.dispose();
-    bodyCtrl.dispose();
   }
 
   Future<void> _deleteSkill(SkillEntry s) async {
@@ -371,77 +327,21 @@ class _PluginsViewState extends State<PluginsView> {
   }
 
   Future<void> _openCreateSkill() async {
-    final l10n = context.l10n;
-    final nameCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    var scope = widget.workspaceRoot.isNotEmpty ? 'workspace' : 'global';
-
-    final created = await showDialog<bool>(
+    final result = await showDialog<({String name, String description, String scope})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(l10n.newSkill),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: l10n.skillNameLabel,
-                    hintText: 'my-skill',
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    labelText: l10n.skillDescLabel,
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _PillSegment<String>(
-                  value: scope,
-                  options: [
-                    if (widget.workspaceRoot.isNotEmpty)
-                      ('workspace', l10n.skillScopeWorkspace),
-                    ('global', l10n.skillScopeGlobal),
-                  ],
-                  onChanged: (v) => setDialogState(() => scope = v),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty) return;
-                Navigator.of(ctx).pop(true);
-              },
-              child: Text(l10n.createAction),
-            ),
-          ],
-        ),
+      builder: (_) => _CreateSkillDialog(
+        hasWorkspaceRoot: widget.workspaceRoot.isNotEmpty,
       ),
     );
-    if (created == true) {
-      final isWorkspace = scope == 'workspace' && widget.workspaceRoot.isNotEmpty;
+    if (result != null) {
+      final isWorkspace =
+          result.scope == 'workspace' && widget.workspaceRoot.isNotEmpty;
       final targetRoot = isWorkspace
           ? RuyiPaths.workspaceSkillsDir(widget.workspaceRoot)
           : RuyiPaths.globalSkillsDir();
       final skill = await widget.service.createSkill(
-        name: nameCtrl.text,
-        description: descCtrl.text,
+        name: result.name,
+        description: result.description,
         targetRootDir: targetRoot,
         sourceLabel: isWorkspace ? 'workspace' : '~/.ruyi',
       );
@@ -450,110 +350,32 @@ class _PluginsViewState extends State<PluginsView> {
         setState(() => _selectedSkill = skill);
       }
     }
-    nameCtrl.dispose();
-    descCtrl.dispose();
   }
 
   Future<void> _openMcpEditor({McpServerEntry? existing}) async {
-    final l10n = context.l10n;
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final cmdCtrl = TextEditingController(text: existing?.command ?? '');
-    final argsCtrl = TextEditingController(text: existing?.args.join(' ') ?? '');
-    final urlCtrl = TextEditingController(text: existing?.url ?? '');
-    var transport = existing?.transport ?? 'stdio';
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<
+        ({
+          String name,
+          String transport,
+          String command,
+          String argsText,
+          String url,
+        })>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? l10n.addMcpServer : l10n.editAction),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  autofocus: existing == null,
-                  enabled: existing == null,
-                  decoration: InputDecoration(
-                    labelText: l10n.mcpNameLabel,
-                    hintText: 'filesystem',
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _PillSegment<String>(
-                  value: transport,
-                  options: [
-                    ('stdio', l10n.mcpTransportStdio),
-                    ('http', l10n.mcpTransportHttp),
-                  ],
-                  onChanged: (v) => setDialogState(() => transport = v),
-                ),
-                const SizedBox(height: 12),
-                if (transport == 'http')
-                  TextField(
-                    controller: urlCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.mcpUrlLabel,
-                      hintText: 'http://127.0.0.1:3000/mcp',
-                      isDense: true,
-                    ),
-                  )
-                else ...[
-                  TextField(
-                    controller: cmdCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.mcpCommandLabel,
-                      hintText: 'npx',
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: argsCtrl,
-                    decoration: InputDecoration(
-                      labelText: l10n.mcpArgsLabel,
-                      hintText: '-y @modelcontextprotocol/server-filesystem .',
-                      isDense: true,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty) return;
-                if (transport == 'http' && urlCtrl.text.trim().isEmpty) return;
-                if (transport != 'http' && cmdCtrl.text.trim().isEmpty) return;
-                Navigator.of(ctx).pop(true);
-              },
-              child: Text(l10n.saveAction),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _McpEditorDialog(existing: existing),
     );
-    if (saved == true) {
-      final parsedArgs = argsCtrl.text
+    if (result != null) {
+      final parsedArgs = result.argsText
           .trim()
           .split(RegExp(r'\s+'))
           .where((e) => e.isNotEmpty)
           .toList(growable: false);
       final nextEntry = McpServerEntry(
-        name: nameCtrl.text.trim(),
-        transport: transport,
-        command: transport == 'http' ? '' : cmdCtrl.text.trim(),
-        args: transport == 'http' ? const <String>[] : parsedArgs,
-        url: transport == 'http' ? urlCtrl.text.trim() : '',
+        name: result.name,
+        transport: result.transport,
+        command: result.transport == 'http' ? '' : result.command,
+        args: result.transport == 'http' ? const <String>[] : parsedArgs,
+        url: result.transport == 'http' ? result.url : '',
         enabled: existing?.enabled ?? true,
       );
       final nextList = <McpServerEntry>[
@@ -564,10 +386,6 @@ class _PluginsViewState extends State<PluginsView> {
       await widget.service.saveMcpServers(nextList);
       await _syncRuntimeAfterConfigChange();
     }
-    nameCtrl.dispose();
-    cmdCtrl.dispose();
-    argsCtrl.dispose();
-    urlCtrl.dispose();
   }
 
   Future<void> _toggleMcp(McpServerEntry entry, bool enabled) async {
@@ -1604,6 +1422,285 @@ class _PluginsViewState extends State<PluginsView> {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditSkillDialog extends StatefulWidget {
+  const _EditSkillDialog({
+    required this.initialDescription,
+    required this.initialBody,
+  });
+
+  final String initialDescription;
+  final String initialBody;
+
+  @override
+  State<_EditSkillDialog> createState() => _EditSkillDialogState();
+}
+
+class _EditSkillDialogState extends State<_EditSkillDialog> {
+  late final TextEditingController _descCtrl =
+      TextEditingController(text: widget.initialDescription);
+  late final TextEditingController _bodyCtrl =
+      TextEditingController(text: widget.initialBody);
+
+  @override
+  void dispose() {
+    _descCtrl.dispose();
+    _bodyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(tr(context, en: 'Edit skill', zh: '编辑技能')),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _descCtrl,
+              decoration: InputDecoration(
+                labelText: tr(context, en: 'Description', zh: '描述'),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _bodyCtrl,
+              minLines: 6,
+              maxLines: 12,
+              style: context.monoStyle,
+              decoration: InputDecoration(
+                labelText: tr(
+                  context,
+                  en: 'Instructions (Markdown)',
+                  zh: '指令（Markdown）',
+                ),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop((
+            description: _descCtrl.text.trim(),
+            body: _bodyCtrl.text,
+          )),
+          child: Text(context.l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
+class _CreateSkillDialog extends StatefulWidget {
+  const _CreateSkillDialog({required this.hasWorkspaceRoot});
+
+  final bool hasWorkspaceRoot;
+
+  @override
+  State<_CreateSkillDialog> createState() => _CreateSkillDialogState();
+}
+
+class _CreateSkillDialogState extends State<_CreateSkillDialog> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
+  late String _scope = widget.hasWorkspaceRoot ? 'workspace' : 'global';
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.newSkill),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: l10n.skillNameLabel,
+                hintText: 'my-skill',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _descCtrl,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: l10n.skillDescLabel,
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 14),
+            _PillSegment<String>(
+              value: _scope,
+              options: [
+                if (widget.hasWorkspaceRoot)
+                  ('workspace', l10n.skillScopeWorkspace),
+                ('global', l10n.skillScopeGlobal),
+              ],
+              onChanged: (v) => setState(() => _scope = v),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_nameCtrl.text.trim().isEmpty) return;
+            Navigator.of(context).pop((
+              name: _nameCtrl.text,
+              description: _descCtrl.text,
+              scope: _scope,
+            ));
+          },
+          child: Text(l10n.createAction),
+        ),
+      ],
+    );
+  }
+}
+
+class _McpEditorDialog extends StatefulWidget {
+  const _McpEditorDialog({this.existing});
+
+  final McpServerEntry? existing;
+
+  @override
+  State<_McpEditorDialog> createState() => _McpEditorDialogState();
+}
+
+class _McpEditorDialogState extends State<_McpEditorDialog> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: widget.existing?.name ?? '');
+  late final TextEditingController _cmdCtrl =
+      TextEditingController(text: widget.existing?.command ?? '');
+  late final TextEditingController _argsCtrl =
+      TextEditingController(text: widget.existing?.args.join(' ') ?? '');
+  late final TextEditingController _urlCtrl =
+      TextEditingController(text: widget.existing?.url ?? '');
+  late String _transport = widget.existing?.transport ?? 'stdio';
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _cmdCtrl.dispose();
+    _argsCtrl.dispose();
+    _urlCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final existing = widget.existing;
+    return AlertDialog(
+      title: Text(existing == null ? l10n.addMcpServer : l10n.editAction),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              autofocus: existing == null,
+              enabled: existing == null,
+              decoration: InputDecoration(
+                labelText: l10n.mcpNameLabel,
+                hintText: 'filesystem',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            _PillSegment<String>(
+              value: _transport,
+              options: [
+                ('stdio', l10n.mcpTransportStdio),
+                ('http', l10n.mcpTransportHttp),
+              ],
+              onChanged: (v) => setState(() => _transport = v),
+            ),
+            const SizedBox(height: 12),
+            if (_transport == 'http')
+              TextField(
+                controller: _urlCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.mcpUrlLabel,
+                  hintText: 'http://127.0.0.1:3000/mcp',
+                  isDense: true,
+                ),
+              )
+            else ...[
+              TextField(
+                controller: _cmdCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.mcpCommandLabel,
+                  hintText: 'npx',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _argsCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.mcpArgsLabel,
+                  hintText: '-y @modelcontextprotocol/server-filesystem .',
+                  isDense: true,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_nameCtrl.text.trim().isEmpty) return;
+            if (_transport == 'http' && _urlCtrl.text.trim().isEmpty) return;
+            if (_transport != 'http' && _cmdCtrl.text.trim().isEmpty) return;
+            Navigator.of(context).pop((
+              name: _nameCtrl.text.trim(),
+              transport: _transport,
+              command: _cmdCtrl.text.trim(),
+              argsText: _argsCtrl.text,
+              url: _urlCtrl.text.trim(),
+            ));
+          },
+          child: Text(l10n.saveAction),
         ),
       ],
     );

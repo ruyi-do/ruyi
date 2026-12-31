@@ -166,4 +166,71 @@ Body
     expect(find.text('Back to workbench'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('PluginsView dialogs dispose controllers safely across exit animations',
+      (tester) async {
+    tester.view.physicalSize = const Size(980, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const skills = <SkillEntry>[
+      SkillEntry(
+        name: 'demo-skill',
+        description: 'Demo description',
+        sourceLabel: '~/.ruyi',
+        directoryPath: '/tmp/demo-skill',
+        skillFilePath: '/tmp/demo-skill/SKILL.md',
+        content: '---\nname: demo-skill\ndescription: Demo description\n---\n\n# Demo',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRuyiLightTheme(),
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: PluginsView(
+            workspaceRoot: '/tmp/ws',
+            service: const _FakePluginsService(skills: skills),
+            onClose: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Create skill dialog: open and dismiss across exit frames.
+    await tester.tap(find.text('New Skill'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Edit skill dialog: open and dismiss across exit frames.
+    await tester.tap(find.byTooltip('Edit skill'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // MCP editor dialog: open and dismiss across exit frames.
+    await tester.tap(find.text('MCP'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add Server').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

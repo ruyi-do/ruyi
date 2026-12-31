@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 90/90 tests passing.
+- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 180/180 tests passing (raw `fontSize:` 55/60).
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -33,9 +33,18 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-250]` `[L2]` `clients/desktop/lib/features/plugins/presentation/widgets/plugins_view.dart` | 3 dialog methods (`descCtrl`/`bodyCtrl`/`nameCtrl`/`cmdCtrl`/`argsCtrl`/`urlCtrl`) call `.dispose()` right after `await showDialog` (same Flutter exit-animation use-after-dispose pattern fixed in `EV-248`) | Move dialog controllers into `StatefulWidget` dialog states and verify with mid-transition widget tests | 高
+- `[EV-251]` `[L2]` `clients/desktop/lib/features/settings/presentation/widgets/settings_dialog.dart` | `_importJson()` disposes `ctrl` immediately after `await showDialog` (exit-animation use-after-dispose) | Move controller into a `StatefulWidget` dialog and verify mid-transition widget test | 高
+- `[EV-252]` `[L4]` `clients/desktop/lib/features/plugins/presentation/widgets/plugins_view.dart`, `top_toolbar.dart`, `worktree_branch_badge.dart` | Raw `TextStyle(fontSize: ...)` debt in feature layer (55/60) & badge contrast consistency | Replace with `RuyiTextStyles` / `context.monoStyle` tokens & add subtle borders where needed | 中
+- `[EV-253]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/sessions_sidebar.dart` | Filtered/empty sidebar state lacks icon & quick-reset button; archived toggle uses raw `fontSize: 10` | Add clean empty state with icon + clear-filter action, token styling, and hover feedback | 中
+- `[EV-254]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/icon_rail.dart`, `top_toolbar.dart` | Hardcoded `BorderRadius.circular(20)` and subtle active/hover polish gaps | Tokenize radius, add smooth accent indicator & hover border feedback on host status pill | 中
+- `[EV-255]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/timeline_pane.dart`, `timeline_markdown.dart` | Audit & polish empty state quick-prompt chips, jump-to-bottom pill, and code block chrome/transitions | Refine tokens/elevation/hover transitions with widget test coverage | 中
+- `[EV-256]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/interaction_dock.dart` | Shortcut hint is flat mono text; long approval resources lack one-click copy | Add crisp keycap badges, copy-resource action with feedback, and token styling | 高
+- `[EV-257]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/trust_bar.dart` | Copy footer icons give no inline visual confirmation (checkmark flash) | Add animated copy-confirmation icon swap matching code block card UX | 中
+- `[EV-258]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_shell.dart`, `inspector_terminal_tab.dart`, `inspector/review_tab.dart` | Tab pill close affordance & raw `fontSize` tokens in review/terminal chrome | Polish tab pill indicator/close hover and migrate raw badge font sizes to tokens | 中
+- `[EV-259]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/composer_bar.dart`, `settings_dialog.dart` | Composer focus ring polish & remaining raw `fontSize` cleanup + final full regression | Polish focus elevation/border transition, verify full test suite & token ratchet drop | 中
 
 ## Done
+- `[EV-250]` `clients/desktop/lib/features/plugins/presentation/widgets/plugins_view.dart`, `clients/desktop/test/plugins_test.dart` | moved 3 dialog controllers (`_EditSkillDialog`, `_CreateSkillDialog`, `_McpEditorDialog`) into `StatefulWidget` states so exit animations never use disposed controllers; switched editor field to `context.monoStyle`; `flutter analyze` + `plugins_test`/`design_tokens_guard_test`/`icon_consistency_test` (15/15) PASS | evolve(desktop)
 - `[EV-249]` `clients/desktop/lib/features/workbench/data/services/review_comments_store.dart`, `clients/desktop/test/review_comments_store_test.dart` | unique temp name + cleanup on write error, reject blank comment body on `add`, add round-trip/corrupt-file test; `flutter analyze && flutter test` PASS | evolve(desktop)
 - `[EV-248]` `clients/desktop/lib/core/widgets/ruyi_dialog_controls.dart`, `top_toolbar.dart`, `sessions_sidebar.dart`, `inspector_shell.dart`, `inspector/review_tab.dart`, `test/ruyi_text_prompt_dialog_test.dart` | confirmed 3 use-after-dispose exceptions on `ctrl.dispose()` after `await showDialog`; extracted `showRuyiTextPromptDialog` whose state owns/disposes the controller; `flutter analyze && flutter test` (9/9) + hot reload PASS | evolve(desktop)
 - `[EV-247]` `clients/desktop/lib/core/network/sse_frame_decoder.dart`, `clients/desktop/test/sse_frame_decoder_test.dart` | strip trailing CR so raw `\n`-split CRLF frames flush cleanly; add CRLF and unspaced `data:` test; `flutter analyze && flutter test` (5/5) PASS | evolve(desktop)
