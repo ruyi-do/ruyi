@@ -290,6 +290,7 @@ func (s *Server) fireSchedule(sc scheduler.Schedule, due time.Time) (string, err
 	if s.sessions != nil {
 		if err := s.sessions.StartSession(context.Background(), ses.SessionID, roots, ""); err != nil {
 			_ = s.store.DeleteSession(ses.SessionID)
+			s.invalidateMetricsCache(ses.SessionID)
 			return "", err
 		}
 	}

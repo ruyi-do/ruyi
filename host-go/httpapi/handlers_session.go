@@ -91,6 +91,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		// Tie kernel lifetime to the host lifecycle rather than the HTTP create request.
 		if err := s.sessions.StartSession(context.Background(), ses.SessionID, roots, ""); err != nil {
 			_ = s.store.DeleteSession(ses.SessionID)
+			s.invalidateMetricsCache(ses.SessionID)
 			if wt != nil {
 				_ = s.worktrees.RemoveWorktree(ses.SessionID, true)
 			}
@@ -181,6 +182,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
+	s.invalidateMetricsCache(sid)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": sid})
 }
 
@@ -298,6 +300,7 @@ func (s *Server) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	}
 	cleanup := func() {
 		_ = s.store.DeleteSession(child.SessionID)
+		s.invalidateMetricsCache(child.SessionID)
 	}
 	if err := s.store.SetSessionParent(child.SessionID, src.SessionID); err != nil {
 		cleanup()

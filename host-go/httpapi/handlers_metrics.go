@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 )
 
@@ -44,13 +45,64 @@ func (a *metricsAccumulator) merge(b *metricsAccumulator) {
 	}
 }
 
+func (a *metricsAccumulator) clone() *metricsAccumulator {
+	if a == nil {
+		return nil
+	}
+	b := *a
+	b.seriesStartsByReason = make(map[string]int, len(a.seriesStartsByReason))
+	for reason, count := range a.seriesStartsByReason {
+		b.seriesStartsByReason[reason] = count
+	}
+	return &b
+}
+
+type sessionMetricsState struct {
+	acc              *metricsAccumulator
+	llmStartByEffect map[string]int64
+	lastSeq          int
+	eventCount       int
+}
+
+func (s *Server) invalidateMetricsCache(sessionID string) {
+	s.metricsMu.Lock()
+	delete(s.metricsCache, sessionID)
+	s.metricsMu.Unlock()
+}
+
 func (s *Server) collectSessionMetrics(sessionID string) (*metricsAccumulator, int, error) {
-	events, err := s.store.ReadAfter(sessionID, -1)
+	s.metricsMu.Lock()
+	defer s.metricsMu.Unlock()
+	if s.metricsCache == nil {
+		s.metricsCache = map[string]*sessionMetricsState{}
+	}
+	st := s.metricsCache[sessionID]
+	if st == nil {
+		st = &sessionMetricsState{
+			acc:              newMetricsAccumulator(),
+			llmStartByEffect: map[string]int64{},
+			lastSeq:          -1,
+		}
+		s.metricsCache[sessionID] = st
+	}
+	events, err := s.store.ReadAfter(sessionID, st.lastSeq)
 	if err != nil {
 		return nil, 0, err
 	}
-	acc := newMetricsAccumulator()
-	llmStartByEffect := map[string]int64{}
+	if len(events) == 0 {
+		return st.acc.clone(), st.eventCount, nil
+	}
+	if last := events[len(events)-1].Seq; last > st.lastSeq {
+		st.lastSeq = last
+	}
+	st.eventCount += len(events)
+	s.applyMetricsEvents(st, events)
+	return st.acc.clone(), st.eventCount, nil
+}
+
+func (s *Server) applyMetricsEvents(st *sessionMetricsState, events []eventstore.Event) {
+	acc := st.acc
+	llmStartByEffect := st.llmStartByEffect
 	// recordUsage aggregates tokens for the session while pricing this record
 	// with the model that produced it. An empty modelRef uses the default model.
 	recordUsage := func(u map[string]any, modelRef string) {
@@ -156,7 +208,6 @@ func (s *Server) collectSessionMetrics(sessionID string) (*metricsAccumulator, i
 			}
 		}
 	}
-	return acc, len(events), nil
 }
 
 func (a *metricsAccumulator) toJSON(sessionID string, eventCount, sessionCount int) map[string]any {

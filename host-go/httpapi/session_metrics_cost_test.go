@@ -87,6 +87,8 @@ func TestServerSessionMetricsPricesPerRecordModel(t *testing.T) {
 type testMetricsResponse struct {
 	LLMDurationMs     int64          `json:"llmDurationMs"`
 	TPS               float64        `json:"tps"`
+	Turns             int            `json:"turns"`
+	EventCount        int            `json:"eventCount"`
 	Compactions       int            `json:"compactions"`
 	SessionCount      int            `json:"sessionCount"`
 	SeriesStartsTotal int            `json:"seriesStartsTotal"`
@@ -108,6 +110,49 @@ type testMetricsResponse struct {
 		HitRate             float64 `json:"hitRate"`
 		CacheReported       bool    `json:"cacheReported"`
 	} `json:"cache"`
+}
+
+func TestServerSessionMetricsUpdatesIncrementallyAndInvalidatesOnDelete(t *testing.T) {
+	const sid = "ses_metrics_inc"
+	srv, store := newTestMetricsServer(t, sid)
+	appendTurn := func(input, output, cache int) {
+		t.Helper()
+		if _, err := store.Append(sid, []eventstore.EventInput{
+			{Type: "turn/start", Data: map[string]any{"turn": 1}},
+			{Type: "assistant/message", Data: map[string]any{
+				"message": map[string]any{"id": "a", "role": "assistant", "content": []any{}},
+				"usage":   map[string]any{"inputTokens": input, "outputTokens": output, "cacheReadTokens": cache},
+			}},
+		}); err != nil {
+			t.Fatalf("append turn: %v", err)
+		}
+	}
+	appendTurn(100, 20, 40)
+	first := fetchTestMetrics(t, srv, sid)
+	if first.Turns != 1 || first.Tokens.Input != 100 || first.Tokens.Output != 20 || first.Tokens.CacheRead != 40 || first.EventCount != 2 {
+		t.Fatalf("first metrics = %+v", first)
+	}
+
+	appendTurn(200, 30, 100)
+	second := fetchTestMetrics(t, srv, sid)
+	if second.Turns != 2 || second.Tokens.Input != 300 || second.Tokens.Output != 50 || second.Tokens.CacheRead != 140 || second.EventCount != 4 {
+		t.Fatalf("incremental metrics = %+v", second)
+	}
+
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/sessions/"+sid, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete session failed: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"`+sid+`"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("recreate session failed: %d %s", w.Code, w.Body.String())
+	}
+	fresh := fetchTestMetrics(t, srv, sid)
+	if fresh.Turns != 0 || fresh.Tokens.Input != 0 || fresh.EventCount != 0 {
+		t.Fatalf("metrics cache survived session delete: %+v", fresh)
+	}
 }
 
 func TestServerSessionMetricsCountsSeriesStartsByChangeReason(t *testing.T) {

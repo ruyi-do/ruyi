@@ -83,6 +83,9 @@ type Server struct {
 	summaryCacheMu sync.Mutex
 	summaryCache   map[string]cachedSessionSummary
 
+	metricsMu    sync.Mutex
+	metricsCache map[string]*sessionMetricsState
+
 	termMu    sync.Mutex
 	terminals *terminalManager
 }
@@ -125,6 +128,7 @@ func New(opts Options) *Server {
 		otelLastExported:  loadOTelWatermarks(opts.OTelWatermarkPath),
 		mux:               http.NewServeMux(),
 		summaryCache:      map[string]cachedSessionSummary{},
+		metricsCache:      map[string]*sessionMetricsState{},
 	}
 	if s.store != nil && s.jobs != nil {
 		ehabi.AttachJobHooks(s.store, s.jobs, s.blobs)
