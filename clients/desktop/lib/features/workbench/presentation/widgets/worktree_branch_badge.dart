@@ -49,9 +49,10 @@ class WorktreeBranchBadge extends StatelessWidget {
               label,
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
-              style: TextStyle(
-                fontSize: dense ? 10 : 11,
-                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+              style: (dense ? RuyiTextStyles.micro : RuyiTextStyles.caption)
+                  .copyWith(
+                fontFamily: RuyiTextStyles.monoFamily,
+                fontFamilyFallback: RuyiTextStyles.monoFallback,
                 color: color,
               ),
             ),

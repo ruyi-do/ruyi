@@ -186,8 +186,7 @@ class TopToolbar extends StatelessWidget {
                                 ),
                                 child: Text(
                                   activeSession.mode.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 10,
+                                  style: RuyiTextStyles.micro.copyWith(
                                     letterSpacing: 0.35,
                                     fontWeight: FontWeight.w700,
                                     color: palette.warning,

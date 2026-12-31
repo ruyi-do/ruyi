@@ -702,8 +702,7 @@ class _PluginsViewState extends State<PluginsView> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(RuyiRadius.md),
                             ),
-                            textStyle: const TextStyle(
-                              fontSize: 12,
+                            textStyle: RuyiTextStyles.sectionHeader.copyWith(
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -1242,12 +1241,15 @@ class _PluginsViewState extends State<PluginsView> {
                                             color: palette.bgCanvas,
                                             borderRadius:
                                                 BorderRadius.circular(RuyiRadius.xs),
+                                            border: Border.all(
+                                              color: palette.borderHairline,
+                                            ),
                                           ),
                                           child: Text(
                                             s.transport,
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                                            style: RuyiTextStyles.micro.copyWith(
+                                              fontFamily: RuyiTextStyles.monoFamily,
+                                              fontFamilyFallback: RuyiTextStyles.monoFallback,
                                               color: palette.textMuted,
                                             ),
                                           ),
@@ -1262,14 +1264,30 @@ class _PluginsViewState extends State<PluginsView> {
                                             color: badgeColor.withValues(alpha: 0.12),
                                             borderRadius:
                                                 BorderRadius.circular(RuyiRadius.xs),
-                                          ),
-                                          child: Text(
-                                            badgeLabel,
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w500,
-                                              color: badgeColor,
+                                            border: Border.all(
+                                              color: badgeColor.withValues(alpha: 0.25),
                                             ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                width: 5,
+                                                height: 5,
+                                                decoration: BoxDecoration(
+                                                  color: badgeColor,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                badgeLabel,
+                                                style: RuyiTextStyles.micro.copyWith(
+                                                  fontWeight: FontWeight.w500,
+                                                  color: badgeColor,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ],
@@ -1417,7 +1435,7 @@ class _PluginsViewState extends State<PluginsView> {
                 ),
                 child: Text(
                   l10n.revealInFinder,
-                  style: const TextStyle(fontSize: 11.5),
+                  style: RuyiTextStyles.caption,
                 ),
               ),
             ],
@@ -1793,8 +1811,7 @@ class _SkillListRowState extends State<_SkillListRow> {
                       const SizedBox(width: 8),
                       Text(
                         s.sourceLabel,
-                        style: TextStyle(
-                          fontSize: 10,
+                        style: RuyiTextStyles.micro.copyWith(
                           color: palette.textMuted.withValues(alpha: 0.85),
                         ),
                       ),
@@ -1842,11 +1859,16 @@ class _SourceFilterChip extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(RuyiRadius.pill),
-      child: Container(
+      child: AnimatedContainer(
+        duration: RuyiMotion.effective(context, RuyiMotion.instant),
+        curve: RuyiMotion.curve,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: selected ? palette.textPrimary : palette.bgSubtle,
           borderRadius: BorderRadius.circular(RuyiRadius.pill),
+          border: Border.all(
+            color: selected ? palette.textPrimary : palette.borderHairline,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1854,7 +1876,6 @@ class _SourceFilterChip extends StatelessWidget {
             Text(
               label,
               style: RuyiTextStyles.micro.copyWith(
-                
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 color: selected ? palette.bgCanvas : palette.textSecondary,
               ),
@@ -1862,8 +1883,7 @@ class _SourceFilterChip extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               '$count',
-              style: TextStyle(
-                fontSize: 10,
+              style: RuyiTextStyles.micro.copyWith(
                 fontFeatures: const [FontFeature.tabularFigures()],
                 color: selected
                     ? palette.bgCanvas.withValues(alpha: 0.78)
@@ -1914,6 +1934,9 @@ class _PillSegment<T> extends StatelessWidget {
                         ? palette.bgCanvas
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                    border: value == opt.$1
+                        ? Border.all(color: palette.borderHairline)
+                        : null,
                     boxShadow:
                         value == opt.$1 ? context.tokens.elevationLow : null,
                   ),
@@ -1921,10 +1944,10 @@ class _PillSegment<T> extends StatelessWidget {
                     opt.$2,
                     textAlign: TextAlign.center,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: compact ? 10.5 : 11.5,
+                    style: (compact ? RuyiTextStyles.micro : RuyiTextStyles.caption)
+                        .copyWith(
                       fontWeight:
-                          value == opt.$1 ? FontWeight.w600 : FontWeight.w400,
+                          value == opt.$1 ? FontWeight.w600 : FontWeight.w500,
                       color: value == opt.$1
                           ? palette.textPrimary
                           : palette.textSecondary,
