@@ -327,6 +327,209 @@ void main() {
       expect(trust.endSeq, 2);
       expect(trust.startedOrEqual(), isTrue);
     });
+
+    test('projector attaches cold-start metrics to the causing header and marks unreported cache unknown', () {
+      final outcome = projector.applyBatch(
+        events: const [
+          EventEntity(seq: 0, time: 100, type: 'turn/start', data: {'turn': 1}),
+          EventEntity(
+            seq: 1,
+            time: 101,
+            type: 'request/header',
+            data: {
+              'turn': 1,
+              'startsSeries': true,
+              'seriesId': 's4',
+              'reason': 'change',
+              'changeReason': 'route',
+              'header': {
+                'config': {'model': 'magpie/opencode-go/deepseek-v4.1-flash'},
+              },
+            },
+          ),
+          EventEntity(
+            seq: 2,
+            time: 102,
+            type: 'assistant/message',
+            data: {
+              'turn': 1,
+              'message': {
+                'model': 'magpie/opencode-go/deepseek-v4.1-flash',
+                'content': [
+                  {'type': 'text', 'text': 'working'},
+                ],
+              },
+              'usage': {
+                'inputTokens': 90972,
+                'cacheReadTokens': 0,
+                'outputTokens': 911,
+              },
+            },
+          ),
+          EventEntity(
+            seq: 3,
+            time: 103,
+            type: 'assistant/message',
+            data: {
+              'turn': 1,
+              'message': {
+                'model': 'magpie/opencode-go/deepseek-v4.1-flash',
+                'content': [
+                  {'type': 'text', 'text': 'second'},
+                ],
+              },
+              'usage': {'inputTokens': 1000, 'outputTokens': 10},
+            },
+          ),
+        ],
+        lastSeq: -1,
+        turnRunning: true,
+        turn: 0,
+        step: 0,
+        preset: 'build',
+        approvalPolicy: 'ask',
+        activeModel: '',
+        lastPreSnapId: null,
+        lastPreSnapSeq: null,
+        stagedRevertSeq: null,
+      );
+
+      final headerCard = outcome.updatedCards.firstWhere(
+        (c) => c.title == 'request/header',
+      );
+      expect(headerCard.body, contains('cache series s4 (route)'));
+      expect(headerCard.inputTokens, 90972);
+      expect(headerCard.cacheReadTokens, 0);
+      expect(headerCard.cacheHitPercent, 0);
+      expect(outcome.trustByTurn[1]!.seriesReason, 'route');
+      expect(
+        outcome.updatedCards
+            .where((c) => c.kind == TimelineCardKind.assistant)
+            .length,
+        2,
+      );
+    });
+
+    test('projector leaves cache hit unknown when the provider never reports cache fields', () {
+      final outcome = projector.applyBatch(
+        events: const [
+          EventEntity(seq: 0, time: 100, type: 'turn/start', data: {'turn': 1}),
+          EventEntity(
+            seq: 1,
+            time: 101,
+            type: 'assistant/message',
+            data: {
+              'turn': 1,
+              'message': {
+                'content': [
+                  {'type': 'text', 'text': 'hello'},
+                ],
+              },
+              'usage': {'inputTokens': 1000, 'outputTokens': 10},
+            },
+          ),
+        ],
+        lastSeq: -1,
+        turnRunning: true,
+        turn: 0,
+        step: 0,
+        preset: 'build',
+        approvalPolicy: 'ask',
+        activeModel: '',
+        lastPreSnapId: null,
+        lastPreSnapSeq: null,
+        stagedRevertSeq: null,
+      );
+      expect(outcome.trustByTurn[1]!.cacheHitPercent, isNull);
+      expect(outcome.trustByTurn[1]!.cacheReadTokens, isNull);
+    });
+
+    test('projector turns budget stop and repeated approval denial into actionable cards', () {
+      final outcome = projector.applyBatch(
+        events: const [
+          EventEntity(
+            seq: 0,
+            time: 100,
+            type: 'policy/set',
+            data: {'key': 'approval', 'value': 'never'},
+          ),
+          EventEntity(seq: 1, time: 101, type: 'turn/start', data: {'turn': 1}),
+          EventEntity(
+            seq: 2,
+            time: 102,
+            type: 'approval/asked',
+            data: {
+              'approvalId': 'a1',
+              'toolName': 'shell',
+              'resource': 'git status',
+              'turn': 1,
+            },
+          ),
+          EventEntity(
+            seq: 3,
+            time: 103,
+            type: 'approval/decided',
+            data: {'approvalId': 'a1', 'outcome': 'rejected', 'turn': 1},
+          ),
+          EventEntity(
+            seq: 4,
+            time: 104,
+            type: 'approval/asked',
+            data: {
+              'approvalId': 'a2',
+              'toolName': 'shell',
+              'resource': 'git log',
+              'turn': 1,
+            },
+          ),
+          EventEntity(
+            seq: 5,
+            time: 105,
+            type: 'approval/decided',
+            data: {'approvalId': 'a2', 'outcome': 'rejected', 'turn': 1},
+          ),
+          EventEntity(
+            seq: 6,
+            time: 106,
+            type: 'loop/tripped',
+            data: {
+              'rule': 'token_budget',
+              'detail': 'turn token budget exhausted (230808/200000)',
+              'action': 'L3',
+            },
+          ),
+          EventEntity(
+            seq: 7,
+            time: 107,
+            type: 'turn/end',
+            data: {'turn': 1, 'reason': 'budget'},
+          ),
+        ],
+        lastSeq: -1,
+        turnRunning: true,
+        turn: 0,
+        step: 0,
+        preset: 'build',
+        approvalPolicy: 'never',
+        activeModel: '',
+        lastPreSnapId: null,
+        lastPreSnapSeq: null,
+        stagedRevertSeq: null,
+      );
+
+      final tripped = outcome.updatedCards.firstWhere(
+        (c) => c.title == 'loop/tripped',
+      );
+      expect(tripped.errorCode, 'token_budget');
+      expect(tripped.body, contains('230808/200000'));
+
+      final blocked = outcome.updatedCards.firstWhere(
+        (c) => c.title == 'approval_blocked',
+      );
+      expect(blocked.errorCode, 'APPROVAL_BLOCKED');
+      expect(blocked.body, 'approval_blocked:never:2');
+      expect(blocked.kind, TimelineCardKind.error);
+    });
   });
 
   group('WorkbenchBloc trust fixes', () {

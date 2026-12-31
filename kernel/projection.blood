@@ -92,6 +92,8 @@ pub struct LogProjection {
     pub last_header_seq: u64
     pub last_header_id: str
     pub last_series_id: str
+    pub last_config_hash: str
+    pub last_tools_hash: str
     pub last_dispatch_seq: u64
     pub last_revert_seq: u64
     pub last_replace_seq: u64
@@ -249,6 +251,8 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
     let last_header_seq: u64 = 0
     let last_header_id: str = ""
     let last_series_id: str = ""
+    let last_config_hash: str = ""
+    let last_tools_hash: str = ""
     let last_dispatch_seq: u64 = 0
     let last_revert_seq: u64 = 0
     let last_replace_seq: u64 = 0
@@ -272,6 +276,8 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
             header_count = header_count + 1
             last_header_seq = ev.seq
             last_header_id = json_field_str(ev.data.clone(), "headerId") ?? ""
+            last_config_hash = json_field_str(ev.data.clone(), "configHash") ?? last_config_hash
+            last_tools_hash = json_field_str(ev.data.clone(), "toolsHash") ?? last_tools_hash
         } else if event_type == "request/dispatch" {
             last_dispatch_seq = ev.seq
             last_series_id = json_field_str(ev.data.clone(), "seriesId") ?? ""
@@ -389,6 +395,8 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         last_header_seq: last_header_seq,
         last_header_id: last_header_id,
         last_series_id: last_series_id,
+        last_config_hash: last_config_hash,
+        last_tools_hash: last_tools_hash,
         last_dispatch_seq: last_dispatch_seq,
         last_revert_seq: last_revert_seq,
         last_replace_seq: last_replace_seq,

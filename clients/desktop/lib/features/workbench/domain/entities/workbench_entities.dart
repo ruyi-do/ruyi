@@ -327,6 +327,7 @@ class MetricsEntity extends Equatable {
     required this.cacheReadTokens,
     required this.cacheHitRate,
     required this.totalCostUsd,
+    this.cacheReported = true,
     this.contextTokens = 0,
     this.llmDurationMs = 0,
     this.tps = 0.0,
@@ -342,6 +343,7 @@ class MetricsEntity extends Equatable {
   final int cacheReadTokens;
   final double cacheHitRate;
   final double totalCostUsd;
+  final bool cacheReported;
   final int contextTokens;
   final int llmDurationMs;
   final double tps;
@@ -360,6 +362,7 @@ class MetricsEntity extends Equatable {
         cacheReadTokens,
         cacheHitRate,
         totalCostUsd,
+        cacheReported,
         contextTokens,
         llmDurationMs,
         tps,

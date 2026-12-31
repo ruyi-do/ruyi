@@ -1040,3 +1040,16 @@ test "ev_compaction_summary persists optional durationMs, usage, and usedModel" 
     let esc_ev = ev_compaction_summary("s", "[1]", "[1]", "model", 1, 1, .Some(5), .None, .Some("prov/m\"1".clone()))
     assert esc_ev.contains("\"usedModel\":\"prov/m\\\"1\"")
 }
+
+test "request header records changeReason and cache hashes; rejected approval guides model to stop retrying" {
+    let header = ev_request_header_with_reason("{}", "hid", "change", "tools", "cfg-hash", "tools-hash")
+    assert header.contains("\"changeReason\":\"tools\"")
+    assert header.contains("\"configHash\":\"cfg-hash\"")
+    assert header.contains("\"toolsHash\":\"tools-hash\"")
+
+    let rejected = approval_failure_text("PERMISSION_DENIED", "rejected")
+    assert rejected.contains("Do not retry the same action")
+    assert rejected.contains("switch approval settings to ask")
+    let cancelled = approval_failure_text("PERMISSION_CANCELLED", "cancelled")
+    assert cancelled.contains("PERMISSION_CANCELLED: approval outcome cancelled")
+}

@@ -224,6 +224,28 @@ class EventProjector {
               endedAtMs: ev.time > 0 ? ev.time : prevTrust.endedAtMs,
             ),
           );
+          var deniedApprovals = 0;
+          for (final card in merged) {
+            if (card.kind == TimelineCardKind.approval &&
+                card.toolStatus == 'error' &&
+                (card.turnIndex == endedTurn || card.turnIndex == null)) {
+              deniedApprovals += 1;
+            }
+          }
+          if (deniedApprovals > 0 &&
+              (nextApproval == 'never' || deniedApprovals >= 2)) {
+            appendCard(TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: endedTurn,
+              kind: TimelineCardKind.error,
+              title: 'approval_blocked',
+              body:
+                  'approval_blocked:${nextApproval.isEmpty ? 'ask' : nextApproval}:$deniedApprovals',
+              errorCode: 'APPROVAL_BLOCKED',
+              rawPrompt: findLastUserPrompt(),
+            ));
+          }
           appendCard(TimelineCard(
             seq: ev.seq,
             endSeq: ev.seq,
@@ -241,6 +263,7 @@ class EventProjector {
         case 'request/header':
           final startsSeries = data['startsSeries'] == true;
           final reason = data['reason'] as String?;
+          final changeReason = (data['changeReason'] as String?)?.trim();
           final headerMap = data['header'] is Map
               ? Map<String, dynamic>.from(data['header'] as Map)
               : null;
@@ -251,26 +274,29 @@ class EventProjector {
               (configMap?['model'] as String?);
           final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final prevT = trustFor(turnIdx);
+          final resolvedSeriesReason =
+              (changeReason != null && changeReason.isNotEmpty)
+              ? changeReason
+              : (reason ?? 'series');
           putTrust(
             turnIdx,
             prevT.copyWith(
               model: (headerModel != null && headerModel.isNotEmpty)
                   ? headerModel
                   : prevT.model,
-              seriesReason: (startsSeries && reason != null && reason.isNotEmpty)
-                  ? reason
-                  : (prevT.seriesReason ?? reason),
+              seriesReason: (startsSeries && resolvedSeriesReason.isNotEmpty)
+                  ? resolvedSeriesReason
+                  : (prevT.seriesReason ?? resolvedSeriesReason),
               startsSeries: prevT.startsSeries || startsSeries,
             ),
           );
           if (startsSeries) {
-            final seriesReason = reason ?? 'series';
             final seriesId = (data['seriesId'] as String?) ??
                 (headerMap?['headerId'] as String?) ??
                 '';
             final label = seriesId.isNotEmpty && data['seriesId'] != null
-                ? 'cache series $seriesId ($seriesReason)'
-                : 'cache series reset ($seriesReason)';
+                ? 'cache series $seriesId ($resolvedSeriesReason)'
+                : 'cache series reset ($resolvedSeriesReason)';
             appendCard(TimelineCard(
               seq: ev.seq,
               endSeq: ev.seq,
@@ -279,7 +305,7 @@ class EventProjector {
               title: 'request/header',
               body: label,
               model: headerModel,
-              seriesReason: seriesReason,
+              seriesReason: resolvedSeriesReason,
             ));
           }
         case 'user/message':
@@ -359,8 +385,9 @@ class EventProjector {
               ? msgModel
               : (prevT.model ?? (nextModel.isNotEmpty ? nextModel : null));
           final totalIn = nextIn ?? 0;
-          final hitPct = totalIn > 0
-              ? (((nextCache ?? 0) / totalIn) * 100).clamp(0.0, 100.0)
+          final cacheKnown = nextCache != null;
+          final hitPct = cacheKnown && totalIn > 0
+              ? ((nextCache / totalIn) * 100).clamp(0.0, 100.0)
               : null;
 
           putTrust(
@@ -376,6 +403,29 @@ class EventProjector {
               endSeq: ev.seq,
             ),
           );
+          if (usage != null && cardInTokens != null && cardInTokens > 0) {
+            for (var i = merged.length - 1; i >= 0; i--) {
+              final candidate = merged[i];
+              if (candidate.kind != TimelineCardKind.system ||
+                  candidate.title != 'request/header' ||
+                  (candidate.turnIndex != turnIdx &&
+                      candidate.turnIndex != null)) {
+                continue;
+              }
+              if (candidate.inputTokens != null) break;
+              final firstCachePct = cardCacheTokens != null
+                  ? ((cardCacheTokens / cardInTokens) * 100).clamp(0.0, 100.0)
+                  : null;
+              merged[i] = candidate.copyWith(
+                inputTokens: cardInTokens,
+                outputTokens: cardOutTokens,
+                cacheReadTokens: cardCacheTokens,
+                cacheHitPercent: firstCachePct,
+                durationMs: cardDur,
+              );
+              break;
+            }
+          }
 
           final promptForTurn = findLastUserPrompt();
           final effectiveCache = usage != null ? (nextCache) : prevT.cacheReadTokens;
@@ -787,13 +837,19 @@ class EventProjector {
                 : 'context compacted',
           ));
         case 'loop/tripped':
+          final rule = (data['rule'] as String?)?.trim() ?? '';
+          final detail = (data['detail'] as String?)?.trim() ?? '';
+          final action = (data['action'] as String?)?.trim() ?? '';
           appendCard(TimelineCard(
             seq: ev.seq,
             endSeq: ev.seq,
             turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.error,
             title: 'loop/tripped',
-            body: '${data['rule'] ?? ''} ${data['action'] ?? ''}'.trim(),
+            body: detail.isNotEmpty ? detail : '$rule $action'.trim(),
+            errorCode: rule.isEmpty ? null : rule,
+            meta: action.isEmpty ? null : action,
+            rawPrompt: findLastUserPrompt(),
           ));
         case 'snapshot/created':
           refreshAux = true;

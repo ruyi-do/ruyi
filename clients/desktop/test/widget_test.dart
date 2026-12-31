@@ -19,6 +19,7 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/sessions_sidebar.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/top_toolbar.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
 void main() {
@@ -306,6 +307,56 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
+  });
+
+  testWidgets(
+      'TopToolbar fits collapsed sidebar with navigation history at 1047x875',
+      (tester) async {
+    tester.view.physicalSize = const Size(1047, 875);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final wbBloc = WorkbenchBloc(repository: _TestRepo());
+    final hostBloc = sl<HostBloc>();
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<HostBloc>.value(value: hostBloc),
+          BlocProvider<WorkbenchBloc>.value(value: wbBloc),
+        ],
+        child: MaterialApp(
+          theme: buildRuyiLightTheme(),
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: TopToolbar(
+              sidebarOpen: false,
+              canGoBack: true,
+              canGoForward: false,
+              onToggleSidebar: () {},
+              onGoBack: () {},
+              onGoForward: () {},
+              onOpenAuth: () {},
+              onOpenHost: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 260));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('显示侧边栏'), findsOneWidget);
+    expect(find.byTooltip('上一个会话'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.runAsync(() async {
+      await wbBloc.close();
+      await hostBloc.close();
+    });
   });
 
   testWidgets(

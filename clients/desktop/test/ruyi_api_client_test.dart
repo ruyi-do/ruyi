@@ -326,6 +326,13 @@ void main() {
     });
     expect(metrics.inputTokens, 500);
     expect(metrics.contextTokens, 0);
+    expect(metrics.cacheReported, isTrue);
+
+    final unreported = WorkbenchDtos.metricsFromJson({
+      'tokens': {'input': 500, 'output': 100},
+      'cache': {'hitRate': 0, 'cacheReported': false},
+    });
+    expect(unreported.cacheReported, isFalse);
   });
 
   test('WorkbenchDtos.questionFromJson keeps all nested questions in prompt', () {

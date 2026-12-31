@@ -40,7 +40,7 @@ fn exec_mcp_tool(
         } else {
             let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
             return .Some(ToolExecOutcome {
-                text: "${code}: approval outcome ${approval_outcome}",
+                text: approval_failure_text(code, approval_outcome),
                 ok: false,
                 failure_code: code.clone(),
                 progress: false,

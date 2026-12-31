@@ -86,7 +86,7 @@ fn ask_tool_approval(
     }
     let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
     .Some(.Some(ToolExecOutcome {
-        text: "${code}: approval outcome ${approval_outcome}",
+        text: approval_failure_text(code, approval_outcome),
         ok: false,
         failure_code: code.clone(),
         progress: false,
@@ -120,8 +120,16 @@ fn ev_control_applied(input_id: str, control: str, outcome: str) -> str {
     "{\"type\":\"control/applied\",\"data\":{\"inputId\":\"${json_escape(input_id)}\",\"control\":\"${json_escape(control)}\",\"outcome\":\"${json_escape(outcome)}\"}}"
 }
 
-fn ev_request_header_with_reason(header_json: str, header_id: str, reason: str) -> str {
-    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"headerId\":\"${json_escape(header_id)}\",\"reason\":\"${json_escape(reason)}\",\"startsSeries\":true}}"
+fn approval_failure_text(code: str, approval_outcome: str) -> str {
+    if approval_outcome == "rejected" {
+        "${code}: approval outcome rejected. This action was not executed. Do not retry the same action; explain the block to the user and ask them to switch approval settings to ask or choose an allowed approach.".clone()
+    } else {
+        "${code}: approval outcome ${approval_outcome}".clone()
+    }
+}
+
+fn ev_request_header_with_reason(header_json: str, header_id: str, reason: str, change_reason: str, config_hash: str, tools_hash: str) -> str {
+    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"headerId\":\"${json_escape(header_id)}\",\"reason\":\"${json_escape(reason)}\",\"changeReason\":\"${json_escape(change_reason)}\",\"configHash\":\"${json_escape(config_hash)}\",\"toolsHash\":\"${json_escape(tools_hash)}\",\"startsSeries\":true}}"
 }
 
 fn ev_request_dispatch(turn: u64, step: u64, header_seq: u64, request_hash: str, series_id: str) -> str {

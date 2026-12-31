@@ -449,6 +449,154 @@ void main() {
     await _close(tester, h);
   });
 
+  testWidgets('budget stop and repeated approval denial render actionable timeline cards', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(
+      const WorkbenchEventsReceived('ses_tl', [
+        EventEntity(
+          seq: 1,
+          time: 100,
+          type: 'policy/set',
+          data: {'key': 'approval', 'value': 'never'},
+        ),
+        EventEntity(seq: 2, time: 101, type: 'turn/start', data: {'turn': 1}),
+        EventEntity(
+          seq: 3,
+          time: 102,
+          type: 'approval/asked',
+          data: {
+            'approvalId': 'a1',
+            'toolName': 'shell',
+            'resource': 'git status',
+            'turn': 1,
+          },
+        ),
+        EventEntity(
+          seq: 4,
+          time: 103,
+          type: 'approval/decided',
+          data: {'approvalId': 'a1', 'outcome': 'rejected', 'turn': 1},
+        ),
+        EventEntity(
+          seq: 5,
+          time: 104,
+          type: 'approval/asked',
+          data: {
+            'approvalId': 'a2',
+            'toolName': 'shell',
+            'resource': 'git log',
+            'turn': 1,
+          },
+        ),
+        EventEntity(
+          seq: 6,
+          time: 105,
+          type: 'approval/decided',
+          data: {'approvalId': 'a2', 'outcome': 'rejected', 'turn': 1},
+        ),
+        EventEntity(
+          seq: 7,
+          time: 106,
+          type: 'loop/tripped',
+          data: {
+            'rule': 'token_budget',
+            'detail': 'turn token budget exhausted (230808/200000)',
+            'action': 'L3',
+          },
+        ),
+        EventEntity(
+          seq: 8,
+          time: 107,
+          type: 'turn/end',
+          data: {'turn': 1, 'reason': 'budget'},
+        ),
+      ]),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Turn budget exhausted'), findsOneWidget);
+    expect(
+      find.textContaining('Effective tokens exceeded the turn budget'),
+      findsOneWidget,
+    );
+    expect(find.text('Approval blocked this turn'), findsOneWidget);
+    expect(
+      find.textContaining('approval-required action(s) were not executed'),
+      findsOneWidget,
+    );
+    expect(find.text('Switch to Ask'), findsOneWidget);
+    expect(find.textContaining('230808/200000'), findsNothing);
+    await tester.tap(find.text('Technical details').first);
+    await tester.pump();
+    expect(find.textContaining('230808/200000'), findsOneWidget);
+    await _close(tester, h);
+  });
+
+  testWidgets('cache cold start shows cause and first-request cost in timeline', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(
+      const WorkbenchEventsReceived('ses_tl', [
+        EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+        EventEntity(
+          seq: 2,
+          time: 101,
+          type: 'request/header',
+          data: {
+            'turn': 1,
+            'startsSeries': true,
+            'seriesId': 's4',
+            'reason': 'change',
+            'changeReason': 'route',
+            'header': {
+              'config': {'model': 'magpie/opencode-go/deepseek-v4.1-flash'},
+            },
+          },
+        ),
+        EventEntity(
+          seq: 3,
+          time: 102,
+          type: 'assistant/message',
+          data: {
+            'turn': 1,
+            'message': {
+              'model': 'magpie/opencode-go/deepseek-v4.1-flash',
+              'content': [
+                {'type': 'text', 'text': 'continuing'},
+              ],
+            },
+            'usage': {
+              'inputTokens': 90972,
+              'cacheReadTokens': 0,
+              'outputTokens': 911,
+              'durationMs': 1200,
+            },
+          },
+        ),
+        EventEntity(
+          seq: 4,
+          time: 103,
+          type: 'turn/end',
+          data: {'turn': 1, 'reason': 'completed'},
+        ),
+      ]),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final headerCard = h.wb.state.session.cards
+        .firstWhere((c) => c.title == 'request/header');
+    expect(headerCard.inputTokens, 90972);
+    expect(find.textContaining('Cache cold start'), findsOneWidget);
+    expect(find.textContaining('model or thinking changed'), findsOneWidget);
+    expect(find.textContaining('first request 91.0k'), findsOneWidget);
+    expect(find.textContaining('uncached 91.0k'), findsOneWidget);
+    expect(find.text('Cache 0%'), findsOneWidget);
+    await _close(tester, h);
+  });
+
   testWidgets('UX-04/05 markdown code block wrap toggle and table render cleanly',
       (tester) async {
     final longLine = 'echo "${List.filled(18, '0123456789').join(' ')}"';

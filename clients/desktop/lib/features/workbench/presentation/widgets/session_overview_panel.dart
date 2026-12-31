@@ -1006,7 +1006,9 @@ void _showContextBreakdownDialog(
                       label: tr(ctx, en: 'cost', zh: '总费用'),
                     ),
                     _ContextFootStat(
-                      value: '${(metrics.cacheHitRate * 100).toStringAsFixed(0)}%',
+                      value: metrics.cacheReported
+                          ? '${(metrics.cacheHitRate * 100).toStringAsFixed(0)}%'
+                          : 'n/a',
                       label: tr(ctx, en: 'cache hit', zh: '缓存命中'),
                     ),
                     _ContextFootStat(

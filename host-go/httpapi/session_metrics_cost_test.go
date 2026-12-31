@@ -85,8 +85,9 @@ func TestServerSessionMetricsPricesPerRecordModel(t *testing.T) {
 }
 
 type testMetricsResponse struct {
-	LLMDurationMs int64   `json:"llmDurationMs"`
-	TPS           float64 `json:"tps"`
+	LLMDurationMs int64          `json:"llmDurationMs"`
+	TPS           float64        `json:"tps"`
+	SeriesStarts  map[string]int `json:"seriesStartsByReason"`
 	Tokens        struct {
 		Input     int64 `json:"input"`
 		Output    int64 `json:"output"`
@@ -95,6 +96,57 @@ type testMetricsResponse struct {
 	Cost struct {
 		TotalUSD float64 `json:"totalUsd"`
 	} `json:"cost"`
+	Cache struct {
+		HitRate       float64 `json:"hitRate"`
+		CacheReported bool    `json:"cacheReported"`
+	} `json:"cache"`
+}
+
+func TestServerSessionMetricsCountsSeriesStartsByChangeReason(t *testing.T) {
+	srv, store := newTestMetricsServer(t, "ses_series")
+	_, err := store.Append("ses_series", []eventstore.EventInput{
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "reason": "initial", "changeReason": "initial"}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "reason": "change", "changeReason": "route"}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "reason": "change", "changeReason": "route"}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "reason": "series", "changeReason": "compaction"}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "reason": "change"}},
+	})
+	if err != nil {
+		t.Fatalf("append headers: %v", err)
+	}
+	body := fetchTestMetrics(t, srv, "ses_series")
+	if body.SeriesStarts["initial"] != 1 || body.SeriesStarts["route"] != 2 ||
+		body.SeriesStarts["compaction"] != 1 || body.SeriesStarts["change"] != 1 {
+		t.Fatalf("unexpected seriesStartsByReason: %+v", body.SeriesStarts)
+	}
+}
+
+func TestServerSessionMetricsDistinguishesUnreportedCacheFromZero(t *testing.T) {
+	srv, store := newTestMetricsServer(t, "ses_cache")
+	_, err := store.Append("ses_cache", []eventstore.EventInput{
+		{Type: "assistant/message", Data: map[string]any{
+			"usage": map[string]any{"inputTokens": 1000, "outputTokens": 10},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append unreported usage: %v", err)
+	}
+	body := fetchTestMetrics(t, srv, "ses_cache")
+	if body.Cache.CacheReported {
+		t.Fatalf("cacheReported = true when no usage event carried cacheReadTokens")
+	}
+	_, err = store.Append("ses_cache", []eventstore.EventInput{
+		{Type: "assistant/message", Data: map[string]any{
+			"usage": map[string]any{"inputTokens": 1000, "outputTokens": 10, "cacheReadTokens": 0},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append explicit zero cache: %v", err)
+	}
+	body = fetchTestMetrics(t, srv, "ses_cache")
+	if !body.Cache.CacheReported || body.Cache.HitRate != 0 {
+		t.Fatalf("explicit zero cache should be reported as 0%%, got %+v", body.Cache)
+	}
 }
 
 func newTestMetricsServer(t *testing.T, sessionID string) (*Server, *eventstore.Store) {

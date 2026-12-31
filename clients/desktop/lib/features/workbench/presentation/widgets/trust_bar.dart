@@ -150,6 +150,28 @@ class TurnTrustBar extends StatelessWidget {
               ),
             ),
           ],
+          if (s.inputTokens != null && s.inputTokens! > 0) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: tooltipDetails,
+              waitDuration: const Duration(milliseconds: 250),
+              child: Text(
+                s.cacheHitPercent != null
+                    ? tr(
+                        context,
+                        en: 'Cache ${s.cacheHitPercent!.round()}%',
+                        zh: '缓存 ${s.cacheHitPercent!.round()}%',
+                      )
+                    : tr(context, en: 'Cache n/a', zh: '缓存未上报'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.2,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: palette.textMuted,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -202,7 +224,9 @@ class TurnTrustBar extends StatelessWidget {
           context,
           en: 'Cache ${s.cacheHitPercent!.clamp(0, 100).toStringAsFixed(0)}%',
           zh: '缓存命中 ${s.cacheHitPercent!.clamp(0, 100).toStringAsFixed(0)}%',
-        ),
+        )
+      else if (s.inputTokens != null && s.inputTokens! > 0)
+        tr(context, en: 'Cache not reported by provider', zh: '缓存命中未上报'),
       if (s.durationMs != null)
         tr(
           context,
@@ -226,6 +250,10 @@ class TurnTrustBar extends StatelessWidget {
       'Turn ${s.turnIndex}',
       if (s.model != null && s.model!.isNotEmpty) s.model!,
       if (s.cacheHitPercent != null) 'cache ${s.cacheHitPercent!.toStringAsFixed(0)}%',
+      if (s.cacheHitPercent == null &&
+          s.inputTokens != null &&
+          s.inputTokens! > 0)
+        'cache n/a',
       if (s.inputTokens != null) 'in ${s.inputTokens}',
       if (s.outputTokens != null) 'out ${s.outputTokens}',
       if (s.durationMs != null) '${s.durationMs}ms',

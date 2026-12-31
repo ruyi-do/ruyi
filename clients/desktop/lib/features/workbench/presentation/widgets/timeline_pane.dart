@@ -1015,9 +1015,12 @@ class _CardItemState extends State<_CardItem> {
       final rawLabel = card.body.isNotEmpty ? card.body : card.title;
       final turnMatch = RegExp(r'^Turn (\d+) started$').firstMatch(rawLabel);
       final isTurnDivider = turnMatch != null;
-      final isDebugDivider = !isTurnDivider &&
-          rawLabel.toLowerCase().contains('cache series reset');
+      final lowerLabel = rawLabel.toLowerCase();
+      final isSeriesDivider = lowerLabel.contains('cache series reset') ||
+          lowerLabel.startsWith('cache series ');
+      final isDebugDivider = !isTurnDivider && isSeriesDivider;
       final String label;
+      String? seriesReasonLabel;
       if (turnMatch != null) {
         label = tr(
           context,
@@ -1037,10 +1040,66 @@ class _CardItemState extends State<_CardItem> {
         label = tr(context, en: 'Completed', zh: '已完成');
       } else if (rawLabel == 'interrupted' || rawLabel == 'cancelled') {
         label = tr(context, en: 'Interrupted', zh: '已中断');
+      } else if (rawLabel == 'budget') {
+        label = tr(context, en: 'Stopped at budget limit', zh: '达到预算上限已停止');
+      } else if (rawLabel == 'error') {
+        label = tr(context, en: 'Ended with error', zh: '因错误结束');
       } else if (isDebugDivider) {
-        label = tr(context, en: 'Cache reset', zh: '缓存序列已重置');
+        final reason = RegExp(r'\(([^()]*)\)')
+            .firstMatch(rawLabel)
+            ?.group(1)
+            ?.trim()
+            .toLowerCase();
+        seriesReasonLabel = switch (reason) {
+          'route' => tr(
+            context,
+            en: 'model or thinking changed',
+            zh: '模型或推理档位变化',
+          ),
+          'tools' => tr(context, en: 'tool schemas changed', zh: '工具声明变化'),
+          'compaction' => tr(context, en: 'context compacted', zh: '上下文压缩'),
+          'repair' => tr(
+            context,
+            en: 'reasoning replay repaired',
+            zh: '推理回放修复',
+          ),
+          'revert' => tr(context, en: 'history reverted', zh: '历史回退'),
+          'initial' => tr(context, en: 'first request', zh: '首次请求'),
+          'change' ||
+          'series' => tr(context, en: 'request prefix changed', zh: '请求前缀变化'),
+          _ => reason,
+        };
+        label = seriesReasonLabel != null
+            ? tr(
+                context,
+                en: 'Cache cold start · $seriesReasonLabel',
+                zh: '缓存冷启动 · $seriesReasonLabel',
+              )
+            : tr(context, en: 'Cache cold start', zh: '缓存冷启动');
       } else {
         label = rawLabel;
+      }
+      String? coldStartChip;
+      if (isDebugDivider && card.inputTokens != null && card.inputTokens! > 0) {
+        final cacheRead = card.cacheReadTokens;
+        if (cacheRead != null) {
+          final uncached = (card.inputTokens! - cacheRead).clamp(
+            0,
+            card.inputTokens!,
+          );
+          final hit = card.cacheHitPercent?.round();
+          coldStartChip = tr(
+            context,
+            en: 'first request ${compactTokens(card.inputTokens!)} · uncached ${compactTokens(uncached)}${hit != null ? ' · $hit% hit' : ''}',
+            zh: '首请求 ${compactTokens(card.inputTokens!)} · 未缓存 ${compactTokens(uncached)}${hit != null ? ' · 命中 $hit%' : ''}',
+          );
+        } else {
+          coldStartChip = tr(
+            context,
+            en: 'first request ${compactTokens(card.inputTokens!)} · cache n/a',
+            zh: '首请求 ${compactTokens(card.inputTokens!)} · 缓存未上报',
+          );
+        }
       }
       return Padding(
         padding: EdgeInsets.symmetric(vertical: isTurnDivider ? 12 : 6),
@@ -1072,6 +1131,43 @@ class _CardItemState extends State<_CardItem> {
                       fontStyle: isDebugDivider ? FontStyle.italic : FontStyle.normal,
                     ),
                   ),
+                  if (coldStartChip != null) ...[
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: card.cacheReadTokens != null
+                          ? tr(
+                              context,
+                              en: 'New request series cold-starts its prompt cache. First request: ${card.inputTokens} input, ${card.cacheReadTokens} cached, ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)} uncached.',
+                              zh: '新请求系列会重建提示缓存。首请求输入 ${card.inputTokens}，缓存读取 ${card.cacheReadTokens}，未缓存 ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)}。',
+                            )
+                          : tr(
+                              context,
+                              en: 'New request series cold-starts its prompt cache. First request: ${card.inputTokens} input; provider did not report cache usage.',
+                              zh: '新请求系列会重建提示缓存。首请求输入 ${card.inputTokens}，服务商未上报缓存读取。',
+                            ),
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 300),
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: palette.warningBg,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: palette.warningBorder.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Text(
+                          coldStartChip,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: palette.textSecondary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   if (card.meta != null && card.meta!.isNotEmpty) ...[
                     const SizedBox(width: 6),
                     Container(
@@ -1686,6 +1782,15 @@ class _CardItemState extends State<_CardItem> {
     if (card.kind == TimelineCardKind.approval || card.kind == TimelineCardKind.error) {
       final isError = card.kind == TimelineCardKind.error;
       final isCancelled = _isCancelledAttempt(card);
+      final isApprovalBlocked = card.errorCode == 'APPROVAL_BLOCKED';
+      final loopRule = card.title == 'loop/tripped' ? (card.errorCode ?? '') : '';
+      final approvalParts =
+          isApprovalBlocked ? card.body.split(':') : const <String>[];
+      final approvalPolicy =
+          approvalParts.length > 2 ? approvalParts[1] : 'ask';
+      final approvalCount = approvalParts.length > 2
+          ? (int.tryParse(approvalParts[2]) ?? 0)
+          : 0;
       final isTimeout = isError &&
           !isCancelled &&
           (card.body.toLowerCase().contains('timeout') ||
@@ -1694,16 +1799,22 @@ class _CardItemState extends State<_CardItem> {
           ? palette.textSecondary
           : isTimeout
               ? palette.warning
+              : isApprovalBlocked
+                  ? palette.warning
               : isError
                   ? palette.error
                   : palette.warning;
       final bgColor = isCancelled
           ? palette.bgSubtle.withValues(alpha: 0.6)
+          : isApprovalBlocked
+              ? palette.warningBg
           : isError
               ? palette.bgCode
               : palette.warningBg;
       final borderColor = isCancelled
           ? palette.borderHairline
+          : isApprovalBlocked
+              ? palette.warningBorder.withValues(alpha: 0.6)
           : isError
               ? palette.borderHairline
               : palette.warningBorder.withValues(alpha: 0.5);
@@ -1714,10 +1825,22 @@ class _CardItemState extends State<_CardItem> {
           ? tr(context, en: 'Stopped', zh: '已停止')
           : isTimeout
               ? tr(context, en: 'Request timed out', zh: '请求超时')
+              : isApprovalBlocked
+                  ? tr(context, en: 'Approval blocked this turn', zh: '审批阻止了本轮操作')
               : card.title == 'assistant/attempt'
                   ? l10n.requestFailed
                   : card.title == 'approval/asked'
                       ? l10n.approvalRequested
+                      : loopRule == 'token_budget'
+                          ? tr(context, en: 'Turn budget exhausted', zh: '本轮预算已用尽')
+                          : loopRule == 'step_budget'
+                              ? tr(context, en: 'Step limit reached', zh: '已达单轮步数上限')
+                              : loopRule == 'time_budget'
+                                  ? tr(context, en: 'Time limit reached', zh: '已达单轮时间上限')
+                                  : loopRule == 'no_progress'
+                                      ? tr(context, en: 'No progress detected', zh: '连续多步没有进展')
+                                      : loopRule == 'repeated_failure'
+                                          ? tr(context, en: 'Repeated failure detected', zh: '检测到重复失败')
                       : card.title;
       final summaryBody = isCancelled
           ? tr(context, en: 'Generation stopped before completion.', zh: '生成在完成前已停止。')
@@ -1727,6 +1850,36 @@ class _CardItemState extends State<_CardItem> {
                   en: 'The model took too long to respond. Try again.',
                   zh: '模型响应超时，可重试继续。',
                 )
+              : isApprovalBlocked
+                  ? (approvalPolicy == 'never'
+                      ? tr(
+                          context,
+                          en: 'Current approval policy is auto-deny, so $approvalCount approval-required action(s) were not executed. Switch to Ask and retry.',
+                          zh: '当前审批策略是“自动拒绝”，$approvalCount 个需审批操作没有执行。切到“需确认”后可重试。',
+                        )
+                      : tr(
+                          context,
+                          en: '$approvalCount action(s) were rejected and not executed. Confirm permissions before retrying.',
+                          zh: '本轮有 $approvalCount 个操作被拒绝，未执行。确认权限后再重试。',
+                        ))
+              : loopRule == 'token_budget'
+                  ? tr(
+                      context,
+                      en: 'Effective tokens exceeded the turn budget, so execution stopped. Completed work is kept; narrow the task or send “continue” for another turn.',
+                      zh: '本轮有效 token 已超过上限，已停止执行以避免失控消耗。已完成内容会保留，可缩小任务范围或发送“继续”接着做。',
+                    )
+                  : loopRule == 'step_budget'
+                      ? tr(
+                          context,
+                          en: 'This turn reached the step limit and paused. Completed work is kept; send “continue” for another turn.',
+                          zh: '本轮已达到步数上限并暂停。已完成内容会保留，发送“继续”可接着做。',
+                        )
+                      : loopRule == 'time_budget'
+                          ? tr(
+                              context,
+                              en: 'This turn reached the time limit and paused. Send “continue” to keep going in a new turn.',
+                              zh: '本轮已达到时间上限并暂停。发送“继续”可在下一轮接着做。',
+                            )
               : null;
       return Container(
         width: double.infinity,
@@ -1760,6 +1913,8 @@ class _CardItemState extends State<_CardItem> {
                           ? RuyiIcons.cancelled
                           : isTimeout
                               ? RuyiIcons.timer
+                              : isApprovalBlocked
+                                  ? RuyiIcons.shield
                               : isError
                                   ? RuyiIcons.error
                                   : RuyiIcons.shield,
@@ -1778,6 +1933,16 @@ class _CardItemState extends State<_CardItem> {
                         ),
                       ),
                     ),
+                    if (isApprovalBlocked && approvalPolicy == 'never') ...[
+                      const SizedBox(width: 6),
+                      _MiniAction(
+                        icon: RuyiIcons.shield,
+                        label: tr(context, en: 'Switch to Ask', zh: '切换为需确认'),
+                        onTap: () => context.read<WorkbenchBloc>().add(
+                              const WorkbenchApprovalPolicyChanged('ask'),
+                            ),
+                      ),
+                    ],
                     if (isError && (card.rawPrompt ?? '').trim().isNotEmpty) ...[
                       const SizedBox(width: 6),
                       _MiniAction(
@@ -2080,6 +2245,41 @@ class _CardItemState extends State<_CardItem> {
         child: FormattedMarkdownBody(body: card.body, parseFences: true),
       );
     }
+    final metricParts = <String>[];
+    if (card.inputTokens != null) {
+      metricParts.add(
+        tr(
+          context,
+          en: 'in ${compactTokens(card.inputTokens!)}',
+          zh: '输入 ${compactTokens(card.inputTokens!)}',
+        ),
+      );
+    }
+    if (card.outputTokens != null) {
+      metricParts.add(
+        tr(
+          context,
+          en: 'out ${compactTokens(card.outputTokens!)}',
+          zh: '输出 ${compactTokens(card.outputTokens!)}',
+        ),
+      );
+    }
+    if (card.cacheHitPercent != null) {
+      metricParts.add(
+        tr(
+          context,
+          en: '${card.cacheHitPercent!.round()}% cache',
+          zh: '缓存 ${card.cacheHitPercent!.round()}%',
+        ),
+      );
+    }
+    if (card.durationMs != null && card.durationMs! > 0) {
+      metricParts.add('${(card.durationMs! / 1000).toStringAsFixed(1)}s');
+    }
+    if (card.costUsd != null && card.costUsd! > 0) {
+      metricParts.add('\$${card.costUsd!.toStringAsFixed(4)}');
+    }
+    final assistantMeta = metricParts.isEmpty ? null : metricParts.join(' · ');
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -2089,6 +2289,18 @@ class _CardItemState extends State<_CardItem> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             FormattedMarkdownBody(body: card.body, parseFences: true),
+            if (assistantMeta != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                  assistantMeta,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: palette.textMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
             const SizedBox(height: 4),
             AnimatedOpacity(
               duration: RuyiMotion.effective(context, RuyiMotion.instant),

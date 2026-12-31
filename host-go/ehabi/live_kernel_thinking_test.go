@@ -153,8 +153,14 @@ func TestRealBloodKernelThinkingPolicyFlowsIntoHeaderAndWire(t *testing.T) {
 	if headers[0]["reason"] != "initial" {
 		t.Fatalf("first header reason = %v, want initial", headers[0]["reason"])
 	}
+	if headers[0]["changeReason"] != "initial" {
+		t.Fatalf("first header changeReason = %v, want initial", headers[0]["changeReason"])
+	}
 	if headers[1]["reason"] != "change" {
 		t.Fatalf("second header reason = %v, want change", headers[1]["reason"])
+	}
+	if headers[1]["changeReason"] != "route" {
+		t.Fatalf("second header changeReason = %v, want route", headers[1]["changeReason"])
 	}
 	if headers[1]["startsSeries"] != true {
 		t.Fatalf("second header must start a new series (cold start), got %+v", headers[1])

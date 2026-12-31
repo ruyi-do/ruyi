@@ -72,7 +72,7 @@ fn decode_log_events(raw: str) -> Option<Vec<LogEventJson>> {
 }
 
 test "project_log rebuilds multi-turn surface history and header metadata" {
-    let raw = "{\"events\":[{\"seq\":0,\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"seq\":1,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}]},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn one\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"request/header\",\"data\":{\"header\":{\"config\":{\"model\":\"m\"},\"tools\":[],\"adapterVersion\":\"a\",\"projectionVersion\":\"0\"},\"headerId\":\"h1\",\"reason\":\"initial\",\"startsSeries\":true}},{\"seq\":4,\"type\":\"request/dispatch\",\"data\":{\"turn\":1,\"step\":1,\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":3,\"requestHash\":\"h\"}},{\"seq\":5,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]},\"stream\":[]},\"surfaceOp\":\"append\"},{\"seq\":6,\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}},{\"seq\":7,\"type\":\"turn/start\",\"data\":{\"turn\":2}},{\"seq\":8,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn two\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}]}"
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"seq\":1,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are ruyi.\"}]},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn one\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"request/header\",\"data\":{\"header\":{\"config\":{\"model\":\"m\"},\"tools\":[],\"adapterVersion\":\"a\",\"projectionVersion\":\"0\"},\"headerId\":\"h1\",\"reason\":\"initial\",\"changeReason\":\"initial\",\"configHash\":\"cfg1\",\"toolsHash\":\"tools1\",\"startsSeries\":true}},{\"seq\":4,\"type\":\"request/dispatch\",\"data\":{\"turn\":1,\"step\":1,\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":3,\"requestHash\":\"h\"}},{\"seq\":5,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]},\"stream\":[]},\"surfaceOp\":\"append\"},{\"seq\":6,\"type\":\"turn/end\",\"data\":{\"turn\":1,\"reason\":\"completed\"}},{\"seq\":7,\"type\":\"turn/start\",\"data\":{\"turn\":2}},{\"seq\":8,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"turn two\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"}]}"
     let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
     assert events.len() == 9
     let projected = project_log(events)
@@ -87,6 +87,8 @@ test "project_log rebuilds multi-turn surface history and header metadata" {
     assert projected.last_header_seq == 3
     assert projected.last_header_id == "h1"
     assert projected.last_series_id == "s1"
+    assert projected.last_config_hash == "cfg1"
+    assert projected.last_tools_hash == "tools1"
     assert projected.max_turn == 2
 }
 

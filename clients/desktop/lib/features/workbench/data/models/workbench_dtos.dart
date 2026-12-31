@@ -303,6 +303,7 @@ class WorkbenchDtos {
       cacheHitRate: (cache['hitRate'] as num?)?.toDouble() ??
           (json['cacheHitRate'] as num?)?.toDouble() ??
           0.0,
+      cacheReported: (cache['cacheReported'] as bool?) ?? true,
       totalCostUsd: (cost['totalUsd'] as num?)?.toDouble() ??
           (json['totalCostUsd'] as num?)?.toDouble() ??
           0.0,

@@ -779,6 +779,7 @@ class _ComposerBarState extends State<ComposerBar> {
             : '-- tok/s';
         final totalTokensText = '${ComposerBar.formatCompactTokens(metrics?.totalTokens ?? 0)} tok';
         final cacheHitPct = ((metrics?.cacheHitRate ?? 0.0) * 100).round();
+        final cacheReported = metrics?.cacheReported ?? true;
 
         if (_slashSuggestionActive) _ensureSkillsLoaded(state.skillsLoaded);
         final slashItems = _slashSuggestionActive ? _slashItems(state) : const <_SuggestionItem>[];
@@ -1555,8 +1556,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                     )
                                   : tr(
                                       context,
-                                      en: 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} ($cacheHitPct%)\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
-                                      zh: '轮次：$turnsCount · 步数：$stepsCount · $tpsText\n输入：${metrics.inputTokens} · 输出：${metrics.outputTokens} · 缓存命中：${metrics.cacheReadTokens} ($cacheHitPct%)\n上下文：$contextTokens / $contextLimit ($usagePct%) · 费用：\$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                      en: 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : 'n/a'})\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                      zh: '轮次：$turnsCount · 步数：$stepsCount · $tpsText\n输入：${metrics.inputTokens} · 输出：${metrics.outputTokens} · 缓存命中：${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : '未上报'})\n上下文：$contextTokens / $contextLimit ($usagePct%) · 费用：\$${metrics.totalCostUsd.toStringAsFixed(4)}',
                                     ),
                               child: Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -1597,7 +1598,13 @@ class _ComposerBarState extends State<ComposerBar> {
                                       const SizedBox(width: 4),
                                       Flexible(
                                         child: Text(
-                                          l10n.tokensAndCache(totalTokensText, cacheHitPct),
+                                          cacheReported
+                                              ? l10n.tokensAndCache(totalTokensText, cacheHitPct)
+                                              : tr(
+                                                  context,
+                                                  en: '$totalTokensText · Cache n/a',
+                                                  zh: '$totalTokensText · 缓存未上报',
+                                                ),
                                           overflow: TextOverflow.ellipsis,
                                           maxLines: 1,
                                           style: TextStyle(
@@ -1618,6 +1625,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                     outputTokens: metrics?.outputTokens ?? 0,
                                     cacheReadTokens: metrics?.cacheReadTokens ?? 0,
                                     cacheHitPct: cacheHitPct,
+                                    cacheReported: cacheReported,
                                     totalCostUsd: metrics?.totalCostUsd ?? 0,
                                     enabledSkillsCount:
                                         state.skills.where((s) => s.enabled).length,
@@ -2391,6 +2399,7 @@ class _ContextWindowButton extends StatefulWidget {
     required this.outputTokens,
     required this.cacheReadTokens,
     required this.cacheHitPct,
+    required this.cacheReported,
     required this.totalCostUsd,
     required this.enabledSkillsCount,
     required this.canCompact,
@@ -2405,6 +2414,7 @@ class _ContextWindowButton extends StatefulWidget {
   final int outputTokens;
   final int cacheReadTokens;
   final int cacheHitPct;
+  final bool cacheReported;
   final double totalCostUsd;
   final int enabledSkillsCount;
   final bool canCompact;
@@ -2603,8 +2613,9 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                         context,
                         dotColor: palette.accent.withValues(alpha: 0.55),
                         label: tr(context, en: 'Cache hit', zh: '缓存命中'),
-                        value:
-                            '${ComposerBar.formatCompactTokens(widget.cacheReadTokens)} (${widget.cacheHitPct}%)',
+                        value: widget.cacheReported
+                            ? '${ComposerBar.formatCompactTokens(widget.cacheReadTokens)} (${widget.cacheHitPct}%)'
+                            : tr(context, en: 'not reported', zh: '未上报'),
                       ),
                       _statRow(
                         context,

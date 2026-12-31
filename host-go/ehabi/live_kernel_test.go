@@ -327,4 +327,17 @@ func TestRealBloodKernelServeMultiTurnProjectionAndControl(t *testing.T) {
 	if countEvents("request/header") != 2 {
 		t.Fatalf("expected a new request/header after compaction, got %d", countEvents("request/header"))
 	}
+	evs, _ = store.ReadAfter("ses_multi", -1)
+	var compactHeader map[string]any
+	for _, ev := range evs {
+		if ev.Type != "request/header" {
+			continue
+		}
+		var data map[string]any
+		_ = json.Unmarshal(ev.Data, &data)
+		compactHeader = data
+	}
+	if compactHeader == nil || compactHeader["changeReason"] != "compaction" {
+		t.Fatalf("post-compaction header changeReason = %v, want compaction", compactHeader["changeReason"])
+	}
 }

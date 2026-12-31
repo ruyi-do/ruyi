@@ -49,6 +49,11 @@ class TopToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
+    final showHistoryNav = canGoBack || canGoForward;
+    // Keep the collapsed header wide enough for the traffic-light inset,
+    // sidebar toggle, and history buttons instead of clipping into a fixed 128px.
+    final collapsedWidth =
+        96.0 + 28.0 + (showHistoryNav ? 6.0 + 28.0 + 28.0 : 0.0);
     return Container(
       height: 52,
       color: palette.bgSidebar,
@@ -61,7 +66,7 @@ class TopToolbar extends StatelessWidget {
               const Duration(milliseconds: 220),
             ),
             curve: Curves.easeOutCubic,
-            width: pluginsOpen ? sidebarWidth : (sidebarOpen ? sidebarWidth : 128),
+            width: pluginsOpen ? sidebarWidth : (sidebarOpen ? sidebarWidth : collapsedWidth),
             height: double.infinity,
             padding: const EdgeInsets.only(left: 88, right: 8),
             color: palette.bgSidebar,
@@ -74,7 +79,7 @@ class TopToolbar extends StatelessWidget {
                   icon: RuyiIcons.sidebar,
                   onPressed: onToggleSidebar,
                 ),
-                if (canGoBack || canGoForward) ...[
+                if (showHistoryNav) ...[
                   const SizedBox(width: 6),
                   _HeaderIconBtn(
                     tooltip: l10n.previousSession,

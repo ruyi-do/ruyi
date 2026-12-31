@@ -21,6 +21,8 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 	var turns, steps, toolResults, approvalsAsked, approvalsDecided, errorsCount int
 	var inputTokens, outputTokens, cacheReadTokens, contextTokens, llmDurationMs int64
 	var totalCost float64
+	cacheReported := false
+	seriesStartsByReason := map[string]int{}
 	llmStartByEffect := map[string]int64{}
 	// recordUsage aggregates tokens for the session while pricing this record
 	// with the model that produced it. An empty modelRef uses the default model.
@@ -40,6 +42,7 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			recOutput = ov
 		}
 		if v, ok := u["cacheReadTokens"].(float64); ok {
+			cacheReported = true
 			cv := int64(v)
 			cacheReadTokens += cv
 			recCache = cv
@@ -90,6 +93,18 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		case "assistant/message":
 			if u, ok := data["usage"].(map[string]any); ok {
 				recordUsage(u, assistantMessageModelRef(data))
+			}
+		case "request/header":
+			if starts, _ := data["startsSeries"].(bool); starts {
+				reason, _ := data["changeReason"].(string)
+				if strings.TrimSpace(reason) == "" {
+					reason, _ = data["reason"].(string)
+				}
+				reason = strings.TrimSpace(reason)
+				if reason == "" {
+					reason = "unknown"
+				}
+				seriesStartsByReason[reason]++
 			}
 		case "compaction/summary":
 			usedModel, _ := data["usedModel"].(string)
@@ -142,7 +157,9 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			"inputTokens":     inputTokens,
 			"cacheReadTokens": cacheReadTokens,
 			"hitRate":         hitRate,
+			"cacheReported":   cacheReported,
 		},
+		"seriesStartsByReason": seriesStartsByReason,
 		"throughput": map[string]any{
 			"llmDurationMs": llmDurationMs,
 			"tps":           tps,
