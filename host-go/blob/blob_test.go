@@ -96,3 +96,30 @@ func TestBlobStoreCollectGarbage(t *testing.T) {
 		t.Fatalf("ListFiles on missing dir failed: files=%v err=%v", files, err)
 	}
 }
+
+func TestBlobStoreReadRangeEdges(t *testing.T) {
+	s := New(t.TempDir())
+	rec, err := s.Put([]byte("0123456789"), "out")
+	if err != nil {
+		t.Fatalf("Put failed: %v", err)
+	}
+	if _, _, _, err := s.ReadRange("../bad", 0, 4); err == nil {
+		t.Fatal("expected error for invalid hash")
+	}
+	chunk, total, truncated, err := s.ReadRange(rec.Hash, -5, 4)
+	if err != nil || string(chunk) != "0123" || total != 10 || !truncated {
+		t.Fatalf("negative offset range failed: chunk=%q total=%d trunc=%v err=%v", chunk, total, truncated, err)
+	}
+	chunk, total, truncated, err = s.ReadRange(rec.Hash, 6, 4)
+	if err != nil || string(chunk) != "6789" || total != 10 || truncated {
+		t.Fatalf("exact end range failed: chunk=%q total=%d trunc=%v err=%v", chunk, total, truncated, err)
+	}
+	chunk, total, truncated, err = s.ReadRange(rec.Hash, 10, 4)
+	if err != nil || len(chunk) != 0 || total != 10 || truncated {
+		t.Fatalf("at-EOF range failed: chunk=%q total=%d trunc=%v err=%v", chunk, total, truncated, err)
+	}
+	chunk, total, truncated, err = s.ReadRange(rec.Hash, 0, 0)
+	if err != nil || string(chunk) != "0123456789" || total != 10 || truncated {
+		t.Fatalf("default limit range failed: chunk=%q total=%d trunc=%v err=%v", chunk, total, truncated, err)
+	}
+}

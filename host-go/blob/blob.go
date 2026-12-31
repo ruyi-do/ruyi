@@ -87,9 +87,12 @@ func (s *Store) Put(data []byte, kind string) (Record, error) {
 	}
 	if !alreadyExists {
 		var rnd [8]byte
-		_, _ = rand.Read(rnd[:])
+		if _, err := rand.Read(rnd[:]); err != nil {
+			return Record{}, err
+		}
 		tmp := fmt.Sprintf("%s.tmp-%s", target, hex.EncodeToString(rnd[:]))
 		if err := os.WriteFile(tmp, data, 0o600); err != nil {
+			_ = os.Remove(tmp)
 			return Record{}, err
 		}
 		if err := os.Rename(tmp, target); err != nil {
