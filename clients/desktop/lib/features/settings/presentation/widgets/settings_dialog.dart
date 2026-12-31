@@ -639,7 +639,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     ),
                     child: Text(
                       tr(context, en: 'Check', zh: '检查'),
-                      style: const TextStyle(fontSize: 12),
+                      style: RuyiTextStyles.label,
                     ),
                   ),
                   OutlinedButton(
@@ -650,7 +650,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     ),
                     child: Text(
                       l10n.clearUnusedBlobs,
-                      style: const TextStyle(fontSize: 12),
+                      style: RuyiTextStyles.label,
                     ),
                   ),
                   OutlinedButton(
@@ -661,7 +661,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     ),
                     child: Text(
                       tr(context, en: 'Copy diagnostics', zh: '复制诊断信息'),
-                      style: const TextStyle(fontSize: 12),
+                      style: RuyiTextStyles.label,
                     ),
                   ),
                 ],
@@ -816,7 +816,7 @@ class _KeysPane extends StatelessWidget {
               ),
               label: Text(
                 tr(context, en: 'Add provider', zh: '添加供应商'),
-                style: const TextStyle(fontSize: 12),
+                style: RuyiTextStyles.label,
               ),
             ),
             const SizedBox(width: 8),
@@ -829,7 +829,7 @@ class _KeysPane extends StatelessWidget {
               ),
               label: Text(
                 l10n.configureKey,
-                style: const TextStyle(fontSize: 12),
+                style: RuyiTextStyles.label,
               ),
             ),
           ],
@@ -984,7 +984,7 @@ class _UpdatesPane extends StatelessWidget {
                         state.status == UpdateStatus.error
                             ? l10n.retryCheck
                             : l10n.checkForUpdates,
-                        style: const TextStyle(fontSize: 12),
+                        style: RuyiTextStyles.label,
                       ),
                     )
                   : const SizedBox.shrink(),
@@ -1074,7 +1074,7 @@ class _UpdatesPane extends StatelessWidget {
                               state.availableUpdate!.hasDmgAsset
                                   ? l10n.downloadAndUpdate
                                   : l10n.openReleasePage,
-                              style: const TextStyle(fontSize: 12),
+                              style: RuyiTextStyles.label,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1083,7 +1083,7 @@ class _UpdatesPane extends StatelessWidget {
                               onPressed: cubit.openReleasePage,
                               child: Text(
                                 l10n.openReleasePage,
-                                style: const TextStyle(fontSize: 12),
+                                style: RuyiTextStyles.label,
                               ),
                             ),
                         ],
@@ -1131,7 +1131,7 @@ class _UpdatesPane extends StatelessWidget {
                             ),
                             label: Text(
                               l10n.restartAndInstall,
-                              style: const TextStyle(fontSize: 12),
+                              style: RuyiTextStyles.label,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1139,7 +1139,7 @@ class _UpdatesPane extends StatelessWidget {
                             onPressed: cubit.openReleasePage,
                             child: Text(
                               l10n.openReleasePage,
-                              style: const TextStyle(fontSize: 12),
+                              style: RuyiTextStyles.label,
                             ),
                           ),
                         ],
@@ -1182,7 +1182,7 @@ class _UpdatesPane extends StatelessWidget {
                         ),
                         child: Text(
                           l10n.openReleasePage,
-                          style: const TextStyle(fontSize: 12),
+                          style: RuyiTextStyles.label,
                         ),
                       ),
                     ],

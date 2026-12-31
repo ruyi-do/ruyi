@@ -508,7 +508,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                       _testing
                           ? tr(context, en: 'Testing...', zh: '测试中...')
                           : tr(context, en: 'Test', zh: '测试连接'),
-                      style: const TextStyle(fontSize: 12),
+                      style: RuyiTextStyles.label,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -518,7 +518,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                       _saving
                           ? tr(context, en: 'Saving...', zh: '保存中...')
                           : tr(context, en: 'Save', zh: '保存'),
-                      style: const TextStyle(fontSize: 12),
+                      style: RuyiTextStyles.label,
                     ),
                   ),
                 ],
