@@ -417,7 +417,7 @@ test "memory tool schema, params, result text, and prompt mention are pure-testa
     assert prompt.contains("user preferences")
 }
 
-test "subagent args validation and defaults" {
+test "subagent args validation, mode and defaults" {
     assert subagent_task_valid("inspect the codebase")
     assert subagent_task_valid("  x  ")
     assert !subagent_task_valid("")
@@ -430,46 +430,88 @@ test "subagent args validation and defaults" {
     assert !subagent_max_steps_valid(17)
     assert subagent_max_steps(.None) == 8
     assert subagent_max_steps(.Some(3)) == 3
-    let parsed = decode_args<SubagentArgs>("{\"task\":\"find it\",\"maxSteps\":4}") ?? SubagentArgs { task: "".clone(), maxSteps: .None }
+    assert subagent_mode(.None) == "read"
+    assert subagent_mode(.Some("read")) == "read"
+    assert subagent_mode(.Some("write")) == "write"
+    assert subagent_mode(.Some("bogus")) == "bogus"
+    assert subagent_mode_valid("read")
+    assert subagent_mode_valid("write")
+    assert !subagent_mode_valid("")
+    assert !subagent_mode_valid("bogus")
+    let parsed = decode_args<SubagentArgs>("{\"task\":\"find it\",\"maxSteps\":4,\"mode\":\"write\"}") ?? SubagentArgs { task: "".clone(), maxSteps: .None, mode: .None }
     assert parsed.task == "find it"
     assert subagent_max_steps(parsed.maxSteps) == 4
-    let defaulted = decode_args<SubagentArgs>("{\"task\":\"find it\"}") ?? SubagentArgs { task: "".clone(), maxSteps: .None }
+    assert subagent_mode(parsed.mode) == "write"
+    let defaulted = decode_args<SubagentArgs>("{\"task\":\"find it\"}") ?? SubagentArgs { task: "".clone(), maxSteps: .None, mode: .None }
     assert subagent_max_steps(defaulted.maxSteps) == 8
+    assert subagent_mode(defaulted.mode) == "read"
+    let read_mode = decode_args<SubagentArgs>("{\"task\":\"find it\",\"mode\":\"read\"}") ?? SubagentArgs { task: "".clone(), maxSteps: .None, mode: .None }
+    assert subagent_mode(read_mode.mode) == "read"
+    let bad_mode = decode_args<SubagentArgs>("{\"task\":\"find it\",\"mode\":\"delete\"}") ?? SubagentArgs { task: "".clone(), maxSteps: .None, mode: .None }
+    assert subagent_mode(bad_mode.mode) == "delete"
+    assert !subagent_mode_valid(subagent_mode(bad_mode.mode))
     assert decode_args<SubagentArgs>("{}").is_none()
     assert decode_args<SubagentArgs>("not json").is_none()
 }
 
-test "subagent tool schema and prompts advertise read-only delegation" {
+test "subagent tool schema and prompts advertise read and write modes" {
     let schema = subagent_tool_json()
     assert schema.contains("\"name\":\"subagent\"")
     assert schema.contains("\"required\":[\"task\"]")
     assert schema.contains("\"maxSteps\"")
     assert schema.contains("\"minimum\":1")
     assert schema.contains("\"maximum\":16")
+    assert schema.contains("\"mode\"")
+    assert schema.contains("\"enum\":[\"read\",\"write\"]")
     assert schema.contains("read-only")
     assert schema.contains("findings")
+    assert schema.contains("write/edit/patch")
     let prompt = base_system_prompt()
     assert prompt.contains("subagent tool")
     assert prompt.contains("self-contained")
-    let child_prompt = subagent_system_prompt()
+    assert prompt.contains("mode write")
+    let child_prompt = subagent_system_prompt("read")
     assert child_prompt.contains("read-only research subagent")
     assert child_prompt.contains("list_dir")
     assert child_prompt.contains("findings report")
+    let write_prompt = subagent_system_prompt("write")
+    assert write_prompt.contains("write access")
+    assert write_prompt.contains("write, edit, and patch")
+    assert write_prompt.contains("Read a file before editing")
+    assert !write_prompt.contains("read-only research subagent")
 }
 
-test "subagent child tool allowlist and schema omit mutating tools" {
-    assert subagent_child_tool_allowed("read")
-    assert subagent_child_tool_allowed("list_dir")
-    assert subagent_child_tool_allowed("glob")
-    assert subagent_child_tool_allowed("grep")
-    assert subagent_child_tool_allowed("skill")
-    assert !subagent_child_tool_allowed("write")
-    assert !subagent_child_tool_allowed("edit")
-    assert !subagent_child_tool_allowed("shell")
-    assert !subagent_child_tool_allowed("subagent")
-    assert !subagent_child_tool_allowed("memory")
-    assert !subagent_child_tool_allowed("question")
-    let tools = subagent_child_tools_json()
+test "subagent child tool allowlist and schema differ by mode" {
+    assert subagent_child_tool_allowed("read", "read")
+    assert subagent_child_tool_allowed("list_dir", "read")
+    assert subagent_child_tool_allowed("glob", "read")
+    assert subagent_child_tool_allowed("grep", "read")
+    assert subagent_child_tool_allowed("skill", "read")
+    assert subagent_child_tool_allowed("read", "write")
+    assert subagent_child_tool_allowed("list_dir", "write")
+    assert subagent_child_tool_allowed("glob", "write")
+    assert subagent_child_tool_allowed("grep", "write")
+    assert subagent_child_tool_allowed("skill", "write")
+    assert subagent_child_tool_allowed("write", "write")
+    assert subagent_child_tool_allowed("edit", "write")
+    assert subagent_child_tool_allowed("patch", "write")
+    assert !subagent_child_tool_allowed("write", "read")
+    assert !subagent_child_tool_allowed("edit", "read")
+    assert !subagent_child_tool_allowed("patch", "read")
+    assert !subagent_child_tool_allowed("shell", "read")
+    assert !subagent_child_tool_allowed("shell", "write")
+    assert !subagent_child_tool_allowed("question", "write")
+    assert !subagent_child_tool_allowed("memory", "write")
+    assert !subagent_child_tool_allowed("job_output", "write")
+    assert !subagent_child_tool_allowed("job_input", "write")
+    assert !subagent_child_tool_allowed("job_kill", "write")
+    assert !subagent_child_tool_allowed("mcp", "write")
+    assert !subagent_child_tool_allowed("todo", "write")
+    assert !subagent_child_tool_allowed("goal", "write")
+    assert !subagent_child_tool_allowed("plan", "write")
+    assert !subagent_child_tool_allowed("subagent", "write")
+    assert !subagent_child_tool_allowed("write", "bogus")
+    let tools = subagent_child_tools_json("read")
     assert tools.starts_with("[")
     assert tools.ends_with("]")
     assert tools.contains("\"name\":\"read\"")
@@ -479,11 +521,37 @@ test "subagent child tool allowlist and schema omit mutating tools" {
     assert tools.contains("\"name\":\"skill\"")
     assert !tools.contains("\"name\":\"write\"")
     assert !tools.contains("\"name\":\"edit\"")
+    assert !tools.contains("\"name\":\"patch\"")
     assert !tools.contains("\"name\":\"shell\"")
     assert !tools.contains("\"name\":\"subagent\"")
     assert !tools.contains("\"name\":\"memory\"")
     assert !tools.contains("\"name\":\"question\"")
-    assert subagent_disallowed_tool_text("write") == "tool write is not allowed in read-only subagent"
+    let write_tools = subagent_child_tools_json("write")
+    assert write_tools.starts_with("[")
+    assert write_tools.ends_with("]")
+    assert write_tools.contains("\"name\":\"read\"")
+    assert write_tools.contains("\"name\":\"list_dir\"")
+    assert write_tools.contains("\"name\":\"glob\"")
+    assert write_tools.contains("\"name\":\"grep\"")
+    assert write_tools.contains("\"name\":\"skill\"")
+    assert write_tools.contains("\"name\":\"write\"")
+    assert write_tools.contains("\"name\":\"edit\"")
+    assert write_tools.contains("\"name\":\"patch\"")
+    assert !write_tools.contains("\"name\":\"shell\"")
+    assert !write_tools.contains("\"name\":\"subagent\"")
+    assert !write_tools.contains("\"name\":\"memory\"")
+    assert !write_tools.contains("\"name\":\"question\"")
+    assert subagent_disallowed_tool_text("write", "read") == "tool write is not allowed in read-only subagent"
+    assert subagent_disallowed_tool_text("shell", "write") == "tool shell is not allowed in write-mode subagent"
+}
+
+test "subagent write result text mirrors main tool output" {
+    assert subagent_write_result_text("a.txt", 9, false) == "wrote a.txt (9B)"
+    assert subagent_write_result_text("a.txt", 9, true) == "simulated write a.txt (9B)"
+    assert subagent_edit_result_text("a.txt", 2, false) == "edited a.txt (2x)"
+    assert subagent_edit_result_text("a.txt", 2, true) == "simulated edit a.txt (2x)"
+    assert subagent_patch_result_text(2, false) == "patched 2 file(s)"
+    assert subagent_patch_result_text(2, true) == "simulated patch (2 file(s)); no files were modified"
 }
 
 test "subagent text block extraction reads only text blocks" {
