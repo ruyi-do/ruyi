@@ -146,6 +146,29 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 	}
 }
 
+func TestLoadVerifyCommandSettingHotReload(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"verifyCommand":" go test ./... "}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, ok := loadVerifyCommandSetting([]string{cfgPath}); !ok || cmd != "go test ./..." {
+		t.Fatalf("loadVerifyCommandSetting = %q, %v; want %q, true", cmd, ok, "go test ./...")
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"verifyCommand":""}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cmd, ok := loadVerifyCommandSetting([]string{cfgPath}); !ok || cmd != "" {
+		t.Fatalf("explicit empty verifyCommand should disable: got %q, %v", cmd, ok)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"enablePatch":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadVerifyCommandSetting([]string{cfgPath}); ok {
+		t.Fatal("config without verifyCommand key should report not configured")
+	}
+}
+
 func TestLoadHostRuntimeConfigOTelDefaults(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "ruyi.json")

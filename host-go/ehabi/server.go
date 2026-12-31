@@ -35,28 +35,29 @@ type NotifyFn func(method string, params any)
 type StreamDeltaFn func(sessionID, effectID, deltaType, text string)
 
 type Options struct {
-	Store                *eventstore.Store
-	Blobs                *blob.Store
-	Providers            *provider.Registry
-	Snapshots            *snapshot.ShadowGit
-	Jobs                 *jobs.Manager
-	LSP                  *lsp.Manager
-	MCP                  McpClient
-	Mode                 string
-	Fixtures             *FixtureStore
-	PatchEnabled         bool
-	WebfetchEnabled      bool
-	WriteApprovalEnabled bool
-	WebSearchEndpoint    string
-	VerifyCommand        string
-	AutoRestoreSnapshots bool
-	WorkspaceRoots       []string
-	ContextWindow        int
-	InitialModel         string
-	TurnTokenBudget      uint64
-	TurnTimeBudgetMs     uint64
-	Notify               NotifyFn
-	OnStream             StreamDeltaFn
+	Store                 *eventstore.Store
+	Blobs                 *blob.Store
+	Providers             *provider.Registry
+	Snapshots             *snapshot.ShadowGit
+	Jobs                  *jobs.Manager
+	LSP                   *lsp.Manager
+	MCP                   McpClient
+	Mode                  string
+	Fixtures              *FixtureStore
+	PatchEnabled          bool
+	WebfetchEnabled       bool
+	WriteApprovalEnabled  bool
+	WebSearchEndpoint     string
+	VerifyCommand         string
+	VerifyCommandResolver func() string
+	AutoRestoreSnapshots  bool
+	WorkspaceRoots        []string
+	ContextWindow         int
+	InitialModel          string
+	TurnTokenBudget       uint64
+	TurnTimeBudgetMs      uint64
+	Notify                NotifyFn
+	OnStream              StreamDeltaFn
 }
 
 type Server struct {
@@ -74,6 +75,7 @@ type Server struct {
 	writeApprovalEnabled  bool
 	webSearchEndpoint     string
 	verifyCommand         string
+	verifyCommandResolver func() string
 	verifyTimeout         time.Duration
 	verifyMaxOutput       int
 	webFetchResolver      webFetchResolver
@@ -197,6 +199,7 @@ func NewServer(opts Options) *Server {
 		writeApprovalEnabled:  opts.WriteApprovalEnabled,
 		webSearchEndpoint:     opts.WebSearchEndpoint,
 		verifyCommand:         strings.TrimSpace(opts.VerifyCommand),
+		verifyCommandResolver: opts.VerifyCommandResolver,
 		verifyTimeout:         verifyDefaultTimeout,
 		verifyMaxOutput:       verifyDefaultMaxOutput,
 		autoRestoreSnapshots:  opts.AutoRestoreSnapshots,
@@ -445,6 +448,7 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 			"route":         route,
 			"thinking":      s.policyThinking(sid),
 			"contextWindow": s.contextWindowForRoute(route),
+			"verifyEnabled": s.currentVerifyCommand() != "",
 		})
 	case "inbox.claim":
 		resp = s.handleInboxClaim(ctx, req.ID, req.Params, sid)
@@ -544,7 +548,7 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		"contextWindow":        s.contextWindowForRoute(s.policyRoute(p.SessionID)),
 		"patchEnabled":         s.patchEnabled,
 		"webfetchEnabled":      s.webfetchEnabled,
-		"verifyEnabled":        s.verifyCommand != "",
+		"verifyEnabled":        s.currentVerifyCommand() != "",
 		"writeApprovalEnabled": s.writeApprovalEnabled,
 		"lspEnabled":           s.lsp.HasServers(),
 		"systemContext":        BuildSystemContext(firstRoot(s.roots)),

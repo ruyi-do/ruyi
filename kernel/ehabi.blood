@@ -154,6 +154,7 @@ pub struct PolicyStateJson {
     pub route: Option<str>
     pub thinking: Option<str>
     pub contextWindow: Option<u64>
+    pub verifyEnabled: Option<bool>
 }
 
 @derive(std.Json)

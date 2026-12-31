@@ -88,7 +88,8 @@ func verifyError(id json.RawMessage, code, message string, extra map[string]any)
 // kernel's ShellExec capability token (op=verify, resource=verify, write=false)
 // is the only gate.
 func (s *Server) handleShellVerify(ctx context.Context, id, rawParams json.RawMessage, sessionID, key string) *rpcResponse {
-	if strings.TrimSpace(s.verifyCommand) == "" {
+	verifyCommand := s.currentVerifyCommand()
+	if verifyCommand == "" {
 		return verifyError(id, "VERIFY_DISABLED", "verifyCommand is not configured in ruyi.json", nil)
 	}
 	var p shellVerifyParams
@@ -124,7 +125,7 @@ func (s *Server) handleShellVerify(ctx context.Context, id, rawParams json.RawMe
 	if maxOutput <= 0 {
 		maxOutput = verifyDefaultMaxOutput
 	}
-	runRes, err := runSandboxedVerify(ctx, s.roots, s.roots[0], s.verifyCommand, timeout, maxOutput)
+	runRes, err := runSandboxedVerify(ctx, s.roots, s.roots[0], verifyCommand, timeout, maxOutput)
 	if err != nil {
 		return verifyError(id, "SANDBOX_UNAVAILABLE", err.Error(), nil)
 	}
@@ -144,6 +145,15 @@ func (s *Server) handleShellVerify(ctx context.Context, id, rawParams json.RawMe
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
+}
+
+// currentVerifyCommand returns the effective verify command, preferring the
+// live resolver so config reloads apply without restarting the host.
+func (s *Server) currentVerifyCommand() string {
+	if s.verifyCommandResolver != nil {
+		return strings.TrimSpace(s.verifyCommandResolver())
+	}
+	return strings.TrimSpace(s.verifyCommand)
 }
 
 func runSandboxedVerify(ctx context.Context, roots []string, workdir, command string, timeout time.Duration, maxOutput int) (verifyRunResult, error) {

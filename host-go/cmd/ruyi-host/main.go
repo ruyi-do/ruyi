@@ -128,6 +128,27 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 	return cfg
 }
 
+// loadVerifyCommandSetting re-reads the config files and reports the current
+// verifyCommand. configured is true when any readable config file carries a
+// verifyCommand key (an empty string explicitly disables verification).
+func loadVerifyCommandSetting(paths []string) (command string, configured bool) {
+	for _, p := range paths {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var doc struct {
+			VerifyCommand *string `json:"verifyCommand"`
+		}
+		if json.Unmarshal(raw, &doc) != nil || doc.VerifyCommand == nil {
+			continue
+		}
+		command = strings.TrimSpace(*doc.VerifyCommand)
+		configured = true
+	}
+	return command, configured
+}
+
 func main() {
 	host := flag.String("host", "127.0.0.1", "Bind address")
 	port := flag.Int("port", 8788, "Listen port")
@@ -222,6 +243,12 @@ func main() {
 		sessions.RequireWriteApproval = rtCfg.RequireWriteApproval
 		sessions.WebSearchEndpoint = rtCfg.WebSearchEndpoint
 		sessions.VerifyCommand = rtCfg.VerifyCommand
+		sessions.VerifyCommandResolver = func() string {
+			if cmd, ok := loadVerifyCommandSetting(configPaths); ok {
+				return cmd
+			}
+			return rtCfg.VerifyCommand
+		}
 		sessions.AutoRestoreSnapshots = *autoRestoreRecovery
 		sessions.ContextWindow = *contextWindow
 		if rtCfg.TurnTokenBudget > 0 {

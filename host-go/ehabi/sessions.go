@@ -23,27 +23,28 @@ type liveEntry struct {
 
 // SessionManager spawns one Blood kernel subprocess (`serve <sessionId> [model]`) per session.
 type SessionManager struct {
-	Store                *eventstore.Store
-	Blobs                *blob.Store
-	Providers            *provider.Registry
-	Snapshots            *snapshot.ShadowGit
-	Jobs                 *jobs.Manager
-	LSP                  *lsp.Manager
-	MCP                  McpClient
-	Fixtures             *FixtureStore
-	PatchEnabled         bool
-	WebfetchEnabled      bool
-	RequireWriteApproval bool
-	WebSearchEndpoint    string
-	VerifyCommand        string
-	AutoRestoreSnapshots bool
-	ContextWindow        int
-	TurnTokenBudget      uint64
-	TurnTimeBudgetMs     uint64
-	KernelBinary         string
-	DefaultModel         string
-	webFetchResolver     webFetchResolver
-	webFetchDial         webFetchDialFunc
+	Store                 *eventstore.Store
+	Blobs                 *blob.Store
+	Providers             *provider.Registry
+	Snapshots             *snapshot.ShadowGit
+	Jobs                  *jobs.Manager
+	LSP                   *lsp.Manager
+	MCP                   McpClient
+	Fixtures              *FixtureStore
+	PatchEnabled          bool
+	WebfetchEnabled       bool
+	RequireWriteApproval  bool
+	WebSearchEndpoint     string
+	VerifyCommand         string
+	VerifyCommandResolver func() string
+	AutoRestoreSnapshots  bool
+	ContextWindow         int
+	TurnTokenBudget       uint64
+	TurnTimeBudgetMs      uint64
+	KernelBinary          string
+	DefaultModel          string
+	webFetchResolver      webFetchResolver
+	webFetchDial          webFetchDialFunc
 
 	mu            sync.Mutex
 	sessions      map[string]*liveEntry
@@ -112,27 +113,28 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		mode = m.Store.SessionMode(sessionID)
 	}
 	srv := NewServer(Options{
-		Store:                m.Store,
-		Blobs:                m.Blobs,
-		Providers:            m.Providers,
-		Snapshots:            m.Snapshots,
-		Jobs:                 m.Jobs,
-		LSP:                  m.LSP,
-		MCP:                  m.MCP,
-		Mode:                 mode,
-		Fixtures:             m.Fixtures,
-		PatchEnabled:         m.PatchEnabled,
-		WebfetchEnabled:      m.WebfetchEnabled,
-		WriteApprovalEnabled: m.RequireWriteApproval,
-		WebSearchEndpoint:    m.WebSearchEndpoint,
-		VerifyCommand:        m.VerifyCommand,
-		AutoRestoreSnapshots: m.AutoRestoreSnapshots,
-		ContextWindow:        m.ContextWindow,
-		InitialModel:         model,
-		TurnTokenBudget:      m.TurnTokenBudget,
-		TurnTimeBudgetMs:     m.TurnTimeBudgetMs,
-		WorkspaceRoots:       roots,
-		OnStream:             m.EmitStream,
+		Store:                 m.Store,
+		Blobs:                 m.Blobs,
+		Providers:             m.Providers,
+		Snapshots:             m.Snapshots,
+		Jobs:                  m.Jobs,
+		LSP:                   m.LSP,
+		MCP:                   m.MCP,
+		Mode:                  mode,
+		Fixtures:              m.Fixtures,
+		PatchEnabled:          m.PatchEnabled,
+		WebfetchEnabled:       m.WebfetchEnabled,
+		WriteApprovalEnabled:  m.RequireWriteApproval,
+		WebSearchEndpoint:     m.WebSearchEndpoint,
+		VerifyCommand:         m.VerifyCommand,
+		VerifyCommandResolver: m.VerifyCommandResolver,
+		AutoRestoreSnapshots:  m.AutoRestoreSnapshots,
+		ContextWindow:         m.ContextWindow,
+		InitialModel:          model,
+		TurnTokenBudget:       m.TurnTokenBudget,
+		TurnTimeBudgetMs:      m.TurnTimeBudgetMs,
+		WorkspaceRoots:        roots,
+		OnStream:              m.EmitStream,
 	})
 	srv.webFetchResolver = m.webFetchResolver
 	srv.webFetchDial = m.webFetchDial

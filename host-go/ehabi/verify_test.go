@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -167,6 +168,78 @@ func errCodeOf(res map[string]any) string {
 		return code
 	}
 	return ""
+}
+
+func TestEhabiShellVerifyResolverHotReloads(t *testing.T) {
+	ws := t.TempDir()
+	root, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	command := "echo first-pass"
+	srv := NewServer(Options{
+		WorkspaceRoots: []string{root},
+		Mode:           ModeReal,
+		Fixtures:       NewFixtureStore(),
+		VerifyCommandResolver: func() string {
+			mu.Lock()
+			defer mu.Unlock()
+			return command
+		},
+	})
+	ctx := context.Background()
+	initRaw, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "ehabi.initialize",
+		"params": map[string]any{"protocolVersion": "1", "sessionId": "ses_verify_hot"},
+	})
+	initResp := srv.Handle(ctx, initRaw)
+	if initResp == nil || initResp.Error != nil {
+		t.Fatalf("initialize failed: %+v", initResp)
+	}
+	initResult := initResp.Result.(map[string]any)
+	if initResult["verifyEnabled"] != true {
+		t.Fatalf("initialize verifyEnabled = %v, want true", initResult["verifyEnabled"])
+	}
+	digest, _ := initResult["policyDigest"].(string)
+	h := &verifyHarness{t: t, srv: srv, ctx: ctx, root: root, sessionID: "ses_verify_hot", digest: digest}
+
+	policyEnabled := func() any {
+		resp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":9,"method":"policy.get","params":{}}`))
+		if resp == nil || resp.Error != nil {
+			t.Fatalf("policy.get failed: %+v", resp)
+		}
+		return resp.Result.(map[string]any)["verifyEnabled"]
+	}
+	if got := policyEnabled(); got != true {
+		t.Fatalf("policy.get verifyEnabled = %v, want true", got)
+	}
+	res := verifyCall(t, srv, ctx, verifyRawRequest(t, 2, "call_hot_1", h.token("cap_hot_1", nil)))
+	if res["ok"] != true || !strings.Contains(verifyOut(t, res), "first-pass") {
+		t.Fatalf("first verify result = %+v", res)
+	}
+
+	mu.Lock()
+	command = ""
+	mu.Unlock()
+	if got := policyEnabled(); got != false {
+		t.Fatalf("policy.get verifyEnabled after clear = %v, want false", got)
+	}
+	res = verifyCall(t, srv, ctx, verifyRawRequest(t, 3, "call_hot_2", h.token("cap_hot_2", nil)))
+	if res["ok"] != false || errCodeOf(res) != "VERIFY_DISABLED" {
+		t.Fatalf("expected VERIFY_DISABLED after clearing config, got %+v", res)
+	}
+
+	mu.Lock()
+	command = "echo second-pass"
+	mu.Unlock()
+	if got := policyEnabled(); got != true {
+		t.Fatalf("policy.get verifyEnabled after re-enable = %v, want true", got)
+	}
+	res = verifyCall(t, srv, ctx, verifyRawRequest(t, 4, "call_hot_3", h.token("cap_hot_3", nil)))
+	if res["ok"] != true || !strings.Contains(verifyOut(t, res), "second-pass") {
+		t.Fatalf("second verify result = %+v", res)
+	}
 }
 
 func TestEhabiShellVerifyRequiresVerifyCapability(t *testing.T) {

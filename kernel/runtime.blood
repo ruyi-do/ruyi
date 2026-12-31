@@ -296,7 +296,7 @@ fn job_kill_result_text(job_id: str, status: str, killed: bool) -> str {
     "job ${job_id}: status=${status} killed=${killed}"
 }
 
-fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut approval_policy: str, turn: u64, context_window: u64, turn_token_budget: u64, turn_time_budget_ms: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, adaptive_compaction: bool, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut approval_policy: str, turn: u64, context_window: u64, turn_token_budget: u64, turn_time_budget_ms: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, mut verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, adaptive_compaction: bool, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -635,6 +635,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             policy_preset = fresh_policy.preset ?? policy_preset
             policy_digest = fresh_policy.policyDigest.clone()
             approval_policy = fresh_policy.approval ?? approval_policy
+            verify_enabled = fresh_policy.verifyEnabled ?? verify_enabled
             saved_rules = local_rules_from(fresh_policy.savedRules)
             now_ms = clock_now(next_id, mut pending)?
             next_id = next_id + 1
@@ -1184,6 +1185,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     let verify_policy = policy_get(verify_policy_id, mut pending)?
                     policy_preset = verify_policy.preset ?? policy_preset
                     policy_digest = verify_policy.policyDigest.clone()
+                    verify_enabled = verify_policy.verifyEnabled ?? verify_enabled
                     saved_rules = local_rules_from(verify_policy.savedRules)
                     now_ms = clock_now(next_id, mut pending)?
                     next_id = next_id + 1
@@ -1529,6 +1531,7 @@ fn runtime_exec(session_id: str, prompt: str, model: str, adaptive_compaction: b
     next_id = next_id + 1
     let policy = policy_get(policy_id, mut pending)?
     let approval_policy = policy.approval ?? "ask".clone()
+    verify_enabled = policy.verifyEnabled ?? verify_enabled
     let thinking_mode = match policy.thinking {
         .Some(t) => if t.len() > 0 { t.clone() } else { "auto".clone() }
         .None => "auto".clone()
@@ -1541,7 +1544,7 @@ fn runtime_exec(session_id: str, prompt: str, model: str, adaptive_compaction: b
         .Some(w) => if w > 0 { w } else { context_window }
         .None => context_window
     }
-    run_turn(session_id, model_esc, live_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, live_context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    run_turn(session_id, model_esc, live_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, live_context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, mut verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<()> needs { std.sys.Stdio } {
@@ -1607,6 +1610,7 @@ fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<
                         .None => "ask".clone()
                     }
                     saved_rules = local_rules_from(policy.savedRules)
+                    verify_enabled = policy.verifyEnabled ?? verify_enabled
                     route_model_esc = match policy.route {
                         .Some(r) => json_escape(r)
                         .None => route_model_esc.clone()
@@ -1637,7 +1641,7 @@ fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<
                         }
                         .None => input.delivery.clone()
                     }
-                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, turn, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, turn, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, mut verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules)?
                 }
             }
             .None => {}
