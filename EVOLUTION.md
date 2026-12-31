@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 180/180 tests passing (raw `fontSize:` 55/60).
+- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 182/182 tests passing (raw `fontSize:` 21/21 ratchet).
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -33,9 +33,10 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-259]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/composer_bar.dart`, `clients/desktop/test/design_tokens_guard_test.dart` | Composer focus ring polish, remaining 3 raw `fontSize:` styles, and stale ratchet cap (60 vs 24) | Enhance focus ring halo, replace raw styles with tokens, tighten ratchet to 24, run full regression | 中
+- _(All `EV-250`–`EV-259` completed; remaining 21 raw `fontSize:` sites live mostly in `settings_dialog.dart`, `custom_provider_dialog.dart`, `provider_auth_dialog.dart`, `session_overview_panel.dart`, and `connect_host_dialog.dart`.)_
 
 ## Done
+- `[EV-259]` `clients/desktop/lib/features/workbench/presentation/widgets/composer_bar.dart`, `clients/desktop/test/design_tokens_guard_test.dart` | styled attachment chip & model picker badges with tokens + tabular figures, tightened raw `fontSize:` ratchet 60→21; `flutter analyze` + full `flutter test` (182/182) + `tests/go` PASS | feat(desktop)
 - `[EV-258]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_shell.dart`, `inspector_terminal_tab.dart`, `inspector/review_tab.dart`, `inspector/files_tab.dart` | added active tab elevation & smooth close-button fade/tooltip, wired `TerminalStyle` to `context.monoStyle`, removed 5 raw `fontSize:` styles (29→24); `flutter analyze` + 23/23 tests PASS | feat(desktop)
 - `[EV-257]` `clients/desktop/lib/features/workbench/presentation/widgets/trust_bar.dart`, `clients/desktop/test/trust_bar_test.dart` | added animated checkmark confirmation flash on copy response/summary buttons (with proper timer cleanup) and hairline divider separating actions from telemetry; `flutter analyze` + 25/25 tests PASS | feat(desktop)
 - `[EV-256]` `clients/desktop/lib/features/workbench/presentation/widgets/interaction_dock.dart`, `clients/desktop/test/interaction_dock_layout_test.dart` | added `_ShortcutHint` keycaps (`⌥A`/`⌥⇧A`/`⌥D`), `SelectableText` resource box with `_CopyResourceButton` animated checkmark confirmation, replaced 2 raw `fontSize:` styles (31→29); `flutter analyze` + 11/11 tests PASS | feat(desktop)

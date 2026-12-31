@@ -905,10 +905,14 @@ class _ComposerBarState extends State<ComposerBar> {
                                     Chip(
                                       visualDensity: VisualDensity.compact,
                                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      backgroundColor: palette.bgSubtle,
+                                      side: BorderSide(color: palette.borderHairline),
                                       avatar: _attachmentThumb(att, palette),
                                       label: Text(
                                         att.name,
-                                        style: const TextStyle(fontSize: 11.5),
+                                        style: RuyiTextStyles.caption.copyWith(
+                                          color: palette.textPrimary,
+                                        ),
                                       ),
                                       onDeleted: () => setState(() => _attachments.remove(att)),
                                     ),
@@ -2229,9 +2233,10 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                                   const SizedBox(width: 6),
                                   Text(
                                     '${entry.value.length}',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                                    style: RuyiTextStyles.micro.copyWith(
+                                      fontFamily: RuyiTextStyles.monoFamily,
+                                      fontFamilyFallback: RuyiTextStyles.monoFallback,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
                                       color: palette.textMuted,
                                     ),
                                   ),
@@ -2376,12 +2381,16 @@ class _ModelOptionRow extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color: palette.bgHover,
                                 borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                                border: Border.all(
+                                  color: palette.borderHairline,
+                                ),
                               ),
                               child: Text(
                                 ctxLabel,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                                style: RuyiTextStyles.micro.copyWith(
+                                  fontFamily: RuyiTextStyles.monoFamily,
+                                  fontFamilyFallback: RuyiTextStyles.monoFallback,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                   color: palette.textSecondary,
                                 ),
                               ),
