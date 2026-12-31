@@ -1123,15 +1123,20 @@ class _CardItemState extends State<_CardItem> {
           en: 'Turn ${turnMatch.group(1)} started',
           zh: '第 ${turnMatch.group(1)} 轮开始',
         );
-      } else if (rawLabel == 'context compacted') {
-        label = tr(context, en: 'Context compacted', zh: '上下文已压缩');
-      } else if (rawLabel.startsWith('context compacted (')) {
-        final strategy = rawLabel.substring('context compacted ('.length, rawLabel.length - 1);
-        label = tr(
-          context,
-          en: 'Context compacted ($strategy)',
-          zh: '上下文已压缩（$strategy）',
-        );
+      } else if (rawLabel.startsWith('context compacted')) {
+        final compactionMatch = RegExp(
+          r'^context compacted(?: \(([^)]*)\))?(?: · (.*))?$',
+        ).firstMatch(rawLabel);
+        final strategy = compactionMatch?.group(1) ?? '';
+        final details = compactionMatch?.group(2) ?? '';
+        final base = strategy.isNotEmpty
+            ? tr(
+                context,
+                en: 'Context compacted ($strategy)',
+                zh: '上下文已压缩（$strategy）',
+              )
+            : tr(context, en: 'Context compacted', zh: '上下文已压缩');
+        label = details.isEmpty ? base : '$base · $details';
       } else if (rawLabel == 'completed') {
         label = tr(context, en: 'Completed', zh: '已完成');
       } else if (rawLabel == 'interrupted' || rawLabel == 'cancelled') {

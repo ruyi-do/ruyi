@@ -59,4 +59,61 @@ void main() {
     );
     expect(approval.body, 'shell · git status --short');
   });
+
+  test('compaction timeline card surfaces context usage and fallback reason', () {
+    const projector = EventProjector();
+    final out = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 10,
+          time: 10,
+          type: 'compaction/summary',
+          data: {
+            'strategy': 'model',
+            'replacedSeqs': [2, 3, 4, 5],
+            'beforeTokens': 97000,
+            'thresholdTokens': 96000,
+            'contextWindow': 128000,
+            'durationMs': 420,
+            'usedModel': 'routed/mock-1',
+          },
+        ),
+        EventEntity(
+          seq: 11,
+          time: 11,
+          type: 'compaction/summary',
+          data: {
+            'strategy': 'mechanical',
+            'replacedSeqs': [7, 8],
+            'fallbackReason': 'PROVIDER_UNAVAILABLE: all candidates failed',
+          },
+        ),
+      ],
+      lastSeq: -1,
+      turnRunning: false,
+      turn: 1,
+      step: 0,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'routed/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+
+    final modelCard = out.newCards.firstWhere((card) => card.seq == 10);
+    expect(modelCard.body, contains('context compacted (model)'));
+    expect(modelCard.body, contains('97k/128k tok'));
+    expect(modelCard.body, contains('4 entries'));
+    expect(modelCard.body, contains('routed/mock-1'));
+    expect(modelCard.body, contains('420ms'));
+
+    final mechanicalCard = out.newCards.firstWhere((card) => card.seq == 11);
+    expect(mechanicalCard.body, contains('context compacted (mechanical)'));
+    expect(mechanicalCard.body, contains('2 entries'));
+    expect(
+      mechanicalCard.body,
+      contains('fallback PROVIDER_UNAVAILABLE: all candidates failed'),
+    );
+  });
 }

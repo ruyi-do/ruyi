@@ -839,15 +839,38 @@ class EventProjector {
         case 'compaction/applied':
         case 'compaction/summary':
           final strategy = (data['strategy'] as String?) ?? '';
+          final fallbackReason = (data['fallbackReason'] as String?)?.trim() ?? '';
+          final replacedRaw = data['replacedSeqs'];
+          final replacedCount = replacedRaw is List ? replacedRaw.length : 0;
+          final beforeTokens = (data['beforeTokens'] as num?)?.toInt();
+          final windowTokens = (data['contextWindow'] as num?)?.toInt();
+          final usedModel = (data['usedModel'] as String?)?.trim() ?? '';
+          final durationMs = (data['durationMs'] as num?)?.toInt();
+          final details = <String>[
+            if (beforeTokens != null &&
+                beforeTokens > 0 &&
+                windowTokens != null &&
+                windowTokens > 0)
+              '${_formatCompactTokens(beforeTokens)}/${_formatCompactTokens(windowTokens)} tok',
+            if (replacedCount > 0) '$replacedCount entries',
+            if (durationMs != null && durationMs > 0)
+              durationMs < 1000
+                  ? '${durationMs}ms'
+                  : '${(durationMs / 1000).toStringAsFixed(1)}s',
+            if (usedModel.isNotEmpty) usedModel,
+            if (fallbackReason.isNotEmpty)
+              'fallback ${_shortProjectionText(fallbackReason, 90)}',
+          ];
+          final strategySuffix = strategy.isEmpty ? '' : ' ($strategy)';
+          final detailsSuffix =
+              details.isEmpty ? '' : ' · ${details.join(' · ')}';
           appendCard(TimelineCard(
             seq: ev.seq,
             endSeq: ev.seq,
             turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.system,
             title: 'compaction',
-            body: strategy.isNotEmpty
-                ? 'context compacted ($strategy)'
-                : 'context compacted',
+            body: 'context compacted$strategySuffix$detailsSuffix',
           ));
         case 'loop/tripped':
           final rule = (data['rule'] as String?)?.trim() ?? '';
@@ -1077,6 +1100,26 @@ class EventProjector {
       if (code.isNotEmpty) return code;
     }
     return jsonEncode(data);
+  }
+
+  static String _formatCompactTokens(int value) {
+    if (value >= 1000000) {
+      final millions = value / 1000000;
+      return '${millions == millions.roundToDouble() ? millions.toStringAsFixed(0) : millions.toStringAsFixed(1)}M';
+    }
+    if (value >= 1000) {
+      final thousands = value / 1000;
+      return '${thousands == thousands.roundToDouble() ? thousands.toStringAsFixed(0) : thousands.toStringAsFixed(1)}k';
+    }
+    return '$value';
+  }
+
+  static String _shortProjectionText(String value, int maxChars) {
+    final normalized = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (normalized.length <= maxChars) {
+      return normalized;
+    }
+    return '${normalized.substring(0, maxChars - 1)}…';
   }
 
   static String _extractQuestionPrompt(Map<String, dynamic> data) {
