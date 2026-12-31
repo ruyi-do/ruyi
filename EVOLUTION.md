@@ -33,9 +33,10 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-249]` `[L3]` `clients/desktop/lib/features/workbench/data/services/review_comments_store.dart` | Verify corruption fallback & temp cleanup on write errors | Add deterministic unit tests for corrupt file recovery and persistence round-trip | 中
+- `[EV-250]` `[L2]` `clients/desktop/lib/features/plugins/presentation/widgets/plugins_view.dart` | 3 dialog methods (`descCtrl`/`bodyCtrl`/`nameCtrl`/`cmdCtrl`/`argsCtrl`/`urlCtrl`) call `.dispose()` right after `await showDialog` (same Flutter exit-animation use-after-dispose pattern fixed in `EV-248`) | Move dialog controllers into `StatefulWidget` dialog states and verify with mid-transition widget tests | 高
 
 ## Done
+- `[EV-249]` `clients/desktop/lib/features/workbench/data/services/review_comments_store.dart`, `clients/desktop/test/review_comments_store_test.dart` | unique temp name + cleanup on write error, reject blank comment body on `add`, add round-trip/corrupt-file test; `flutter analyze && flutter test` PASS | evolve(desktop)
 - `[EV-248]` `clients/desktop/lib/core/widgets/ruyi_dialog_controls.dart`, `top_toolbar.dart`, `sessions_sidebar.dart`, `inspector_shell.dart`, `inspector/review_tab.dart`, `test/ruyi_text_prompt_dialog_test.dart` | confirmed 3 use-after-dispose exceptions on `ctrl.dispose()` after `await showDialog`; extracted `showRuyiTextPromptDialog` whose state owns/disposes the controller; `flutter analyze && flutter test` (9/9) + hot reload PASS | evolve(desktop)
 - `[EV-247]` `clients/desktop/lib/core/network/sse_frame_decoder.dart`, `clients/desktop/test/sse_frame_decoder_test.dart` | strip trailing CR so raw `\n`-split CRLF frames flush cleanly; add CRLF and unspaced `data:` test; `flutter analyze && flutter test` (5/5) PASS | evolve(desktop)
 - `[EV-246]` `host-go/scheduler/store_test.go` | verified `writeLocked` temp cleanup on all error paths; added concurrent Add/MarkRun/Delete race & temp-leak regression test; `go vet ./scheduler && go test -race -count=1 ./scheduler` PASS | evolve(scheduler)

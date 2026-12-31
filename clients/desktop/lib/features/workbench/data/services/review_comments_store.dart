@@ -76,12 +76,20 @@ class ReviewCommentsStore {
   Future<void> _writeDoc(Map<String, dynamic> doc) async {
     final file = File(resolvedFilePath);
     await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp-$pid');
-    await tmp.writeAsString(
-      '${const JsonEncoder.withIndent('  ').convert(doc)}\n',
-      flush: true,
-    );
-    await tmp.rename(file.path);
+    final nonce = DateTime.now().microsecondsSinceEpoch;
+    final tmp = File('${file.path}.tmp-$pid-$nonce');
+    try {
+      await tmp.writeAsString(
+        '${const JsonEncoder.withIndent('  ').convert(doc)}\n',
+        flush: true,
+      );
+      await tmp.rename(file.path);
+    } catch (_) {
+      if (tmp.existsSync()) {
+        await tmp.delete();
+      }
+      rethrow;
+    }
     try {
       await Process.run('chmod', ['600', file.path]);
     } catch (_) {
@@ -116,6 +124,10 @@ class ReviewCommentsStore {
     int? line,
     required String body,
   }) async {
+    final trimmedBody = body.trim();
+    if (trimmedBody.isEmpty) {
+      throw ArgumentError.value(body, 'body', 'must not be empty');
+    }
     final doc = await _readDoc();
     final sessions = doc['sessions'] as Map<String, dynamic>;
     final existing = <dynamic>[
@@ -126,7 +138,7 @@ class ReviewCommentsStore {
       id: 'rev_${now.microsecondsSinceEpoch}',
       path: path,
       line: line,
-      body: body.trim(),
+      body: trimmedBody,
       createdAt: now.millisecondsSinceEpoch,
     );
     existing.add(comment.toJson());
