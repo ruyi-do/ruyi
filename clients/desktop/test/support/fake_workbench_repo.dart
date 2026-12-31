@@ -266,6 +266,17 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
     String query, {
     int limit = 20,
   }) async {
+    final page = await searchSessionMessagesPage(query, limit: limit);
+    return page.hits;
+  }
+
+  @override
+  Future<SessionSearchPageEntity> searchSessionMessagesPage(
+    String query, {
+    int limit = 20,
+    int offset = 0,
+    String? type,
+  }) async {
     sessionSearchCalls.add((query: query, limit: limit));
     final delay = sessionSearchDelays[query];
     if (delay != null && delay > Duration.zero) {
@@ -273,13 +284,33 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
     }
     if (sessionSearchError != null) throw sessionSearchError!;
     final q = query.trim().toLowerCase();
-    if (q.isEmpty) return const <SessionSearchHitEntity>[];
-    return sessionSearchHits
+    if (q.isEmpty) return const SessionSearchPageEntity();
+    var matched = sessionSearchHits
         .where((h) =>
             h.snippet.toLowerCase().contains(q) ||
-            h.sessionTitle.toLowerCase().contains(q))
-        .take(limit)
-        .toList(growable: false);
+            h.sessionTitle.toLowerCase().contains(q));
+    if (type == 'title') {
+      matched = matched.where((h) => h.sessionTitle.toLowerCase().contains(q));
+    }
+    if (type != null && type != 'all' && type != 'title') {
+      final allowed = switch (type) {
+        'user' => const <String>{'user/message'},
+        'assistant' => const <String>{'assistant/message'},
+        'tool' => const <String>{'tool/result', 'tool/call'},
+        _ => const <String>{},
+      };
+      if (allowed.isNotEmpty) {
+        matched = matched.where((h) => allowed.contains(h.type));
+      }
+    }
+    final all = matched.toList(growable: false);
+    final start = offset.clamp(0, all.length);
+    final end = (start + limit).clamp(start, all.length);
+    return SessionSearchPageEntity(
+      hits: all.sublist(start, end),
+      hasMore: end < all.length,
+      nextOffset: end,
+    );
   }
 
   @override
