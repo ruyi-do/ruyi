@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -50,6 +51,8 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
   bool _saving = false;
   bool _truncated = false;
   bool _dirty = false;
+  bool _copied = false;
+  Timer? _copyTimer;
 
   String get _fullPath => p.isAbsolute(widget.relativePath)
       ? widget.relativePath
@@ -90,9 +93,20 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
 
   @override
   void dispose() {
+    _copyTimer?.cancel();
     _editCtrl.removeListener(_onEditChanged);
     _editCtrl.dispose();
     super.dispose();
+  }
+
+  void _copyContent() {
+    Clipboard.setData(ClipboardData(text: _text ?? widget.relativePath));
+    RuyiToast.show(context, context.l10n.copied, kind: RuyiToastKind.success);
+    setState(() => _copied = true);
+    _copyTimer?.cancel();
+    _copyTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copied = false);
+    });
   }
 
   Future<void> _load() async {
@@ -222,6 +236,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                 tooltip: tr(context, en: 'Back to files', zh: '返回文件列表'),
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
                   icon: RuyiIcons.chevronLeft,
@@ -277,25 +292,45 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                   ),
                 ),
               ),
-              if (canEdit && !_editing)
+              if (!_editing) ...[
                 IconButton(
-                  tooltip: tr(context, en: 'Edit inline', zh: '行内编辑'),
+                  tooltip: _copied ? context.l10n.copied : context.l10n.copy,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                   padding: EdgeInsets.zero,
-                  icon: HugeIcon(
-                    icon: RuyiIcons.edit,
-                    size: 13.5,
-                    color: palette.textSecondary,
+                  icon: AnimatedSwitcher(
+                    duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                    child: HugeIcon(
+                      key: ValueKey(_copied),
+                      icon: _copied ? RuyiIcons.check : RuyiIcons.copy,
+                      size: 13.5,
+                      color: _copied ? palette.success : palette.textSecondary,
+                    ),
                   ),
-                  onPressed: () {
-                    _editCtrl.text = _text ?? '';
-                    setState(() {
-                      _editing = true;
-                      _dirty = false;
-                    });
-                  },
+                  onPressed: _copyContent,
                 ),
+                if (canEdit)
+                  IconButton(
+                    tooltip: tr(context, en: 'Edit inline', zh: '行内编辑'),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                    style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    padding: EdgeInsets.zero,
+                    icon: HugeIcon(
+                      icon: RuyiIcons.edit,
+                      size: 13.5,
+                      color: palette.textSecondary,
+                    ),
+                    onPressed: () {
+                      _editCtrl.text = _text ?? '';
+                      setState(() {
+                        _editing = true;
+                        _dirty = false;
+                      });
+                    },
+                  ),
+              ],
               if (_editing) ...[
                 TextButton(
                   style: TextButton.styleFrom(

@@ -33,9 +33,10 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-266]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_file_viewer.dart` | File viewer hides Copy inside overflow menu | Add one-click Copy header button with inline checkmark confirmation | 中
+- _(All `EV-250`–`EV-266` completed; 0 raw `TextStyle` font sizes, 0 raw numeric `BorderRadius.circular`, 0 dialog controller use-after-dispose.)_
 
 ## Done
+- `[EV-266]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_file_viewer.dart` | added one-click header Copy button with inline checkmark confirmation and tightened Back/Copy/Edit buttons with `MaterialTapTargetSize.shrinkWrap` fixing a 0.25px narrow-header overflow; `flutter analyze` + `composer_reliability_test` (12/12) PASS | feat(desktop)
 - `[EV-265]` `clients/desktop/lib/features/workbench/presentation/widgets/session_overview_panel.dart`, `clients/desktop/test/design_tokens_guard_test.dart` | replaced last 2 raw `BorderRadius.circular(2)` with `RuyiRadius.radiusXs`, enriched sparkline tooltip breakdown (`cache`/`in`/`out`), added raw numeric `BorderRadius.circular` guard test; `flutter analyze` + 17/17 tests PASS | feat(desktop)
 - `[EV-264]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_preview_tab.dart` | added URL quick-clear button, copy-URL button with inline checkmark confirmation, and smooth hover chrome on `_NavIconButton`; `flutter analyze` + full `flutter test` (184/184) PASS | feat(desktop)
 - `[EV-263]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector/jobs_tab.dart` | added hairline border + `RuyiTextStyles.micro` on job status pills, `AnimatedContainer` selection elevation + hover tint on cards, and animated inline copy-output checkmark; `flutter analyze` + 20/20 tests PASS | feat(desktop)
