@@ -55,6 +55,11 @@ type transport interface {
 	diagnostics() string
 }
 
+type mcpCapabilities struct {
+	Resources bool
+	Prompts   bool
+}
+
 type ringBuffer struct {
 	mu  sync.Mutex
 	max int
@@ -588,7 +593,7 @@ func isDisabledEntry(entry map[string]any) bool {
 	return false
 }
 
-func connectTransport(ctx context.Context, entry map[string]any) (transport, error) {
+func connectTransport(ctx context.Context, entry map[string]any) (transport, mcpCapabilities, error) {
 	var t transport
 	var err error
 	if normalizeTransport(entry) == "http" {
@@ -597,20 +602,27 @@ func connectTransport(ctx context.Context, entry map[string]any) (transport, err
 		t, err = newStdioTransport(ctx, entry)
 	}
 	if err != nil {
-		return nil, err
+		return nil, mcpCapabilities{}, err
 	}
 	initParams := map[string]any{
 		"protocolVersion": mcpProtocolVersion,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "ruyi-host", "version": "1.0"},
 	}
-	if err := t.request(ctx, "initialize", initParams, &json.RawMessage{}); err != nil {
+	var initResult struct {
+		Capabilities map[string]json.RawMessage `json:"capabilities"`
+	}
+	if err := t.request(ctx, "initialize", initParams, &initResult); err != nil {
 		diag := t.diagnostics()
 		_ = t.close()
 		if diag != "" {
-			return nil, fmt.Errorf("MCP initialize failed: %w (%s)", err, diag)
+			return nil, mcpCapabilities{}, fmt.Errorf("MCP initialize failed: %w (%s)", err, diag)
 		}
-		return nil, fmt.Errorf("MCP initialize failed: %w", err)
+		return nil, mcpCapabilities{}, fmt.Errorf("MCP initialize failed: %w", err)
+	}
+	caps := mcpCapabilities{
+		Resources: capabilityDeclared(initResult.Capabilities, "resources"),
+		Prompts:   capabilityDeclared(initResult.Capabilities, "prompts"),
 	}
 	if h, ok := t.(*httpTransport); ok {
 		h.mu.Lock()
@@ -619,9 +631,18 @@ func connectTransport(ctx context.Context, entry map[string]any) (transport, err
 	}
 	if err := t.notify(ctx, "notifications/initialized", map[string]any{}); err != nil {
 		_ = t.close()
-		return nil, fmt.Errorf("MCP initialized notification failed: %w", err)
+		return nil, mcpCapabilities{}, fmt.Errorf("MCP initialized notification failed: %w", err)
 	}
-	return t, nil
+	return t, caps, nil
+}
+
+func capabilityDeclared(caps map[string]json.RawMessage, key string) bool {
+	raw, ok := caps[key]
+	if !ok {
+		return false
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	return trimmed != "" && trimmed != "null"
 }
 
 type mcpToolDef struct {

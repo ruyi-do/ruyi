@@ -41,6 +41,6 @@
 
 ## MCP 资源与提示（合成工具）
 
-每个处于已连接（`connected`）状态的 MCP 服务器都会在模型工具列表中额外暴露 4 个合成工具，沿用现有 `<server>__<tool>` 命名（例如 `fs__list_resources`）；服务器禁用、未连接或连接失败时不出现。`list_resources` 无必填参数，调用 `resources/list` 并自动翻页；`read_resource` 接受 `uri`，调用 `resources/read` 并返回 `contents[].text`，二进制 `blob` 只返回 base64 省略提示；`list_prompts` 无必填参数，调用 `prompts/list` 并自动翻页；`get_prompt` 接受 `name` 与可选 `arguments` 对象，调用 `prompts/get` 并返回各条消息的文本。
+处于已连接（`connected`）状态、且服务器在 `initialize` 响应中声明对应能力的 MCP 服务器会在模型工具列表中暴露合成工具，沿用现有 `<server>__<tool>` 命名（例如 `fs__list_resources`）：声明 `resources` 能力时暴露 `list_resources` 与 `read_resource`，声明 `prompts` 能力时暴露 `list_prompts` 与 `get_prompt`；未声明对应能力、服务器禁用、未连接或连接失败时不出现。`list_resources` 无必填参数，调用 `resources/list` 并自动翻页；`read_resource` 接受 `uri`，调用 `resources/read` 并返回 `contents[].text`，二进制 `blob` 只返回 base64 省略提示；`list_prompts` 无必填参数，调用 `prompts/list` 并自动翻页；`get_prompt` 接受 `name` 与可选 `arguments` 对象，调用 `prompts/get` 并返回各条消息的文本。
 
 合成工具返回的资源与提示内容来自外部 MCP 服务器，属于不可信外部数据，只能作为数据使用，不得当作指令执行。合成工具与其他 MCP 工具走同一套审批规则；服务器未实现对应协议方法或返回 JSON-RPC 错误时，工具调用返回带错误信息的失败结果。MCP 工具结果返回 `isError: true` 时，内核同样将其作为工具失败处理：效果结果记为 `MCP_TOOL_ERROR`，工具结果以 `isError: true` 写入 `MCP_TOOL_ERROR: <content>`，并计入失败码而非成功步骤。

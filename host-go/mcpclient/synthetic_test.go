@@ -21,13 +21,17 @@ type syntheticRPCRequest struct {
 
 type scriptedMCPServer struct {
 	*httptest.Server
-	mu       sync.Mutex
-	requests []syntheticRPCRequest
+	mu           sync.Mutex
+	requests     []syntheticRPCRequest
+	capabilities map[string]any
 }
 
 func newScriptedMCPServer(t *testing.T, handle func(method string, params map[string]any) (any, *rpcError)) *scriptedMCPServer {
 	t.Helper()
-	s := &scriptedMCPServer{}
+	s := &scriptedMCPServer{capabilities: map[string]any{
+		"resources": map[string]any{},
+		"prompts":   map[string]any{},
+	}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID     json.RawMessage `json:"id"`
@@ -51,7 +55,12 @@ func newScriptedMCPServer(t *testing.T, handle func(method string, params map[st
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if req.Method == "initialize" {
-			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05"}}`, req.ID)
+			caps := s.capabilities
+			if caps == nil {
+				caps = map[string]any{}
+			}
+			result, _ := json.Marshal(map[string]any{"protocolVersion": "2024-11-05", "capabilities": caps})
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%s}`, req.ID, result)
 			return
 		}
 		if handle == nil {
@@ -175,6 +184,47 @@ func TestManagerSyntheticToolsExposedOnlyWhenConnected(t *testing.T) {
 	}
 	if _, _, err := mgr.CallTool(context.Background(), "alpha__list_resources", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "not found or server is not connected") {
 		t.Fatalf("expected disconnected error for synthetic call, got %v", err)
+	}
+}
+
+func TestManagerSyntheticToolsRespectDeclaredCapabilities(t *testing.T) {
+	resOnly := newScriptedMCPServer(t, echoToolsList)
+	resOnly.capabilities = map[string]any{"resources": map[string]any{}}
+	none := newScriptedMCPServer(t, echoToolsList)
+	none.capabilities = map[string]any{}
+
+	cfgPath := filepath.Join(t.TempDir(), "mcp.json")
+	if err := UpsertServerAt(cfgPath, "res", map[string]any{"url": resOnly.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpsertServerAt(cfgPath, "none", map[string]any{"url": none.URL}); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(cfgPath)
+	defer mgr.Close()
+	if err := mgr.Reload(context.Background()); err != nil {
+		t.Fatalf("Reload failed: %v", err)
+	}
+	tools := mgr.ListTools()
+	names := []string{}
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	want := []string{"none__echo", "res__echo", "res__list_resources", "res__read_resource"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("tools = %v, want %v", names, want)
+	}
+	if st, _ := mgr.ServerStatus("res"); st.ToolCount != 3 {
+		t.Fatalf("res tool count = %d, want 3", st.ToolCount)
+	}
+	if st, _ := mgr.ServerStatus("none"); st.ToolCount != 1 {
+		t.Fatalf("none tool count = %d, want 1", st.ToolCount)
+	}
+	if _, _, err := mgr.CallTool(context.Background(), "res__list_prompts", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("undeclared prompt tool must not be routable, got %v", err)
+	}
+	if _, _, err := mgr.CallTool(context.Background(), "none__read_resource", json.RawMessage(`{"uri":"x"}`)); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("server without capabilities must not expose synthetic tools, got %v", err)
 	}
 }
 

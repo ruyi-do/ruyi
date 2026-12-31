@@ -50,6 +50,7 @@ type serverEntry struct {
 	toolNames []string
 	rawTools  []mcpToolDef
 	tools     []ehabi.McpTool
+	caps      mcpCapabilities
 	done      chan struct{}
 }
 
@@ -210,7 +211,7 @@ func (m *Manager) connectEntry(st *serverEntry) {
 	ctx, cancel := context.WithTimeout(context.Background(), m.connectTimeout)
 	defer cancel()
 
-	t, err := connectTransport(ctx, st.cfg)
+	t, caps, err := connectTransport(ctx, st.cfg)
 	var defs []mcpToolDef
 	if err == nil {
 		defs, err = listTools(ctx, t)
@@ -229,6 +230,7 @@ func (m *Manager) connectEntry(st *serverEntry) {
 		st.err = err.Error()
 		st.transport = nil
 		st.rawTools = nil
+		st.caps = mcpCapabilities{}
 		m.rebuildRoutesLocked()
 		m.mu.Unlock()
 		if t != nil {
@@ -240,6 +242,7 @@ func (m *Manager) connectEntry(st *serverEntry) {
 	st.status = StatusConnected
 	st.err = ""
 	st.rawTools = defs
+	st.caps = caps
 	m.rebuildRoutesLocked()
 	m.mu.Unlock()
 }
@@ -329,6 +332,9 @@ func (m *Manager) rebuildRoutesLocked() {
 			m.routes[candidate] = toolRoute{entry: st, rawName: td.Name}
 		}
 		for _, sd := range syntheticToolDefs {
+			if !st.caps.supportsSynthetic(sd.kind) {
+				continue
+			}
 			candidate := namespacedToolName(name, sd.kind)
 			if _, exists := m.routes[candidate]; exists {
 				candidate = withHashSuffix(candidate, name+"\x00synthetic\x00"+sd.kind)
@@ -480,7 +486,7 @@ func TestConfig(ctx context.Context, cfg map[string]any) (int, []string, error) 
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 	}
-	t, err := connectTransport(ctx, cfg)
+	t, _, err := connectTransport(ctx, cfg)
 	if err != nil {
 		return 0, nil, err
 	}
