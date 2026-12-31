@@ -546,6 +546,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('New session'), findsOneWidget);
+    await tester.tap(find.text('More options'));
+    await tester.pump();
     expect(find.text('Execution mode'), findsOneWidget);
 
     await tester.tap(find.text('Replay'));

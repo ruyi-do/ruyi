@@ -15,6 +15,7 @@ import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/error_mapper.dart';
 import '../../../../core/utils/ui_feedback.dart';
+import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 import '../../../auth/presentation/widgets/provider_auth_dialog.dart';
@@ -241,7 +242,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final text = _promptCtrl.text.trim();
     if (text.isEmpty) return;
     final wb = context.read<WorkbenchBloc>();
-    final ws = context.read<HostBloc>().state.workspaceRoot;
+    final hostWs = context.read<HostBloc>().state.workspaceRoot;
+    final ws = wb.state.activeWorkspaceRoot(hostWs);
     if (!wb.state.connected) {
       RuyiToast.show(
         context,
@@ -307,7 +309,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     bool initialWorktree = false,
   }) async {
     final wb = context.read<WorkbenchBloc>();
-    final ws = context.read<HostBloc>().state.workspaceRoot;
+    final hostWs = context.read<HostBloc>().state.workspaceRoot;
+    final ws = wb.state.activeWorkspaceRoot(hostWs);
     final req = await showDialog<_NewSessionRequest>(
       context: context,
       builder: (_) => _NewSessionDialog(
@@ -1482,6 +1485,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
   String? _model;
   late String _thinking;
   late bool _worktree;
+  bool _showMore = false;
   List<String> _recent = const <String>[];
 
   @override
@@ -1497,6 +1501,8 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
         ? widget.activeModel
         : null;
     _thinking = widget.thinkingLevel;
+    _showMore = (widget.initialPrompt?.trim().isNotEmpty ?? false) ||
+        _mode != 'real';
     _loadRecent();
   }
 
@@ -1567,8 +1573,12 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final l10n = context.l10n;
-    final selectedModel = _model ?? (widget.models.isNotEmpty ? widget.models.first.id : null);
+    final selectedModel =
+        _model ?? (widget.models.isNotEmpty ? widget.models.first.id : null);
+    final currentWs = _workspaceCtrl.text.trim();
+    final otherRecent = _recent.where((path) => path != currentWs).take(4).toList();
     return Dialog(
+      elevation: 0,
       backgroundColor: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
@@ -1576,402 +1586,306 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
         borderRadius: BorderRadius.circular(RuyiRadius.lg),
         side: BorderSide(color: palette.borderHairline),
       ),
+      clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        width: 560,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RuyiDialogHeader(
+              palette: palette,
+              title: tr(context, en: 'New session', zh: '新建会话'),
+              onClose: () => Navigator.of(context).pop(),
+            ),
+            Divider(height: 1, color: palette.borderHairline),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    HugeIcon(icon: RuyiIcons.addCircle, size: 18, color: palette.accent),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        tr(context, en: 'New session', zh: '新建会话'),
-                        style: RuyiTextStyles.section.copyWith(
-                          
-                          fontWeight: FontWeight.w600,
-                          color: palette.textPrimary,
+                    TextField(
+                      controller: _workspaceCtrl,
+                      textInputAction: TextInputAction.go,
+                      onSubmitted: (_) => _submit(),
+                      style: RuyiTextStyles.label.copyWith(color: palette.textPrimary),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: tr(context, en: 'Workspace', zh: '工作区'),
+                        hintText: '/path/to/project',
+                        suffixIcon: IconButton(
+                          tooltip: l10n.openWorkspace,
+                          icon: HugeIcon(
+                            icon: RuyiIcons.folderOpen,
+                            size: 16,
+                            color: palette.textSecondary,
+                          ),
+                          onPressed: _pickWorkspace,
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: context.l10n.cancel,
-                      icon: HugeIcon(icon: RuyiIcons.close, size: 16, color: palette.textMuted),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  tr(context, en: 'Workspace', zh: '工作区'),
-                  style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _workspaceCtrl,
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: '/path/to/project',
-                          suffixIcon: IconButton(
-                            tooltip: l10n.openWorkspace,
-                            icon: HugeIcon(
-                              icon: RuyiIcons.folderOpen,
-                              size: 16,
-                              color: palette.textSecondary,
+                    if (otherRecent.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final path in otherRecent)
+                            Tooltip(
+                              message: path,
+                              waitDuration: const Duration(milliseconds: 450),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                                onTap: () => setState(() => _workspaceCtrl.text = path),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: palette.bgSubtle,
+                                    borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                                    border: Border.all(color: palette.borderHairline),
+                                  ),
+                                  child: Text(
+                                    p.basename(path).isEmpty ? path : p.basename(path),
+                                    style: RuyiTextStyles.caption.copyWith(
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                            onPressed: _pickWorkspace,
-                          ),
-                        ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-                if (_recent.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final path in _recent)
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            p.basename(path).isEmpty ? path : p.basename(path),
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          onPressed: () => setState(() => _workspaceCtrl.text = path),
-                        ),
                     ],
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Text(
-                  tr(context, en: 'Execution mode', zh: '执行模式'),
-                  style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
-                ),
-                const SizedBox(height: 6),
-                SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: 'real',
-                      label: Text(l10n.modeReal),
-                      icon: HugeIcon(
-                        icon: RuyiIcons.fast,
-                        size: 14,
-                        color: _mode == 'real' ? palette.textPrimary : palette.textSecondary,
-                      ),
-                    ),
-                    ButtonSegment(
-                      value: 'dry-run',
-                      label: Text(l10n.modeDryRun),
-                      icon: HugeIcon(
-                        icon: RuyiIcons.test,
-                        size: 14,
-                        color: _mode == 'dry-run' ? palette.textPrimary : palette.textSecondary,
-                      ),
-                    ),
-                    ButtonSegment(
-                      value: 'replay',
-                      label: Text(l10n.modeReplay),
-                      icon: HugeIcon(
-                        icon: RuyiIcons.retry,
-                        size: 14,
-                        color: _mode == 'replay' ? palette.textPrimary : palette.textSecondary,
-                      ),
-                    ),
-                  ],
-                  selected: {_mode},
-                  onSelectionChanged: (sel) {
-                    if (sel.isNotEmpty) setState(() => _mode = sel.first);
-                  },
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  switch (_mode) {
-                    'dry-run' => tr(
-                        context,
-                        en: 'Simulates side effects without touching your workspace.',
-                        zh: '预演所有副作用，不会真正改动工作区。',
-                      ),
-                    'replay' => tr(
-                        context,
-                        en: 'Replays recorded effect outcomes from fixtures for deterministic runs.',
-                        zh: '回放已记录的效应结果（fixtures），用于确定性重放。',
-                      ),
-                    _ => tr(
-                        context,
-                        en: 'Executes real effects against your workspace with shadow-git snapshots.',
-                        zh: '真实执行并修改工作区，同时由 Shadow-Git 记录快照。',
-                      ),
-                  },
-                  style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
-                ),
-                const SizedBox(height: 14),
-                InkWell(
-                  onTap: () => setState(() => _worktree = !_worktree),
-                  borderRadius: BorderRadius.circular(RuyiRadius.md),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: palette.bgSubtle,
-                      borderRadius: BorderRadius.circular(RuyiRadius.md),
-                      border: Border.all(color: palette.borderHairline),
-                    ),
-                    child: Row(
+                    const SizedBox(height: 16),
+                    RuyiSettingsCard(
+                      palette: palette,
                       children: [
-                        HugeIcon(
-                          icon: RuyiIcons.gitBranch,
-                          size: 16,
-                          color: _worktree ? palette.accent : palette.textMuted,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                tr(context, en: 'Worktree isolation', zh: 'Worktree 隔离'),
-                                style: RuyiTextStyles.sectionHeader.copyWith(
-                                  
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                tr(
-                                  context,
-                                  en: 'Create an isolated git worktree and branch for this session',
-                                  zh: '为本会话创建独立的 Git Worktree 与分支',
-                                ),
-                                style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
-                              ),
-                            ],
+                        RuyiSettingsRow(
+                          palette: palette,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          title: tr(context, en: 'Worktree isolation', zh: 'Worktree 隔离'),
+                          subtitle: tr(
+                            context,
+                            en: 'Separate git branch & directory',
+                            zh: '独立 Git 分支与目录',
+                          ),
+                          onTap: () => setState(() => _worktree = !_worktree),
+                          trailing: Switch(
+                            value: _worktree,
+                            onChanged: (v) => setState(() => _worktree = v),
                           ),
                         ),
-                        Switch(
-                          value: _worktree,
-                          onChanged: (v) => setState(() => _worktree = v),
+                        RuyiSettingsRow(
+                          palette: palette,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          title: tr(context, en: 'Preset', zh: '预设'),
+                          trailing: RuyiCompactSegments<String>(
+                            palette: palette,
+                            value: _preset,
+                            items: [
+                              ('build', null, tr(context, en: 'Build', zh: '构建')),
+                              ('plan', null, tr(context, en: 'Plan', zh: '规划')),
+                            ],
+                            onChanged: (v) => setState(() => _preset = v),
+                          ),
+                        ),
+                        RuyiSettingsRow(
+                          palette: palette,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          title: tr(context, en: 'Approval', zh: '审批策略'),
+                          subtitle: _approval == 'never'
+                              ? tr(
+                                  context,
+                                  en: 'Approval-required actions are rejected without prompting.',
+                                  zh: '需审批的操作会直接拒绝，不弹窗。',
+                                )
+                              : tr(
+                                  context,
+                                  en: 'Sensitive actions ask for confirmation.',
+                                  zh: '敏感操作前会弹窗请求确认。',
+                                ),
+                          trailing: RuyiCompactSegments<String>(
+                            palette: palette,
+                            value: _approval,
+                            items: [
+                              ('ask', null, tr(context, en: 'Ask', zh: '询问')),
+                              ('never', null, tr(context, en: 'Deny', zh: '不询问')),
+                            ],
+                            onChanged: (v) => setState(() => _approval = v),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tr(context, en: 'Preset', zh: '预设'),
-                            style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
-                          ),
-                          const SizedBox(height: 6),
-                          SegmentedButton<String>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment(
-                                value: 'build',
-                                label: Text(
-                                  tr(context, en: 'Build', zh: '构建'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              ButtonSegment(
-                                value: 'plan',
-                                label: Text(
-                                  tr(context, en: 'Plan', zh: '规划'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                            selected: {_preset},
-                            onSelectionChanged: (sel) {
-                              if (sel.isNotEmpty) setState(() => _preset = sel.first);
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tr(context, en: 'Approval', zh: '审批策略'),
-                            style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
-                          ),
-                          const SizedBox(height: 6),
-                          SegmentedButton<String>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment(
-                                value: 'ask',
-                                label: Text(
-                                  tr(context, en: 'Ask', zh: '询问'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              ButtonSegment(
-                                value: 'never',
-                                label: Text(
-                                  tr(context, en: 'Deny', zh: '不询问'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                            selected: {_approval},
-                            onSelectionChanged: (sel) {
-                              if (sel.isNotEmpty) setState(() => _approval = sel.first);
-                            },
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _approval == 'never'
-                                ? tr(
-                                    context,
-                                    en: 'Approval-required actions are rejected without prompting.',
-                                    zh: '需审批的操作会直接拒绝，不弹窗。',
-                                  )
-                                : tr(
-                                    context,
-                                    en: 'Sensitive actions ask for confirmation.',
-                                    zh: '敏感操作前会弹窗请求确认。',
-                                  ),
-                            style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    if (widget.models.isNotEmpty) ...[
-                      Expanded(
-                        flex: 3,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 12),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                      onTap: () => setState(() => _showMore = !_showMore),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                        child: Row(
                           children: [
+                            HugeIcon(
+                              icon: _showMore
+                                  ? RuyiIcons.chevronDown
+                                  : RuyiIcons.chevronRight,
+                              size: 14,
+                              color: palette.textMuted,
+                            ),
+                            const SizedBox(width: 6),
                             Text(
-                              l10n.selectModel,
-                              style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
+                              tr(context, en: 'More options', zh: '更多选项'),
+                              style: RuyiTextStyles.caption.copyWith(
+                                fontWeight: FontWeight.w500,
+                                color: palette.textSecondary,
+                              ),
                             ),
-                            const SizedBox(height: 6),
-                            DropdownButtonFormField<String>(
-                              key: ValueKey('model-$selectedModel'),
-                              initialValue: selectedModel,
-                              isExpanded: true,
-                              decoration: const InputDecoration(isDense: true),
-                              items: [
-                                for (final m in widget.models)
-                                  DropdownMenuItem(
-                                    value: m.id,
-                                    child: Text(
-                                      m.id,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12, fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback),
-                                    ),
+                            if (!_showMore && selectedModel != null) ...[
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  selectedModel,
+                                  textAlign: TextAlign.right,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.monoStyle.copyWith(
+                                    color: palette.textMuted,
                                   ),
-                              ],
-                              onChanged: (v) => setState(() => _model = v),
-                            ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                    ],
-                    Expanded(
-                      flex: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
+                    if (_showMore) ...[
+                      const SizedBox(height: 8),
+                      RuyiSettingsCard(
+                        palette: palette,
                         children: [
-                          Text(
-                            tr(context, en: 'Reasoning effort', zh: '推理强度'),
-                            style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
-                          ),
-                          const SizedBox(height: 6),
-                          DropdownButtonFormField<String>(
-                            key: ValueKey('thinking-$_thinking'),
-                            initialValue: _thinking,
-                            decoration: const InputDecoration(isDense: true),
-                            items: [
-                              for (final lvl in const ['auto', 'off', 'low', 'medium', 'high', 'max'])
-                                DropdownMenuItem(
-                                  value: lvl,
-                                  child: Text(lvl, style: const TextStyle(fontSize: 12)),
-                                ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _thinking = v);
-                              }
+                          RuyiSettingsRow(
+                            palette: palette,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            title: tr(context, en: 'Execution mode', zh: '执行模式'),
+                            subtitle: switch (_mode) {
+                              'dry-run' => tr(context, en: 'Simulate without modifying files', zh: '仅预演，不改动工作区'),
+                              'replay' => tr(context, en: 'Replay recorded fixtures', zh: '回放已记录结果'),
+                              _ => null,
                             },
+                            trailing: RuyiCompactSegments<String>(
+                              palette: palette,
+                              value: _mode,
+                              items: [
+                                ('real', null, l10n.modeReal),
+                                ('dry-run', null, l10n.modeDryRun),
+                                ('replay', null, l10n.modeReplay),
+                              ],
+                              onChanged: (v) => setState(() => _mode = v),
+                            ),
+                          ),
+                          if (widget.models.isNotEmpty)
+                            RuyiSettingsRow(
+                              palette: palette,
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              title: tr(context, en: 'Model', zh: '模型'),
+                              trailing: SizedBox(
+                                width: 220,
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    key: ValueKey('model-$selectedModel'),
+                                    value: selectedModel,
+                                    isExpanded: true,
+                                    isDense: true,
+                                    dropdownColor: palette.bgCanvas,
+                                    items: [
+                                      for (final m in widget.models)
+                                        DropdownMenuItem(
+                                          value: m.id,
+                                          child: Text(
+                                            m.id,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: context.monoStyle.copyWith(
+                                              color: palette.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: (v) => setState(() => _model = v),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          RuyiSettingsRow(
+                            palette: palette,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            title: tr(context, en: 'Reasoning', zh: '推理强度'),
+                            trailing: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                key: ValueKey('thinking-$_thinking'),
+                                value: _thinking,
+                                isDense: true,
+                                dropdownColor: palette.bgCanvas,
+                                items: [
+                                  for (final lvl in const ['auto', 'off', 'low', 'medium', 'high', 'max'])
+                                    DropdownMenuItem(
+                                      value: lvl,
+                                      child: Text(
+                                        lvl,
+                                        style: RuyiTextStyles.label.copyWith(
+                                          color: palette.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) setState(() => _thinking = v);
+                                },
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  tr(context, en: 'Initial prompt (optional)', zh: '初始提示词（可选）'),
-                  style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _promptCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  style: const TextStyle(fontSize: 13.5),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: tr(
-                      context,
-                      en: 'Explain the task, or start with /skill-name…',
-                      zh: '描述任务，或以 /技能名 开头…',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: Text(l10n.cancel),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: _submit,
-                      icon: HugeIcon(
-                        icon: RuyiIcons.chevronRight,
-                        size: 15,
-                        color: Theme.of(context).colorScheme.onPrimary,
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _promptCtrl,
+                        minLines: 2,
+                        maxLines: 3,
+                        style: RuyiTextStyles.body.copyWith(color: palette.textPrimary),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: tr(context, en: 'Initial prompt (optional)', zh: '初始提示词（可选）'),
+                          hintText: tr(
+                            context,
+                            en: 'Describe the task, or start with /skill-name…',
+                            zh: '描述任务，或以 /技能名 开头…',
+                          ),
+                        ),
                       ),
-                      label: Text(l10n.createSession),
-                    ),
+                    ],
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
+            Divider(height: 1, color: palette.borderHairline),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(l10n.cancel),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _submit,
+                    child: Text(l10n.createSession),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

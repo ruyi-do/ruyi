@@ -11,6 +11,7 @@ import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
+import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../../../updater/presentation/cubit/update_state.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
@@ -370,135 +371,28 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-class _SettingsHeader extends StatelessWidget {
+class _SettingsHeader extends RuyiDialogHeader {
   const _SettingsHeader({
-    required this.palette,
-    required this.title,
-    required this.onClose,
+    required super.palette,
+    required super.title,
+    required super.onClose,
   });
-
-  final RuyiPalette palette;
-  final String title;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 12, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: RuyiTextStyles.section.copyWith(
-                
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: tr(context, en: 'Close', zh: '关闭'),
-            onPressed: onClose,
-            icon: HugeIcon(
-              icon: RuyiIcons.close,
-              size: 18,
-              color: palette.textSecondary,
-            ),
-            visualDensity: VisualDensity.compact,
-            splashRadius: 16,
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-class _SettingsCard extends StatelessWidget {
+class _SettingsCard extends RuyiSettingsCard {
   const _SettingsCard({
-    required this.palette,
-    required this.children,
+    required super.palette,
+    required super.children,
   });
-
-  final RuyiPalette palette;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.bgCanvas,
-        borderRadius: BorderRadius.circular(RuyiRadius.md),
-        border: Border.all(color: palette.borderHairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            children[i],
-            if (i < children.length - 1)
-              Divider(height: 1, color: palette.borderHairline),
-          ],
-        ],
-      ),
-    );
-  }
 }
 
-class _SettingsRow extends StatelessWidget {
+class _SettingsRow extends RuyiSettingsRow {
   const _SettingsRow({
-    required this.palette,
-    required this.title,
-    this.subtitle,
-    required this.trailing,
+    required super.palette,
+    required super.title,
+    super.subtitle,
+    required super.trailing,
   });
-
-  final RuyiPalette palette;
-  final String title;
-  final String? subtitle;
-  final Widget trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: RuyiTextStyles.body.copyWith(
-                    
-                    fontWeight: FontWeight.w500,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle!,
-                    style: RuyiTextStyles.caption.copyWith(
-                      
-                      color: palette.textMuted,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          trailing,
-        ],
-      ),
-    );
-  }
 }
 
 class _GeneralPane extends StatelessWidget {
@@ -802,103 +696,13 @@ class SettingsLocalDataSourceDiagnostics {
   }
 }
 
-class _CompactSegments<T> extends StatelessWidget {
+class _CompactSegments<T> extends RuyiCompactSegments<T> {
   const _CompactSegments({
-    required this.palette,
-    required this.value,
-    required this.items,
-    required this.onChanged,
+    required super.palette,
+    required super.value,
+    required super.items,
+    required super.onChanged,
   });
-
-  final RuyiPalette palette;
-  final T value;
-  final List<(T, List<List<dynamic>>?, String)> items;
-  final ValueChanged<T> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: palette.bgSubtle,
-        borderRadius: BorderRadius.circular(RuyiRadius.md),
-        border: Border.all(color: palette.borderHairline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final item in items)
-            _SegmentButton(
-              palette: palette,
-              icon: item.$2,
-              label: item.$3,
-              selected: item.$1 == value,
-              onTap: () => onChanged(item.$1),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({
-    required this.palette,
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final RuyiPalette palette;
-  final List<List<dynamic>>? icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(RuyiRadius.sm),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(RuyiRadius.sm),
-        child: AnimatedContainer(
-          duration: RuyiMotion.effective(context, RuyiMotion.instant),
-          curve: RuyiMotion.curve,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: selected ? palette.bgCanvas : Colors.transparent,
-            borderRadius: BorderRadius.circular(RuyiRadius.sm),
-            border: selected ? Border.all(color: palette.borderHairline) : null,
-            boxShadow: selected ? context.tokens.elevationLow : null,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                HugeIcon(
-                  icon: icon!,
-                  size: 13.5,
-                  color: selected ? palette.textPrimary : palette.textSecondary,
-                ),
-                const SizedBox(width: 5),
-              ],
-              Text(
-                label,
-                style: RuyiTextStyles.sectionHeader.copyWith(
-                  
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? palette.textPrimary : palette.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _KeysPane extends StatelessWidget {
