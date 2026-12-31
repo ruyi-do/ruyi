@@ -403,6 +403,7 @@ class TimelineCard extends Equatable {
     this.toolName,
     this.toolArgs,
     this.toolOutput,
+    this.subagentTrace,
     this.toolStatus,
     this.meta,
     this.endSeq,
@@ -430,6 +431,7 @@ class TimelineCard extends Equatable {
   final String? toolName;
   final String? toolArgs;
   final String? toolOutput;
+  final String? subagentTrace;
   final String? toolStatus; // running | ok | error | interrupted
   final String? meta;
 
@@ -470,6 +472,7 @@ class TimelineCard extends Equatable {
     String? toolName,
     String? toolArgs,
     String? toolOutput,
+    String? subagentTrace,
     String? toolStatus,
     String? meta,
     int? endSeq,
@@ -497,6 +500,7 @@ class TimelineCard extends Equatable {
       toolName: toolName ?? this.toolName,
       toolArgs: toolArgs ?? this.toolArgs,
       toolOutput: toolOutput ?? this.toolOutput,
+      subagentTrace: subagentTrace ?? this.subagentTrace,
       toolStatus: toolStatus ?? this.toolStatus,
       meta: meta ?? this.meta,
       endSeq: endSeq ?? this.endSeq,
@@ -527,6 +531,7 @@ class TimelineCard extends Equatable {
         toolName,
         toolArgs,
         toolOutput,
+        subagentTrace,
         toolStatus,
         meta,
         endSeq,

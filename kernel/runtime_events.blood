@@ -318,6 +318,94 @@ fn ev_tool_result_error(turn: u64, step: u64, call_id: str, content: str, code: 
     "{\"type\":\"tool/result\",\"data\":{\"turn\":${turn},\"step\":${step},\"callId\":\"${id_esc}\",\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}],\"isError\":true},\"error\":{\"name\":\"ToolError\",\"code\":\"${code_esc}\"}},\"surfaceOp\":\"append\"}"
 }
 
+fn ev_subagent_started(parent_call_id: str, task_id: str, turn: u64, parent_step: u64, mode: str, max_steps: u64, task: str) -> str {
+    let parent_esc = json_escape(parent_call_id)
+    let task_id_esc = json_escape(task_id)
+    let mode_esc = json_escape(mode)
+    let task_esc = json_escape(task)
+    "{\"type\":\"subagent/started\",\"data\":{\"parentCallId\":\"${parent_esc}\",\"taskId\":\"${task_id_esc}\",\"turn\":${turn},\"parentStep\":${parent_step},\"mode\":\"${mode_esc}\",\"maxSteps\":${max_steps},\"task\":\"${task_esc}\"}}"
+}
+
+fn ev_subagent_step(
+    parent_call_id: str,
+    task_id: str,
+    turn: u64,
+    parent_step: u64,
+    child_step: u64,
+    finish_reason: str,
+    assistant_text: str,
+    tool_call_count: u64,
+    usage: Option<UsageJson>,
+) -> str {
+    let parent_esc = json_escape(parent_call_id)
+    let task_id_esc = json_escape(task_id)
+    let finish_esc = json_escape(finish_reason)
+    let text_esc = json_escape(assistant_text)
+    let usage_part = usage_field(usage)
+    let usage_suffix = if usage_part.len() > 0 { ",${usage_part}" } else { "" }
+    "{\"type\":\"subagent/step\",\"data\":{\"parentCallId\":\"${parent_esc}\",\"taskId\":\"${task_id_esc}\",\"turn\":${turn},\"parentStep\":${parent_step},\"step\":${child_step},\"finishReason\":\"${finish_esc}\",\"text\":\"${text_esc}\",\"toolCallCount\":${tool_call_count}${usage_suffix}}}"
+}
+
+fn ev_subagent_tool_call(
+    parent_call_id: str,
+    task_id: str,
+    turn: u64,
+    child_step: u64,
+    child_call_id: str,
+    name: str,
+    arguments_raw: str,
+) -> str {
+    let parent_esc = json_escape(parent_call_id)
+    let task_id_esc = json_escape(task_id)
+    let call_esc = json_escape(child_call_id)
+    let name_esc = json_escape(name)
+    let args_esc = json_escape(arguments_raw)
+    "{\"type\":\"subagent/tool-call\",\"data\":{\"parentCallId\":\"${parent_esc}\",\"taskId\":\"${task_id_esc}\",\"turn\":${turn},\"step\":${child_step},\"childCallId\":\"${call_esc}\",\"name\":\"${name_esc}\",\"argumentsRaw\":\"${args_esc}\"}}"
+}
+
+fn ev_subagent_tool_result(
+    parent_call_id: str,
+    task_id: str,
+    turn: u64,
+    child_step: u64,
+    child_call_id: str,
+    name: str,
+    ok: bool,
+    text: str,
+    failure_code: str,
+) -> str {
+    let parent_esc = json_escape(parent_call_id)
+    let task_id_esc = json_escape(task_id)
+    let call_esc = json_escape(child_call_id)
+    let name_esc = json_escape(name)
+    let text_esc = json_escape(text)
+    let code_esc = json_escape(failure_code)
+    let ok_text = if ok { "true" } else { "false" }
+    "{\"type\":\"subagent/tool-result\",\"data\":{\"parentCallId\":\"${parent_esc}\",\"taskId\":\"${task_id_esc}\",\"turn\":${turn},\"step\":${child_step},\"childCallId\":\"${call_esc}\",\"name\":\"${name_esc}\",\"ok\":${ok_text},\"text\":\"${text_esc}\",\"failureCode\":\"${code_esc}\"}}"
+}
+
+fn ev_subagent_completed(
+    parent_call_id: str,
+    task_id: str,
+    turn: u64,
+    parent_step: u64,
+    mode: str,
+    ok: bool,
+    code: str,
+    steps: u64,
+    wrote: bool,
+    summary: str,
+) -> str {
+    let parent_esc = json_escape(parent_call_id)
+    let task_id_esc = json_escape(task_id)
+    let mode_esc = json_escape(mode)
+    let code_esc = json_escape(code)
+    let summary_esc = json_escape(summary)
+    let ok_text = if ok { "true" } else { "false" }
+    let wrote_text = if wrote { "true" } else { "false" }
+    "{\"type\":\"subagent/completed\",\"data\":{\"parentCallId\":\"${parent_esc}\",\"taskId\":\"${task_id_esc}\",\"turn\":${turn},\"parentStep\":${parent_step},\"mode\":\"${mode_esc}\",\"ok\":${ok_text},\"code\":\"${code_esc}\",\"steps\":${steps},\"wrote\":${wrote_text},\"summary\":\"${summary_esc}\"}}"
+}
+
 fn tool_result_history(call_id: str, content: str) -> str {
     let id_esc = json_escape(call_id)
     let content_esc = json_escape(content)

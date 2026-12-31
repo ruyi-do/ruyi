@@ -28,6 +28,7 @@ In addition, dumping raw subagent intermediate steps into the parent session's m
   - `taskId`, `mode` (`read` | `write`), `ok`, `code`, `steps`, `wrote`, `merged`, `mergeCommit`
   - `usedModel`, `fallbackFrom`, `durationMs`, and aggregated `usage` (`inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`)
   - optional `transcriptBlobRef` pointing to the full child transcript spilled into `host-go/blob` (bounded by existing blob retention/ref-counting rules on session delete/fork).
+- The kernel's sequential `subagent` tool additionally persists correlated non-projected audit events (`subagent/started`, `subagent/step`, `subagent/tool-call`, `subagent/tool-result`, `subagent/completed`) keyed by `parentCallId`; they remain outside `surfaceEventTypes` so `kernel/projection.blood` never ingests them into parent model context. The desktop EventProjector folds these events into the parent tool card's collapsible subagent trace.
 - `handleMetrics` aggregates `subagent/completed` (alongside `compaction/summary` from `EV-233`) into session `llmDurationMs`, token totals, and estimated cost.
 
 ### 3. DryRun / Replay Compatibility

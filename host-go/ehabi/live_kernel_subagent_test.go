@@ -156,6 +156,11 @@ func TestRealBloodKernelSubagentTool(t *testing.T) {
 	assistantCount := 0
 	fsReadEffects := 0
 	fsObserved := 0
+	type subagentEvent struct {
+		eventType string
+		data      map[string]any
+	}
+	var subagentEvents []subagentEvent
 	for _, ev := range evs {
 		var data map[string]any
 		_ = json.Unmarshal(ev.Data, &data)
@@ -201,6 +206,13 @@ func TestRealBloodKernelSubagentTool(t *testing.T) {
 			}
 		case "fs/observed":
 			fsObserved++
+		default:
+			if strings.HasPrefix(ev.Type, "subagent/") {
+				subagentEvents = append(subagentEvents, subagentEvent{
+					eventType: ev.Type,
+					data:      data,
+				})
+			}
 		}
 	}
 	if len(callNames) != 1 || callNames[0] != "subagent" {
@@ -223,6 +235,54 @@ func TestRealBloodKernelSubagentTool(t *testing.T) {
 	}
 	if fsObserved != 0 {
 		t.Fatalf("subagent child reads must not append fs/observed; saw %d", fsObserved)
+	}
+	counts := map[string]int{}
+	childToolCallName := ""
+	childToolResultText := ""
+	childToolResultOK := false
+	completedOK := false
+	completedSummary := ""
+	for _, ev := range subagentEvents {
+		counts[ev.eventType]++
+		if ev.data["parentCallId"] != "c1" {
+			t.Fatalf("%s parentCallId = %v, want c1", ev.eventType, ev.data["parentCallId"])
+		}
+		if taskID, _ := ev.data["taskId"].(string); taskID == "" {
+			t.Fatalf("%s missing taskId", ev.eventType)
+		}
+		switch ev.eventType {
+		case "subagent/tool-call":
+			childToolCallName, _ = ev.data["name"].(string)
+		case "subagent/tool-result":
+			childToolResultOK, _ = ev.data["ok"].(bool)
+			childToolResultText, _ = ev.data["text"].(string)
+		case "subagent/completed":
+			completedOK, _ = ev.data["ok"].(bool)
+			completedSummary, _ = ev.data["summary"].(string)
+		}
+	}
+	for _, typ := range []string{
+		"subagent/started",
+		"subagent/step",
+		"subagent/tool-call",
+		"subagent/tool-result",
+		"subagent/completed",
+	} {
+		if counts[typ] == 0 {
+			t.Fatalf("missing %s audit event; counts=%v", typ, counts)
+		}
+	}
+	if counts["subagent/step"] != 2 {
+		t.Fatalf("subagent/step count = %d, want 2", counts["subagent/step"])
+	}
+	if childToolCallName != "read" {
+		t.Fatalf("child tool-call name = %q, want read", childToolCallName)
+	}
+	if !childToolResultOK || !strings.Contains(childToolResultText, rawSecret) {
+		t.Fatalf("child tool-result = ok:%v text:%q", childToolResultOK, childToolResultText)
+	}
+	if !completedOK || !strings.Contains(completedSummary, "child summary") {
+		t.Fatalf("subagent/completed = ok:%v summary:%q", completedOK, completedSummary)
 	}
 	mu.Lock()
 	gotParentRound, gotChildRound := parentRound, childRound

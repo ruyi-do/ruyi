@@ -23,7 +23,6 @@
 
 ### 子代理、规划、验证与目标
 
-- **子代理审计缺口**：`subagent` 子循环不把中间 `tool/call`、`tool/result`、assistant 消息与子 LLM 调用写入会话事件，只保留父级 `tool/call` 与最终摘要；`fs/observed` 仍会由宿主写入。若需要完整可追溯子代理轨迹，应设计可折叠的事件或子会话日志。
 - **子代理覆盖不均**：写模式 `patch` 路径、plan preset 的 `CAPABILITY_DENIED`、读模式拒绝写入仅有纯函数或单测；`list_dir`/`glob`/`grep`/`skill` 子派发未逐一直跑；`maxSteps` 耗尽与子错误续跑仅部分覆盖。
 - **plan 模式审批不独立**：`plan` 工具只发布 `plan/updated` 事件并渲染 Plan 卡片；进入执行依赖用户手动切换 preset，没有独立 `ExitPlanMode` 审批事件或 UI；plan preset 禁止全部 shell（包括只读查询命令），如需只读 shell 需命令白名单与安全评审。
 - **goal 与验证门**：`goal` 的 `maxRounds` 耗尽收尾、跨进程恢复状态仅由纯函数/投影测试覆盖，无桌面 goal UI；`verifyCommand` 最多 2 次失败后收尾也只有纯函数测试，验证门仅在 macOS Seatbelt 验证过，Linux `bwrap` 未跑；`verifyCommand` 改配置需重启宿主。

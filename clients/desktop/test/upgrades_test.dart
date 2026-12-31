@@ -78,6 +78,197 @@ void main() {
     expect(mergedTool.toolOutput, 'void main() {}');
   });
 
+  test('EventProjector folds subagent audit events into the parent tool trace', () {
+    const projector = EventProjector();
+    final batch = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 1,
+          time: 1,
+          type: 'tool/call',
+          data: {
+            'callId': 'c1',
+            'name': 'subagent',
+            'argumentsRaw': '{"task":"find answer"}',
+          },
+        ),
+        EventEntity(
+          seq: 2,
+          time: 2,
+          type: 'subagent/started',
+          data: {
+            'parentCallId': 'c1',
+            'taskId': 'sub_1_1_2',
+            'turn': 1,
+            'parentStep': 1,
+            'mode': 'read',
+            'maxSteps': 4,
+            'task': 'find answer',
+          },
+        ),
+        EventEntity(
+          seq: 3,
+          time: 3,
+          type: 'subagent/step',
+          data: {
+            'parentCallId': 'c1',
+            'taskId': 'sub_1_1_2',
+            'turn': 1,
+            'step': 1,
+            'finishReason': 'tool_calls',
+            'text': '',
+            'toolCallCount': 1,
+          },
+        ),
+        EventEntity(
+          seq: 4,
+          time: 4,
+          type: 'subagent/tool-call',
+          data: {
+            'parentCallId': 'c1',
+            'taskId': 'sub_1_1_2',
+            'turn': 1,
+            'step': 1,
+            'childCallId': 'cc1',
+            'name': 'read',
+            'argumentsRaw': '{"path":"secret.txt"}',
+          },
+        ),
+        EventEntity(
+          seq: 5,
+          time: 5,
+          type: 'subagent/tool-result',
+          data: {
+            'parentCallId': 'c1',
+            'taskId': 'sub_1_1_2',
+            'turn': 1,
+            'step': 1,
+            'childCallId': 'cc1',
+            'name': 'read',
+            'ok': true,
+            'text': 'answer is 42',
+            'failureCode': '',
+          },
+        ),
+        EventEntity(
+          seq: 6,
+          time: 6,
+          type: 'subagent/step',
+          data: {
+            'parentCallId': 'c1',
+            'taskId': 'sub_1_1_2',
+            'turn': 1,
+            'step': 2,
+            'finishReason': 'stop',
+            'text': 'child summary',
+            'toolCallCount': 0,
+          },
+        ),
+        EventEntity(
+          seq: 7,
+          time: 7,
+          type: 'subagent/completed',
+          data: {
+            'parentCallId': 'c1',
+            'taskId': 'sub_1_1_2',
+            'turn': 1,
+            'mode': 'read',
+            'ok': true,
+            'code': '',
+            'steps': 2,
+            'wrote': false,
+            'summary': 'child summary',
+          },
+        ),
+      ],
+      lastSeq: 0,
+      turnRunning: true,
+      turn: 1,
+      step: 1,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+
+    final tool = batch.updatedCards.singleWhere((c) => c.callId == 'c1');
+    expect(tool.kind, TimelineCardKind.tool);
+    expect(tool.subagentTrace, contains('subagent started (read · max 4)'));
+    expect(tool.subagentTrace, contains('read (secret.txt)'));
+    expect(tool.subagentTrace, contains('read ok: answer is 42'));
+    expect(tool.subagentTrace, contains('subagent completed · read · 2 steps'));
+
+    final followup = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 8,
+          time: 8,
+          type: 'tool/result',
+          data: {
+            'callId': 'c1',
+            'message': {
+              'isError': false,
+              'content': 'final child summary',
+            },
+          },
+        ),
+      ],
+      lastSeq: 7,
+      turnRunning: true,
+      turn: 1,
+      step: 1,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+      existingCards: batch.updatedCards,
+    );
+    final merged = followup.updatedCards.singleWhere((c) => c.callId == 'c1');
+    expect(merged.toolStatus, 'ok');
+    expect(merged.toolOutput, 'final child summary');
+    expect(merged.subagentTrace, contains('read ok: answer is 42'));
+  });
+
+  test('EventProjector shows host subagent completion as an audit card', () {
+    const projector = EventProjector();
+    final out = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 1,
+          time: 1,
+          type: 'subagent/completed',
+          data: {
+            'taskId': 'task-1',
+            'mode': 'write',
+            'ok': true,
+            'code': '',
+            'steps': 3,
+            'wrote': true,
+            'summary': 'done',
+          },
+        ),
+      ],
+      lastSeq: 0,
+      turnRunning: true,
+      turn: 1,
+      step: 1,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+    final audit = out.updatedCards.singleWhere((c) => c.title == 'subagent');
+    expect(audit.kind, TimelineCardKind.audit);
+    expect(audit.toolStatus, 'ok');
+    expect(audit.body, contains('subagent completed · write · 3 steps'));
+  });
+
   test('AnsiParser converts SGR colors and strips cursor escape codes', () {
     final span = AnsiParser.toTextSpan(
       '\x1B[2J\x1B[1;32mPASS\x1B[0m done',

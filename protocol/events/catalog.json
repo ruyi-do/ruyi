@@ -43,6 +43,11 @@
     "todo/updated",
     "goal/updated",
     "plan/updated",
+    "subagent/started",
+    "subagent/step",
+    "subagent/tool-call",
+    "subagent/tool-result",
+    "subagent/completed",
     "session/end-seed"
   ],
   "surfaceEventTypes": [

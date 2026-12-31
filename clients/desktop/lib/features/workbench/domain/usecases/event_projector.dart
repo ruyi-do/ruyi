@@ -83,6 +83,7 @@ class EventProjector {
     final runningToolIndices = <int>{};
     final effectCardIndex = <String, int>{};
     final approvalCardIndex = <String, int>{};
+    final subagentAuditIndex = <String, int>{};
     for (var i = 0; i < merged.length; i++) {
       final card = merged[i];
       if (card.kind == TimelineCardKind.tool && card.toolStatus == 'running') {
@@ -140,6 +141,65 @@ class EventProjector {
       }
       effectCardIndex[key] = merged.length;
       appendCard(card);
+    }
+
+    String appendTraceLine(String? current, String line) {
+      if (current == null || current.isEmpty) return line;
+      return '$current\n$line';
+    }
+
+    void appendSubagentTrace({
+      required String parentCallId,
+      required String taskId,
+      required int turnIdx,
+      required int seq,
+      required String line,
+      String? auditStatus,
+    }) {
+      final parentIdx = callIndex[parentCallId];
+      if (parentIdx != null && parentIdx < merged.length) {
+        final prev = merged[parentIdx];
+        merged[parentIdx] = prev.copyWith(
+          subagentTrace: appendTraceLine(prev.subagentTrace, line),
+          endSeq: seq,
+        );
+        return;
+      }
+      final cardKey = parentCallId.isNotEmpty ? parentCallId : taskId;
+      if (cardKey.isEmpty) return;
+      var idx = subagentAuditIndex[cardKey];
+      if (idx == null) {
+        idx = merged.indexWhere((c) =>
+            c.kind == TimelineCardKind.audit &&
+            c.title == 'subagent' &&
+            c.meta == 'subagent:$cardKey');
+        if (idx >= 0) {
+          subagentAuditIndex[cardKey] = idx;
+        }
+      }
+      if (idx >= 0 && idx < merged.length) {
+        final prev = merged[idx];
+        merged[idx] = prev.copyWith(
+          body: appendTraceLine(prev.body, line),
+          subagentTrace: appendTraceLine(prev.subagentTrace, line),
+          toolStatus: auditStatus ?? prev.toolStatus,
+          endSeq: seq,
+        );
+        return;
+      }
+      subagentAuditIndex[cardKey] = merged.length;
+      appendCard(TimelineCard(
+        seq: seq,
+        endSeq: seq,
+        turnIndex: turnIdx,
+        kind: TimelineCardKind.audit,
+        title: 'subagent',
+        body: line,
+        subagentTrace: line,
+        toolName: 'subagent',
+        toolStatus: auditStatus,
+        meta: 'subagent:$cardKey',
+      ));
     }
 
     String? findLastUserPrompt() {
@@ -599,6 +659,123 @@ class EventProjector {
               durationMs: durMs,
             ));
           }
+        case 'subagent/started':
+          final parentCallId = (data['parentCallId'] as String?) ?? '';
+          final taskId = (data['taskId'] as String?) ?? '';
+          final mode = (data['mode'] as String?) ?? 'read';
+          final maxSteps = (data['maxSteps'] as num?)?.toInt();
+          final task = _shortProjectionText(
+            ((data['task'] as String?) ?? '').trim().replaceAll('\n', ' '),
+            180,
+          );
+          final turnIdx =
+              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final details = <String>[
+            mode,
+            if (maxSteps != null) 'max $maxSteps',
+          ].join(' · ');
+          appendSubagentTrace(
+            parentCallId: parentCallId,
+            taskId: taskId,
+            turnIdx: turnIdx,
+            seq: ev.seq,
+            line: '↳ subagent started ($details)'
+                '${task.isNotEmpty ? ': $task' : ''}',
+          );
+        case 'subagent/step':
+          final parentCallId = (data['parentCallId'] as String?) ?? '';
+          final taskId = (data['taskId'] as String?) ?? '';
+          final childStep = (data['step'] as num?)?.toInt();
+          final finishReason = (data['finishReason'] as String?) ?? '';
+          final toolCount = (data['toolCallCount'] as num?)?.toInt() ?? 0;
+          final text = _shortProjectionText(
+            ((data['text'] as String?) ?? '').trim().replaceAll('\n', ' '),
+            200,
+          );
+          final turnIdx =
+              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final parts = <String>[
+            'step ${childStep ?? '?'}',
+            if (finishReason.isNotEmpty) finishReason,
+            if (toolCount > 0) '$toolCount tool${toolCount == 1 ? '' : 's'}',
+            if (text.isNotEmpty) text,
+          ];
+          appendSubagentTrace(
+            parentCallId: parentCallId,
+            taskId: taskId,
+            turnIdx: turnIdx,
+            seq: ev.seq,
+            line: '  ${parts.join(' · ')}',
+          );
+        case 'subagent/tool-call':
+          final parentCallId = (data['parentCallId'] as String?) ?? '';
+          final taskId = (data['taskId'] as String?) ?? '';
+          final childStep = (data['step'] as num?)?.toInt();
+          final name = (data['name'] as String?) ?? 'tool';
+          final argumentsRaw = (data['argumentsRaw'] as String?) ?? '';
+          final summary = _summarizeToolArgs(name, argumentsRaw);
+          final turnIdx =
+              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          appendSubagentTrace(
+            parentCallId: parentCallId,
+            taskId: taskId,
+            turnIdx: turnIdx,
+            seq: ev.seq,
+            line: '  ${childStep ?? '?'} → $name'
+                '${summary != null ? ' ($summary)' : ''}',
+          );
+        case 'subagent/tool-result':
+          final parentCallId = (data['parentCallId'] as String?) ?? '';
+          final taskId = (data['taskId'] as String?) ?? '';
+          final childStep = (data['step'] as num?)?.toInt();
+          final name = (data['name'] as String?) ?? 'tool';
+          final isOk = data['ok'] == true;
+          final failureCode = (data['failureCode'] as String?) ?? '';
+          final text = _shortProjectionText(
+            ((data['text'] as String?) ?? '').trim().replaceAll('\n', ' '),
+            200,
+          );
+          final turnIdx =
+              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final status = isOk
+              ? 'ok'
+              : 'error${failureCode.isNotEmpty ? ' [$failureCode]' : ''}';
+          appendSubagentTrace(
+            parentCallId: parentCallId,
+            taskId: taskId,
+            turnIdx: turnIdx,
+            seq: ev.seq,
+            line: '  ${childStep ?? '?'} ← $name $status'
+                '${text.isNotEmpty ? ': $text' : ''}',
+          );
+        case 'subagent/completed':
+          final parentCallId = (data['parentCallId'] as String?) ?? '';
+          final taskId = (data['taskId'] as String?) ?? '';
+          final mode = (data['mode'] as String?) ?? '';
+          final isOk = data['ok'] == true;
+          final code = (data['code'] as String?) ?? '';
+          final steps = (data['steps'] as num?)?.toInt();
+          final summary = _shortProjectionText(
+            ((data['summary'] as String?) ?? '').trim().replaceAll('\n', ' '),
+            200,
+          );
+          final turnIdx =
+              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final parts = <String>[
+            'subagent ${isOk ? 'completed' : 'failed'}',
+            if (mode.isNotEmpty) mode,
+            if (steps != null) '$steps step${steps == 1 ? '' : 's'}',
+            if (!isOk && code.isNotEmpty) code,
+          ];
+          appendSubagentTrace(
+            parentCallId: parentCallId,
+            taskId: taskId,
+            turnIdx: turnIdx,
+            seq: ev.seq,
+            line: '  ${isOk ? '✓' : '✗'} ${parts.join(' · ')}'
+                '${summary.isNotEmpty ? '\n    $summary' : ''}',
+            auditStatus: isOk ? 'ok' : 'error',
+          );
         case 'effect/intent':
           final effectId = (data['effectId'] as String?) ??
               (data['id'] as String?) ??

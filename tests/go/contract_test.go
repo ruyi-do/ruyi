@@ -62,6 +62,20 @@ func TestContractsCatalogs(t *testing.T) {
 	if surface["plan/updated"] {
 		t.Fatal("plan/updated must be a non-surface event")
 	}
+	for _, typ := range []string{
+		"subagent/started",
+		"subagent/step",
+		"subagent/tool-call",
+		"subagent/tool-result",
+		"subagent/completed",
+	} {
+		if !types[typ] {
+			t.Fatalf("%s missing from event catalog", typ)
+		}
+		if surface[typ] {
+			t.Fatalf("%s must be a non-surface audit event", typ)
+		}
+	}
 
 	validate := func(eventType string, hasSurfaceOp bool, replaceStart, replaceEnd int, hasReplace bool) error {
 		if !types[eventType] {

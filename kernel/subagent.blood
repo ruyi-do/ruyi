@@ -420,14 +420,52 @@ fn subagent_failure(message: str, wrote: bool) -> SubagentOutcome {
     SubagentOutcome { ok: false, code: "SUBAGENT_FAILED".clone(), text: message.clone(), wrote: wrote }
 }
 
-fn run_subagent(mode: str, task: str, max_steps: u64, session_id: str, turn: u64, parent_step: u64, config_json: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut now_ms: u64, write_approval_enabled: bool, mut saved_rules: Vec<LocalRule>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<SubagentOutcome> needs { std.sys.Stdio } {
+fn subagent_trace_preview(text: str, max_bytes: u64) -> str {
+    if text.len() <= max_bytes {
+        return text.clone()
+    }
+    let cut = max_bytes
+    let trimming = true
+    while cut > 0 && trimming {
+        let byte = text.byte(cut)
+        if byte >= 128u8 && byte < 192u8 {
+            cut = cut - 1
+        } else {
+            trimming = false
+        }
+    }
+    "${text[0..cut]}..."
+}
+
+fn subagent_tool_result_ok(tool_name: str, mode: str, text: str) -> bool {
+    if !subagent_child_tool_allowed(tool_name, mode) {
+        return false
+    }
+    if text.starts_with("INVALID_ARGS:") || text.starts_with("PERMISSION_") || text.starts_with("STALE_READ:") || text.starts_with("PATH_DENIED:") || text.starts_with("NOT_FOUND:") || text.starts_with("IO_ERROR:") || text.starts_with("PATCH_FAILED:") {
+        return false
+    }
+    true
+}
+
+fn subagent_failure_code_from_text(text: str) -> str {
+    let colon = text.find(":") ?? return "TOOL_ERROR".clone()
+    if colon > 0 {
+        return text[0..colon].clone()
+    }
+    "TOOL_ERROR".clone()
+}
+
+fn run_subagent(parent_call_id: str, mode: str, task: str, max_steps: u64, session_id: str, turn: u64, parent_step: u64, config_json: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut now_ms: u64, write_approval_enabled: bool, mut saved_rules: Vec<LocalRule>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<SubagentOutcome> needs { std.sys.Stdio } {
     eff_counter = eff_counter + 1
     let scope = eff_counter
+    let task_id = "sub_${turn}_${parent_step}_${scope}"
     let child_messages = Vec.new<str>()
     let sys_text = json_escape(subagent_system_prompt(mode.clone()))
     child_messages.push("{\"id\":\"msg_sub_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${sys_text}\"}]}")
     let task_text = json_escape(task.trim())
     child_messages.push("{\"id\":\"msg_sub_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${task_text}\"}]}")
+    let _ = log_ok(ev_subagent_started(parent_call_id.clone(), task_id.clone(), turn, parent_step, mode.clone(), max_steps, subagent_trace_preview(task.trim(), 2048)), next_id, mut pending)?
+    next_id = next_id + 1
     let child_step: u64 = 1
     let wrote = false
     while child_step <= max_steps {
@@ -439,7 +477,11 @@ fn run_subagent(mode: str, task: str, max_steps: u64, session_id: str, turn: u64
         let outcome = call_llm(effect_id, request_json, llm_id, mut pending)?
         let finish_reason = outcome.finish_reason.clone()
         let blocks_json = outcome.blocks_json.clone()
+        let usage = outcome.usage
         let tool_calls = outcome.tool_calls
+        let assistant_text = subagent_blocks_text(blocks_json.clone())
+        let _ = log_ok(ev_subagent_step(parent_call_id.clone(), task_id.clone(), turn, parent_step, child_step, finish_reason.clone(), subagent_trace_preview(assistant_text, 1200), tool_calls.len(), usage), next_id, mut pending)?
+        next_id = next_id + 1
         if finish_reason == "error" || finish_reason == "aborted" {
             let code = match outcome.failure {
                 .Some(f) => f.code.clone(),
@@ -449,10 +491,15 @@ fn run_subagent(mode: str, task: str, max_steps: u64, session_id: str, turn: u64
                 .Some(f) => f.message.clone(),
                 .None => "llm.call returned no result".clone()
             }
-            return .Some(subagent_failure("subagent failed (${code}): ${message}", wrote))
+            let failure_text = "subagent failed (${code}): ${message}"
+            let _ = log_ok(ev_subagent_completed(parent_call_id.clone(), task_id.clone(), turn, parent_step, mode.clone(), false, code.clone(), child_step, wrote, subagent_trace_preview(failure_text.clone(), 800)), next_id, mut pending)?
+            next_id = next_id + 1
+            return .Some(subagent_failure(failure_text, wrote))
         }
         if finish_reason == "stop" && tool_calls.len() == 0 {
             let text = subagent_blocks_text(blocks_json.clone())
+            let _ = log_ok(ev_subagent_completed(parent_call_id.clone(), task_id.clone(), turn, parent_step, mode.clone(), true, "".clone(), child_step, wrote, subagent_trace_preview(text.clone(), 800)), next_id, mut pending)?
+            next_id = next_id + 1
             return .Some(SubagentOutcome { ok: true, code: "".clone(), text: text, wrote: wrote })
         }
         if tool_calls.len() > 0 {
@@ -475,6 +522,8 @@ fn run_subagent(mode: str, task: str, max_steps: u64, session_id: str, turn: u64
                 let arguments_raw = call.argumentsRaw.clone()
                 let child_wrote = false
                 let result_text = "".clone()
+                let _ = log_ok(ev_subagent_tool_call(parent_call_id.clone(), task_id.clone(), turn, child_step, call_id.clone(), tool_name.clone(), subagent_trace_preview(arguments_raw.clone(), 1200)), next_id, mut pending)?
+                next_id = next_id + 1
                 if subagent_child_tool_allowed(tool_name.clone(), mode.clone()) {
                     result_text = subagent_exec_tool(tool_name.clone(), arguments_raw.clone(), call_id.clone(), mode.clone(), session_id, turn, parent_step, workspace_root, policy_preset, mut policy_digest, mut now_ms, write_approval_enabled, mut saved_rules, mut pending, mut next_id, mut eff_counter, mut child_wrote)?
                     if child_wrote {
@@ -483,19 +532,30 @@ fn run_subagent(mode: str, task: str, max_steps: u64, session_id: str, turn: u64
                 } else {
                     result_text = subagent_disallowed_tool_text(tool_name.clone(), mode.clone())
                 }
+                let result_ok = subagent_tool_result_ok(tool_name.clone(), mode.clone(), result_text.clone())
+                let result_code = if result_ok { "".clone() } else { subagent_failure_code_from_text(result_text.clone()) }
+                let _ = log_ok(ev_subagent_tool_result(parent_call_id.clone(), task_id.clone(), turn, child_step, call_id.clone(), tool_name.clone(), result_ok, subagent_trace_preview(result_text.clone(), 600), result_code), next_id, mut pending)?
+                next_id = next_id + 1
                 child_messages.push(tool_result_history(call_id, result_text))
                 ti = ti + 1
             }
             child_step = child_step + 1
         } else {
-            return .Some(subagent_failure("subagent ended without a final answer (finish_reason=${finish_reason})", wrote))
+            let failure_text = "subagent ended without a final answer (finish_reason=${finish_reason})"
+            let _ = log_ok(ev_subagent_completed(parent_call_id.clone(), task_id.clone(), turn, parent_step, mode.clone(), false, "SUBAGENT_FAILED".clone(), child_step, wrote, subagent_trace_preview(failure_text.clone(), 800)), next_id, mut pending)?
+            next_id = next_id + 1
+            return .Some(subagent_failure(failure_text, wrote))
         }
     }
-    .Some(subagent_failure("subagent reached the step limit (${max_steps} steps) without a final answer", wrote))
+    let failure_text = "subagent reached the step limit (${max_steps} steps) without a final answer"
+    let _ = log_ok(ev_subagent_completed(parent_call_id.clone(), task_id.clone(), turn, parent_step, mode.clone(), false, "SUBAGENT_FAILED".clone(), max_steps, wrote, subagent_trace_preview(failure_text.clone(), 800)), next_id, mut pending)?
+    next_id = next_id + 1
+    .Some(subagent_failure(failure_text, wrote))
 }
 
 fn exec_subagent_tool(
     arguments_raw: str,
+    parent_call_id: str,
     session_id: str,
     turn: u64,
     cur_step: u64,
@@ -523,7 +583,7 @@ fn exec_subagent_tool(
                     progress: false,
                 })
             }
-            let result = run_subagent(mode.clone(), sargs.task.clone(), max_steps, session_id, turn, cur_step, config_json, workspace_root, mut policy_preset, mut policy_digest, mut now_ms, write_approval_enabled, mut saved_rules, mut pending, mut next_id, mut eff_counter)?
+            let result = run_subagent(parent_call_id, mode.clone(), sargs.task.clone(), max_steps, session_id, turn, cur_step, config_json, workspace_root, mut policy_preset, mut policy_digest, mut now_ms, write_approval_enabled, mut saved_rules, mut pending, mut next_id, mut eff_counter)?
             if mode == "write" && result.wrote {
                 edited_in_turn = true
             }

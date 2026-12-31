@@ -987,6 +987,7 @@ class _CardItemState extends State<_CardItem> {
   bool _hovered = false;
   bool _argsExpanded = false;
   bool _errorDetailsExpanded = false;
+  bool _traceExpanded = false;
 
   bool _isBenignToolMiss(TimelineCard card) {
     if (card.kind != TimelineCardKind.tool || card.toolStatus != 'error') {
@@ -1008,6 +1009,90 @@ class _CardItemState extends State<_CardItem> {
     final code = (card.errorCode ?? '').toUpperCase();
     if (code == 'CANCELLED' || code == 'INTERRUPTED') return true;
     return card.body.toLowerCase().contains('context canceled');
+  }
+
+  Widget _buildSubagentTrace(BuildContext context) {
+    final trace = widget.card.subagentTrace;
+    if (trace == null || trace.isEmpty) return const SizedBox.shrink();
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                onTap: () => setState(() => _traceExpanded = !_traceExpanded),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      HugeIcon(
+                        icon: _traceExpanded
+                            ? RuyiIcons.chevronDown
+                            : RuyiIcons.chevronRight,
+                        size: 12.5,
+                        color: palette.textMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        tr(
+                          context,
+                          en: 'SUBAGENT TRACE',
+                          zh: '子代理轨迹',
+                        ),
+                        style: RuyiTextStyles.micro.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Spacer(),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                tooltip: context.l10n.copy,
+                icon: HugeIcon(
+                  icon: RuyiIcons.copy,
+                  size: 12.5,
+                  color: palette.textMuted,
+                ),
+                onPressed: () => _copyWithToast(context, trace),
+              ),
+            ],
+          ),
+          if (_traceExpanded) ...[
+            const SizedBox(height: 4),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: palette.bgSubtle.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                border: Border.all(
+                  color: palette.borderHairline.withValues(alpha: 0.7),
+                ),
+              ),
+              child: SelectableText(
+                trace,
+                style: RuyiTextStyles.caption.copyWith(
+                  height: 1.45,
+                  fontFamily: RuyiTextStyles.monoFamily,
+                  fontFamilyFallback: RuyiTextStyles.monoFallback,
+                  color: palette.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -1323,6 +1408,8 @@ class _CardItemState extends State<_CardItem> {
       final isCompact = isReasoning || isToolResult;
       final hasMergedSections =
           !isReasoning && card.toolArgs != null && card.toolOutput != null;
+      final hasSubagentTrace =
+          card.subagentTrace != null && card.subagentTrace!.isNotEmpty;
       final approvalOutcome = widget.approvalOutcome;
       final isApprovalDenied = !isReasoning && approvalOutcome == 'error';
       final approvalBadge = approvalOutcome == 'error'
@@ -1771,7 +1858,10 @@ class _CardItemState extends State<_CardItem> {
               duration: RuyiMotion.effective(context, RuyiMotion.micro),
               curve: RuyiMotion.curve,
               alignment: Alignment.topCenter,
-              child: (_expanded && (card.body.isNotEmpty || hasMergedSections))
+              child: (_expanded &&
+                      (card.body.isNotEmpty ||
+                          hasMergedSections ||
+                          hasSubagentTrace))
                   ? Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(left: 8, top: 4, bottom: 2),
@@ -1790,7 +1880,15 @@ class _CardItemState extends State<_CardItem> {
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsets.all(8),
-                                      child: errorContent,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          errorContent,
+                                          if (hasSubagentTrace)
+                                            _buildSubagentTrace(context),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1798,7 +1896,14 @@ class _CardItemState extends State<_CardItem> {
                             )
                           : Padding(
                               padding: const EdgeInsets.all(8),
-                              child: errorContent,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  errorContent,
+                                  if (hasSubagentTrace)
+                                    _buildSubagentTrace(context),
+                                ],
+                              ),
                             ),
                     )
                   : const SizedBox.shrink(),
@@ -2257,6 +2362,8 @@ class _CardItemState extends State<_CardItem> {
         friendlyLabel = tr(context, en: 'Model call', zh: '模型调用');
       } else if (rawTitle == 'fs/observed' || rawTitle.startsWith('fs.observed')) {
         friendlyLabel = tr(context, en: 'Workspace check', zh: '工作区检查');
+      } else if (rawTitle == 'subagent') {
+        friendlyLabel = tr(context, en: 'Subagent', zh: '子代理');
       } else if (rawMeta.isNotEmpty) {
         friendlyLabel = '$rawTitle · $rawMeta';
       } else {
