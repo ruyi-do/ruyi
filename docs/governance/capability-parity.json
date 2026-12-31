@@ -87,8 +87,8 @@
       "category": "loop",
       "name": "上下文压缩与关键状态保留",
       "weight": 2,
-      "status": "partial",
-      "evidence": "host-go/ehabi/compact.go 128KiB 输入与结构化提示；摘要仍以 role=system 插入消息中部"
+      "status": "implemented",
+      "evidence": "host-go/ehabi/compact.go 128KiB 输入+结构化摘要提示；kernel runtime/projection 摘要统一 role=user；projection_tests 覆盖"
     },
     {
       "id": "loop.plan",

@@ -43,6 +43,7 @@
 - [安全策略](../SECURITY.md): 私密漏洞报告
 - [贡献指南](../CONTRIBUTING.md): 架构硬规则与 PR 检查清单
 - [能力对标与 90% 覆盖计分卡](./governance/capability-parity.md): 对标 Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness 的加权能力清单、当前得分与缺口
+- [未完成项与待修复清单](./governance/remaining-work.md): 未满权重能力、已知限制、待补测试与优先级路线图
 - [Workspace 代码审查报告（2026-12-29）](./audit/2026-12-29-workspace-code-review.md): 工作区未提交改动的委托模式审查快照与问题清单
 - [Workspace 代码审查报告 · 第二轮修复复核（2026-12-29）](./audit/2026-12-29-workspace-code-review-round2.md): 对修复增量 `15fdf23` 的第二轮审查快照
 - [文档规范](./AGENTS.md): 分层原则与零 Node 约束

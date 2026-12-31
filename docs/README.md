@@ -50,6 +50,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | [持久设计原则](./governance/design-principles.md) | 7 条架构与决策准绳、ADR 变更自检清单及自动化守护映射 | 生效中 |
 | [实证调研与持续细化](./governance/empirical-research.md) | 新需求/想法的源码实证评估流程、路线图核查基线与原则/目标演进记录 | 持续更新 |
 | [能力对标与 90% 覆盖计分卡](./governance/capability-parity.md) | 对标 Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness 的加权能力清单与覆盖得分 | 持续更新 |
+| [未完成项与待修复清单](./governance/remaining-work.md) | 未满权重的能力缺口、已实现能力的已知限制、待补测试与建议路线图 | 持续更新 |
 
 ---
 

@@ -2,14 +2,14 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：92.3%**（101.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：93.2%**（102.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
 ## 分类得分
 | 分类 | 权重 | 得分 | 覆盖率 |
 | :--- | ---: | ---: | ---: |
-| 任务循环与规划 | 15 | 14.0 | 93.3% |
+| 任务循环与规划 | 15 | 15.0 | 100.0% |
 | 委派、并行与后台作业 | 12 | 9.0 | 75.0% |
 | 工具面与执行 | 15 | 13.0 | 86.7% |
 | 扩展与自动化 | 10 | 10.0 | 100.0% |
@@ -25,7 +25,7 @@
 | :--- | :--- | ---: | :--- | :--- |
 | `loop.batch` | 基础工具循环、只读批处理与多工具结算 | 3 | 已实现 | kernel/runtime.blood; kernel/effects.blood |
 | `loop.recovery` | LLM 错误分类、重试、reasoning 修复与上下文超限自动压缩 | 3 | 已实现 | host-go/adapter/adapter.go; host-go/ehabi/llm.go; kernel/effects.blood |
-| `loop.compact` | 上下文压缩与关键状态保留 | 2 | 部分 | host-go/ehabi/compact.go 128KiB 输入与结构化提示；摘要仍以 role=system 插入消息中部 |
+| `loop.compact` | 上下文压缩与关键状态保留 | 2 | 已实现 | host-go/ehabi/compact.go 128KiB 输入+结构化摘要提示；kernel runtime/projection 摘要统一 role=user；projection_tests 覆盖 |
 | `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 已实现 | kernel plan 工具 + plan/updated 事件（desktop Plan 卡）；plan preset 只读调研；live_kernel_plan_test.go；计划审批依赖用户切换模式 |
 | `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go |
