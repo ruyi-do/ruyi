@@ -31,7 +31,7 @@
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试; live_kernel_verify_test.go |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 只读子循环; live_kernel_subagent_test.go；子工具仅 read/list_dir/glob/grep/skill |
-| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 部分 | subagent mode=write 支持 write/edit/patch（无 shell）；顺序执行，缺并行与 worktree 隔离；live_kernel_subagent_write_test.go |
+| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 部分 | subagent mode=write 支持 write/edit/patch（无 shell）；顺序执行，缺并行与 worktree 隔离；live_kernel_subagent_write_test.go；live_kernel_subagent_write_approval_test.go |
 | `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 缺失 | 无 agent team/跨会话通信 |
 | `jobs.notice` | 后台作业完成通知与输出句柄 | 2 | 已实现 | host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource |
 | `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 已实现 | kernel/runtime.blood job_output/job_input/job_kill tools; host-go/ehabi/job_control.go shell.exec op=job_*; live_kernel_job_test.go |
@@ -40,7 +40,7 @@
 | `tools.search` | 目录列举、glob 与 grep 检索 | 1 | 已实现 | host-go/ehabi/search.go |
 | `tools.shell` | 沙箱 shell、PTY 与后台作业 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/jobs; host-go/executil |
 | `tools.lsp` | LSP 定义、引用、悬停、符号与诊断 | 1 | 已实现 | host-go/lsp diagnostics op（pull + publishDiagnostics 回退）；kernel lsp 工具 enum 含 diagnostics；methods.json 契约同步；fake LSP 测试 |
-| `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 已实现 | host-go/mcpclient/synthetic.go 四个合成工具：list/read resources、list/get prompts，分页、命名冲突处理与错误映射；测试覆盖 |
+| `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 已实现 | host-go/mcpclient/synthetic.go 四个合成工具：list/read resources、list/get prompts，分页、命名冲突处理与错误映射；live_kernel_mcp_test.go；测试覆盖 |
 | `tools.skills` | 模型自动发现并调用 Skill | 2 | 已实现 | kernel/runtime.blood skill tool; host-go/ehabi/skill.go fs.read op=skill; host-go/skills ReadBody |
 | `tools.websearch` | 内置 Web 搜索 | 1 | 已实现 | host-go/ehabi/websearch.go fs.read op=websearch; kernel websearch tool + approval saved rule; live_kernel_websearch_test.go |
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
@@ -71,7 +71,7 @@
 | `sec.approval` | 审批 fail-closed 与一次性 Capability Token | 2 | 已实现 | host-go/capability; kernel/policy.blood |
 | `sec.sandbox` | 路径、凭据文件与断网沙箱 | 2 | 已实现 | host-go/executil/exec.go |
 | `sec.rules` | 可保存审批规则（shell/webfetch/MCP） | 2 | 已实现 | kernel permission_ask savedRule; host validateSavedRule |
-| `sec.write` | 写操作审批语义与规则编辑体验 | 1 | 已实现 | ruyi.json requireWriteApproval 开关；write/edit/patch 可选审批与 savedRule（路径通配）；plan preset 跳过弹窗仍拒绝写；live_kernel_write_approval_test.go |
+| `sec.write` | 写操作审批语义与规则编辑体验 | 1 | 已实现 | ruyi.json requireWriteApproval 开关；write/edit/patch 可选审批与 savedRule（路径通配），write 模式子代理同样受控；plan preset 跳过弹窗仍拒绝写；live_kernel_write_approval_test.go；live_kernel_subagent_write_approval_test.go |
 | `sec.injection` | Prompt injection 标注与不可信内容处理 | 1 | 已实现 | kernel webfetch/websearch 结果统一 <untrusted_external_content> 包裹+警示；基础提示要求将外部内容视为数据 |
 | `sec.secrets` | 密钥存储 0600、敏感目录与导出脱敏 | 2 | 已实现 | host-go/httpapi/export_redact.go; README 安全约束 |
 | `ws.session` | 会话创建、归档、删除与导出 | 1 | 已实现 | host-go/httpapi/server.go |

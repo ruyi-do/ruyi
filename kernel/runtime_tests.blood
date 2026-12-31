@@ -915,3 +915,33 @@ test "notebook args validation, schema, prompt, and helpers are pure-testable" {
     assert notebook_edit_result_text("nb.ipynb", "replace_cell", 1, 2) == "notebook nb.ipynb: replace_cell at cell 1 (2 cells)"
     assert !is_parallel_read_call("notebook", "{\"path\":\"nb.ipynb\",\"action\":\"read\"}")
 }
+
+test "subagent write approval gating follows toggle, preset, and saved rules" {
+    let none = Vec.new<LocalRule>()
+    assert write_approval_required(true, "build", none, "write", "/work/a.txt")
+    assert write_approval_required(true, "ask", none, "edit", "/work/a.txt")
+    assert write_approval_required(true, "build", none, "patch", "/work/a.txt")
+    assert !write_approval_required(false, "build", none, "write", "/work/a.txt")
+    assert !write_approval_required(false, "ask", none, "edit", "/work/a.txt")
+    assert !write_approval_required(true, "plan", none, "write", "/work/a.txt")
+    let rules = Vec.new<LocalRule>()
+    rules.push(LocalRule { action: "write", resource: "/work/docs/*.md" })
+    rules.push(LocalRule { action: "patch", resource: "/work/src/*.go" })
+    assert !write_approval_required(true, "build", rules, "write", "/work/docs/guide.md")
+    assert write_approval_required(true, "build", rules, "write", "/work/docs/guide.txt")
+    assert write_approval_required(true, "build", rules, "edit", "/work/docs/guide.md")
+    assert !write_approval_required(true, "build", rules, "patch", "/work/src/main.go")
+    assert write_approval_required(true, "build", rules, "patch", "/work/tests/main.go")
+    assert !write_approval_required(true, "plan", rules, "write", "/work/other.txt")
+}
+
+test "mcp tool isError classification and error text are pure-testable" {
+    assert mcp_tool_result_is_error(true, true)
+    assert !mcp_tool_result_is_error(true, false)
+    assert !mcp_tool_result_is_error(false, true)
+    assert !mcp_tool_result_is_error(false, false)
+    assert mcp_tool_error_text("boom") == "MCP_TOOL_ERROR: boom"
+    assert mcp_tool_error_text("  boom\n") == "MCP_TOOL_ERROR: boom"
+    assert mcp_tool_error_text("") == "MCP_TOOL_ERROR"
+    assert mcp_tool_error_text("   ") == "MCP_TOOL_ERROR"
+}

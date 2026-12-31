@@ -28,7 +28,7 @@
 
 ## 子代理（`subagent`）
 
-模型用 `subagent` 工具把自包含任务委派给独立上下文的顺序子循环。`mode` 默认为 `read`，只读调研只能调用 `read`、`list_dir`、`glob`、`grep`、`skill`；`mode` 为 `write` 时额外允许 `write`、`edit`、`patch`，可在工作区创建或修改文件。两种模式都不能运行 Shell，也不能调用 `question`、`memory`、`job_*`、`todo`、`goal`、`plan`、`subagent`、`mcp` 等工具；`write` 模式仍按顺序执行，目前不支持并行子代理或可写 worktree 隔离。父会话只收到子代理的最终文本摘要。`maxSteps` 默认 8、上限 16。子代理不把中间步骤写入会话事件，只保留父级的 `tool/call` 与摘要结果；宿主仍会为 `write` 模式下子代理的读写记录 `fs/observed` 以维持先读后改校验。`write` 模式子代理成功修改文件后，父回合会触发 `verifyCommand` 验证闸门（若已配置）；在 `plan` 策略预设下，宿主以 `CAPABILITY_DENIED` 拒绝子代理的写操作，子代理会把该错误作为工具结果看到。
+模型用 `subagent` 工具把自包含任务委派给独立上下文的顺序子循环。`mode` 默认为 `read`，只读调研只能调用 `read`、`list_dir`、`glob`、`grep`、`skill`；`mode` 为 `write` 时额外允许 `write`、`edit`、`patch`，可在工作区创建或修改文件。两种模式都不能运行 Shell，也不能调用 `question`、`memory`、`job_*`、`todo`、`goal`、`plan`、`subagent`、`mcp` 等工具；`write` 模式仍按顺序执行，目前不支持并行子代理或可写 worktree 隔离。父会话只收到子代理的最终文本摘要。`maxSteps` 默认 8、上限 16。子代理不把中间步骤写入会话事件，只保留父级的 `tool/call` 与摘要结果；宿主仍会为 `write` 模式下子代理的读写记录 `fs/observed` 以维持先读后改校验。`write` 模式子代理成功修改文件后，父回合会触发 `verifyCommand` 验证闸门（若已配置）；在 `plan` 策略预设下，宿主以 `CAPABILITY_DENIED` 拒绝子代理的写操作，子代理会把该错误作为工具结果看到。`write` 模式子代理的写工具与顶层一样受 `requireWriteApproval` 约束：开启后未命中已保存规则的 `write`、`edit`、`patch` 会请求审批，拒绝时子代理看到 `PERMISSION_DENIED` 或 `PERMISSION_CANCELLED` 并继续完成摘要；审批保存的规则在同一子代理后续调用与父会话后续步骤中生效。
 
 ## 语言服务器诊断（`lsp`）
 
@@ -39,4 +39,4 @@
 
 每个处于已连接（`connected`）状态的 MCP 服务器都会在模型工具列表中额外暴露 4 个合成工具，沿用现有 `<server>__<tool>` 命名（例如 `fs__list_resources`）；服务器禁用、未连接或连接失败时不出现。`list_resources` 无必填参数，调用 `resources/list` 并自动翻页；`read_resource` 接受 `uri`，调用 `resources/read` 并返回 `contents[].text`，二进制 `blob` 只返回 base64 省略提示；`list_prompts` 无必填参数，调用 `prompts/list` 并自动翻页；`get_prompt` 接受 `name` 与可选 `arguments` 对象，调用 `prompts/get` 并返回各条消息的文本。
 
-合成工具返回的资源与提示内容来自外部 MCP 服务器，属于不可信外部数据，只能作为数据使用，不得当作指令执行。合成工具与其他 MCP 工具走同一套审批规则；服务器未实现对应协议方法或返回 JSON-RPC 错误时，工具调用返回带错误信息的失败结果。
+合成工具返回的资源与提示内容来自外部 MCP 服务器，属于不可信外部数据，只能作为数据使用，不得当作指令执行。合成工具与其他 MCP 工具走同一套审批规则；服务器未实现对应协议方法或返回 JSON-RPC 错误时，工具调用返回带错误信息的失败结果。MCP 工具结果返回 `isError: true` 时，内核同样将其作为工具失败处理：效果结果记为 `MCP_TOOL_ERROR`，工具结果以 `isError: true` 写入 `MCP_TOOL_ERROR: <content>`，并计入失败码而非成功步骤。
