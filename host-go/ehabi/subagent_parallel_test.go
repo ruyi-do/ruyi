@@ -280,3 +280,106 @@ func TestHandleSubagentParallelRPC(t *testing.T) {
 		t.Fatalf("expected -32602 for empty tasks, got %+v", bad)
 	}
 }
+
+func TestRunParallelSubagentsRoutingFallbackAndTelemetry(t *testing.T) {
+	repo := initParallelSubagentRepo(t)
+	var primaryHits, backupHits int
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		primaryHits++
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer primary.Close()
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		backupHits++
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done via backup\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":75,\"completion_tokens\":20,\"prompt_tokens_details\":{\"cached_tokens\":25}}}\n\ndata: [DONE]\n\n")
+	}))
+	defer backup.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"p1": map[string]any{"name": "P1", "baseUrl": primary.URL, "authOptional": true, "models": map[string]any{"m1": map[string]any{"name": "M1"}}},
+			"p2": map[string]any{"name": "P2", "baseUrl": backup.URL, "authOptional": true, "models": map[string]any{"m2": map[string]any{"name": "M2"}}},
+		},
+		"routing": map[string]any{
+			"fallbacks":          map[string][]string{"p1/m1": {"p2/m2"}},
+			"maxRetries":         0,
+			"circuitThreshold":   1,
+			"circuitCooldownSec": 60,
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{AuthFilePath: "/nonexistent/auth.json", ConfigPaths: []string{cfgPath}})
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	sess := "ses_sub_fb"
+	if _, err := store.OpenSession(sess, []string{repo}, "real"); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(Options{Store: store, Providers: reg, WorkspaceRoots: []string{repo}})
+	res, err := srv.RunParallelSubagents(context.Background(), sess, ParallelSubagentsRequest{
+		Model: "p1/m1",
+		Tasks: []SubagentTask{{ID: "t1", Task: "summarize", Mode: "read"}},
+	})
+	if err != nil {
+		t.Fatalf("RunParallelSubagents failed: %v", err)
+	}
+	if len(res.Results) != 1 || !res.Results[0].OK {
+		t.Fatalf("unexpected results: %+v", res.Results)
+	}
+	r := res.Results[0]
+	if r.Text != "done via backup" || r.UsedModel != "p2/m2" || r.FallbackFrom != "p1/m1" || r.Steps != 1 {
+		t.Fatalf("unexpected routing telemetry: %+v", r)
+	}
+	if r.Usage.InputTokens != 75 || r.Usage.OutputTokens != 20 || r.Usage.CacheReadTokens != 25 {
+		t.Fatalf("unexpected usage: %+v", r.Usage)
+	}
+	if primaryHits != 1 || backupHits != 1 {
+		t.Fatalf("expected primary=1 backup=1, got primary=%d backup=%d", primaryHits, backupHits)
+	}
+}
+
+func TestHandleSubagentParallelDryRunAndReplay(t *testing.T) {
+	fixtures := NewFixtureStore()
+	wtRoot := filepath.Join(t.TempDir(), "wt")
+	sg := &snapshot.ShadowGit{RootDir: filepath.Join(t.TempDir(), "snap"), WorktreeRoot: wtRoot}
+
+	dry := NewServer(Options{Mode: ModeDryRun, Fixtures: fixtures, Snapshots: sg, WorkspaceRoots: []string{t.TempDir()}})
+	dry.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_sub_dry"}}`))
+	req := `{"jsonrpc":"2.0","id":2,"method":"subagent.parallel","params":{"tasks":[{"id":"w1","task":"modify file","mode":"write"}]}}`
+	resp := dry.Handle(context.Background(), []byte(req))
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("dryrun failed: %+v", resp)
+	}
+	sim := resp.Result.(map[string]any)
+	if sim["simulated"] != true {
+		t.Fatalf("expected simulated=true, got %+v", sim)
+	}
+	if _, err := os.Stat(wtRoot); !os.IsNotExist(err) {
+		t.Fatalf("dryrun must not create worktrees")
+	}
+
+	// Replay returns the recorded fixture with zero side effects.
+	rep := NewServer(Options{Mode: ModeReplay, Fixtures: fixtures, Snapshots: sg, WorkspaceRoots: []string{t.TempDir()}})
+	rep.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_sub_rep"}}`))
+	repResp := rep.Handle(context.Background(), []byte(req))
+	if repResp == nil || repResp.Error != nil {
+		t.Fatalf("replay failed: %+v", repResp)
+	}
+	if repRes := repResp.Result.(map[string]any); repRes["simulated"] != true {
+		t.Fatalf("unexpected replay result: %+v", repRes)
+	}
+
+	// Missing replay fixture returns REPLAY_MISMATCH.
+	miss := rep.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":3,"method":"subagent.parallel","params":{"tasks":[{"id":"w2","task":"other","mode":"read"}]}}`))
+	missRes := miss.Result.(map[string]any)
+	if missRes["ok"] != false || missRes["error"].(map[string]string)["code"] != "REPLAY_MISMATCH" {
+		t.Fatalf("expected REPLAY_MISMATCH, got %+v", missRes)
+	}
+}

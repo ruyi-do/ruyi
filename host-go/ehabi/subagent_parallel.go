@@ -41,20 +41,41 @@ type SubagentTask struct {
 	MaxSteps int    `json:"maxSteps,omitempty"` // 1..16, default 8
 }
 
+// SubagentUsage aggregates token counts across a child subagent's LLM steps.
+type SubagentUsage struct {
+	InputTokens      int `json:"inputTokens"`
+	OutputTokens     int `json:"outputTokens"`
+	CacheReadTokens  int `json:"cacheReadTokens"`
+	CacheWriteTokens int `json:"cacheWriteTokens"`
+}
+
 // SubagentTaskResult captures the outcome of one child task.
 type SubagentTaskResult struct {
-	ID           string `json:"id"`
-	Mode         string `json:"mode"`
-	OK           bool   `json:"ok"`
-	Code         string `json:"code,omitempty"`
-	Text         string `json:"text"`
-	Wrote        bool   `json:"wrote"`
-	WorktreePath string `json:"worktreePath,omitempty"`
-	Branch       string `json:"branch,omitempty"`
-	Merged       bool   `json:"merged,omitempty"`
-	MergeCommit  string `json:"mergeCommit,omitempty"`
-	CleanedUp    bool   `json:"cleanedUp,omitempty"`
-	Error        string `json:"error,omitempty"`
+	ID           string        `json:"id"`
+	Mode         string        `json:"mode"`
+	OK           bool          `json:"ok"`
+	Code         string        `json:"code,omitempty"`
+	Text         string        `json:"text"`
+	Wrote        bool          `json:"wrote"`
+	WorktreePath string        `json:"worktreePath,omitempty"`
+	Branch       string        `json:"branch,omitempty"`
+	Merged       bool          `json:"merged,omitempty"`
+	MergeCommit  string        `json:"mergeCommit,omitempty"`
+	CleanedUp    bool          `json:"cleanedUp,omitempty"`
+	Error        string        `json:"error,omitempty"`
+	Steps        int           `json:"steps,omitempty"`
+	DurationMs   int64         `json:"durationMs,omitempty"`
+	UsedModel    string        `json:"usedModel,omitempty"`
+	FallbackFrom string        `json:"fallbackFrom,omitempty"`
+	Usage        SubagentUsage `json:"usage,omitempty"`
+}
+
+type subagentLoopTelemetry struct {
+	steps        int
+	durationMs   int64
+	usedModel    string
+	fallbackFrom string
+	usage        SubagentUsage
 }
 
 // ParallelSubagentsRequest configures a parallel batch of subagent tasks.
@@ -219,8 +240,13 @@ func (s *Server) runOneIsolatedSubagent(
 	}()
 
 	// Run child LLM loop scoped to childRoot.
-	summary, wrote, errCode, err := s.execSubagentLoop(ctx, sessionID, childRoot, modelRef, thinkingMode, mode, task.ID, taskText, maxSteps, approval, savedRules, approveFn)
+	summary, wrote, tel, errCode, err := s.execSubagentLoop(ctx, sessionID, childRoot, modelRef, thinkingMode, mode, task.ID, taskText, maxSteps, approval, savedRules, approveFn)
 	res.Wrote = wrote
+	res.Steps = tel.steps
+	res.DurationMs = tel.durationMs
+	res.UsedModel = tel.usedModel
+	res.FallbackFrom = tel.fallbackFrom
+	res.Usage = tel.usage
 	if err != nil {
 		res.Code = errCode
 		if res.Code == "" {
@@ -260,25 +286,7 @@ func (s *Server) execSubagentLoop(
 	approval string,
 	savedRules []PolicyRule,
 	approveFn func(context.Context, string, string, string) bool,
-) (summary string, wrote bool, errCode string, err error) {
-	parsed := provider.ParseModelRef(modelRef, "deepseek")
-	def, ok := s.providers.GetProvider(parsed.ProviderID)
-	if !ok {
-		return "", false, "INVALID_REQUEST", fmt.Errorf("unknown provider: %s", parsed.ProviderID)
-	}
-	apiKey, _, _ := s.providers.ResolveAuth(def.ID)
-	client := &adapter.Client{
-		ProviderName:   def.Name,
-		BaseURL:        def.BaseURL,
-		APIKey:         apiKey,
-		AuthOptional:   def.AuthOptional,
-		Headers:        s.providers.ResolveHeaders(def.ID),
-		Protocol:       def.Protocol,
-		ThinkingFormat: def.ThinkingFormat,
-		PromptCacheKey: "ruyi-" + sessionID + "-sub-" + taskID,
-		MaxTokens:      anthropicModelMaxTokens(def, parsed.ModelID),
-	}
-
+) (summary string, wrote bool, tel subagentLoopTelemetry, errCode string, err error) {
 	sysPrompt := "You are a read-only research subagent. Use read and list_dir to investigate the workspace and finish with a concise summary."
 	if mode == "write" {
 		sysPrompt = "You are an isolated workspace subagent with write access in your own git worktree. Use read, list_dir, write, and edit to complete the task. Always read a file before editing it. Finish with a concise summary of changes."
@@ -290,46 +298,55 @@ func (s *Server) execSubagentLoop(
 		{Role: "user", Content: taskText},
 	}
 	observed := map[string]bool{}
+	promptCacheKey := "ruyi-" + sessionID + "-sub-" + taskID
 
 	for step := 1; step <= maxSteps; step++ {
 		if ctx.Err() != nil {
-			return "", wrote, "CANCELLED", ctx.Err()
+			return "", wrote, tel, "CANCELLED", ctx.Err()
 		}
-		var textBuf strings.Builder
-		var toolCalls []adapter.AssembledToolCall
-		finish := "stop"
-		streamErr := client.Stream(ctx, parsed.ModelID, messages, thinkingMode, func(ch adapter.StreamChunk) {
-			if ch.Text != "" {
-				textBuf.WriteString(ch.Text)
-			}
-			if ch.FinishReason != "" {
-				finish = ch.FinishReason
-			}
-			if ch.Done && len(ch.ToolCalls) > 0 {
-				toolCalls = ch.ToolCalls
-			}
-		}, tools...)
-		if streamErr != nil {
-			if errors.Is(ctx.Err(), context.Canceled) {
-				return "", wrote, "CANCELLED", ctx.Err()
-			}
-			code := "TRANSPORT"
-			var se *adapter.StreamError
-			if errors.As(streamErr, &se) && se.Code != "" {
-				code = se.Code
-			}
-			return "", wrote, code, streamErr
+		rr := s.streamWithRouting(ctx, routedStreamRequest{
+			PrimaryRef:     modelRef,
+			PromptCacheKey: promptCacheKey,
+			ThinkingMode:   thinkingMode,
+			Messages:       messages,
+			Tools:          tools,
+		})
+		tel.steps = step
+		tel.durationMs += rr.DurationMs
+		tel.usage.InputTokens += rr.PromptTokens
+		tel.usage.OutputTokens += rr.OutputTokens
+		tel.usage.CacheReadTokens += rr.CacheRead
+		tel.usage.CacheWriteTokens += rr.CacheWrite
+		if rr.UsedModel != "" {
+			tel.usedModel = rr.UsedModel
 		}
-		if len(toolCalls) == 0 {
-			if finish == "stop" {
-				return strings.TrimSpace(textBuf.String()), wrote, "", nil
+		if rr.FallbackFrom != "" {
+			tel.fallbackFrom = rr.FallbackFrom
+		}
+		if !rr.OK {
+			if rr.Cancelled || errors.Is(ctx.Err(), context.Canceled) {
+				return "", wrote, tel, "CANCELLED", errors.New("request canceled")
 			}
-			return "", wrote, "SUBAGENT_FAILED", fmt.Errorf("subagent ended with finish_reason=%s", finish)
+			code := rr.FailureCode
+			if code == "" {
+				code = "TRANSPORT"
+			}
+			msg := rr.FailureMsg
+			if msg == "" {
+				msg = "subagent model call failed"
+			}
+			return "", wrote, tel, code, errors.New(msg)
+		}
+		if len(rr.ToolCalls) == 0 {
+			if rr.FinishReason == "stop" {
+				return strings.TrimSpace(rr.Text), wrote, tel, "", nil
+			}
+			return "", wrote, tel, "SUBAGENT_FAILED", fmt.Errorf("subagent ended with finish_reason=%s", rr.FinishReason)
 		}
 
 		// Record assistant message with tool calls.
 		var adapterCalls []adapter.ToolCall
-		for _, tc := range toolCalls {
+		for _, tc := range rr.ToolCalls {
 			var c adapter.ToolCall
 			c.ID = tc.ID
 			c.Type = "function"
@@ -339,12 +356,12 @@ func (s *Server) execSubagentLoop(
 		}
 		messages = append(messages, adapter.Message{
 			Role:      "assistant",
-			Content:   textBuf.String(),
+			Content:   rr.Text,
 			ToolCalls: adapterCalls,
 		})
 
 		// Execute each tool call strictly inside childRoot.
-		for _, tc := range toolCalls {
+		for _, tc := range rr.ToolCalls {
 			out, didWrite := execSubagentChildTool(ctx, childRoot, mode, taskID, tc.Name, tc.ArgumentsRaw, approval, savedRules, approveFn, observed)
 			if didWrite {
 				wrote = true
@@ -356,7 +373,7 @@ func (s *Server) execSubagentLoop(
 			})
 		}
 	}
-	return "", wrote, "SUBAGENT_STEP_LIMIT", fmt.Errorf("subagent reached maxSteps (%d)", maxSteps)
+	return "", wrote, tel, "SUBAGENT_STEP_LIMIT", fmt.Errorf("subagent reached maxSteps (%d)", maxSteps)
 }
 
 func execSubagentChildTool(
@@ -632,6 +649,16 @@ func truncateLine(s string, maxLen int) string {
 }
 
 func (s *Server) handleSubagentParallel(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	key := effectFixtureKey("subagent.parallel", rawParams)
+	if s.mode == ModeReplay {
+		if rec, ok := s.fixtures.GetEffect(key); ok {
+			return okResp(id, rec)
+		}
+		return okResp(id, map[string]any{
+			"ok":    false,
+			"error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded subagent.parallel outcome"},
+		})
+	}
 	var req ParallelSubagentsRequest
 	if err := json.Unmarshal(rawParams, &req); err != nil {
 		return errResp(id, -32602, "invalid subagent.parallel params", nil)
@@ -642,10 +669,25 @@ func (s *Server) handleSubagentParallel(ctx context.Context, id, rawParams json.
 	if len(req.Tasks) > 16 {
 		return errResp(id, -32602, "subagent.parallel accepts at most 16 tasks", nil)
 	}
+	if s.mode == ModeDryRun {
+		results := make([]SubagentTaskResult, len(req.Tasks))
+		for i, task := range req.Tasks {
+			results[i] = SubagentTaskResult{
+				ID:   task.ID,
+				Mode: normalizeSubagentMode(task.Mode),
+				OK:   true,
+				Text: "simulated subagent output",
+			}
+		}
+		sim := map[string]any{"results": results, "simulated": true}
+		s.fixtures.RecordEffect(key, sim)
+		return okResp(id, sim)
+	}
 	res, err := s.RunParallelSubagents(ctx, sessionID, req)
 	if err != nil {
 		return errResp(id, -32000, err.Error(), nil)
 	}
+	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
 }
 
