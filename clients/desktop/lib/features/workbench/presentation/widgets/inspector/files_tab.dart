@@ -575,8 +575,13 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                     node.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: (node.isDir ? RuyiTextStyles.caption : RuyiTextStyles.mono).copyWith(
-                      fontSize: node.isDir ? 11.5 : 11,
+                    style: (node.isDir
+                            ? RuyiTextStyles.caption
+                            : RuyiTextStyles.caption.copyWith(
+                                fontFamily: RuyiTextStyles.monoFamily,
+                                fontFamilyFallback: RuyiTextStyles.monoFallback,
+                              ))
+                        .copyWith(
                       fontWeight: node.isDir ? FontWeight.w500 : FontWeight.w400,
                       color: gitColor ??
                           (node.isDir ? palette.textPrimary : palette.textPrimary.withValues(alpha: 0.9)),

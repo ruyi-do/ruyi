@@ -767,7 +767,6 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: RuyiTextStyles.mono.copyWith(
-                                                fontSize: 11.5,
                                                 color: palette.textPrimary,
                                               ),
                                             ),
@@ -781,11 +780,13 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                           decoration: BoxDecoration(
                                             color: palette.success.withValues(alpha: 0.14),
                                             borderRadius: RuyiRadius.radiusXs,
+                                            border: Border.all(
+                                              color: palette.success.withValues(alpha: 0.25),
+                                            ),
                                           ),
                                           child: Text(
                                             'U',
-                                            style: RuyiTextStyles.caption.copyWith(
-                                              fontSize: 10,
+                                            style: RuyiTextStyles.micro.copyWith(
                                               fontWeight: FontWeight.w700,
                                               color: palette.success,
                                             ),
@@ -1114,7 +1115,6 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: RuyiTextStyles.mono.copyWith(
-                            fontSize: 11.5,
                             fontWeight: FontWeight.w600,
                             color: palette.textPrimary,
                           ),
@@ -1124,8 +1124,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                             dirName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: RuyiTextStyles.caption.copyWith(
-                              fontSize: 10,
+                            style: RuyiTextStyles.micro.copyWith(
                               height: 1.15,
                               color: palette.textMuted,
                             ),

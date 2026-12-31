@@ -317,6 +317,7 @@ class _InspectorTabPillState extends State<_InspectorTabPill> {
             border: widget.selected
                 ? Border.all(color: palette.borderHairline.withValues(alpha: 0.9))
                 : null,
+            boxShadow: widget.selected ? context.tokens.elevationLow : null,
           ),
           child: Tooltip(
             message: widget.label,
@@ -341,18 +342,25 @@ class _InspectorTabPillState extends State<_InspectorTabPill> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                InkWell(
-                  borderRadius: RuyiRadius.radiusXs,
-                  onTap: widget.onClose,
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: HugeIcon(
-                      icon: RuyiIcons.close,
-                      size: 12,
-                      color: (widget.selected || _hovered)
-                          ? palette.textMuted
-                          : Colors.transparent,
+                const SizedBox(width: 4),
+                AnimatedOpacity(
+                  duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                  opacity: (widget.selected || _hovered) ? 1.0 : 0.0,
+                  child: Tooltip(
+                    message: tr(context, en: 'Close tab', zh: '关闭标签页'),
+                    waitDuration: const Duration(milliseconds: 450),
+                    child: InkWell(
+                      borderRadius: RuyiRadius.radiusXs,
+                      hoverColor: palette.bgHover,
+                      onTap: widget.onClose,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: HugeIcon(
+                          icon: RuyiIcons.close,
+                          size: 12,
+                          color: palette.textMuted,
+                        ),
+                      ),
                     ),
                   ),
                 ),

@@ -564,9 +564,10 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
               theme: theme,
               autofocus: true,
               padding: const EdgeInsets.all(6),
-              textStyle: const TerminalStyle(
-                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                fontSize: 11.5,
+              textStyle: TerminalStyle(
+                fontFamily: context.monoStyle.fontFamily ?? RuyiTextStyles.monoFamily,
+                fontFamilyFallback: context.monoStyle.fontFamilyFallback ?? RuyiTextStyles.monoFallback,
+                fontSize: (context.monoStyle.fontSize ?? 12.0).clamp(10.5, 16.0),
                 height: 1.35,
               ),
             ),
