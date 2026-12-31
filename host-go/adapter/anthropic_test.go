@@ -18,16 +18,21 @@ import (
 type anthropicCapturedRequest struct {
 	Model     string `json:"model"`
 	MaxTokens int    `json:"max_tokens"`
-	System    string `json:"system"`
-	Stream    bool   `json:"stream"`
-	Messages  []struct {
+	System    []struct {
+		Type         string         `json:"type"`
+		Text         string         `json:"text"`
+		CacheControl map[string]any `json:"cache_control"`
+	} `json:"system"`
+	Stream   bool `json:"stream"`
+	Messages []struct {
 		Role    string           `json:"role"`
 		Content []map[string]any `json:"content"`
 	} `json:"messages"`
 	Tools []struct {
-		Name        string         `json:"name"`
-		Description string         `json:"description"`
-		InputSchema map[string]any `json:"input_schema"`
+		Name         string         `json:"name"`
+		Description  string         `json:"description"`
+		InputSchema  map[string]any `json:"input_schema"`
+		CacheControl map[string]any `json:"cache_control"`
 	} `json:"tools"`
 }
 
@@ -152,8 +157,17 @@ func TestAnthropicStreamTextRequestConversionAndUsage(t *testing.T) {
 	if captured.Model != "claude-sonnet-4-5" || captured.MaxTokens != 8192 || !captured.Stream {
 		t.Fatalf("unexpected body meta: %+v", captured)
 	}
-	if captured.System != "You are ruyi.\n\nFollow repo rules." {
-		t.Fatalf("unexpected system: %q", captured.System)
+	if len(captured.System) != 1 || captured.System[0].Type != "text" || captured.System[0].Text != "You are ruyi.\n\nFollow repo rules." {
+		t.Fatalf("unexpected system: %+v", captured.System)
+	}
+	if captured.System[0].CacheControl["type"] != "ephemeral" {
+		t.Fatalf("expected system cache breakpoint, got %+v", captured.System[0].CacheControl)
+	}
+	// The final assistant text block carries the moving conversation breakpoint.
+	lastMsg := captured.Messages[len(captured.Messages)-1]
+	lastBlock := lastMsg.Content[len(lastMsg.Content)-1]
+	if lastBlock["cache_control"] == nil {
+		t.Fatalf("expected conversation cache breakpoint on final block, got %+v", lastBlock)
 	}
 	if len(captured.Messages) != 4 {
 		t.Fatalf("expected 4 anthropic messages, got %d: %+v", len(captured.Messages), captured.Messages)
@@ -439,6 +453,101 @@ func TestAnthropicMaxTokensOverrideAndAuth(t *testing.T) {
 	var se *StreamError
 	if !errors.As(err, &se) || se.Code != "AUTH" || !strings.HasPrefix(err.Error(), "AUTH:") {
 		t.Fatalf("expected AUTH *StreamError for missing key, got %T: %v", err, err)
+	}
+}
+
+func countAnthropicCacheBreakpoints(body anthropicRequest) int {
+	count := 0
+	for _, raw := range body.System {
+		if block, ok := raw.(map[string]any); ok {
+			if _, has := block["cache_control"]; has {
+				count++
+			}
+		}
+	}
+	for _, tool := range body.Tools {
+		if tool.CacheControl != nil {
+			count++
+		}
+	}
+	for _, m := range body.Messages {
+		for _, raw := range m.Content {
+			if block, ok := raw.(map[string]any); ok {
+				if _, has := block["cache_control"]; has {
+					count++
+				}
+			}
+		}
+	}
+	return count
+}
+
+func TestAnthropicPromptCacheBreakpointPlacement(t *testing.T) {
+	c := &Client{ProviderName: "Anthropic", Protocol: "anthropic"}
+	tool := ToolSchema{Type: "function"}
+	tool.Function.Name = "read"
+	tool.Function.Parameters = map[string]any{"type": "object"}
+
+	// System + tools + messages: the system breakpoint covers tools and system,
+	// and the final message block extends the cache over the conversation.
+	body := c.BuildAnthropicBody("claude-sonnet-4-5", []Message{
+		{Role: "system", Content: "You are ruyi."},
+		{Role: "user", Content: "hello"},
+	}, tool)
+	if len(body.System) != 1 || len(body.Tools) != 1 {
+		t.Fatalf("unexpected body: %+v", body)
+	}
+	if body.Tools[0].CacheControl != nil {
+		t.Fatalf("tools should be cached via the system breakpoint, got %+v", body.Tools[0].CacheControl)
+	}
+	if got := countAnthropicCacheBreakpoints(body); got != 2 {
+		t.Fatalf("cache breakpoints = %d, want 2", got)
+	}
+
+	// Without a system prompt on a multi-turn conversation, the last tool is
+	// marked so tool schemas still cache, plus the final message block.
+	noSystem := c.BuildAnthropicBody("claude-sonnet-4-5", []Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: "reply"},
+		{Role: "user", Content: "second"},
+	}, tool)
+	if noSystem.Tools[0].CacheControl == nil || noSystem.Tools[0].CacheControl.Type != "ephemeral" {
+		t.Fatalf("expected last tool cache breakpoint, got %+v", noSystem.Tools[0])
+	}
+	last := noSystem.Messages[len(noSystem.Messages)-1]
+	if last.Content[len(last.Content)-1].(map[string]any)["cache_control"] == nil {
+		t.Fatalf("expected final message cache breakpoint, got %+v", last)
+	}
+	if got := countAnthropicCacheBreakpoints(noSystem); got != 2 {
+		t.Fatalf("cache breakpoints without system = %d, want 2", got)
+	}
+
+	// Single-shot systemless requests (compaction summaries) are never reused,
+	// so they must not pay a cache write.
+	oneShot := c.BuildAnthropicBody("claude-sonnet-4-5", []Message{
+		{Role: "user", Content: "summarize this once"},
+	})
+	if got := countAnthropicCacheBreakpoints(oneShot); got != 0 {
+		t.Fatalf("single-shot cache breakpoints = %d, want 0", got)
+	}
+
+	// Thinking blocks are never mutated by cache breakpoints because that would
+	// invalidate their signature.
+	msgs := []anthropicMessage{{
+		Role: "assistant",
+		Content: []any{
+			map[string]any{"type": "text", "text": "answer"},
+			map[string]any{"type": "thinking", "thinking": "chain", "signature": "sig"},
+		},
+	}}
+	if !attachAnthropicMessageCache(msgs) {
+		t.Fatal("expected a cacheable block")
+	}
+	if msgs[0].Content[0].(map[string]any)["cache_control"] == nil {
+		t.Fatalf("expected text block breakpoint, got %+v", msgs[0].Content[0])
+	}
+	if _, mutated := msgs[0].Content[1].(map[string]any)["cache_control"]; mutated {
+		t.Fatalf("thinking block must not be mutated: %+v", msgs[0].Content[1])
 	}
 }
 

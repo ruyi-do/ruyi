@@ -19,7 +19,7 @@ const (
 type anthropicRequest struct {
 	Model     string             `json:"model"`
 	MaxTokens int                `json:"max_tokens"`
-	System    string             `json:"system,omitempty"`
+	System    []any              `json:"system,omitempty"`
 	Messages  []anthropicMessage `json:"messages"`
 	Tools     []anthropicTool    `json:"tools,omitempty"`
 	Thinking  *anthropicThinking `json:"thinking,omitempty"`
@@ -37,9 +37,14 @@ type anthropicMessage struct {
 }
 
 type anthropicTool struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	InputSchema any    `json:"input_schema"`
+	Name         string                 `json:"name"`
+	Description  string                 `json:"description,omitempty"`
+	InputSchema  any                    `json:"input_schema"`
+	CacheControl *anthropicCacheControl `json:"cache_control,omitempty"`
+}
+
+type anthropicCacheControl struct {
+	Type string `json:"type"`
 }
 
 type anthropicStreamEvent struct {
@@ -284,6 +289,40 @@ func convertAnthropicTools(tools []ToolSchema) []anthropicTool {
 	return out
 }
 
+func anthropicEphemeralCache() map[string]any {
+	return map[string]any{"type": "ephemeral"}
+}
+
+func anthropicCacheableBlockType(typ string) bool {
+	switch typ {
+	case "text", "image", "document", "tool_use", "tool_result":
+		return true
+	}
+	return false
+}
+
+// attachAnthropicMessageCache marks the last cache-eligible content block so
+// subsequent turns reuse the growing conversation prefix. Thinking blocks are
+// skipped because mutating them would invalidate their signature.
+func attachAnthropicMessageCache(messages []anthropicMessage) bool {
+	for i := len(messages) - 1; i >= 0; i-- {
+		content := messages[i].Content
+		for j := len(content) - 1; j >= 0; j-- {
+			block, ok := content[j].(map[string]any)
+			if !ok {
+				continue
+			}
+			typ, _ := block["type"].(string)
+			if !anthropicCacheableBlockType(typ) {
+				continue
+			}
+			block["cache_control"] = anthropicEphemeralCache()
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) BuildAnthropicBody(model string, messages []Message, tools ...ToolSchema) anthropicRequest {
 	return c.BuildAnthropicBodyWithThinking(model, messages, "", tools...)
 }
@@ -348,12 +387,28 @@ func (c *Client) BuildAnthropicBodyWithThinking(model string, messages []Message
 		}
 	}
 	if len(systemParts) > 0 {
-		req.System = strings.Join(systemParts, "\n\n")
+		req.System = []any{map[string]any{
+			"type":          "text",
+			"text":          strings.Join(systemParts, "\n\n"),
+			"cache_control": anthropicEphemeralCache(),
+		}}
 	}
 	if len(tools) > 0 {
 		if converted := convertAnthropicTools(tools); len(converted) > 0 {
 			req.Tools = converted
+			// A system breakpoint already caches the tool definitions that
+			// precede it in the prompt prefix; without a system prompt, mark
+			// the last tool instead.
+			if len(req.System) == 0 {
+				req.Tools[len(req.Tools)-1].CacheControl = &anthropicCacheControl{Type: "ephemeral"}
+			}
 		}
+	}
+	// Extend caching over the conversation prefix on system-prompted or
+	// multi-turn requests. Single-shot systemless requests (such as compaction
+	// summaries) are not reused, so paying a cache write for them is wasted.
+	if len(req.Messages) > 0 && (len(req.System) > 0 || len(req.Messages) > 1) {
+		attachAnthropicMessageCache(req.Messages)
 	}
 	return req
 }

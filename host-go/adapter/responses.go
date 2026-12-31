@@ -17,6 +17,7 @@ type responsesRequest struct {
 	Tools           []responsesTool  `json:"tools,omitempty"`
 	Stream          bool             `json:"stream"`
 	MaxOutputTokens int              `json:"max_output_tokens,omitempty"`
+	PromptCacheKey  string           `json:"prompt_cache_key,omitempty"`
 }
 
 type responsesTool struct {
@@ -185,6 +186,9 @@ func (c *Client) BuildResponsesBody(model string, messages []Message, tools ...T
 	req := responsesRequest{Model: model, Stream: true}
 	if c.MaxTokens > 0 {
 		req.MaxOutputTokens = c.MaxTokens
+	}
+	if key := strings.TrimSpace(c.PromptCacheKey); key != "" {
+		req.PromptCacheKey = key
 	}
 	for _, m := range messages {
 		switch m.Role {

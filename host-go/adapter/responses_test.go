@@ -537,3 +537,21 @@ func TestResponsesIdleTimeoutCancelsStalledStream(t *testing.T) {
 		t.Fatal("idle timeout did not cancel the in-flight request")
 	}
 }
+
+func TestResponsesBodyCarriesPromptCacheKey(t *testing.T) {
+	c := &Client{Protocol: "responses", PromptCacheKey: "ruyi-ses_1"}
+	raw, err := json.Marshal(c.BuildResponsesBody("m", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"prompt_cache_key":"ruyi-ses_1"`) {
+		t.Fatalf("responses body missing prompt_cache_key: %s", raw)
+	}
+	blank, err := json.Marshal((&Client{Protocol: "responses", PromptCacheKey: "  "}).BuildResponsesBody("m", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(blank), "prompt_cache_key") {
+		t.Fatalf("blank prompt_cache_key must be omitted: %s", blank)
+	}
+}

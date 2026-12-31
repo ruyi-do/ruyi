@@ -205,8 +205,14 @@ func TestHandleLlmCallAnthropicProtocolStreamsTools(t *testing.T) {
 	if body["model"] != "claude-mock" || body["stream"] != true || body["max_tokens"] != float64(16384) {
 		t.Fatalf("unexpected anthropic body meta: %+v", body)
 	}
-	if body["system"] != "You are a test." {
+	sysBlocks, _ := body["system"].([]any)
+	if len(sysBlocks) != 1 {
 		t.Fatalf("unexpected system: %#v", body["system"])
+	}
+	sysBlock, _ := sysBlocks[0].(map[string]any)
+	sysCache, _ := sysBlock["cache_control"].(map[string]any)
+	if sysBlock["type"] != "text" || sysBlock["text"] != "You are a test." || sysCache["type"] != "ephemeral" {
+		t.Fatalf("unexpected system block: %#v", sysBlock)
 	}
 	rawMessages, _ := body["messages"].([]any)
 	if len(rawMessages) != 4 {
@@ -307,6 +313,9 @@ func TestHandleCompactSummarizeAnthropicProtocol(t *testing.T) {
 	text, _ := block["text"].(string)
 	if block["type"] != "text" || !strings.Contains(text, "structured summary") || !strings.Contains(text, "hello context") {
 		t.Fatalf("unexpected compact prompt text block: %.200s", text)
+	}
+	if _, hasCache := block["cache_control"]; hasCache {
+		t.Fatalf("compaction request must not pay a cache write: %#v", block)
 	}
 }
 
