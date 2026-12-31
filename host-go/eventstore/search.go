@@ -418,23 +418,39 @@ func (s *Store) newestSearchableEvent(sessionID string) (seq int, eventType stri
 	return seq, eventType, t, true, nil
 }
 
-// payloadPrefilterable reports whether q can be used safely as an ASCII SQLite
-// prefilter over payload_json. instr() treats % and _ literally. Queries that
-// are non-ASCII (SQLite lower() only folds ASCII) or contain characters that
-// JSON may escape (quotes, backslash, control characters, HTML-escaped <>&)
-// fall back to decoding candidates in Go so matching never produces false
-// negatives.
-func payloadPrefilterable(q string) bool {
+// payloadPrefilter returns a safe SQLite prefilter over payload_json for q.
+// ASCII queries use lower(payload_json) because SQLite lower() folds ASCII;
+// case-neutral Unicode queries (for example Chinese Han characters) can use
+// a byte-exact instr because neither the query nor the matching text has case
+// variants and Go's JSON encoder leaves them unescaped. Queries containing
+// characters JSON may escape (quotes, backslash, control characters, <>&) or
+// cased non-ASCII runes fall back to Go decoding so matching never produces
+// false negatives.
+func payloadPrefilter(q string) (string, string, bool) {
+	hasASCIILetters := false
 	for _, r := range q {
 		if r < 0x20 || r == 0x7f || r >= utf8.RuneSelf {
-			return false
+			if r < 0x20 || r == 0x7f {
+				return "", "", false
+			}
+			s := string(r)
+			if strings.ToLower(s) != s || strings.ToUpper(s) != s {
+				return "", "", false
+			}
+			continue
 		}
 		switch r {
 		case '"', '\\', '<', '>', '&':
-			return false
+			return "", "", false
+		}
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			hasASCIILetters = true
 		}
 	}
-	return true
+	if hasASCIILetters {
+		return "instr(lower(e.payload_json), ?) > 0", strings.ToLower(q), true
+	}
+	return "instr(e.payload_json, ?) > 0", q, true
 }
 
 type searchCandidate struct {
@@ -627,9 +643,9 @@ func (s *Store) collectTextHits(lowerQuery string, maxHits int, sessions map[str
 		}
 		query += `)`
 	}
-	if payloadPrefilterable(lowerQuery) {
-		query += ` AND instr(lower(e.payload_json), ?) > 0`
-		args = append(args, lowerQuery)
+	if expr, arg, ok := payloadPrefilter(lowerQuery); ok {
+		query += ` AND ` + expr
+		args = append(args, arg)
 	}
 	query += ` ORDER BY e.time DESC, e.seq DESC, e.session_id ASC`
 	rows, err := s.db.Query(query, args...)

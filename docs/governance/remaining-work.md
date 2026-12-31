@@ -39,7 +39,7 @@
 - **MCP `isError` 修复**与**子代理写审批**已补 live kernel 测试（fake MCP/LLM），但未测真实外部服务器与桌面审批卡片。
 - **LSP diagnostics** 未对真实 gopls/pyright 等服务器验证；publishDiagnostics 回退为约 1.5 秒收集窗口，慢服务器可能返回空诊断；pull diagnostics 未做版本协商细节。
 - **Notebook** 不执行 cell、不生成 outputs（替换 code cell 时清空 outputs/execution_count），只做源码级读写；**PDF** 仅支持基础文本抽取，无 OCR（扫描件不可读）、无 CID/ToUnicode 字体映射、无 LZW 等滤镜、无版面重建；PDF 只读不可编辑。
-- **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；接口支持 `limit`/`offset` 分页与 `type=all|user|assistant|tool|title` 过滤，桌面命令面板提供对应筛选与「加载更多消息」，并高亮命中词；SQL 预筛 + Go 解码扫描在大库上的性能未测，无独立全文索引。
+- **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；接口支持 `limit`/`offset` 分页与 `type=all|user|assistant|tool|title` 过滤，桌面命令面板提供对应筛选与「加载更多消息」，并高亮命中词；SQL 预筛已覆盖 ASCII 与大小写中性 Unicode（中文）查询并加入 2k 事件分页搜索基准（`docs/gates/perf.md`），万级事件大库性能与独立全文索引仍待补。
 
 ### 可观测性、评测与定时任务
 
@@ -57,7 +57,7 @@
 ### 工程质量
 
 - **`kernel/runtime.blood` 模块拆分已完成**：从 **5,183 行**拆分为 **1,555 行**（**-70.0%**），抽离出 **13 个**同命名空间领域模块（`tool_args`、`tool_rules`、`notebook_tools`、`planning_tools`、`job_tools`、`read_tools`、`web_tools`、`interaction_tools`、`shell_tools`、`mcp_tools`、`write_tools`、`subagent`、`runtime_events`），`run_turn` 中全部工具分支均已改为统一 `ToolExecOutcome` / `record_tool_outcome` 调用，总代码行数反而净减 164 行；`blood check` 与 96 项 Blood 测试全部通过。
-- **性能基线未覆盖新功能**：session 全文搜索、子代理循环、PDF 抽取、扩展 skill 扫描与大库 hooks 未纳入 benchmark；`docs/gates/perf.md` 已有 `log.read` 全量/增量尾部基准，其余仍以旧基线为主。
+- **性能基线未覆盖新功能**：session 搜索分页与 `log.read` 全量/增量尾部已纳入 `docs/gates/perf.md`；子代理循环、PDF 抽取、扩展 skill 扫描与大库 hooks 仍未纳入 benchmark。
 - **文档漂移风险**：README 版本号/测试数/在线基线、docs 下多个用户页与治理页需要每次版本发布前用契约测试与人工清单核对；计分卡为生成文件，更新时改 `capability-parity.json` 后运行 `python3 scripts/capability_parity.py --write`。
 
 ## 三、建议优先级

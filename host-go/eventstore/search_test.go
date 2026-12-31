@@ -272,6 +272,80 @@ func TestSearchSessionMessagesUnicodeAndSnippetBounds(t *testing.T) {
 	}
 }
 
+func TestSearchSessionMessagesMixedCJKASCIIPrefilter(t *testing.T) {
+	s := openSearchTestStore(t)
+	mustOpenSearchSession(t, s, "ses_mix", "Mix")
+	mustAppendSearchEvents(t, s, "ses_mix",
+		EventInput{Type: "assistant/message", Time: 100, Data: map[string]any{
+			"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "部署 Redis 集群完成"}}},
+		}},
+	)
+	hits, err := s.SearchSessionMessages("部署 redis", 20)
+	if err != nil || len(hits) != 1 || hits[0].Seq != 0 {
+		t.Fatalf("mixed CJK/ASCII search: hits=%+v err=%v", hits, err)
+	}
+	if !strings.Contains(hits[0].Snippet, "Redis") {
+		t.Fatalf("mixed search snippet = %q", hits[0].Snippet)
+	}
+}
+
+func seedSearchBenchmark(b *testing.B, sessions, eventsPerSession int) *Store {
+	b.Helper()
+	s, err := Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	base := strings.Repeat("lorem ipsum dolor sit amet ", 40)
+	for si := 0; si < sessions; si++ {
+		sid := fmt.Sprintf("ses_search_bench_%02d", si)
+		if _, err := s.OpenSession(sid, []string{"/tmp"}, "real"); err != nil {
+			b.Fatal(err)
+		}
+		inputs := make([]EventInput, eventsPerSession)
+		for ei := range inputs {
+			text := base + " filler"
+			if ei%25 == 0 {
+				text = base + " needle 部署"
+			}
+			inputs[ei] = EventInput{
+				Type: "assistant/message",
+				Time: int64(si*100000 + ei),
+				Data: map[string]any{
+					"message": map[string]any{
+						"content": []any{map[string]any{"type": "text", "text": text}},
+					},
+				},
+			}
+		}
+		if _, err := s.Append(sid, inputs); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return s
+}
+
+func BenchmarkSearchSessionMessagesPage(b *testing.B) {
+	s := seedSearchBenchmark(b, 10, 200)
+	defer s.Close()
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"ascii", "needle"},
+		{"cjk", "部署"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := s.SearchSessionMessagesPage(tc.query, SearchSessionOptions{Limit: 20}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestSearchSessionMessagesLimitClampAndTieBreak(t *testing.T) {
 	s := openSearchTestStore(t)
 	mustOpenSearchSession(t, s, "ses_many", "Many")
