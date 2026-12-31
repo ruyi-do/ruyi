@@ -394,6 +394,58 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination, UNUserNotificationCent
     }
   }
 
+  private static func cleanupUpdateMount(_ mountPoint: String) {
+    let detach = Process()
+    detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+    detach.arguments = ["detach", mountPoint, "-quiet"]
+    do {
+      try detach.run()
+      detach.waitUntilExit()
+    } catch {}
+    try? FileManager.default.removeItem(atPath: mountPoint)
+  }
+
+  private static func verifyCodeSignature(at appPath: String) -> Bool {
+    let verify = Process()
+    verify.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+    verify.arguments = ["--verify", "--deep", "--strict", "--verbose=2", appPath]
+    verify.standardOutput = FileHandle.nullDevice
+    verify.standardError = FileHandle.nullDevice
+    do {
+      try verify.run()
+    } catch {
+      return false
+    }
+    verify.waitUntilExit()
+    return verify.terminationStatus == 0
+  }
+
+  private static func codeSignTeamIdentifier(at appPath: String) -> String? {
+    let inspect = Process()
+    inspect.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+    inspect.arguments = ["-dv", "--verbose=4", appPath]
+    let pipe = Pipe()
+    inspect.standardOutput = pipe
+    inspect.standardError = pipe
+    do {
+      try inspect.run()
+    } catch {
+      return nil
+    }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    inspect.waitUntilExit()
+    guard inspect.terminationStatus == 0 else { return nil }
+    let output = String(data: data, encoding: .utf8) ?? ""
+    for line in output.components(separatedBy: .newlines) {
+      let prefix = "TeamIdentifier="
+      guard line.hasPrefix(prefix) else { continue }
+      let team = String(line.dropFirst(prefix.count))
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      return team.isEmpty || team == "not set" ? nil : team
+    }
+    return nil
+  }
+
   private static func launchDmgUpdater(dmgPath: String, targetAppPath: String) -> String {
     let mountPoint = NSTemporaryDirectory() + "ruyi_update_mount_\(UUID().uuidString)"
     let fm = FileManager.default
@@ -430,14 +482,24 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination, UNUserNotificationCent
       if let found = items.first(where: { $0.hasSuffix(".app") }) {
         sourceAppPath = mountPoint + "/" + found
       } else {
-        let detach = Process()
-        detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        detach.arguments = ["detach", mountPoint, "-quiet"]
-        try? detach.run()
-        detach.waitUntilExit()
-        try? fm.removeItem(atPath: mountPoint)
+        Self.cleanupUpdateMount(mountPoint)
         return "app_not_found"
       }
+    }
+
+    guard Self.verifyCodeSignature(at: targetAppPath),
+          let expectedTeam = Self.codeSignTeamIdentifier(at: targetAppPath) else {
+      Self.cleanupUpdateMount(mountPoint)
+      return "current_app_unsigned"
+    }
+    guard Self.verifyCodeSignature(at: sourceAppPath) else {
+      Self.cleanupUpdateMount(mountPoint)
+      return "signature_invalid"
+    }
+    guard let candidateTeam = Self.codeSignTeamIdentifier(at: sourceAppPath),
+          candidateTeam == expectedTeam else {
+      Self.cleanupUpdateMount(mountPoint)
+      return "team_mismatch"
     }
 
     let pid = ProcessInfo.processInfo.processIdentifier
@@ -456,10 +518,28 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination, UNUserNotificationCent
       sleep 0.25
     done
 
+    cleanup() {
+      /usr/bin/hdiutil detach "$MOUNT_POINT" -quiet 2>/dev/null || true
+      rmdir "$MOUNT_POINT" 2>/dev/null || true
+      rm -f "$DMG_PATH" "$SCRIPT_PATH"
+    }
+    trap cleanup EXIT
+
     TMP_APP="${TARGET_APP}.new"
     BACKUP_APP="${TARGET_APP}.bak"
     rm -rf "$TMP_APP" "$BACKUP_APP"
     /usr/bin/ditto "$SOURCE_APP" "$TMP_APP"
+
+    /usr/bin/codesign --verify --deep --strict --verbose=2 "$TMP_APP" >/dev/null 2>&1 || {
+      rm -rf "$TMP_APP"
+      exit 1
+    }
+    CURRENT_TEAM="$(/usr/bin/codesign -dv --verbose=4 "$TARGET_APP" 2>&1 | /usr/bin/sed -n 's/^TeamIdentifier=//p' | /usr/bin/head -n 1)"
+    NEW_TEAM="$(/usr/bin/codesign -dv --verbose=4 "$TMP_APP" 2>&1 | /usr/bin/sed -n 's/^TeamIdentifier=//p' | /usr/bin/head -n 1)"
+    if [ -z "$CURRENT_TEAM" ] || [ "$CURRENT_TEAM" = "not set" ] || [ "$NEW_TEAM" != "$CURRENT_TEAM" ]; then
+      rm -rf "$TMP_APP"
+      exit 1
+    fi
     /usr/bin/xattr -cr "$TMP_APP" 2>/dev/null || true
 
     mv "$TARGET_APP" "$BACKUP_APP"
@@ -469,9 +549,6 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination, UNUserNotificationCent
       mv "$BACKUP_APP" "$TARGET_APP" || true
     fi
 
-    /usr/bin/hdiutil detach "$MOUNT_POINT" -quiet || true
-    rmdir "$MOUNT_POINT" 2>/dev/null || true
-    rm -f "$DMG_PATH" "$SCRIPT_PATH"
     /usr/bin/open "$TARGET_APP"
     """
 
@@ -479,12 +556,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination, UNUserNotificationCent
       try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
       try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptPath)
     } catch {
-      let detach = Process()
-      detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-      detach.arguments = ["detach", mountPoint, "-quiet"]
-      try? detach.run()
-      detach.waitUntilExit()
-      try? fm.removeItem(atPath: mountPoint)
+      Self.cleanupUpdateMount(mountPoint)
       return "script_failed"
     }
 
@@ -504,6 +576,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination, UNUserNotificationCent
     do {
       try runner.run()
     } catch {
+      Self.cleanupUpdateMount(mountPoint)
       return "launch_failed"
     }
     return "started"

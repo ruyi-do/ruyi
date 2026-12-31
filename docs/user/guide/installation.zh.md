@@ -34,7 +34,7 @@ flutter run -d macos
 
 # 3. 或直接打包 Ruyi.app + DMG（自动内嵌 ruyi-host 与 ruyi_kernel）
 cd ../..
-bash scripts/package-macos-desktop.sh 0.5.1
+bash scripts/package-macos-desktop.sh "$(cat VERSION)"
 ```
 
 桌面端按以下顺序查找 `ruyi-host` 与 `ruyi_kernel` 二进制：

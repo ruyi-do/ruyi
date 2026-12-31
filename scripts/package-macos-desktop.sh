@@ -9,7 +9,7 @@
 #   APPLE_API_ISSUER        Issuer ID for team API keys.
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD   Alternative Apple ID notarization credentials.
 #   NOTARY_PROFILE          Existing notarytool keychain profile (local use).
-#   REQUIRE_NOTARIZATION=1  Fail when notarization credentials are missing.
+#   REQUIRE_NOTARIZATION=1  Fail when notarization credentials are missing (official release tags set this).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

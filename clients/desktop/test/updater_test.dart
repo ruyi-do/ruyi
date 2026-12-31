@@ -217,6 +217,34 @@ void main() {
       expect(cubit.state.status, UpdateStatus.error);
       expect(cubit.state.errorMessage, isNotNull);
     });
+
+    test('maps updater signature rejection to an explicit error', () async {
+      final fakeService = _FakeUpdateService(
+        installed: const InstalledAppInfo(
+          version: AppVersion(major: 0, minor: 3, patch: 1),
+          build: '1',
+          bundlePath: '/Applications/Ruyi.app',
+        ),
+        available: const AppUpdateInfo(
+          latestVersion: AppVersion(major: 0, minor: 3, patch: 2),
+          releasePageUrl: 'https://example.com/releases/v0.3.2',
+          releaseNotes: 'Fixes',
+          dmgDownloadUrl: 'https://example.com/Ruyi-0.3.2-darwin-arm64.dmg',
+          dmgAssetName: 'Ruyi-0.3.2-darwin-arm64.dmg',
+        ),
+        installResult: 'team_mismatch',
+      );
+      final cubit = UpdateCubit(service: fakeService);
+      addTearDown(cubit.close);
+
+      await cubit.loadCurrentVersion();
+      await cubit.checkForUpdates();
+      await cubit.downloadUpdate();
+      await cubit.installDownloadedUpdate();
+
+      expect(cubit.state.status, UpdateStatus.error);
+      expect(cubit.state.errorMessage, contains('different developer team'));
+    });
   });
 }
 
@@ -225,11 +253,13 @@ class _FakeUpdateService extends AppUpdateService {
     required this.installed,
     this.available,
     this.throwOnCheck = false,
+    this.installResult = 'started',
   });
 
   final InstalledAppInfo installed;
   final AppUpdateInfo? available;
   final bool throwOnCheck;
+  final String installResult;
   String? installedTargetPath;
 
   @override
@@ -272,6 +302,6 @@ class _FakeUpdateService extends AppUpdateService {
     required String targetAppPath,
   }) async {
     installedTargetPath = targetAppPath;
-    return 'started';
+    return installResult;
   }
 }

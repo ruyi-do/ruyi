@@ -28,7 +28,9 @@ flutter run -d macos
 
 ```sh
 # 在仓库根目录执行：产出内嵌 ruyi-host 与 ruyi_kernel 的 Ruyi.app + DMG
-bash scripts/package-macos-desktop.sh 0.5.1
+bash scripts/package-macos-desktop.sh "$(cat VERSION)"
 ```
+
+正式 `v*` tag 发布在缺少 Developer ID 证书或 Apple 公证凭据时会直接失败；本地手动打包未提供凭据时仍可生成 ad-hoc 包用于测试。桌面自动更新会在替换 App 前校验新包代码签名与当前 App 的 Developer Team ID，ad-hoc 开发构建不会自动更新。
 
 更多说明见 [Desktop 路线图](../../docs/desktop-roadmap.md)、[ADR 0004](../../docs/adr/0004-flutter-macos-desktop-client.md)、[ADR 0005](../../docs/adr/0005-desktop-only-client-consolidation.md) 与 [用户文档中心](../../docs/user/index.zh.md)。

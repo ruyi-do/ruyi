@@ -53,7 +53,7 @@
 
 - **多会话后台状态已实现但活动会话仍单 SSE**：摘要流跟踪所有会话运行/待审批/待提问，但活动会话详情仍是单订阅；未做独立多窗口、项目级视图或跨平台客户端（见 `ui.multi`/`ui.platform`）。
 - **桌面设置**：hooks/extensions/schedules 管理仍有部分只能走 HTTP/文件；桌面审批 UI 对新增写审批流程、plan 行动、goal 续跑提示没有专门的视觉回归；自定义 provider 已支持通过桌面端 `CustomProviderDialog` 增删改与测试连接。
-- **macOS 权限/分发**：Release 签名/公证依赖 CI Secrets；未在 Linux/Windows 验证沙箱与构建。
+- **macOS 权限/分发**：正式 release tag 缺少签名/公证凭据会 fail-closed，更新器替换前校验 `codesign` 与 Developer Team ID；仍未在 Linux/Windows 验证沙箱与构建，也未完成签名包下完整的 Hardened Runtime/TCC 真机自动化。
 
 ### 工程质量
 

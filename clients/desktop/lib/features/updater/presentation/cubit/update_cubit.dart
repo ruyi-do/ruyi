@@ -163,6 +163,12 @@ class UpdateCubit extends Cubit<UpdateState> {
         'App folder is not writable. The installer DMG has been opened.',
       'mount_failed' => 'Unable to mount the downloaded update DMG.',
       'app_not_found' => 'Ruyi.app was not found inside the update DMG.',
+      'current_app_unsigned' =>
+        'Automatic update is disabled because the current app is not signed with a valid Developer ID.',
+      'signature_invalid' =>
+        'The downloaded update failed code-signature verification.',
+      'team_mismatch' =>
+        'The downloaded update was signed by a different developer team.',
       'unsupported' => 'Automatic install is not supported in this environment.',
       _ => 'Failed to start the updater ($result).',
     };

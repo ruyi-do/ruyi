@@ -600,7 +600,7 @@
       "name": "签名、公证、自动更新与分发",
       "weight": 1,
       "status": "implemented",
-      "evidence": "clients/desktop/features/updater GitHub Release 更新检查/下载; 打包脚本与 CI 可选签名公证（配 Secrets 时启用）"
+      "evidence": "clients/desktop/lib/features/updater GitHub Release 更新检查/下载/.sha256 校验; 正式 release tag 强制 Developer ID 签名与公证，缺凭据失败; 打包脚本签名/公证/staple/spctl; 更新器替换前校验 codesign 与 Team ID"
     },
     {
       "id": "ui.multi",

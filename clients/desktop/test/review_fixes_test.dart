@@ -92,11 +92,48 @@ void main() {
 
   test('release workflow provisions the API key and requires notarization', () {
     final workflow = File('../../.github/workflows/release.yml').readAsStringSync();
+    expect(workflow, contains('Require signing and notarization for release tags'));
     expect(workflow, contains('MACOS_CERT_P12'));
+    expect(workflow, contains('MACOS_CERT_PASSWORD'));
+    expect(workflow, contains('CODESIGN_IDENTITY'));
+    expect(workflow, contains('APPLE_TEAM_ID'));
     expect(workflow, contains('APPLE_API_KEY'));
+    expect(workflow, contains('APPLE_API_KEY_ID'));
     expect(workflow, contains('APPLE_API_ISSUER'));
     expect(workflow, contains('appstoreconnect_api_key.p8'));
-    expect(workflow, contains('REQUIRE_NOTARIZATION'));
+    expect(
+      workflow,
+      contains(
+        "REQUIRE_NOTARIZATION: \${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}",
+      ),
+    );
+  });
+
+  test('desktop updater verifies code signature and Team ID before quarantine cleanup', () {
+    final swift = File(
+      '../../clients/desktop/macos/Runner/MainFlutterWindow.swift',
+    ).readAsStringSync();
+    final scriptMarker = 'let script = """';
+    final scriptStart = swift.indexOf(scriptMarker);
+    expect(scriptStart, greaterThanOrEqualTo(0));
+    final scriptBodyStart = scriptStart + scriptMarker.length;
+    final scriptEnd = swift.indexOf('"""', scriptBodyStart);
+    expect(scriptEnd, greaterThan(scriptBodyStart));
+    final updaterScript = swift.substring(scriptBodyStart, scriptEnd);
+
+    final verifyIndex = updaterScript.indexOf(
+      '/usr/bin/codesign --verify --deep --strict',
+    );
+    final xattrIndex = updaterScript.indexOf('/usr/bin/xattr -cr');
+    expect(verifyIndex, greaterThanOrEqualTo(0));
+    expect(xattrIndex, greaterThan(verifyIndex));
+    expect(updaterScript, contains('TeamIdentifier='));
+    expect(updaterScript, contains('CURRENT_TEAM'));
+    expect(updaterScript, contains('NEW_TEAM'));
+    expect(swift, contains('codeSignTeamIdentifier(at: sourceAppPath)'));
+    expect(swift, contains('current_app_unsigned'));
+    expect(swift, contains('signature_invalid'));
+    expect(swift, contains('team_mismatch'));
   });
 
   test('user-facing docs do not ask users to clear quarantine with xattr', () {
