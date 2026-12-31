@@ -23,6 +23,7 @@
 - [后台任务 Jobs & PTY](./user/features/jobs-pty.zh.md): 输出查看、stdin 输入、终止任务与数量/容量上限
 - [扩展与子代理](./user/features/extensions-subagents.zh.md): hook / skill 扩展运行时、清单字段与 HTTP 安装管理 API；tool / agent 扩展与子代理清单仍为配置校验预览
 - [智能体工具：规划、记忆、子代理与任务控制](./user/features/agent-tools.zh.md): todo、memory、job_output/job_input/job_kill、skill、subagent 与 lsp 诊断工具
+- [Notebook 工具（.ipynb）](./user/features/notebook.zh.md): notebook 工具以 read/replace_cell/insert_cell/delete_cell 编辑 Jupyter 单元格，复用 fs.read/fs.write op=notebook，含先读后写、输出清理与大小上限
 - [规划：计划步骤（Plan）与计划模式](./user/features/planning.zh.md): plan 工具发布 plan/updated 结构化步骤并在桌面 Plan 卡片渲染，与 todo 执行清单及只读 plan 模式协作
 - [生命周期钩子（Hooks）](./user/features/hooks.zh.md): 用户级 hooks.json 在 write/edit/patch/shell 前后运行受沙箱约束的命令，preTool 可阻断、postTool 反馈写入 hookOutput
 - [路径作用域项目规则（Path Rules）](./user/features/path-rules.zh.md): 匹配 paths glob 的用户级与工作区级规则追加到 fs.read 结果末尾，单次上限 8 KiB
