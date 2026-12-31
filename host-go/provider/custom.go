@@ -116,9 +116,30 @@ func (r *Registry) UpsertCustomProvider(def ProviderDefinition) (ProviderSummary
 		if existing.Source == "builtin" {
 			normalized.Source = "builtin"
 		}
-		// Preserve stored API key when the caller leaves it blank on update.
+		// Preserve stored fields when the caller omits them on update.
 		if normalized.APIKey == "" && existing.APIKey != "" {
 			normalized.APIKey = existing.APIKey
+		}
+		if len(normalized.Models) == 0 && len(existing.Models) > 0 {
+			copied := make(map[string]ModelDefinition, len(existing.Models))
+			for k, v := range existing.Models {
+				copied[k] = v
+			}
+			normalized.Models = copied
+		}
+		if len(normalized.Env) == 0 && len(existing.Env) > 0 {
+			normalized.Env = append([]string(nil), existing.Env...)
+		}
+		if len(normalized.Headers) == 0 && len(existing.Headers) > 0 {
+			copied := make(map[string]string, len(existing.Headers))
+			for k, v := range existing.Headers {
+				copied[k] = v
+			}
+			normalized.Headers = copied
+		}
+		if def.Enabled == nil && existing.Enabled != nil {
+			e := *existing.Enabled
+			normalized.Enabled = &e
 		}
 	}
 

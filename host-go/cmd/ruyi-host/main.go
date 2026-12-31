@@ -163,9 +163,9 @@ func main() {
 	var configPaths []string
 	defaultCfg := defaultStatePath("", "", "ruyi.json")
 	if defaultCfg != "" {
-		if _, err := os.Stat(defaultCfg); err == nil {
-			configPaths = append(configPaths, defaultCfg)
-		}
+		// Always register the default ruyi.json path so ReloadConfig picks it up
+		// even if it is created after startup (e.g. via PUT /providers/{id}).
+		configPaths = append(configPaths, defaultCfg)
 	}
 	reg := provider.NewRegistry(provider.RegistryOptions{
 		DefaultModel: *defaultModel,

@@ -23,6 +23,7 @@ type providerTestRequest struct {
 	Provider string `json:"provider"`
 	BaseURL  string `json:"baseUrl"`
 	APIKey   string `json:"apiKey"`
+	Protocol string `json:"protocol"`
 	Model    string `json:"model"`
 }
 
@@ -38,8 +39,12 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(body.BaseURL), "/")
 	apiKey := strings.TrimSpace(body.APIKey)
+	protocol := strings.ToLower(strings.TrimSpace(body.Protocol))
 	headers := map[string]string{}
 	if def, ok := s.providers.GetProvider(providerID); ok {
+		if protocol == "" {
+			protocol = strings.ToLower(strings.TrimSpace(def.Protocol))
+		}
 		configuredBase := strings.TrimRight(strings.TrimSpace(def.BaseURL), "/")
 		if baseURL == "" {
 			baseURL = configuredBase
@@ -85,24 +90,59 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 			return nil
 		},
 	}
-	candidates := []string{baseURL + "/models"}
-	if !strings.HasSuffix(baseURL, "/v1") {
-		candidates = append(candidates, baseURL+"/v1/models")
+	var candidates []string
+	switch protocol {
+	case "anthropic":
+		if strings.HasSuffix(baseURL, "/v1") {
+			candidates = []string{baseURL + "/models"}
+		} else {
+			candidates = []string{baseURL + "/v1/models", baseURL + "/models"}
+		}
+	case "gemini":
+		if strings.Contains(baseURL, "/v1beta") {
+			candidates = []string{baseURL + "/models"}
+		} else {
+			candidates = []string{baseURL + "/v1beta/models", baseURL + "/models"}
+		}
+	default:
+		candidates = []string{baseURL + "/models"}
+		if !strings.HasSuffix(baseURL, "/v1") {
+			candidates = append(candidates, baseURL+"/v1/models")
+		}
 	}
 	start := time.Now()
 	var lastStatus int
 	var lastDetail string
 	for i, urlStr := range candidates {
+		if protocol == "gemini" && apiKey != "" {
+			if parsedCand, pErr := url.Parse(urlStr); pErr == nil {
+				q := parsedCand.Query()
+				q.Set("key", apiKey)
+				parsedCand.RawQuery = q.Encode()
+				urlStr = parsedCand.String()
+			}
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
 			return
 		}
 		if apiKey != "" {
-			req.Header.Set("Authorization", "Bearer "+apiKey)
+			switch protocol {
+			case "anthropic":
+				req.Header.Set("x-api-key", apiKey)
+				req.Header.Set("anthropic-version", "2023-06-01")
+			case "gemini":
+				// Key passed via query string above.
+			default:
+				req.Header.Set("Authorization", "Bearer "+apiKey)
+			}
 		}
 		for k, v := range headers {
-			if strings.EqualFold(k, "authorization") && apiKey != "" {
+			if strings.EqualFold(k, "authorization") && apiKey != "" && protocol != "anthropic" && protocol != "gemini" {
+				continue
+			}
+			if strings.EqualFold(k, "x-api-key") && apiKey != "" && protocol == "anthropic" {
 				continue
 			}
 			req.Header.Set(k, v)

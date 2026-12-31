@@ -58,6 +58,11 @@ func (s *Server) handleProviderPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_PROVIDER", err.Error())
 		return
 	}
+	if summary.ModelCount == 0 && (summary.Protocol == "" || summary.Protocol == "openai") {
+		if n, discErr := s.providers.DiscoverOpenAIModels(r.Context(), summary.ID); discErr == nil && n > 0 {
+			summary.ModelCount = n
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"provider": summary,
 		"models":   s.providers.ListModels(summary.ID),

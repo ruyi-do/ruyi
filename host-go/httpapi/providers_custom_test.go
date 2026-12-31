@@ -73,6 +73,24 @@ func TestCustomProviderCRUDAndHealthAPI(t *testing.T) {
 		t.Fatalf("unexpected models: %+v", putRes.Models)
 	}
 
+	// Update without apiKey or models preserves stored apiKey and models.
+	updateNoModelsBody, _ := json.Marshal(map[string]any{
+		"name":    "Acme Kept",
+		"baseUrl": "https://api.acme.example/v1",
+	})
+	reqKeep, _ := http.NewRequest(http.MethodPut, srv.URL+"/providers/acme", bytes.NewReader(updateNoModelsBody))
+	keepResp, err := http.DefaultClient.Do(reqKeep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keepResp.Body.Close()
+	if keepResp.StatusCode != http.StatusOK {
+		t.Fatalf("update without models status = %d", keepResp.StatusCode)
+	}
+	if models := reg.ListModels("acme"); len(models) != 1 || models[0].ID != "acme/chat-1" {
+		t.Fatalf("expected existing models preserved on update, got %+v", models)
+	}
+
 	// Update without apiKey preserves stored apiKey.
 	updateBody, _ := json.Marshal(map[string]any{
 		"name":    "Acme Renamed",

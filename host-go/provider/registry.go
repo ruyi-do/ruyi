@@ -415,6 +415,10 @@ func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) 
 		}
 	}
 
+	if len(models) == 0 {
+		return 0, nil
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if cur, exists := r.providers[providerID]; exists {
