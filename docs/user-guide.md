@@ -1,6 +1,6 @@
 # Ruyi（如意）桌面端使用指南
 
-> 对应版本：`v0.9.1`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
+> 对应版本：`v0.9.2`。`clients/desktop/`（Flutter macOS 工作台）是 ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
 
 ## 1. 架构与工作方式
 
@@ -30,7 +30,7 @@ shasum -a 256 -c Ruyi-<version>-darwin-arm64.dmg.sha256
 
 `.app` 的 `Contents/Resources/bin/` 内已内嵌 `ruyi-host` 与 `ruyi_kernel`。
 
-> **Gatekeeper**：当 CI 配置签名与公证 Secrets 时，Release DMG 使用 Developer ID Application 证书签名并通过 Apple 公证（Notarization）与票据装订（Stapling），首次打开无需手动移除隔离属性。若提示「无法验证开发者」或「已损坏」，请核对 `.sha256` 并从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 重新下载或改为从源码运行。
+> **Gatekeeper**：正式 release tag 强制要求 Developer ID 签名与公证 Secrets；Release DMG 使用 Developer ID Application 证书签名并通过 Apple 公证（Notarization）与票据装订（Stapling），首次打开无需手动移除隔离属性。若提示「无法验证开发者」或「已损坏」，请核对 `.sha256` 并从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 重新下载或改为从源码运行。
 
 ### 方式二：从源码运行 / 打包（需要 macOS 15+ arm64）
 
@@ -48,7 +48,7 @@ flutter run -d macos
 
 # 3. 或直接打包 Ruyi.app + DMG（自动内嵌 ruyi-host 与 ruyi_kernel）
 cd ../..
-bash scripts/package-macos-desktop.sh 0.9.1
+bash scripts/package-macos-desktop.sh 0.9.2
 ```
 
 桌面端查找二进制顺序：`RUYI_HOST_BIN` / `RUYI_KERNEL_BIN` 环境变量 → `.app/Contents/Resources/bin/` → 工作区/当前目录向上查找 `.probe-out/` 或 `bin/` → `PATH`。

@@ -332,7 +332,7 @@ func (c *Client) openStream(ctx context.Context, endpoint string, payload []byte
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("User-Agent", "ruyi-host-go/0.9.1")
+	req.Header.Set("User-Agent", "ruyi-host-go/0.9.2")
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
