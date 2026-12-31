@@ -69,9 +69,13 @@ func (d *NdjsonDecoder) Push(chunk []byte) ([]json.RawMessage, error) {
 			continue
 		}
 		if !json.Valid(line) {
-			if len(d.buf) > 0 {
-				d.buf = d.buf[len(d.buf)-len(data):]
-			} else if len(data) > 0 {
+			if len(data) == 0 {
+				d.buf = nil
+			} else if len(d.buf) > 0 {
+				rem := make([]byte, len(data))
+				copy(rem, data)
+				d.buf = rem
+			} else {
 				d.buf = append([]byte(nil), data...)
 			}
 			return out, ErrFrameDecode

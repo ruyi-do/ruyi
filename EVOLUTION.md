@@ -33,7 +33,6 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-241]` `[L2]` `host-go/framing/framing.go` | `NdjsonDecoder.Push` retains oversized backing slice on invalid JSON when `len(data)==0` | Red→Green tests covering invalid frame buffer release, trailing incomplete frame, and multi-chunk decoding | 中
 - `[EV-242]` `[L2]` `host-go/blob/blob.go` | `Store.Put` can leave partial temp file on write error; `ReadRange`/`CollectGarbage` edge coverage thin | Fix temp cleanup + add deterministic edge tests for `Put`/`ReadRange`/`CollectGarbage` | 中
 - `[EV-243]` `[L2]` `host-go/browser/controller.go` | `ValidateURL` must unmap IPv4-mapped IPv6 (`::ffff:127.0.0.1`, `::ffff:169.254.169.254`) before loopback/private/link-local checks | Red→Green tests blocking mapped IPv6 SSRF/metadata addresses (and check `ehabi/webfetch.go`) | 高
 - `[EV-244]` `[L2]` `host-go/teams/teams.go` | `CreateTeam`/`SendMessage`/`CreateTask` generate IDs with `time.Now().UnixNano()` (can collide in tight loops and ignore injected `m.now`) | Red→Green collision-safety test + expand `teams` lifecycle/validation tests | 高
@@ -44,6 +43,7 @@
 - `[EV-249]` `[L3]` `clients/desktop/lib/features/workbench/data/services/review_comments_store.dart` | Verify corruption fallback & temp cleanup on write errors | Add deterministic unit tests for corrupt file recovery and persistence round-trip | 中
 
 ## Done
+- `[EV-241]` `host-go/framing/framing.go`, `host-go/framing/framing_test.go` | release/shrink `NdjsonDecoder.buf` on `ErrFrameDecode` instead of retaining oversized backing slice; `go vet ./framing && go test -race -count=1 ./framing` PASS | evolve(framing)
 - `[EV-240]` `host-go/httpapi/providers_probe.go`, `host-go/httpapi/providers_probe_test.go` | count Gemini `models`, redact URL-encoded+raw `apiKey`, check `io.ReadAll` error, and truncate UTF-8 safely; `go vet ./httpapi && go test -race -count=1 ./httpapi` PASS | evolve(httpapi)
 - `[EV-239]` `host-go/ehabi/subagent_parallel.go`, `host-go/ehabi/subagent_parallel_test.go`, `host-go/httpapi/server.go`, `host-go/httpapi/session_metrics_cost_test.go` | persist non-projected `subagent/completed` audit events with optional `blob` transcript ref (`RecordBlobRef`) and aggregate subagent latency/tokens/cost in `handleSessionMetrics`; `make invariants-test` + `go test -race -count=1 ./ehabi ./httpapi && go vet ./ehabi ./httpapi` PASS | evolve(ehabi,httpapi)
 - `[EV-238]` `host-go/ehabi/subagent_parallel.go`, `host-go/ehabi/subagent_parallel_test.go` | wire `execSubagentLoop` to `streamWithRouting`, aggregate `steps`/`durationMs`/`usedModel`/`fallbackFrom`/`usage` on `SubagentTaskResult`, and add `ModeDryRun`/`ModeReplay` (`REPLAY_MISMATCH`) gating to `handleSubagentParallel`; `make invariants-test` + `go test -race -count=1 ./ehabi` (`TestRunParallelSubagents*`/`TestHandleSubagentParallel*`) + `go vet ./ehabi` PASS | evolve(ehabi)

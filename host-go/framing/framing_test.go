@@ -59,6 +59,28 @@ func TestNdjsonEncodeLimitFinishAndReclaim(t *testing.T) {
 	if _, err := dec2.Push(append(make([]byte, 40), '\n')); !errors.Is(err, ErrFrameTooLarge) {
 		t.Fatalf("expected ErrFrameTooLarge on oversized line, got %v", err)
 	}
+	dec3 := NewNdjsonDecoder(16 * 1024)
+	if _, err := dec3.Push(make([]byte, 8192)); err != nil {
+		t.Fatalf("unexpected error buffering partial invalid frame: %v", err)
+	}
+	if _, err := dec3.Push([]byte("\n")); !errors.Is(err, ErrFrameDecode) {
+		t.Fatalf("expected ErrFrameDecode on invalid buffered frame, got %v", err)
+	}
+	if cap(dec3.buf) != 0 {
+		t.Fatalf("expected drained invalid buffer to release backing array, cap=%d", cap(dec3.buf))
+	}
+	// Multi-chunk invalid line followed by a valid line should return valid frame on next Push.
+	dec4 := NewNdjsonDecoder(16 * 1024)
+	if _, err := dec4.Push([]byte("bad")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dec4.Push([]byte("\n{\"n\":2}\n")); !errors.Is(err, ErrFrameDecode) {
+		t.Fatalf("expected ErrFrameDecode, got %v", err)
+	}
+	msgs, err = dec4.Push(nil)
+	if err != nil || len(msgs) != 1 || string(msgs[0]) != "{\"n\":2}" {
+		t.Fatalf("expected recovery frame after invalid line, got msgs=%q err=%v", msgs, err)
+	}
 }
 
 func BenchmarkNdjsonDecoder(b *testing.B) {
