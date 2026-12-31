@@ -59,7 +59,7 @@
 | `ctx.memory` | 跨会话自动记忆与用户偏好学习 | 2 | 已实现 | host-go/ehabi/memory.go project memory; systemcontext project_memory injection; kernel memory tool; live_kernel_memory_test.go |
 | `ctx.compact` | 压缩摘要质量与消息位置规范 | 1 | 已实现 | host-go/ehabi/compact.go 当前路由模型摘要+结构化提示+头尾保留；kernel/runtime.blood + projection.blood 摘要改 role=user，并在 timeline 展示占用/窗口/降级原因 |
 | `ctx.skills` | 技能名称与描述索引注入 | 1 | 已实现 | host-go/ehabi/systemcontext.go buildSkillIndex |
-| `ctx.cache` | 前缀缓存、token 与成本归因 | 1 | 已实现 | host-go/httpapi/server.go 按实际模型计价；host-go/adapter/adapter.go 与 responses.go 带 prompt_cache_key；host-go/adapter/anthropic.go system+末块 ephemeral cache_control 断点（单发无 system/工具请求不写入缓存） |
+| `ctx.cache` | 前缀缓存、token 与成本归因 | 1 | 已实现 | host-go/httpapi/server.go 按实际模型计价；host-go/adapter/adapter.go 与 responses.go 带 prompt_cache_key；host-go/adapter/anthropic.go system + 最近 3 条消息滚动 ephemeral cache_control 断点（总上限 4，单发无 system/工具请求不写入缓存） |
 | `model.deepseek` | DeepSeek 协议、thinking 档位与视觉 | 2 | 已实现 | host-go/adapter; host-go/provider/registry.go |
 | `model.compat` | OpenAI 兼容 provider 与模型发现 | 2 | 已实现 | host-go/adapter /chat/completions; provider discovery 按协议访问 OpenAI/Responses /models（根地址 404 回退 /v1/models）、Anthropic /v1/models（x-api-key + after_id 分页）、Gemini /v1beta/models（x-goog-api-key + pageToken 分页并过滤 generateContent）；provider/registry_test.go 与 httpapi/providers_custom_test.go 覆盖 |
 | `model.anthropic` | 原生 Anthropic Messages API | 1 | 已实现 | host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名；自定义 gateway 保存时按 /v1/models 自动发现模型 |

@@ -505,7 +505,8 @@ func TestAnthropicPromptCacheBreakpointPlacement(t *testing.T) {
 	}
 
 	// Without a system prompt on a multi-turn conversation, the last tool is
-	// marked so tool schemas still cache, plus the final message block.
+	// marked so tool schemas still cache, plus rolling message boundaries (up
+	// to Anthropic's four-breakpoint cap including the tool breakpoint).
 	noSystem := c.BuildAnthropicBody("claude-sonnet-4-5", []Message{
 		{Role: "user", Content: "first"},
 		{Role: "assistant", Content: "reply"},
@@ -518,8 +519,29 @@ func TestAnthropicPromptCacheBreakpointPlacement(t *testing.T) {
 	if last.Content[len(last.Content)-1].(map[string]any)["cache_control"] == nil {
 		t.Fatalf("expected final message cache breakpoint, got %+v", last)
 	}
-	if got := countAnthropicCacheBreakpoints(noSystem); got != 2 {
-		t.Fatalf("cache breakpoints without system = %d, want 2", got)
+	for i, msg := range noSystem.Messages {
+		if msg.Content[len(msg.Content)-1].(map[string]any)["cache_control"] == nil {
+			t.Fatalf("expected rolling cache breakpoint on message %d, got %+v", i, msg)
+		}
+	}
+	if got := countAnthropicCacheBreakpoints(noSystem); got != 4 {
+		t.Fatalf("cache breakpoints without system = %d, want 4", got)
+	}
+
+	// Longer histories keep at most three message breakpoints (plus system).
+	long := c.BuildAnthropicBody("claude-sonnet-4-5", []Message{
+		{Role: "system", Content: "You are ruyi."},
+		{Role: "user", Content: "one"},
+		{Role: "assistant", Content: "two"},
+		{Role: "user", Content: "three"},
+		{Role: "assistant", Content: "four"},
+		{Role: "user", Content: "five"},
+	})
+	if got := countAnthropicCacheBreakpoints(long); got != 4 {
+		t.Fatalf("anthropic breakpoints on long history = %d, want 4 (system + 3 messages)", got)
+	}
+	if first := long.Messages[0]; first.Content[len(first.Content)-1].(map[string]any)["cache_control"] != nil {
+		t.Fatalf("oldest message must not consume a breakpoint: %+v", first)
 	}
 
 	// Single-shot systemless requests (compaction summaries) are never reused,

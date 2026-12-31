@@ -360,7 +360,7 @@
       "name": "前缀缓存、token 与成本归因",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/httpapi/server.go 按实际模型计价；host-go/adapter/adapter.go 与 responses.go 带 prompt_cache_key；host-go/adapter/anthropic.go system+末块 ephemeral cache_control 断点（单发无 system/工具请求不写入缓存）"
+      "evidence": "host-go/httpapi/server.go 按实际模型计价；host-go/adapter/adapter.go 与 responses.go 带 prompt_cache_key；host-go/adapter/anthropic.go system + 最近 3 条消息滚动 ephemeral cache_control 断点（总上限 4，单发无 system/工具请求不写入缓存）"
     },
     {
       "id": "model.deepseek",

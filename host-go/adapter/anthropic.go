@@ -301,12 +301,23 @@ func anthropicCacheableBlockType(typ string) bool {
 	return false
 }
 
-// attachAnthropicMessageCache marks the last cache-eligible content block so
-// subsequent turns reuse the growing conversation prefix. Thinking blocks are
-// skipped because mutating them would invalidate their signature.
+const maxAnthropicMessageCacheBreakpoints = 3
+
+// attachAnthropicMessageCache marks the last cache-eligible block of the newest
+// up-to-three messages so each of the last few turn boundaries has an explicit
+// cache breakpoint. Anthropic allows four breakpoints total (system or tools
+// use one), and only looks back a bounded number of blocks from a breakpoint;
+// rolling boundaries keep large parallel tool-result batches cacheable across
+// turns. Thinking blocks are skipped because mutating them would invalidate
+// their signature.
 func attachAnthropicMessageCache(messages []anthropicMessage) bool {
+	marked := 0
 	for i := len(messages) - 1; i >= 0; i-- {
+		if marked >= maxAnthropicMessageCacheBreakpoints {
+			break
+		}
 		content := messages[i].Content
+		didMark := false
 		for j := len(content) - 1; j >= 0; j-- {
 			block, ok := content[j].(map[string]any)
 			if !ok {
@@ -317,10 +328,14 @@ func attachAnthropicMessageCache(messages []anthropicMessage) bool {
 				continue
 			}
 			block["cache_control"] = anthropicEphemeralCache()
-			return true
+			didMark = true
+			break
+		}
+		if didMark {
+			marked++
 		}
 	}
-	return false
+	return marked > 0
 }
 
 func (c *Client) BuildAnthropicBody(model string, messages []Message, tools ...ToolSchema) anthropicRequest {
