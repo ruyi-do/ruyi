@@ -128,6 +128,7 @@ struct ReadResultJson {
     spilled: Option<bool>
     blobHash: Option<str>
     simulated: Option<bool>
+    hookOutput: Option<str>
 }
 
 @derive(std.Json)
@@ -626,6 +627,10 @@ pub fn fs_read_range(path: str, token_json: str, call_id: Option<str>, offset: O
     fs_search_call(fs_read_params(path, token_json, call_id, offset, limit), id, mut pending)
 }
 
+pub fn fs_read_range_no_observe(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    fs_search_call(fs_read_params_with_observe(path, token_json, call_id, offset, limit, true), id, mut pending)
+}
+
 /// Sends an fs.read request frame without waiting for the response so multiple
 /// read-only calls can execute concurrently on the Go host.
 pub fn fs_read_send(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>, id: u64) -> bool needs { std.sys.Stdio } {
@@ -634,11 +639,18 @@ pub fn fs_read_send(path: str, token_json: str, call_id: Option<str>, offset: Op
 
 /// Builds fs.read params for a plain file read (offset/limit optional).
 pub fn fs_read_params(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>) -> str {
+    fs_read_params_with_observe(path, token_json, call_id, offset, limit, false)
+}
+
+/// Builds fs.read params, optionally marking the read as hook-only so the host
+/// does not record read-before-edit observation state for the parent session.
+pub fn fs_read_params_with_observe(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>, no_observe: bool) -> str {
     let escaped_path = json_escape(path)
     let call_suffix = optional_call_id_suffix(call_id)
     let off_suffix = optional_u64_suffix("offset", offset)
     let lim_suffix = optional_u64_suffix("limit", limit)
-    "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
+    let no_observe_suffix = if no_observe { ",\"noObserve\":true" } else { "" }
+    "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}${no_observe_suffix}}"
 }
 
 /// Builds fs.read params for the read-only list_dir search op.

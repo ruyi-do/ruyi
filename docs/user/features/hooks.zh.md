@@ -48,7 +48,7 @@
 
 支持的工具与模型侧工具名的对应关系为：`write` 对应 `fs.write`（仅文件写入，不含 `op=memory` 的项目记忆写入）、`edit` 对应 `fs.edit`、`patch` 对应 `fs.patch`、`shell` 对应 `shell.exec` 的普通命令执行、`read` 对应 `fs.read` 的普通文件读取（含 PDF 与 blob 读取）、`list_dir`/`glob`/`grep` 对应 `fs.read` 的同名 `op`、`skill` 对应 `skill` 工具；`job_output`、`job_input`、`job_kill` 与 `memory` 不触发钩子。
 
-只读工具（`read`、`list_dir`、`glob`、`grep`、`skill`）仅在**模型发起的调用**（请求带 `callId`）时触发钩子；宿主内部的预读、恢复读取、上下文注入等不带 `callId` 的调用不会触发。
+只读工具（`read`、`list_dir`、`glob`、`grep`、`skill`）仅在**模型发起的调用**（请求带 `callId`）时触发钩子；宿主内部的预读、恢复读取、上下文注入等不带 `callId` 的调用不会触发。只读子代理中由子模型发起的上述工具调用同样带 `callId` 并触发钩子。
 
 ## 输入：stdin 与环境变量
 

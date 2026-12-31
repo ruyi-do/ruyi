@@ -33,9 +33,10 @@ fn exec_read_tool(
                     .Some(value) => value,
                     .None => ""
                 }
+                let text = append_hook_output(content, read.hookOutput)
                 let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                 next_id = next_id + 1
-                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
             } else {
                 let code = match read.error {
                     .Some(err) => err.code.clone(),
@@ -85,9 +86,10 @@ fn exec_list_dir_tool(
                     .Some(value) => value,
                     .None => ""
                 }
+                let text = append_hook_output(content, search.hookOutput)
                 let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                 next_id = next_id + 1
-                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
             } else {
                 let code = match search.error {
                     .Some(err) => err.code.clone(),
@@ -140,9 +142,10 @@ fn exec_glob_tool(
                     .Some(value) => value,
                     .None => ""
                 }
+                let text = append_hook_output(content, search.hookOutput)
                 let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                 next_id = next_id + 1
-                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
             } else {
                 let code = match search.error {
                     .Some(err) => err.code.clone(),
@@ -195,9 +198,10 @@ fn exec_grep_tool(
                     .Some(value) => value,
                     .None => ""
                 }
+                let text = append_hook_output(content, search.hookOutput)
                 let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                 next_id = next_id + 1
-                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
             } else {
                 let code = match search.error {
                     .Some(err) => err.code.clone(),
@@ -250,7 +254,7 @@ fn exec_skill_tool(
                     .None => args.name.clone()
                 }
                 let truncated = loaded.truncated ?? false
-                let text = skill_result_text(skill_name, content, truncated)
+                let text = append_hook_output(skill_result_text(skill_name, content, truncated), loaded.hookOutput)
                 let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
                 next_id = next_id + 1
                 .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })

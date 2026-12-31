@@ -143,14 +143,17 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                 let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
                 let rpc_id = next_id
                 next_id = next_id + 1
-                let read_call_id: Option<str> = if mode == "write" { .Some(call_id.clone()) } else { .None }
-                let read = fs_read_range(resolved, token, read_call_id, args.offset, args.limit, rpc_id, mut pending)?
+                let read = if mode == "write" {
+                    fs_read_range(resolved, token, .Some(call_id.clone()), args.offset, args.limit, rpc_id, mut pending)?
+                } else {
+                    fs_read_range_no_observe(resolved, token, .Some(call_id.clone()), args.offset, args.limit, rpc_id, mut pending)?
+                }
                 if read.ok {
                     let content = match read.content {
                         .Some(value) => value,
                         .None => "".clone()
                     }
-                    .Some(content)
+                    .Some(append_hook_output(content, read.hookOutput))
                 } else {
                     let code = match read.error {
                         .Some(err) => err.code.clone(),
@@ -173,9 +176,9 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                 let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
                 let rpc_id = next_id
                 next_id = next_id + 1
-                let search = fs_search_call(fs_list_dir_params(resolved, token, .None, args.depth), rpc_id, mut pending)?
+                let search = fs_search_call(fs_list_dir_params(resolved, token, .Some(call_id.clone()), args.depth), rpc_id, mut pending)?
                 if search.ok {
-                    .Some(search.content ?? "")
+                    .Some(append_hook_output(search.content ?? "", search.hookOutput))
                 } else {
                     let code = match search.error {
                         .Some(err) => err.code.clone(),
@@ -201,9 +204,9 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                 let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", base.clone(), false, policy_preset, policy_digest, now_ms)
                 let rpc_id = next_id
                 next_id = next_id + 1
-                let search = fs_search_call(fs_glob_params(args.pattern, base, token, .None), rpc_id, mut pending)?
+                let search = fs_search_call(fs_glob_params(args.pattern, base, token, .Some(call_id.clone())), rpc_id, mut pending)?
                 if search.ok {
-                    .Some(search.content ?? "")
+                    .Some(append_hook_output(search.content ?? "", search.hookOutput))
                 } else {
                     let code = match search.error {
                         .Some(err) => err.code.clone(),
@@ -229,9 +232,9 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                 let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", base.clone(), false, policy_preset, policy_digest, now_ms)
                 let rpc_id = next_id
                 next_id = next_id + 1
-                let search = fs_search_call(fs_grep_params(args.pattern, base, args.glob ?? "", args.caseSensitive, args.maxResults, token, .None), rpc_id, mut pending)?
+                let search = fs_search_call(fs_grep_params(args.pattern, base, args.glob ?? "", args.caseSensitive, args.maxResults, token, .Some(call_id.clone())), rpc_id, mut pending)?
                 if search.ok {
-                    .Some(search.content ?? "")
+                    .Some(append_hook_output(search.content ?? "", search.hookOutput))
                 } else {
                     let code = match search.error {
                         .Some(err) => err.code.clone(),
@@ -253,7 +256,7 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                 let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "skill", skill_resource(args.name.clone()), false, policy_preset, policy_digest, now_ms)
                 let rpc_id = next_id
                 next_id = next_id + 1
-                let loaded = fs_skill_call(args.name.clone(), token, .None, rpc_id, mut pending)?
+                let loaded = fs_skill_call(args.name.clone(), token, .Some(call_id.clone()), rpc_id, mut pending)?
                 if loaded.ok {
                     let skill_name = match loaded.name {
                         .Some(value) => value,
@@ -264,7 +267,7 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                         .None => "".clone()
                     }
                     let truncated = loaded.truncated ?? false
-                    .Some(skill_result_text(skill_name, content, truncated))
+                    .Some(append_hook_output(skill_result_text(skill_name, content, truncated), loaded.hookOutput))
                 } else {
                     let code = match loaded.error {
                         .Some(err) => err.code.clone(),

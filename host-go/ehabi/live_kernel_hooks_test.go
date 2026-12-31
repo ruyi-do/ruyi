@@ -21,7 +21,7 @@ import (
 
 // TestRealBloodKernelHooksPostToolFeedback pins user-level hooks end to end:
 // a postTool hook in $RUYI_HOME/hooks.json echoes a marker that the kernel
-// appends to the model-facing tool result text for write and edit calls.
+// appends to the model-facing tool result text for write, edit and read calls.
 func TestRealBloodKernelHooksPostToolFeedback(t *testing.T) {
 	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
 	if _, err := os.Stat(kernelBin); err != nil {
@@ -32,7 +32,7 @@ func TestRealBloodKernelHooksPostToolFeedback(t *testing.T) {
 	if err := os.MkdirAll(ruyiHome, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	hooksJSON := `{"hooks":[{"event":"postTool","tools":["write","edit"],"command":"printf HOOK-FEEDBACK-MARKER"}]}`
+	hooksJSON := `{"hooks":[{"event":"postTool","tools":["write","edit","read"],"command":"printf HOOK-FEEDBACK-MARKER"}]}`
 	if err := os.WriteFile(filepath.Join(ruyiHome, "hooks.json"), []byte(hooksJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +58,10 @@ func TestRealBloodKernelHooksPostToolFeedback(t *testing.T) {
 		case 1:
 			chunks = sseToolCallChunks([][3]string{
 				{"c2", "edit", "{\"path\":\"hook-live.txt\",\"oldString\":\"alpha\",\"newString\":\"beta\"}"},
+			})
+		case 2:
+			chunks = sseToolCallChunks([][3]string{
+				{"c3", "read", "{\"path\":\"hook-live.txt\"}"},
 			})
 		default:
 			chunks = []string{
@@ -138,7 +142,7 @@ func TestRealBloodKernelHooksPostToolFeedback(t *testing.T) {
 			}
 		}
 	}
-	for _, cid := range []string{"c1", "c2"} {
+	for _, cid := range []string{"c1", "c2", "c3"} {
 		text := resultText[cid]
 		if !strings.Contains(text, "[hooks]\nHOOK-FEEDBACK-MARKER") {
 			t.Fatalf("tool result %s must include appended hook feedback, got %q", cid, text)

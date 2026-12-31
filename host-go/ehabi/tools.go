@@ -155,15 +155,16 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	}
 	contentHash := workspace.SHA256Bytes(data)
 	// Model reads (callId present) record fs/observed for read-before-edit freshness.
-	// Internal recovery pre-reads omit callId and must not satisfy read-before-edit.
-	if p.CallID != "" {
+	// Internal recovery pre-reads omit callId and hook-only subagent reads set
+	// noObserve, so neither satisfies the parent session's read-before-edit check.
+	if p.CallID != "" && !p.NoObserve {
 		s.appendFsObserved(sessionID, resolved, contentHash, len(data), info.ModTime().UnixNano(), p.CallID, p.Token)
 	}
 	outContent := string(data)
 	spilled := false
 	blobHash := ""
-	// Only spill model reads (callId present); internal pre-reads need full bytes to hash edits.
-	if p.CallID != "" && s.blobs != nil {
+	// Only spill observing model reads; hook-only subagent reads keep plain content.
+	if p.CallID != "" && !p.NoObserve && s.blobs != nil {
 		sr := MaybeSpill(s.blobs, outContent, "fs-read")
 		outContent = sr.Content
 		spilled = sr.Spilled
@@ -192,11 +193,12 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 }
 
 type fsReadParams struct {
-	Path   string            `json:"path"`
-	CallID string            `json:"callId"`
-	Offset int64             `json:"offset"`
-	Limit  int64             `json:"limit"`
-	Token  *capability.Token `json:"token"`
+	Path      string            `json:"path"`
+	CallID    string            `json:"callId"`
+	NoObserve bool              `json:"noObserve"`
+	Offset    int64             `json:"offset"`
+	Limit     int64             `json:"limit"`
+	Token     *capability.Token `json:"token"`
 }
 
 func (s *Server) handleFsReadBlob(id json.RawMessage, sessionID, key string, p fsReadParams) *rpcResponse {
@@ -274,7 +276,7 @@ func (s *Server) handleFsReadPDF(id json.RawMessage, sessionID, key, resolved st
 		return fsErrResp(id, code, message)
 	}
 	contentHash := workspace.SHA256Bytes(data)
-	if p.CallID != "" {
+	if p.CallID != "" && !p.NoObserve {
 		s.appendFsObserved(sessionID, resolved, contentHash, len(data), info.ModTime().UnixNano(), p.CallID, p.Token)
 	}
 	content := text
