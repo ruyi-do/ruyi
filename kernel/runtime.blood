@@ -296,7 +296,7 @@ fn job_kill_result_text(job_id: str, status: str, killed: bool) -> str {
     "job ${job_id}: status=${status} killed=${killed}"
 }
 
-fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, turn: u64, context_window: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut approval_policy: str, turn: u64, context_window: u64, turn_token_budget: u64, turn_time_budget_ms: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -417,7 +417,13 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
     let entry_jsons = Vec.new<str>()
     let entry_seqs = Vec.new<u64>()
     let entry_kinds = Vec.new<str>()
+    let prior_approval_notice = "".clone()
     for node in move projection.nodes {
+        if node.json.contains("[policy] Approval policy is never") {
+            prior_approval_notice = "never".clone()
+        } else if node.json.contains("[policy] Approval policy is ask") {
+            prior_approval_notice = "ask".clone()
+        }
         entry_jsons.push(node.json)
         entry_seqs.push(node.seq)
         entry_kinds.push(node.kind)
@@ -425,6 +431,23 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
     entry_jsons.push(user_history_json.clone())
     entry_seqs.push(user_message_seq)
     entry_kinds.push("user".clone())
+    if approval_policy == "never" && prior_approval_notice != "never" {
+        let never_text = "[policy] Approval policy is never: shell, webfetch, and MCP calls that require approval will be rejected without prompting. Do not call them; use read/write/edit to finish what you can, and tell the user to switch approval to Ask when a command is required."
+        let never_seq = log_one(ev_policy_notice(never_text), next_id, mut pending)?
+        next_id = next_id + 1
+        let never_json = notice_history_json(never_text)
+        entry_jsons.push(never_json.clone())
+        entry_seqs.push(never_seq)
+        entry_kinds.push("notice".clone())
+    } else if approval_policy != "never" && prior_approval_notice == "never" {
+        let ask_text = "[policy] Approval policy is ask: commands that require approval will prompt the user before running."
+        let ask_seq = log_one(ev_policy_notice(ask_text), next_id, mut pending)?
+        next_id = next_id + 1
+        let ask_json = notice_history_json(ask_text)
+        entry_jsons.push(ask_json.clone())
+        entry_seqs.push(ask_seq)
+        entry_kinds.push("notice".clone())
+    }
     let history_json = join_history(entry_jsons.view_of())
     let header_seq: u64 = prior_last_header_seq
     let header_logged = reuse_prior
@@ -623,6 +646,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             let fresh_policy = policy_get(policy_id, mut pending)?
             policy_preset = fresh_policy.preset ?? policy_preset
             policy_digest = fresh_policy.policyDigest.clone()
+            approval_policy = fresh_policy.approval ?? approval_policy
             saved_rules = local_rules_from(fresh_policy.savedRules)
             now_ms = clock_now(next_id, mut pending)?
             next_id = next_id + 1
@@ -1100,15 +1124,15 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     now_ms = clock_now(next_id, mut pending)?
                     next_id = next_id + 1
                     let elapsed_ms = if now_ms >= turn_start_ms { now_ms - turn_start_ms } else { 0 }
-                    if token_budget_trips(turn_tokens_used, TURN_TOKEN_BUDGET_HARD) {
-                        let _ = log_ok(ev_loop_tripped("token_budget", "turn token budget exhausted (${turn_tokens_used}/${TURN_TOKEN_BUDGET_HARD})", "L3"), next_id, mut pending)?
+                    if token_budget_trips(turn_tokens_used, turn_token_budget) {
+                        let _ = log_ok(ev_loop_tripped("token_budget", "turn token budget exhausted (${turn_tokens_used}/${turn_token_budget})", "L3"), next_id, mut pending)?
                         next_id = next_id + 1
                         let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
                         next_id = next_id + 1
                         turn_budget_hit = true
                         state = initial_state()
-                    } else if time_budget_trips(elapsed_ms, TURN_TIME_BUDGET_MS_HARD) {
-                        let _ = log_ok(ev_loop_tripped("time_budget", "turn time budget exhausted (${elapsed_ms}ms/${TURN_TIME_BUDGET_MS_HARD}ms)", "L3"), next_id, mut pending)?
+                    } else if time_budget_trips(elapsed_ms, turn_time_budget_ms) {
+                        let _ = log_ok(ev_loop_tripped("time_budget", "turn time budget exhausted (${elapsed_ms}ms/${turn_time_budget_ms}ms)", "L3"), next_id, mut pending)?
                         next_id = next_id + 1
                         let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
                         next_id = next_id + 1
@@ -1116,6 +1140,16 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                         state = initial_state()
                     }
                     if !turn_budget_hit {
+                    if next.actions.contains(LoopAction.AppendCheckpointNotice) {
+                        let checkpoint_text = "[budget] Step checkpoint reached after ${state.steps_in_turn - 1} steps. Continue the current task without repeating completed work; the per-turn hard limit is ${HARD_STEP_LIMIT} steps."
+                        let cp_seq = log_one(ev_policy_notice(checkpoint_text), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let cp_json = notice_history_json(checkpoint_text)
+                        entry_jsons.push(cp_json.clone())
+                        entry_seqs.push(cp_seq)
+                        entry_kinds.push("notice".clone())
+                        history_json = "${history_json},${cp_json}"
+                    }
                     // Mid-turn safe boundary: deliver any admitted `steer` prompt before the next step.
                     if is_serve {
                         let steer_claim = inbox_claim("step", 0, next_id, mut pending)?
@@ -1136,6 +1170,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                 consecutive_same_calls = 0
                                 last_call_sig = ""
                                 no_progress_steps = 0
+                                state.soft_allowance = SOFT_STEP_LIMIT
                             }
                             .None => {}
                         }
@@ -1147,7 +1182,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     let finalized = advance(state, Signal.Finalize)?
                     let reason = if state.end_reason is .Some(EndReason.Budget) { "budget" } else { "error" }
                     if state.end_reason is .Some(EndReason.Budget) {
-                        let _ = log_ok(ev_loop_tripped("step_budget", "step budget exhausted", "L3"), next_id, mut pending)?
+                        let _ = log_ok(ev_loop_tripped("step_budget", "turn step hard limit reached (${state.steps_in_turn}/${HARD_STEP_LIMIT})", "L3"), next_id, mut pending)?
                         next_id = next_id + 1
                     }
                     let _ = log_ok(ev_turn_end(turn, reason), next_id, mut pending)?
@@ -1258,14 +1293,14 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                         now_ms = clock_now(next_id, mut pending)?
                         next_id = next_id + 1
                         let elapsed_ms = if now_ms >= turn_start_ms { now_ms - turn_start_ms } else { 0 }
-                        if token_budget_trips(turn_tokens_used, TURN_TOKEN_BUDGET_HARD) {
-                            let _ = log_ok(ev_loop_tripped("token_budget", "turn token budget exhausted (${turn_tokens_used}/${TURN_TOKEN_BUDGET_HARD})", "L3"), next_id, mut pending)?
+                        if token_budget_trips(turn_tokens_used, turn_token_budget) {
+                            let _ = log_ok(ev_loop_tripped("token_budget", "turn token budget exhausted (${turn_tokens_used}/${turn_token_budget})", "L3"), next_id, mut pending)?
                             next_id = next_id + 1
                             let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
                             next_id = next_id + 1
                             state = initial_state()
-                        } else if time_budget_trips(elapsed_ms, TURN_TIME_BUDGET_MS_HARD) {
-                            let _ = log_ok(ev_loop_tripped("time_budget", "turn time budget exhausted (${elapsed_ms}ms/${TURN_TIME_BUDGET_MS_HARD}ms)", "L3"), next_id, mut pending)?
+                        } else if time_budget_trips(elapsed_ms, turn_time_budget_ms) {
+                            let _ = log_ok(ev_loop_tripped("time_budget", "turn time budget exhausted (${elapsed_ms}ms/${turn_time_budget_ms}ms)", "L3"), next_id, mut pending)?
                             next_id = next_id + 1
                             let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
                             next_id = next_id + 1
@@ -1298,14 +1333,14 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                         now_ms = clock_now(next_id, mut pending)?
                         next_id = next_id + 1
                         let elapsed_ms = if now_ms >= turn_start_ms { now_ms - turn_start_ms } else { 0 }
-                        if token_budget_trips(turn_tokens_used, TURN_TOKEN_BUDGET_HARD) {
-                            let _ = log_ok(ev_loop_tripped("token_budget", "turn token budget exhausted (${turn_tokens_used}/${TURN_TOKEN_BUDGET_HARD})", "L3"), next_id, mut pending)?
+                        if token_budget_trips(turn_tokens_used, turn_token_budget) {
+                            let _ = log_ok(ev_loop_tripped("token_budget", "turn token budget exhausted (${turn_tokens_used}/${turn_token_budget})", "L3"), next_id, mut pending)?
                             next_id = next_id + 1
                             let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
                             next_id = next_id + 1
                             state = initial_state()
-                        } else if time_budget_trips(elapsed_ms, TURN_TIME_BUDGET_MS_HARD) {
-                            let _ = log_ok(ev_loop_tripped("time_budget", "turn time budget exhausted (${elapsed_ms}ms/${TURN_TIME_BUDGET_MS_HARD}ms)", "L3"), next_id, mut pending)?
+                        } else if time_budget_trips(elapsed_ms, turn_time_budget_ms) {
+                            let _ = log_ok(ev_loop_tripped("time_budget", "turn time budget exhausted (${elapsed_ms}ms/${turn_time_budget_ms}ms)", "L3"), next_id, mut pending)?
                             next_id = next_id + 1
                             let _ = log_ok(ev_turn_end(turn, "budget"), next_id, mut pending)?
                             next_id = next_id + 1
@@ -1469,6 +1504,14 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let eff_counter: u64 = 0
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
+    let turn_token_budget: u64 = match init.result.turnTokenBudget {
+        .Some(v) => if v > 0 { clamp_turn_token_budget(v) } else { 0 }
+        .None => 0
+    }
+    let turn_time_budget_ms: u64 = match init.result.turnTimeBudgetMs {
+        .Some(v) => if v > 0 { clamp_turn_time_budget_ms(v) } else { 0 }
+        .None => 0
+    }
     let patch_enabled = init.result.patchEnabled ?? false
     let lsp_enabled = init.result.lspEnabled ?? false
     let webfetch_enabled = init.result.webfetchEnabled ?? false
@@ -1485,11 +1528,12 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let policy_id = next_id
     next_id = next_id + 1
     let policy = policy_get(policy_id, mut pending)?
+    let approval_policy = policy.approval ?? "ask".clone()
     let thinking_mode = match policy.thinking {
         .Some(t) => if t.len() > 0 { t.clone() } else { "auto".clone() }
         .None => "auto".clone()
     }
-    run_turn(session_id, model_esc, initial_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, 1, context_window, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    run_turn(session_id, model_esc, initial_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -1507,6 +1551,14 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     let eff_counter: u64 = 0
     let saved_rules = local_rules_from(init.result.savedRules)
     let context_window = init.result.contextWindow ?? 128000
+    let turn_token_budget: u64 = match init.result.turnTokenBudget {
+        .Some(v) => if v > 0 { clamp_turn_token_budget(v) } else { 0 }
+        .None => 0
+    }
+    let turn_time_budget_ms: u64 = match init.result.turnTimeBudgetMs {
+        .Some(v) => if v > 0 { clamp_turn_time_budget_ms(v) } else { 0 }
+        .None => 0
+    }
     let patch_enabled = init.result.patchEnabled ?? false
     let lsp_enabled = init.result.lspEnabled ?? false
     let webfetch_enabled = init.result.webfetchEnabled ?? false
@@ -1518,6 +1570,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
         .None => "".clone()
     }
     let thinking_mode = "auto".clone()
+    let approval_policy = "ask".clone()
     let start_read_id = next_id
     next_id = next_id + 1
     let turn: u64 = match log_read(start_read_id, mut pending) {
@@ -1541,6 +1594,10 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                     let policy = policy_get(policy_id, mut pending)?
                     policy_preset = policy.preset ?? policy_preset
                     policy_digest = policy.policyDigest.clone()
+                    approval_policy = match policy.approval {
+                        .Some(v) => if v.len() > 0 { v.clone() } else { "ask".clone() }
+                        .None => "ask".clone()
+                    }
                     saved_rules = local_rules_from(policy.savedRules)
                     route_model_esc = match policy.route {
                         .Some(r) => json_escape(r)
@@ -1568,7 +1625,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                         }
                         .None => input.delivery.clone()
                     }
-                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, turn, context_window, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, turn, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
                 }
             }
             .None => {}

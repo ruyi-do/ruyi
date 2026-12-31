@@ -100,6 +100,8 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 		"requireWriteApproval": true,
 		"webSearchEndpoint": "https://search.example/find?q={query}",
 		"verifyCommand": "go test ./...",
+		"turnTokenBudget": 500000,
+		"turnTimeBudgetMs": 900000,
 		"otelEndpoint": "https://collector.example/v1/traces",
 		"otelIntervalSeconds": 15,
 		"otelHeaders": {"Authorization": "{{SECRET_4m7fqk2a}}", "X-Scope-OrgID": "ruyi"},
@@ -123,6 +125,12 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 	}
 	if cfg.VerifyCommand != "go test ./..." {
 		t.Fatalf("expected VerifyCommand loaded, got %q", cfg.VerifyCommand)
+	}
+	if cfg.TurnTokenBudget != 500000 {
+		t.Fatalf("expected TurnTokenBudget=500000, got %d", cfg.TurnTokenBudget)
+	}
+	if cfg.TurnTimeBudgetMs != 900000 {
+		t.Fatalf("expected TurnTimeBudgetMs=900000, got %d", cfg.TurnTimeBudgetMs)
 	}
 	if len(cfg.LSPServers) != 1 || cfg.LSPServers[0].Command[0] != "gopls" {
 		t.Fatalf("expected 1 valid LSP server (gopls), got %+v", cfg.LSPServers)

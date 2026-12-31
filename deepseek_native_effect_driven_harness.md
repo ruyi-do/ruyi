@@ -503,12 +503,12 @@ type ToolOutcomeClass = 'ok' | 'empty' | 'denied' | 'user_error' | 'system_error
 | 相同调用重复 | 相同 signature 连续 ≥ 2 次 | L1：拒绝第 3 次并注入“无进展”运行时通知（user/message policy-notice），要求换策略/汇报 |
 | 相同失败重复 | 相同失败 signature 累计 ≥ 3 次 | L2：暂停并 `AskUser`（继续/换方案/中止） |
 | 无进展窗口 | 连续 6 个 step 工作区与测试结果均无进展标记 | L2 |
-| 步数预算 | 每 turn 24 步软额度（steer 批次晋升时重置为 24，每 turn 只重置一次）；每 turn 硬上限 64，不随 steer 重置 | L3：`Finish(budget)` |
-| Token 预算 | 每 turn 输入+输出 token 上限（可配） | L3 |
+| 步数预算 | 每 24 步软额度触发一次检查点提示并续跑（不终止回合）；每 turn 硬上限 64，不随 steer 重置 | 检查点写 policy-notice；硬上限 L3：`Finish(budget)` |
+| Token 预算 | 默认关闭；通过 `ruyi.json` 的 `turnTokenBudget` 开启（受 200000 硬上限约束） | L3 |
 | 重试预算 | 每个失败码最多 2 次尝试；瞬态退避 + 抖动，总尝试 ≤ 5 | 按 §4.6 终止 |
-| 时间预算 | 每 turn wall-clock 上限（可配） | L3 |
+| 时间预算 | 默认关闭；通过 `ruyi.json` 的 `turnTimeBudgetMs` 开启（受 600000ms 硬上限约束） | L3 |
 
-**4) 进展标记**：成功 `FsWrite` 且内容有变、测试/构建退出码由非零转零、`tool/result` 为首个新成功结果、用户新 steer 晋升——均重置“无进展”计数；步数额度仅在 steer 批次晋升时重置（OpenCode 语义）。
+**4) 进展标记**：成功 `FsWrite` 且内容有变、测试/构建退出码由非零转零、`tool/result` 为首个新成功结果、用户新 steer 晋升——均重置“无进展”计数；每 24 步检查点刷新软额度并写 policy-notice，steer 批次晋升同样重置软额度，硬上限 64 不重置（OpenCode 语义）。
 **5) 取消/中止语义**：L3 触发时若工具在途先取消并等结算，再 `Finish(budget)`；L1/L2 的注入消息作为 append-only 通知进入下一 step，不篡改历史。硬上限（步数 64、每失败码重试 2 次、单 step 总尝试 5 次、每会话后台任务 4 个）不能被配置、插件或 steer 放宽。
 
 ### 3.6 Plan / Build 预设与切换
@@ -1003,7 +1003,7 @@ ruyi/
 | 流空闲超时 | 5 分钟 | 默认 | DSH 借鉴 |
 | EHABI 单帧上限 | 16 MiB，超出走 blob 引用 | 硬上限 | 协议约束 |
 | EHABI credit 窗口 | 32 帧 | 默认 | M2 微基准标定 |
-| 每 turn 步数软额度 | 24；steer 批次晋升时重置一次 | 默认 + 重置规则 | §3.5 |
+| 每 turn 步数检查点（软额度） | 每 24 步写检查点通知并刷新额度，不终止回合 | 默认 + 重置规则 | §3.5 |
 | 每 turn 步数硬上限 | 64；不随 steer 重置 | 硬上限 | §3.5 |
 | 每失败码重试 / 单 step 总尝试 | 2 / 5 | 硬上限 | §4.6 |
 | 截断续写次数 | 每 step 2 次 | 默认 | §4.6 |
@@ -1013,7 +1013,7 @@ ruyi/
 | 每会话 blob 配额 / 数据目录软上限 | 1 GiB / 10 GiB | 默认，可调 | §8.3 |
 | 步前快照保留 | 每会话最近 20 个步骤 | 默认 | §8.3 |
 | 保存规则 pattern | shell 禁裸 `*`；edit/write/patch 禁 `*` 与 `**` | 硬约束 | §5.4 |
-| 每 turn Token / 时间预算 | 默认只强制步数硬上限；Token 与时间预算由用户开启 | 默认，可配 | §3.5 |
+| 每 turn Token / 时间预算 | 默认只强制步数硬上限；Token（`turnTokenBudget`）与时间（`turnTimeBudgetMs`）预算由用户在 `ruyi.json` 开启 | 默认，可配 | §3.5 |
 | 活跃内核进程上限 | 4 | 默认，可调 | §8.3 |
 
 ---

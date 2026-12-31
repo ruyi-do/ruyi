@@ -13,7 +13,7 @@
 
 ## 自动续跑
 
-当模型以 `stop` 准备结束回合且目标仍为 active、`rounds < maxRounds` 时，若校验闸门已通过或无需校验，内核把 `rounds` 加 1、写入新的 `goal/updated`，并追加一条 `[goal] Continue working toward the goal: ...` 策略提示后继续推理。续跑沿用长度截断续写的状态迁移路径，并继续遵守步数、时间与 token 预算；预算耗尽时以 `budget` 结束回合。达到 `maxRounds` 后允许正常结束。模型调用 `complete` 或 `clear` 后目标失效，下一次 `stop` 正常结束。
+当模型以 `stop` 准备结束回合且目标仍为 active、`rounds < maxRounds` 时，若校验闸门已通过或无需校验，内核把 `rounds` 加 1、写入新的 `goal/updated`，并追加一条 `[goal] Continue working toward the goal: ...` 策略提示后继续推理。续跑沿用长度截断续写的状态迁移路径，并继续遵守步数硬上限，以及已启用的时间与 token 预算；硬上限或已启用预算耗尽时以 `budget` 结束回合。达到 `maxRounds` 后允许正常结束。模型调用 `complete` 或 `clear` 后目标失效，下一次 `stop` 正常结束。
 
 ## 系统提示
 

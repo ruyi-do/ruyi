@@ -1,0 +1,354 @@
+package ehabi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"ruyi.local/host/eventstore"
+	"ruyi.local/host/provider"
+	"ruyi.local/host/snapshot"
+)
+
+type longSessionHarness struct {
+	t       *testing.T
+	store   *eventstore.Store
+	sm      *SessionManager
+	root    string
+	sid     string
+	mu      sync.Mutex
+	bodies  []string
+	rootDir string
+}
+
+func (h *longSessionHarness) capturedBodies() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]string, len(h.bodies))
+	copy(out, h.bodies)
+	return out
+}
+
+func (h *longSessionHarness) waitForTurnEnd(timeout time.Duration) []eventstore.Event {
+	h.t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		evs, _ := h.store.ReadAfter(h.sid, -1)
+		for _, ev := range evs {
+			if ev.Type == "turn/end" {
+				return evs
+			}
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("timed out waiting for turn/end; events=%d", len(evs))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func startLongSessionHarness(
+	t *testing.T,
+	sid, kernelBin string,
+	turnTokenBudget uint64,
+	approvalNever bool,
+	respond func(h *longSessionHarness, round int, w http.ResponseWriter, flusher http.Flusher),
+) *longSessionHarness {
+	t.Helper()
+	isolateSkillEnv(t)
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &longSessionHarness{t: t, root: root, sid: sid, rootDir: ws}
+	var mu sync.Mutex
+	round := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		h.mu.Lock()
+		h.bodies = append(h.bodies, string(raw))
+		h.mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		mu.Lock()
+		n := round
+		round++
+		mu.Unlock()
+		respond(h, n, w, flusher)
+	}))
+	t.Cleanup(ts.Close)
+
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"local": map[string]any{
+				"name":         "Local Mock",
+				"baseUrl":      ts.URL,
+				"authOptional": true,
+				"models":       map[string]any{"mock-1": map[string]any{"name": "Mock 1"}},
+			},
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		AuthFilePath: "/nonexistent/auth.json",
+		ConfigPaths:  []string{cfgPath},
+		DefaultModel: "local/mock-1",
+	})
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	if _, err := store.OpenSession(sid, []string{root}, ModeReal); err != nil {
+		t.Fatal(err)
+	}
+	if approvalNever {
+		if _, err := store.Append(sid, []eventstore.EventInput{{
+			Type: "policy/set",
+			Data: map[string]any{"key": "approval", "value": "never"},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.store = store
+	sm := NewSessionManager(store, reg, snapshot.New(t.TempDir()), kernelBin, "local/mock-1")
+	sm.TurnTokenBudget = turnTokenBudget
+	h.sm = sm
+	if err := sm.StartSession(context.Background(), sid, []string{root}, "local/mock-1"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sm.StopAll)
+	return h
+}
+
+func decodeEventData(t *testing.T, ev eventstore.Event) map[string]any {
+	t.Helper()
+	var data map[string]any
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		t.Fatalf("decode %s event: %v", ev.Type, err)
+	}
+	return data
+}
+
+// TestRealBloodKernelLongTurnContinuesPastSoftStepCheckpoint pins the
+// long-session fix: a productive turn is not terminated when the 24-step soft
+// allowance is consumed. It receives a checkpoint notice and keeps running
+// until the model finishes (30 tool rounds + final text), with no budget end.
+func TestRealBloodKernelLongTurnContinuesPastSoftStepCheckpoint(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping live long-session test", kernelBin)
+	}
+	const sid = "ses_long_session_live"
+	const toolRounds = 30
+	h := startLongSessionHarness(t, sid, kernelBin, 0, false, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
+		if n < toolRounds {
+			name := fmt.Sprintf("step%d.txt", n)
+			if err := os.WriteFile(filepath.Join(h.root, name), []byte(fmt.Sprintf("content %d\n", n)), 0o644); err != nil {
+				h.t.Errorf("write %s: %v", name, err)
+				return
+			}
+			args := fmt.Sprintf(`{"path":%q}`, name)
+			writeSSEChunks(w, flusher, sseToolCallChunks([][3]string{{fmt.Sprintf("c%d", n), "read", args}}))
+			return
+		}
+		writeSSEChunks(w, flusher, finalStopChunks())
+	})
+	if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "long1", map[string]string{"text": "finish the long task"}); err != nil {
+		t.Fatal(err)
+	}
+	evs := h.waitForTurnEnd(30 * time.Second)
+
+	var turnEndReason string
+	var stepStarts, checkpoints, budgetTrips, turnEnds int
+	for _, ev := range evs {
+		data := decodeEventData(t, ev)
+		switch ev.Type {
+		case "step/start":
+			stepStarts++
+		case "turn/end":
+			turnEnds++
+			turnEndReason, _ = data["reason"].(string)
+		case "loop/tripped":
+			budgetTrips++
+		case "user/message":
+			src, _ := data["source"].(map[string]any)
+			if src != nil && src["kind"] == "policy-notice" &&
+				strings.Contains(string(ev.Data), "Step checkpoint reached") {
+				checkpoints++
+			}
+		}
+	}
+	if turnEnds != 1 {
+		t.Fatalf("turn/end count = %d, want 1", turnEnds)
+	}
+	if turnEndReason != "completed" {
+		t.Fatalf("turn/end reason = %q, want completed; events=%d", turnEndReason, len(evs))
+	}
+	if budgetTrips != 0 {
+		t.Fatalf("loop/tripped count = %d, want 0", budgetTrips)
+	}
+	if stepStarts < toolRounds+1 {
+		t.Fatalf("step/start count = %d, want >= %d", stepStarts, toolRounds+1)
+	}
+	if checkpoints == 0 {
+		t.Fatalf("expected a checkpoint policy-notice after 24 steps, got 0")
+	}
+}
+
+func largeUsageToolCallChunks(promptTokens, completionTokens int) []string {
+	return []string{
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]}}]}` + "\n\n",
+		fmt.Sprintf(
+			"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"prompt_cache_hit_tokens\":0}}\n\n",
+			promptTokens, completionTokens,
+		),
+		"data: [DONE]\n\n",
+	}
+}
+
+// TestRealBloodKernelTokenBudgetIsOptIn pins the §12.4 default: token budget
+// enforcement is off unless configured. A huge-usage step completes normally
+// by default; configuring turnTokenBudget makes the same step trip L3.
+func TestRealBloodKernelTokenBudgetIsOptIn(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping live token-budget test", kernelBin)
+	}
+
+	t.Run("disabled_by_default", func(t *testing.T) {
+		const sid = "ses_token_budget_off_live"
+		h := startLongSessionHarness(t, sid, kernelBin, 0, false, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
+			if n == 0 {
+				writeSSEChunks(w, flusher, largeUsageToolCallChunks(900000, 40000))
+				return
+			}
+			writeSSEChunks(w, flusher, finalStopChunks())
+		})
+		if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "budget-off", map[string]string{"text": "long task"}); err != nil {
+			t.Fatal(err)
+		}
+		evs := h.waitForTurnEnd(20 * time.Second)
+		var reason string
+		var trips int
+		for _, ev := range evs {
+			data := decodeEventData(t, ev)
+			if ev.Type == "turn/end" {
+				reason, _ = data["reason"].(string)
+			}
+			if ev.Type == "loop/tripped" {
+				trips++
+			}
+		}
+		if reason != "completed" {
+			t.Fatalf("turn/end reason = %q, want completed (token budget must be opt-in)", reason)
+		}
+		if trips != 0 {
+			t.Fatalf("loop/tripped count = %d, want 0", trips)
+		}
+	})
+
+	t.Run("enabled_when_configured", func(t *testing.T) {
+		const sid = "ses_token_budget_on_live"
+		h := startLongSessionHarness(t, sid, kernelBin, 1000, false, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
+			writeSSEChunks(w, flusher, largeUsageToolCallChunks(900000, 40000))
+		})
+		if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "budget-on", map[string]string{"text": "long task"}); err != nil {
+			t.Fatal(err)
+		}
+		evs := h.waitForTurnEnd(20 * time.Second)
+		var reason, trippedRule string
+		for _, ev := range evs {
+			data := decodeEventData(t, ev)
+			switch ev.Type {
+			case "turn/end":
+				reason, _ = data["reason"].(string)
+			case "loop/tripped":
+				trippedRule, _ = data["rule"].(string)
+			}
+		}
+		if reason != "budget" {
+			t.Fatalf("turn/end reason = %q, want budget when configured", reason)
+		}
+		if trippedRule != "token_budget" {
+			t.Fatalf("loop/tripped rule = %q, want token_budget", trippedRule)
+		}
+	})
+}
+
+// TestRealBloodKernelApprovalNeverAddsPolicyNotice pins the approval=never
+// guard: the model sees a policy notice before its first request so it stops
+// burning steps retrying shell commands that will be denied.
+func TestRealBloodKernelApprovalNeverAddsPolicyNotice(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping approval-never test", kernelBin)
+	}
+	const sid = "ses_approval_never_notice_live"
+	h := startLongSessionHarness(t, sid, kernelBin, 0, true, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
+		if n == 0 {
+			writeSSEChunks(w, flusher, sseToolCallChunks([][3]string{{"c1", "shell", `{"command":"git status"}`}}))
+			return
+		}
+		writeSSEChunks(w, flusher, finalStopChunks())
+	})
+	if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "never1", map[string]string{"text": "run tests"}); err != nil {
+		t.Fatal(err)
+	}
+	evs := h.waitForTurnEnd(20 * time.Second)
+
+	bodies := h.capturedBodies()
+	if len(bodies) == 0 || !strings.Contains(bodies[0], "Approval policy is never") {
+		t.Fatalf("first LLM request missing approval=never policy notice")
+	}
+	var toolResult string
+	for _, ev := range evs {
+		if ev.Type == "tool/result" {
+			toolResult += string(ev.Data)
+		}
+	}
+	if !strings.Contains(toolResult, "PERMISSION_DENIED") || !strings.Contains(toolResult, "This action was not executed") {
+		t.Fatalf("denied shell result missing explicit no-retry explanation: %s", toolResult)
+	}
+
+	// A second turn under the same policy must not accumulate duplicate notices.
+	if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "never2", map[string]string{"text": "again"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		all, _ := h.store.ReadAfter(sid, -1)
+		ends := 0
+		notices := 0
+		for _, ev := range all {
+			if ev.Type == "turn/end" {
+				ends++
+			}
+			if ev.Type == "user/message" && strings.Contains(string(ev.Data), "[policy] Approval policy is never") {
+				notices++
+			}
+		}
+		if ends >= 2 {
+			if notices != 1 {
+				t.Fatalf("approval=never policy notices = %d across 2 turns, want 1", notices)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for second turn/end")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

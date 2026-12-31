@@ -39,7 +39,7 @@ failing-out
 Fix the failures before finishing.
 ```
 
-随后内核开启新一步让模型继续修复（命令无输出时显示 `(no output)`；超时提示以 `[verify] command timed out` 开头）。这次续跑会消耗现有的步骤、时间与 token 预算：步骤预算用尽时按原有 `budget` 终止，不会绕过 64 步硬上限或软步额度。
+随后内核开启新一步让模型继续修复（命令无输出时显示 `(no output)`；超时提示以 `[verify] command timed out` 开头）。这次续跑会消耗现有的步骤、时间与 token 预算：达到 64 步硬上限时按原有 `budget` 终止，不会绕过硬上限；每 24 步只会触发检查点续跑，不再终止回合。
 
 每个回合最多进行 2 次校验尝试：第一次失败会注入上述提示并继续；第二次仍失败时，追加 `[verify] verification still fails after 2 attempts (exit N): ...` 策略提示并允许回合以 `completed` 结束，最终摘要需要说明校验仍未通过。重试次数与“本回合是否改过文件”都按回合重置。
 

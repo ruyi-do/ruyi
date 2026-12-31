@@ -311,7 +311,7 @@ test "illegal signals are rejected without changing state" {
     assert is_rejected(settle.state, Signal.ClientCancel)
 }
 
-test "soft step allowance of 24 ends the turn with budget" {
+test "soft step allowance of 24 checkpoints and refreshes the allowance" {
     let start = think_state()?
     let at_limit = loop (state: LoopState = start, i: u64 = 0) {
         if i == 23 { break state }
@@ -328,10 +328,36 @@ test "soft step allowance of 24 ends the turn with budget" {
 
     let act = step(at_limit, Signal.ThinkToolCalls)?
     let settle = step(act.state, Signal.BatchSettled)?
+    let continued = step(settle.state, Signal.ToolResultsOweRequest)?
+    assert continued.state.phase is .Assemble
+    assert continued.state.end_reason is .None
+    assert continued.state.steps_in_turn == 25
+    assert continued.state.soft_allowance == 23
+    assert continued.actions.contains(LoopAction.AppendCheckpointNotice)
+    assert continued.actions.contains(LoopAction.OpenStep)
+    assert !continued.actions.contains(LoopAction.Finish(EndReason.Budget))
+}
+
+test "hard step limit of 64 ends the turn with budget" {
+    let start = think_state()?
+    let at_hard_cap = loop (state: LoopState = start, i: u64 = 0) {
+        if i == 63 { break state }
+        let act = step(state, Signal.ThinkToolCalls)?
+        let settle = step(act.state, Signal.BatchSettled)?
+        let next = step(settle.state, Signal.ToolResultsOweRequest)?
+        let assembled = step(next.state, Signal.Assembled)?
+        continue(assembled.state, i + 1)
+    }
+    assert at_hard_cap.phase is .Think
+    assert at_hard_cap.step == 64
+    assert at_hard_cap.steps_in_turn == 64
+
+    let act = step(at_hard_cap, Signal.ThinkToolCalls)?
+    let settle = step(act.state, Signal.BatchSettled)?
     let blocked = step(settle.state, Signal.ToolResultsOweRequest)?
     assert blocked.state.phase is .Finish
     assert blocked.state.end_reason is .Some(EndReason.Budget)
-    assert blocked.state.steps_in_turn == 24
+    assert blocked.state.steps_in_turn == 64
     assert blocked.actions.contains(LoopAction.Finish(EndReason.Budget))
 }
 

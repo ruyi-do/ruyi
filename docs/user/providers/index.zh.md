@@ -27,7 +27,7 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 
 ## 自定义 provider
 
-`ruyi-host` 启动时读取 `~/.ruyi/ruyi.json`（可用 `RUYI_HOME` 改状态目录）。该文件可在 `providers` 下声明 provider 与模型（默认 OpenAI 兼容；设置 `"protocol": "anthropic"`、`"responses"` 或 `"gemini"` 分别改用 Anthropic Messages API、OpenAI Responses API 或 Google Gemini API），同时承载 `enablePatch`、`enableWebfetch` 与 `lsp` 等宿主开关。桌面端 Provider Keys 对话框只维护内置 provider 的 API Key；自定义 provider 需编辑 `ruyi.json` 后重启宿主。
+`ruyi-host` 启动时读取 `~/.ruyi/ruyi.json`（可用 `RUYI_HOME` 改状态目录）。该文件可在 `providers` 下声明 provider 与模型（默认 OpenAI 兼容；设置 `"protocol": "anthropic"`、`"responses"` 或 `"gemini"` 分别改用 Anthropic Messages API、OpenAI Responses API 或 Google Gemini API），同时承载 `enablePatch`、`enableWebfetch`、`turnTokenBudget`、`turnTimeBudgetMs` 与 `lsp` 等宿主开关（token 与时间预算默认关闭）。桌面端 Provider Keys 对话框只维护内置 provider 的 API Key；自定义 provider 需编辑 `ruyi.json` 后重启宿主。
 
 ## 内置模型与多模态图片
 

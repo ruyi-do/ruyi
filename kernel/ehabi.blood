@@ -28,6 +28,8 @@ pub struct InitializeResult {
     pub preset: Option<str>
     pub route: Option<str>
     pub contextWindow: Option<u64>
+    pub turnTokenBudget: Option<u64>
+    pub turnTimeBudgetMs: Option<u64>
     pub patchEnabled: Option<bool>
     pub webfetchEnabled: Option<bool>
     pub verifyEnabled: Option<bool>
@@ -147,6 +149,7 @@ pub struct ApprovalResultJson {
 pub struct PolicyStateJson {
     pub policyDigest: str
     pub preset: Option<str>
+    pub approval: Option<str>
     pub savedRules: Option<Vec<SavedRuleJson>>
     pub route: Option<str>
     pub thinking: Option<str>

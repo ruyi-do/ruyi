@@ -56,6 +56,7 @@ pub enum LoopAction {
     CancelInflight,
     MarkStartsSeries,
     AppendContinuationNotice,
+    AppendCheckpointNotice,
     RetryAttempt,
     Finish(EndReason),
 }
@@ -110,7 +111,7 @@ fn finish_state(state: LoopState, reason: EndReason) -> LoopState {
 }
 
 fn budget_exhausted(state: LoopState) -> bool {
-    state.steps_in_turn >= HARD_STEP_LIMIT || state.soft_allowance == 0
+    state.steps_in_turn >= HARD_STEP_LIMIT
 }
 
 fn open_step(state: LoopState) -> LoopState {
@@ -121,6 +122,25 @@ fn open_step(state: LoopState) -> LoopState {
     next.step_open = true
     next.phase = Phase.Assemble
     next
+}
+
+/// Opens the next step in the same turn. The 24-step soft allowance is a
+/// progress checkpoint, not a termination signal: once it is consumed it is
+/// refreshed and a checkpoint notice is emitted. Only the 64-step hard limit
+/// ends the turn with `budget`.
+fn open_continued_step(closed: LoopState) -> StepResult {
+    let prepared = closed
+    let checkpoint = prepared.soft_allowance == 0
+    if checkpoint {
+        prepared.soft_allowance = SOFT_STEP_LIMIT
+    }
+    let next = open_step(prepared)
+    let actions = Vec.new<LoopAction>()
+    if checkpoint {
+        actions.push(LoopAction.AppendCheckpointNotice)
+    }
+    actions.push(LoopAction.OpenStep)
+    result(next, move actions)
 }
 
 
@@ -302,10 +322,7 @@ pub fn step(state: LoopState, signal: Signal) -> StepResult fails { IllegalTrans
                     actions.push(LoopAction.Finish(EndReason.Budget))
                     result(next, move actions)
                 } else {
-                    let next = open_step(state)
-                    let actions = Vec.new<LoopAction>()
-                    actions.push(LoopAction.OpenStep)
-                    result(next, move actions)
+                    open_continued_step(state)
                 }
             }
             // T11b
@@ -359,7 +376,15 @@ pub fn step(state: LoopState, signal: Signal) -> StepResult fails { IllegalTrans
                     actions.push(LoopAction.Finish(EndReason.Budget))
                     result(next, move actions)
                 } else {
-                    let opened = open_step(closed)
+                    let prepared = closed
+                    let checkpoint = prepared.soft_allowance == 0
+                    if checkpoint {
+                        prepared.soft_allowance = SOFT_STEP_LIMIT
+                    }
+                    let opened = open_step(prepared)
+                    if checkpoint {
+                        actions.push(LoopAction.AppendCheckpointNotice)
+                    }
                     actions.push(LoopAction.AppendContinuationNotice)
                     actions.push(LoopAction.OpenStep)
                     result(opened, move actions)

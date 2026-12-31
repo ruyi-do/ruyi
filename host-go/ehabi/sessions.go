@@ -38,6 +38,8 @@ type SessionManager struct {
 	VerifyCommand        string
 	AutoRestoreSnapshots bool
 	ContextWindow        int
+	TurnTokenBudget      uint64
+	TurnTimeBudgetMs     uint64
 	KernelBinary         string
 	DefaultModel         string
 	webFetchResolver     webFetchResolver
@@ -126,6 +128,8 @@ func (m *SessionManager) StartSession(parentCtx context.Context, sessionID strin
 		VerifyCommand:        m.VerifyCommand,
 		AutoRestoreSnapshots: m.AutoRestoreSnapshots,
 		ContextWindow:        m.ContextWindow,
+		TurnTokenBudget:      m.TurnTokenBudget,
+		TurnTimeBudgetMs:     m.TurnTimeBudgetMs,
 		WorkspaceRoots:       roots,
 		OnStream:             m.EmitStream,
 	})

@@ -52,6 +52,8 @@ type Options struct {
 	AutoRestoreSnapshots bool
 	WorkspaceRoots       []string
 	ContextWindow        int
+	TurnTokenBudget      uint64
+	TurnTimeBudgetMs     uint64
 	Notify               NotifyFn
 	OnStream             StreamDeltaFn
 }
@@ -79,6 +81,8 @@ type Server struct {
 	verifier             *capability.Verifier
 	roots                []string
 	contextWindow        int
+	turnTokenBudget      uint64
+	turnTimeBudgetMs     uint64
 	notify               NotifyFn
 	onStream             StreamDeltaFn
 
@@ -192,6 +196,8 @@ func NewServer(opts Options) *Server {
 		verifier:             capability.NewVerifier(),
 		roots:                roots,
 		contextWindow:        cw,
+		turnTokenBudget:      opts.TurnTokenBudget,
+		turnTimeBudgetMs:     opts.TurnTimeBudgetMs,
 		notify:               opts.Notify,
 		onStream:             opts.OnStream,
 		activeCtx:            map[string]context.CancelFunc{},
@@ -515,6 +521,12 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 	}
 	if mcpTools := s.listMcpTools(); len(mcpTools) > 0 {
 		res["mcpTools"] = mcpTools
+	}
+	if s.turnTokenBudget > 0 {
+		res["turnTokenBudget"] = s.turnTokenBudget
+	}
+	if s.turnTimeBudgetMs > 0 {
+		res["turnTimeBudgetMs"] = s.turnTimeBudgetMs
 	}
 	return okResp(id, res)
 }

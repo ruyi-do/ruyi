@@ -48,6 +48,8 @@ type hostRuntimeConfig struct {
 	OtelEndpoint         string
 	OtelIntervalSeconds  int
 	OtelHeaders          map[string]string
+	TurnTokenBudget      int64
+	TurnTimeBudgetMs     int64
 }
 
 func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
@@ -66,6 +68,8 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 			OtelEndpoint         string            `json:"otelEndpoint"`
 			OtelIntervalSeconds  *int              `json:"otelIntervalSeconds"`
 			OtelHeaders          map[string]string `json:"otelHeaders"`
+			TurnTokenBudget      *int64            `json:"turnTokenBudget"`
+			TurnTimeBudgetMs     *int64            `json:"turnTimeBudgetMs"`
 			LSP                  []struct {
 				Command    []string `json:"command"`
 				Extensions []string `json:"extensions"`
@@ -94,6 +98,12 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 		}
 		if doc.OtelIntervalSeconds != nil && *doc.OtelIntervalSeconds > 0 {
 			cfg.OtelIntervalSeconds = *doc.OtelIntervalSeconds
+		}
+		if doc.TurnTokenBudget != nil && *doc.TurnTokenBudget > 0 {
+			cfg.TurnTokenBudget = *doc.TurnTokenBudget
+		}
+		if doc.TurnTimeBudgetMs != nil && *doc.TurnTimeBudgetMs > 0 {
+			cfg.TurnTimeBudgetMs = *doc.TurnTimeBudgetMs
 		}
 		for k, v := range doc.OtelHeaders {
 			if strings.TrimSpace(k) == "" {
@@ -213,6 +223,12 @@ func main() {
 		sessions.VerifyCommand = rtCfg.VerifyCommand
 		sessions.AutoRestoreSnapshots = *autoRestoreRecovery
 		sessions.ContextWindow = *contextWindow
+		if rtCfg.TurnTokenBudget > 0 {
+			sessions.TurnTokenBudget = uint64(rtCfg.TurnTokenBudget)
+		}
+		if rtCfg.TurnTimeBudgetMs > 0 {
+			sessions.TurnTimeBudgetMs = uint64(rtCfg.TurnTimeBudgetMs)
+		}
 		sessions.MCP = mcpMgr
 	}
 	handler := httpapi.New(httpapi.Options{

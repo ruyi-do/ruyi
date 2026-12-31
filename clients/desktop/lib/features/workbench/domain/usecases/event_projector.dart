@@ -328,17 +328,30 @@ class EventProjector {
               : null;
           // Multimodal attachment blocks carry a light blobHash reference.
           final blobRefs = _extractAttachmentBlobs(data['content']);
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: turnIdx,
-            kind: TimelineCardKind.user,
-            title: 'user',
-            body: body,
-            rawPrompt: body,
-            imagePaths: imgs,
-            attachmentBlobs: blobRefs.isEmpty ? null : blobRefs,
-          ));
+          final source = data['source'];
+          final sourceKind = source is Map ? source['kind'] : null;
+          if (sourceKind == 'policy-notice') {
+            appendCard(TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: turnIdx,
+              kind: TimelineCardKind.system,
+              title: 'policy-notice',
+              body: body,
+            ));
+          } else {
+            appendCard(TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: turnIdx,
+              kind: TimelineCardKind.user,
+              title: 'user',
+              body: body,
+              rawPrompt: body,
+              imagePaths: imgs,
+              attachmentBlobs: blobRefs.isEmpty ? null : blobRefs,
+            ));
+          }
         case 'assistant/message':
           refreshAux = true;
           final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
@@ -877,13 +890,23 @@ class EventProjector {
           refreshAux = true;
           notifyUser = true;
           final aid = data['approvalId'] as String?;
+          final toolLabel = ((data['toolName'] as String?) ??
+                  (data['action'] as String?) ??
+                  (data['kind'] as String?) ??
+                  '')
+              .trim();
+          final resourceLabel = ((data['resource'] as String?) ?? '').trim();
+          final approvalBody = [
+            if (toolLabel.isNotEmpty) toolLabel,
+            if (resourceLabel.isNotEmpty) resourceLabel,
+          ].join(' · ');
           final card = TimelineCard(
             seq: ev.seq,
             endSeq: ev.seq,
             turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
             kind: TimelineCardKind.approval,
             title: 'approval/asked',
-            body: '${data['toolName'] ?? ''} · ${data['resource'] ?? ''}'.trim(),
+            body: approvalBody,
             callId: aid,
             toolStatus: 'pending',
           );
