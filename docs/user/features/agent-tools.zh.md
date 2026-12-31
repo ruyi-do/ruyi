@@ -2,6 +2,14 @@
 
 `ruyi` 在基础读写与 Shell 之外，提供面向长任务的模型侧工具。工具调用与结果写入追加式事件日志，可在会话重放中审计。
 
+## PDF 文本读取（`read`）
+
+模型用 `read` 读取扩展名为 `.pdf`（大小写不敏感）的工作区文件时，宿主使用纯 Go 标准库解析 PDF 对象与页面内容流，返回提取出的文本。结果包含 `pdf: true`、`truncated`、原文件字节数 `size` 与原始 PDF 字节的 SHA-256 `contentHash`；仍然校验 `FsRead` 能力令牌并遵循路径收口与敏感目录拒绝规则。带 `callId` 的成功读取会按原文件哈希记录 `fs/observed`。非 `.pdf` 文件的读取行为不变。
+
+支持未压缩内容流、`FlateDecode`、`ASCII85Decode` 与 `ASCIIHexDecode`（含过滤链），以及 `Tj`、`TJ`、`'`、`"` 文本操作符、字面量与十六进制字符串、转义括号/八进制转义，并对带 BOM 的 UTF-16BE 字符串与其他字节做基础 PDFDoc/Latin1 解码。提取器只在页面内容流中查找文本，不应用字体 `ToUnicode` 映射，也不做版面还原或图片 OCR，因此扫描件/纯图片 PDF 可能返回空文本。
+
+限制与错误：PDF 输入上限 20 MiB，超过返回 `PDF_TOO_LARGE`；模型可见文本上限 64 KiB，超出时截断并附加 `[pdf truncated]`，同时返回 `truncated: true`。空的、缺少 `%PDF-` 头、对象结构无法解析或 FlateDecode 内容损坏的 PDF 返回 `PDF_INVALID`；加密 PDF 或内容流使用不支持的过滤器且无法提取文本时返回 `PDF_UNSUPPORTED`。DryRun 下返回 `simulated: true` 并记录回放 fixture。
+
 ## 任务规划（`todo`）
 
 模型调用 `todo` 工具提交完整待办列表，每项包含 `content` 与 `status`（`pending`、`in_progress`、`completed`），单次最多 50 项。每次调用替换上一份列表，空数组用于清空。内核写入 `todo/updated` 事件，桌面端据此在时间线渲染 Plan 卡片，模型在工具结果中看到勾选清单。
