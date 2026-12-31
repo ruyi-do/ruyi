@@ -1085,3 +1085,21 @@ test "request header records changeReason and cache hashes; rejected approval gu
     let cancelled = approval_failure_text("PERMISSION_CANCELLED", "cancelled")
     assert cancelled.contains("PERMISSION_CANCELLED: approval outcome cancelled")
 }
+
+test "history and compaction payload builders keep JSON shape and order" {
+    let empty = Vec.new<str>()
+    assert join_history(empty.view_of()) == ""
+    let parts = Vec.new<str>()
+    parts.push("a")
+    parts.push("b")
+    parts.push("c")
+    assert join_history(parts.view_of()) == "a,b,c"
+    assert entry_texts_json(parts.view_of(), 0, 2) == "[\"a\",\"b\",\"c\"]"
+    assert entry_texts_json(parts.view_of(), 1, 2) == "[\"b\",\"c\"]"
+    let seqs = Vec.new<u64>()
+    seqs.push(3)
+    seqs.push(7)
+    seqs.push(11)
+    assert entry_seqs_json(seqs.view_of(), 0, 2) == "[3,7,11]"
+    assert entry_seqs_json(seqs.view_of(), 1, 1) == "[7]"
+}

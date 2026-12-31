@@ -49,7 +49,13 @@ func (h *longSessionHarness) waitForTurnEnd(timeout time.Duration) []eventstore.
 			}
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("timed out waiting for turn/end; events=%d", len(evs))
+			var tail []string
+			for i := len(evs) - 15; i < len(evs); i++ {
+				if i >= 0 {
+					tail = append(tail, fmt.Sprintf("%d:%s", evs[i].Seq, evs[i].Type))
+				}
+			}
+			h.t.Fatalf("timed out waiting for turn/end; events=%d tail=%v", len(evs), tail)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -351,5 +357,79 @@ func TestRealBloodKernelApprovalNeverAddsPolicyNotice(t *testing.T) {
 			t.Fatalf("timed out waiting for second turn/end")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestRealBloodKernelLongHistoryToolTurnsPreserveHistory seeds a long model
+// history (300 assistant messages) and runs a multi-step tool turn. Every LLM
+// request must still carry the earlier seeded history; the kernel's in-place
+// history builder must not drop or truncate prior nodes across steps.
+func TestRealBloodKernelLongHistoryToolTurnsPreserveHistory(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping live long-history test", kernelBin)
+	}
+	const sid = "ses_long_history_live"
+	const seedCount = 300
+	const toolRounds = 8
+	h := startLongSessionHarness(t, sid, kernelBin, 0, false, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
+		if n < toolRounds {
+			name := fmt.Sprintf("lh%d.txt", n)
+			if err := os.WriteFile(filepath.Join(h.root, name), []byte(fmt.Sprintf("long-history round %d\n", n)), 0o644); err != nil {
+				h.t.Errorf("write %s: %v", name, err)
+				return
+			}
+			args := fmt.Sprintf(`{"path":%q}`, name)
+			writeSSEChunks(w, flusher, sseToolCallChunks([][3]string{{fmt.Sprintf("lh%d", n), "read", args}}))
+			return
+		}
+		writeSSEChunks(w, flusher, finalStopChunks())
+	})
+
+	seed := make([]eventstore.EventInput, 0, seedCount)
+	pad := strings.Repeat("x", 400)
+	for i := 0; i < seedCount; i++ {
+		seed = append(seed, eventstore.EventInput{
+			Type: "assistant/message",
+			Data: map[string]any{
+				"message": map[string]any{
+					"id":   fmt.Sprintf("msg_seed_%d", i),
+					"role": "assistant",
+					"content": []map[string]any{{
+						"type": "text",
+						"text": fmt.Sprintf("seed-history-marker-%d %s", i, pad),
+					}},
+				},
+			},
+			Time: int64(1000 + i),
+		})
+	}
+	if _, err := h.store.Append(sid, seed); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "longhist1", map[string]string{"text": "inspect a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	evs := h.waitForTurnEnd(30 * time.Second)
+
+	var turnEndReason string
+	for _, ev := range evs {
+		if ev.Type == "turn/end" {
+			data := decodeEventData(t, ev)
+			turnEndReason, _ = data["reason"].(string)
+		}
+	}
+	if turnEndReason != "completed" {
+		t.Fatalf("turn/end reason = %q, want completed; events=%d", turnEndReason, len(evs))
+	}
+	bodies := h.capturedBodies()
+	if len(bodies) < toolRounds+1 {
+		t.Fatalf("captured %d LLM calls, want >= %d", len(bodies), toolRounds+1)
+	}
+	for i, body := range bodies {
+		if !strings.Contains(body, "seed-history-marker-0 ") ||
+			!strings.Contains(body, fmt.Sprintf("seed-history-marker-%d ", seedCount-1)) {
+			t.Fatalf("LLM call %d dropped seeded long history (len=%d)", i, len(body))
+		}
 	}
 }

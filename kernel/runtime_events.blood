@@ -35,7 +35,8 @@ fn record_tool_outcome(
     entry_jsons.push(result_history.clone())
     entry_seqs.push(result_seq)
     entry_kinds.push("tool".clone())
-    history_json = "${history_json},${result_history}"
+    history_json.push(",")
+    history_json.push(result_history)
     if outcome.ok {
         if outcome.progress {
             step_progress = true
@@ -207,11 +208,10 @@ fn join_history(entries: [str]) -> str {
     let out = ""
     let i: u64 = 0
     while i < entries.len() {
-        let item = entries[i]
         if i > 0 {
-            out = "${out},"
+            out.push(",")
         }
-        out = "${out}${item}"
+        out.push(entries[i])
         i = i + 1
     }
     out
@@ -222,12 +222,15 @@ fn entry_texts_json(entries: [str], start: u64, end: u64) -> str {
     let i = start
     while i <= end {
         if i > start {
-            out = "${out},"
+            out.push(",")
         }
-        out = "${out}\"${json_escape(entries[i])}\""
+        out.push("\"")
+        out.push(json_escape(entries[i]))
+        out.push("\"")
         i = i + 1
     }
-    "${out}]"
+    out.push("]")
+    out
 }
 
 fn entry_seqs_json(entries: [u64], start: u64, end: u64) -> str {
@@ -235,12 +238,13 @@ fn entry_seqs_json(entries: [u64], start: u64, end: u64) -> str {
     let i = start
     while i <= end {
         if i > start {
-            out = "${out},"
+            out.push(",")
         }
-        out = "${out}${entries[i]}"
+        std.text.push_u64(mut out, entries[i])
         i = i + 1
     }
-    "${out}]"
+    out.push("]")
+    out
 }
 
 fn ev_effect_intent_llm(effect_id: str, request_hash: str) -> str {

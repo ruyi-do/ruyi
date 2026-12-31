@@ -38,4 +38,9 @@ Long-session incremental projection: `kernel/serve_exec` reads the log once at s
 uses `log.read {afterSeq}` after each turn/step to fetch only appended events and folds them
 through `apply_log_events` into a persistent `ProjectionState`. `projection_tests.blood`
 asserts batched incremental folding matches full `project_log` node-for-node across
-compaction, revert, header and goal updates.
+compaction, revert, header and goal updates. History assembly inside `run_turn` appends
+entries in place with `str.push` instead of re-concatenating the whole history string on every
+append (which was O(n²) per step); a 300k × 10 B append loop drops from 11.0 s to compile-bound
+0.67 s. `runtime_tests.blood` locks the JSON shape of `join_history` / compaction payload
+builders, and `TestRealBloodKernelLongHistoryToolTurnsPreserveHistory` runs a multi-step tool
+turn against 300 seeded history messages and asserts every LLM request keeps the full history.
