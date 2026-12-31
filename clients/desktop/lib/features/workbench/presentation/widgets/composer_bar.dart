@@ -669,6 +669,7 @@ class _ComposerBarState extends State<ComposerBar> {
           pState.session.approvalPolicy != nState.session.approvalPolicy ||
           pState.thinkingLevel != nState.thinkingLevel ||
           pState.models != nState.models ||
+          pState.providers != nState.providers ||
           pState.session.activeModel != nState.session.activeModel ||
           pState.session.metrics != nState.session.metrics ||
           pState.skills != nState.skills ||
@@ -1229,10 +1230,11 @@ class _ComposerBarState extends State<ComposerBar> {
                                           Flexible(
                                             child: _ModelPickerButton(
                                               models: state.models,
-                                              activeModelId: state.models.any(
-                                                      (e) => e.id == state.session.activeModel)
+                                              providers: state.providers,
+                                              activeModelId: state.session.activeModel.isNotEmpty
                                                   ? state.session.activeModel
-                                                  : state.models.first.id,
+                                                  : (state.models.where((e) => e.configured).firstOrNull?.id ??
+                                                      state.models.first.id),
                                               tooltip: l10n.selectModel,
                                               onSelected: (val) => context
                                                   .read<WorkbenchBloc>()
@@ -2022,12 +2024,14 @@ class _PopoverMenuRow extends StatelessWidget {
 class _ModelPickerButton extends StatefulWidget {
   const _ModelPickerButton({
     required this.models,
+    this.providers = const [],
     required this.activeModelId,
     required this.tooltip,
     required this.onSelected,
   });
 
   final List<ModelEntity> models;
+  final List<ProviderEntity> providers;
   final String activeModelId;
   final String tooltip;
   final ValueChanged<String> onSelected;
@@ -2056,11 +2060,25 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
     _portal.hide();
   }
 
-  ModelEntity get _activeModel {
+  ModelEntity? get _activeModel {
     for (final m in widget.models) {
       if (m.id == widget.activeModelId) return m;
     }
-    return widget.models.first;
+    return null;
+  }
+
+  String _providerLabel(String providerId) {
+    for (final p in widget.providers) {
+      if (p.id == providerId && p.name.trim().isNotEmpty) {
+        return p.name.trim();
+      }
+    }
+    return switch (providerId) {
+      'deepseek' => 'DeepSeek',
+      'magpie' => 'Magpie',
+      'anthropic' => 'Anthropic',
+      _ => providerId.toUpperCase(),
+    };
   }
 
   static String _formatCtx(int limit) {
@@ -2078,6 +2096,11 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final active = _activeModel;
+    final activeLabel = active != null
+        ? (active.id.contains('/') ? active.id.split('/').last : active.id)
+        : (widget.activeModelId.contains('/')
+            ? widget.activeModelId.split('/').last
+            : widget.activeModelId);
 
     // Only expose models whose provider is configured in the picker list.
     final configuredModels = widget.models.where((m) => m.configured).toList(growable: false);
@@ -2160,11 +2183,7 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    switch (entry.key) {
-                                      'deepseek' => 'DeepSeek',
-                                      'magpie' => 'Magpie',
-                                      _ => entry.key.toUpperCase(),
-                                    },
+                                    _providerLabel(entry.key),
                                     style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w600,
@@ -2222,7 +2241,7 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                     children: [
                       Flexible(
                         child: Text(
-                          active.id.contains('/') ? active.id.split('/').last : active.id,
+                          activeLabel,
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                           style: TextStyle(

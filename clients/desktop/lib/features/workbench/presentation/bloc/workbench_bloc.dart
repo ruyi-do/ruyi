@@ -344,16 +344,20 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         // Best-effort: older hosts or fake repositories have no worktree surface.
       }
       String resolvedActiveModel = state.session.activeModel;
-      if (resolvedActiveModel.isEmpty) {
-        resolvedActiveModel = modRes.defaultModel;
-        final defProvider = resolvedActiveModel.contains('/')
-            ? resolvedActiveModel.split('/').first
-            : 'deepseek';
-        final defConfigured = provRes.providers.any((p) => p.id == defProvider && p.configured);
-        if (!defConfigured) {
+      bool isConfiguredRef(String ref) {
+        if (ref.isEmpty) return false;
+        final pid = ref.contains('/') ? ref.split('/').first : 'deepseek';
+        return provRes.providers.any((p) => p.id == pid && p.configured);
+      }
+      if (resolvedActiveModel.isEmpty || !isConfiguredRef(resolvedActiveModel)) {
+        if (isConfiguredRef(modRes.defaultModel)) {
+          resolvedActiveModel = modRes.defaultModel;
+        } else {
           final fallback = modRes.models.where((m) => m.configured).toList();
           if (fallback.isNotEmpty) {
             resolvedActiveModel = fallback.first.id;
+          } else if (resolvedActiveModel.isEmpty) {
+            resolvedActiveModel = modRes.defaultModel;
           }
         }
       }

@@ -124,10 +124,13 @@ class _SettingsDialogState extends State<SettingsDialog> {
                             _SettingsSection.keys => wbBloc != null
                                 ? BlocBuilder<WorkbenchBloc, WorkbenchState>(
                                     bloc: wbBloc,
-                                    buildWhen: (p, n) => p.providers != n.providers,
+                                    buildWhen: (p, n) =>
+                                        p.providers != n.providers ||
+                                        p.models != n.models,
                                     builder: (_, wbState) => _KeysPane(
                                       palette: palette,
                                       providers: wbState.providers,
+                                      models: wbState.models,
                                       onConfigure: widget.onOpenProviderKeys!,
                                       onCatalogChanged: () => wbBloc.add(
                                         const WorkbenchCatalogRefreshRequested(),
@@ -888,12 +891,14 @@ class _KeysPane extends StatelessWidget {
   const _KeysPane({
     required this.palette,
     required this.providers,
+    this.models = const [],
     required this.onConfigure,
     this.onCatalogChanged,
   });
 
   final RuyiPalette palette;
   final List<ProviderEntity> providers;
+  final List<ModelEntity> models;
   final VoidCallback onConfigure;
   final VoidCallback? onCatalogChanged;
 
@@ -908,8 +913,16 @@ class _KeysPane extends StatelessWidget {
     BuildContext context, {
     ProviderEntity? existing,
   }) async {
-    final changed =
-        await CustomProviderDialog.show(context, existing: existing);
+    final existingModels = existing == null
+        ? const <ModelEntity>[]
+        : models
+            .where((m) => m.providerId == existing.id)
+            .toList(growable: false);
+    final changed = await CustomProviderDialog.show(
+      context,
+      existing: existing,
+      existingModels: existingModels,
+    );
     if (changed == true) {
       onCatalogChanged?.call();
     }

@@ -26,7 +26,7 @@ class ProviderAuthDialog extends StatefulWidget {
   final VoidCallback onSaved;
   final Future<MagpieSyncResult> Function(Map<String, String> draftEntries)? onSyncMagpie;
 
-  static const List<String> supportedProviderIds = ['deepseek', 'magpie'];
+  static const List<String> supportedProviderIds = ['deepseek', 'anthropic', 'magpie'];
 
   @override
   State<ProviderAuthDialog> createState() => _ProviderAuthDialogState();
@@ -35,6 +35,7 @@ class ProviderAuthDialog extends StatefulWidget {
 class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
   final Map<String, TextEditingController> _controllers = {
     'deepseek': TextEditingController(),
+    'anthropic': TextEditingController(),
     'magpie': TextEditingController(),
   };
   final Set<String> _revealed = <String>{};
@@ -133,6 +134,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
         'provider': providerId,
         if (apiKey.isNotEmpty) 'apiKey': apiKey,
         if (provider != null && provider.baseUrl.isNotEmpty) 'baseUrl': provider.baseUrl,
+        if (provider != null && provider.protocol.isNotEmpty) 'protocol': provider.protocol,
       };
       final res = await sl<RuyiApiClientManager>()
           .requireClient()
@@ -190,6 +192,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
         }
 
         final deepseek = _providerFor('deepseek');
+        final anthropic = _providerFor('anthropic');
         final magpie = _providerFor('magpie');
         final magpieModelCount = _liveMagpieCount ?? magpie?.modelCount ?? 0;
 
@@ -321,6 +324,49 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                             onTestConnection: () => _handleTestConnection('deepseek'),
                             testingConnection: _testing.contains('deepseek'),
                             testResult: _testResults['deepseek'],
+                          ),
+                          const SizedBox(height: 14),
+
+                          // Anthropic card
+                          _ProviderCard(
+                            palette: palette,
+                            icon: RuyiIcons.sparkles,
+                            accentColor: palette.accent,
+                            title: anthropic?.name.isNotEmpty == true
+                                ? anthropic!.name
+                                : 'Anthropic',
+                            endpoint: anthropic?.baseUrl.isNotEmpty == true
+                                ? anthropic!.baseUrl
+                                : 'https://api.anthropic.com',
+                            description: tr(
+                              context,
+                              en: 'Official Anthropic Messages API (Claude models).',
+                              zh: 'Anthropic 官方 Messages API（Claude 系列模型）。',
+                            ),
+                            modelCount: anthropic?.modelCount ?? 2,
+                            statusLabel: _statusLabel(
+                              context,
+                              provider: anthropic,
+                              hasDraftKey: _controllers['anthropic']!.text.trim().isNotEmpty,
+                              isLocalOptional: false,
+                            ),
+                            statusColor: (anthropic?.configured == true ||
+                                    _controllers['anthropic']!.text.trim().isNotEmpty)
+                                ? palette.success
+                                : palette.warning,
+                            keyLabel: l10n.apiKeyLabel,
+                            keyHint: anthropic?.configured == true && anthropic?.authSource == 'env'
+                                ? l10n.keyConfiguredEnv
+                                : 'sk-ant-...',
+                            controller: _controllers['anthropic']!,
+                            revealed: _revealed.contains('anthropic'),
+                            onToggleReveal: () => setState(() {
+                              if (!_revealed.remove('anthropic')) _revealed.add('anthropic');
+                            }),
+                            onChanged: () => setState(() {}),
+                            onTestConnection: () => _handleTestConnection('anthropic'),
+                            testingConnection: _testing.contains('anthropic'),
+                            testResult: _testResults['anthropic'],
                           ),
                           const SizedBox(height: 14),
 

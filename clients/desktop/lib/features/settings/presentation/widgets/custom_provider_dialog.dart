@@ -13,21 +13,25 @@ class CustomProviderDialog extends StatefulWidget {
   const CustomProviderDialog({
     super.key,
     this.existing,
+    this.existingModels = const [],
     this.apiClientManager,
   });
 
   final ProviderEntity? existing;
+  final List<ModelEntity> existingModels;
   final RuyiApiClientManager? apiClientManager;
 
   static Future<bool?> show(
     BuildContext context, {
     ProviderEntity? existing,
+    List<ModelEntity> existingModels = const [],
     RuyiApiClientManager? apiClientManager,
   }) {
     return showDialog<bool>(
       context: context,
       builder: (_) => CustomProviderDialog(
         existing: existing,
+        existingModels: existingModels,
         apiClientManager: apiClientManager,
       ),
     );
@@ -72,7 +76,13 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
     _nameCtrl = TextEditingController(text: e?.name ?? '');
     _baseUrlCtrl = TextEditingController(text: e?.baseUrl ?? '');
     _apiKeyCtrl = TextEditingController();
-    _modelsCtrl = TextEditingController();
+    final initialModels = widget.existingModels.map((m) {
+      final mid = m.modelId.isNotEmpty ? m.modelId : m.id;
+      final name = m.name.trim();
+      if (name.isNotEmpty && name != mid) return '$mid:$name';
+      return mid;
+    }).join('\n');
+    _modelsCtrl = TextEditingController(text: initialModels);
     _protocol = (e?.protocol.isNotEmpty == true) ? e!.protocol : 'openai';
     _thinkingFormat =
         (e?.thinkingFormat.isNotEmpty == true) ? e!.thinkingFormat : 'none';
@@ -163,6 +173,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
       final res = await client.testProvider({
         'provider': _idCtrl.text.trim().toLowerCase(),
         'baseUrl': _baseUrlCtrl.text.trim(),
+        'protocol': _protocol == 'openai' ? '' : _protocol,
         if (_apiKeyCtrl.text.trim().isNotEmpty)
           'apiKey': _apiKeyCtrl.text.trim(),
       });
