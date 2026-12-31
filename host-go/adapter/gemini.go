@@ -129,8 +129,9 @@ func geminiUserParts(m Message) []geminiPart {
 	return parts
 }
 
-func geminiModelParts(m Message, callNames map[string]string, synthetic *int, seen map[string]bool) []geminiPart {
+func geminiModelParts(m Message, callNames map[string]string, synthetic *int) []geminiPart {
 	var parts []geminiPart
+	seen := map[string]bool{}
 	addCall := func(id, name, args string) {
 		if name == "" {
 			return
@@ -191,7 +192,6 @@ func (c *Client) BuildGeminiBody(model string, messages []Message, tools ...Tool
 	}
 	var systemParts []string
 	callNames := map[string]string{}
-	seenCalls := map[string]bool{}
 	synthetic := 0
 	for _, m := range messages {
 		switch m.Role {
@@ -200,7 +200,7 @@ func (c *Client) BuildGeminiBody(model string, messages []Message, tools ...Tool
 				systemParts = append(systemParts, txt)
 			}
 		case "assistant":
-			appendContent("model", geminiModelParts(m, callNames, &synthetic, seenCalls))
+			appendContent("model", geminiModelParts(m, callNames, &synthetic))
 		case "tool", "tool-result":
 			id := m.ToolCallID
 			if id == "" {
@@ -414,7 +414,7 @@ func (c *Client) streamGemini(ctx context.Context, model string, messages []Mess
 		usageChunk := StreamChunk{FinishReason: finish}
 		if chunk.UsageMetadata != nil {
 			usageChunk.PromptTokens = chunk.UsageMetadata.PromptTokenCount
-			usageChunk.OutputTokens = chunk.UsageMetadata.CandidatesTokenCount
+			usageChunk.OutputTokens = chunk.UsageMetadata.CandidatesTokenCount + chunk.UsageMetadata.ThoughtsTokenCount
 			usageChunk.CacheRead = chunk.UsageMetadata.CachedContentTokenCount
 		}
 		if usageChunk.FinishReason != "" || usageChunk.PromptTokens > 0 || usageChunk.OutputTokens > 0 || usageChunk.CacheRead > 0 {

@@ -51,7 +51,7 @@ func TestGeminiStreamTextRequestConversionAndUsage(t *testing.T) {
 		writeGeminiSSE(w,
 			`{"candidates":[{"content":{"role":"model","parts":[{"text":"Hello"}]}}]}`,
 			`{"candidates":[{"content":{"role":"model","parts":[{"text":"plan","thought":true}]}}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":3,"cachedContentTokenCount":30}}`,
-			`{"candidates":[{"content":{"role":"model","parts":[{"text":" world"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":7,"cachedContentTokenCount":30}}`,
+			`{"candidates":[{"content":{"role":"model","parts":[{"text":" world"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":7,"thoughtsTokenCount":4,"cachedContentTokenCount":30}}`,
 		)
 	}))
 	defer srv.Close()
@@ -117,7 +117,7 @@ func TestGeminiStreamTextRequestConversionAndUsage(t *testing.T) {
 	if text.String() != "Hello world" || reasoning.String() != "plan" || finish != "stop" {
 		t.Fatalf("unexpected stream outcome: text=%q reasoning=%q finish=%q", text.String(), reasoning.String(), finish)
 	}
-	if promptTok != 120 || outTok != 7 || cacheRead != 30 || !sawDone {
+	if promptTok != 120 || outTok != 11 || cacheRead != 30 || !sawDone {
 		t.Fatalf("unexpected usage/done: prompt=%d out=%d cache=%d done=%v", promptTok, outTok, cacheRead, sawDone)
 	}
 
@@ -362,6 +362,45 @@ func TestGeminiMaxTokensOverrideAndAuth(t *testing.T) {
 	var se *StreamError
 	if !errors.As(err, &se) || se.Code != "AUTH" || !strings.HasPrefix(err.Error(), "AUTH:") {
 		t.Fatalf("expected AUTH *StreamError for missing key, got %T: %v", err, err)
+	}
+}
+
+func TestGeminiBuildBodyKeepsDuplicateSyntheticCallIDsAcrossTurns(t *testing.T) {
+	c := &Client{Protocol: "gemini"}
+	messages := []Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: []any{
+			map[string]any{"type": "tool-call", "id": "call_1", "name": "fs_read", "argumentsRaw": `{"path":"a.go"}`},
+		}},
+		{Role: "tool-result", ToolCallID: "call_1", Content: "first result"},
+		{Role: "assistant", Content: []any{
+			map[string]any{"type": "tool-call", "id": "call_1", "name": "shell", "argumentsRaw": `{"cmd":"pwd"}`},
+		}},
+		{Role: "tool-result", ToolCallID: "call_1", Content: "second result"},
+	}
+	body := c.BuildGeminiBody("gemini-test-model", messages)
+	if len(body.Contents) != 5 {
+		t.Fatalf("expected 5 gemini contents, got %d: %+v", len(body.Contents), body.Contents)
+	}
+	callNames := []string{}
+	responseNames := []string{}
+	for _, content := range body.Contents {
+		if len(content.Parts) != 1 {
+			t.Fatalf("expected single part per content, got %+v", content)
+		}
+		part := content.Parts[0]
+		if part.FunctionCall != nil {
+			callNames = append(callNames, part.FunctionCall.Name)
+		}
+		if part.FunctionResponse != nil {
+			responseNames = append(responseNames, part.FunctionResponse.Name)
+		}
+	}
+	if strings.Join(callNames, ",") != "fs_read,shell" {
+		t.Fatalf("expected both duplicate-id calls preserved, got %v (contents=%+v)", callNames, body.Contents)
+	}
+	if strings.Join(responseNames, ",") != "fs_read,shell" {
+		t.Fatalf("expected tool results matched per turn, got %v (contents=%+v)", responseNames, body.Contents)
 	}
 }
 

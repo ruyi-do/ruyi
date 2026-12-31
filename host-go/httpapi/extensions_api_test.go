@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ruyi.local/host/extensions"
 )
 
 func doExtensionRequest(t *testing.T, method, url, body string) (*http.Response, map[string]any) {
@@ -209,6 +211,71 @@ func TestExtensionManagementValidationAndPathSafety(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Join(ruyiHome, "extensions"))
 	if len(entries) != 0 {
 		t.Fatalf("rejected ids wrote files under extensions: %+v", entries)
+	}
+}
+
+func TestListExtensionsIncludesInjectedRegistryAndRefreshesDisk(t *testing.T) {
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	diskDir := filepath.Join(ruyiHome, "extensions")
+	if err := os.MkdirAll(diskDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	diskManifest := extensions.Manifest{
+		ID: "disk-ext", Name: "Disk Ext", Version: "1.0.0", Kind: "hook",
+		Enabled: true, Event: "preTool", Command: "exit 1",
+	}
+	raw, err := json.Marshal(diskManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diskPath := filepath.Join(diskDir, "disk-ext.json")
+	if err := os.WriteFile(diskPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := extensions.NewRegistry()
+	if _, errs := reg.LoadFromDir(diskDir); len(errs) != 0 {
+		t.Fatalf("LoadFromDir errors: %v", errs)
+	}
+	injected := extensions.Manifest{
+		ID: "injected-ext", Name: "Injected Ext", Version: "1.0.0", Kind: "hook",
+		Enabled: true, Event: "postTool", Command: "exit 0",
+	}
+	if err := reg.Register(injected); err != nil {
+		t.Fatal(err)
+	}
+
+	ts := httptest.NewServer(New(Options{Extensions: reg}))
+	defer ts.Close()
+
+	listedIDs := func() []string {
+		t.Helper()
+		resp, body := doExtensionRequest(t, http.MethodGet, ts.URL+"/extensions", "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /extensions = %d %+v", resp.StatusCode, body)
+		}
+		exts, _ := body["extensions"].([]any)
+		ids := make([]string, 0, len(exts))
+		for _, rawExt := range exts {
+			ext, _ := rawExt.(map[string]any)
+			id, _ := ext["id"].(string)
+			ids = append(ids, id)
+		}
+		return ids
+	}
+
+	if got := strings.Join(listedIDs(), ","); got != "disk-ext,injected-ext" {
+		t.Fatalf("GET /extensions ids = %q, want disk-ext,injected-ext", got)
+	}
+
+	// A disk-backed manifest removed from disk must not be resurrected from the
+	// injected registry snapshot.
+	if err := os.Remove(diskPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(listedIDs(), ","); got != "injected-ext" {
+		t.Fatalf("GET /extensions after delete ids = %q, want injected-ext", got)
 	}
 }
 

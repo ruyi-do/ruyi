@@ -101,6 +101,7 @@ type StreamChunk struct {
 	PromptTokens int                 `json:"promptTokens,omitempty"`
 	OutputTokens int                 `json:"outputTokens,omitempty"`
 	CacheRead    int                 `json:"cacheReadTokens,omitempty"`
+	CacheWrite   int                 `json:"cacheWriteTokens,omitempty"`
 	Done         bool                `json:"done,omitempty"`
 }
 

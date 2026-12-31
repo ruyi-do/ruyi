@@ -137,10 +137,11 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		Protocol:       def.Protocol,
 		ThinkingFormat: def.ThinkingFormat,
 		PromptCacheKey: "ruyi-" + sessionID,
+		MaxTokens:      anthropicModelMaxTokens(def, parsed.ModelID),
 	}
 	var textBuf, reasonBuf strings.Builder
 	var assembledCalls []adapter.AssembledToolCall
-	var promptTok, outTok, cacheRead int
+	var promptTok, outTok, cacheRead, cacheWrite int
 	finish := "stop"
 	emitDelta := func(deltaType, text string) {
 		s.mu.Lock()
@@ -176,6 +177,9 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		}
 		if ch.CacheRead > 0 {
 			cacheRead = ch.CacheRead
+		}
+		if ch.CacheWrite > 0 {
+			cacheWrite = ch.CacheWrite
 		}
 		if ch.Done && len(ch.ToolCalls) > 0 {
 			assembledCalls = ch.ToolCalls
@@ -240,7 +244,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		"usage": map[string]any{
 			"inputTokens":      promptTok,
 			"cacheReadTokens":  cacheRead,
-			"cacheWriteTokens": 0,
+			"cacheWriteTokens": cacheWrite,
 			"outputTokens":     outTok,
 		},
 	}
@@ -251,4 +255,15 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 func isTimeoutErr(err error) bool {
 	var ne interface{ Timeout() bool }
 	return errors.As(err, &ne) && ne.Timeout()
+}
+
+func anthropicModelMaxTokens(def provider.ProviderDefinition, modelID string) int {
+	if !strings.EqualFold(strings.TrimSpace(def.Protocol), "anthropic") {
+		return 0
+	}
+	model, ok := def.Models[modelID]
+	if !ok {
+		return 0
+	}
+	return model.OutputLimit
 }

@@ -132,6 +132,14 @@ func TestManagerSyntheticToolsExposedOnlyWhenConnected(t *testing.T) {
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("expected tools %v, got %v", want, names)
 	}
+	st, ok := mgr.ServerStatus("alpha")
+	if !ok || st.Status != StatusConnected || st.ToolCount != len(want) || strings.Join(st.ToolNames, ",") != strings.Join(want, ",") {
+		t.Fatalf("alpha status = %+v (ok=%v), want %d tools %v", st, ok, len(want), want)
+	}
+	stOff, ok := mgr.ServerStatus("off")
+	if !ok || stOff.ToolCount != 0 || len(stOff.ToolNames) != 0 {
+		t.Fatalf("disabled server status = %+v (ok=%v), want no tools", stOff, ok)
+	}
 	for _, name := range []string{"alpha__list_resources", "alpha__read_resource", "alpha__list_prompts", "alpha__get_prompt"} {
 		tool, ok := toolByName(tools, name)
 		if !ok {
@@ -421,6 +429,10 @@ func TestManagerSyntheticToolCollisionDoesNotShadowRealTool(t *testing.T) {
 	syntheticName := withHashSuffix("alpha__list_resources", "alpha\x00synthetic\x00list_resources")
 	if _, ok := toolByName(tools, syntheticName); !ok {
 		t.Fatalf("expected colliding synthetic tool at %s, got %+v", syntheticName, tools)
+	}
+	st, ok := mgr.ServerStatus("alpha")
+	if !ok || st.ToolCount != 5 || !strings.Contains(strings.Join(st.ToolNames, ","), syntheticName) {
+		t.Fatalf("collision status = %+v (ok=%v), want 5 tools including %s", st, ok, syntheticName)
 	}
 
 	out, isErr, err := mgr.CallTool(context.Background(), "alpha__list_resources", json.RawMessage(`{}`))

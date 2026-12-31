@@ -63,9 +63,19 @@ type anthropicStreamEvent struct {
 }
 
 type anthropicUsage struct {
-	InputTokens          int `json:"input_tokens"`
-	OutputTokens         int `json:"output_tokens"`
-	CacheReadInputTokens int `json:"cache_read_input_tokens"`
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+}
+
+func (u anthropicUsage) streamChunk() StreamChunk {
+	return StreamChunk{
+		PromptTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens,
+		OutputTokens: u.OutputTokens,
+		CacheRead:    u.CacheReadInputTokens,
+		CacheWrite:   u.CacheCreationInputTokens,
+	}
 }
 
 func (c *Client) anthropicMaxTokens() int {
@@ -389,13 +399,8 @@ func (c *Client) streamAnthropic(ctx context.Context, model string, messages []M
 		switch evt.Type {
 		case "message_start":
 			if evt.Message != nil {
-				usage := evt.Message.Usage
-				chunk := StreamChunk{
-					PromptTokens: usage.InputTokens,
-					OutputTokens: usage.OutputTokens,
-					CacheRead:    usage.CacheReadInputTokens,
-				}
-				if chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 {
+				chunk := evt.Message.Usage.streamChunk()
+				if chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 || chunk.CacheWrite > 0 {
 					onChunk(chunk)
 				}
 			}
@@ -450,17 +455,21 @@ func (c *Client) streamAnthropic(ctx context.Context, model string, messages []M
 				chunk.FinishReason = mapAnthropicStopReason(evt.Delta.StopReason)
 			}
 			if evt.Usage != nil {
-				if evt.Usage.InputTokens > 0 {
-					chunk.PromptTokens = evt.Usage.InputTokens
+				usageChunk := evt.Usage.streamChunk()
+				if usageChunk.PromptTokens > 0 {
+					chunk.PromptTokens = usageChunk.PromptTokens
 				}
-				if evt.Usage.OutputTokens > 0 {
-					chunk.OutputTokens = evt.Usage.OutputTokens
+				if usageChunk.OutputTokens > 0 {
+					chunk.OutputTokens = usageChunk.OutputTokens
 				}
-				if evt.Usage.CacheReadInputTokens > 0 {
-					chunk.CacheRead = evt.Usage.CacheReadInputTokens
+				if usageChunk.CacheRead > 0 {
+					chunk.CacheRead = usageChunk.CacheRead
+				}
+				if usageChunk.CacheWrite > 0 {
+					chunk.CacheWrite = usageChunk.CacheWrite
 				}
 			}
-			if chunk.FinishReason != "" || chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 {
+			if chunk.FinishReason != "" || chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 || chunk.CacheWrite > 0 {
 				onChunk(chunk)
 			}
 		case "message_stop":

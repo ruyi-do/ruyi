@@ -96,7 +96,7 @@ func TestAnthropicStreamTextRequestConversionAndUsage(t *testing.T) {
 	c := &Client{ProviderName: "Anthropic", BaseURL: srv.URL, APIKey: "sk-ant-test", Protocol: "anthropic"}
 	var text strings.Builder
 	var finish string
-	var promptTok, outTok, cacheRead int
+	var promptTok, outTok, cacheRead, cacheWrite int
 	var sawDone bool
 	var doneCalls []AssembledToolCall
 	var chunks []StreamChunk
@@ -115,6 +115,9 @@ func TestAnthropicStreamTextRequestConversionAndUsage(t *testing.T) {
 		if ch.CacheRead > 0 {
 			cacheRead = ch.CacheRead
 		}
+		if ch.CacheWrite > 0 {
+			cacheWrite = ch.CacheWrite
+		}
 		if ch.Done {
 			sawDone = true
 			doneCalls = ch.ToolCalls
@@ -123,8 +126,8 @@ func TestAnthropicStreamTextRequestConversionAndUsage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stream failed: %v", err)
 	}
-	if text.String() != "Hello world" || finish != "stop" || promptTok != 120 || cacheRead != 30 || outTok != 7 {
-		t.Fatalf("unexpected stream outcome: text=%q finish=%q prompt=%d cache=%d out=%d", text.String(), finish, promptTok, cacheRead, outTok)
+	if text.String() != "Hello world" || finish != "stop" || promptTok != 155 || cacheRead != 30 || cacheWrite != 5 || outTok != 7 {
+		t.Fatalf("unexpected stream outcome: text=%q finish=%q prompt=%d cacheRead=%d cacheWrite=%d out=%d", text.String(), finish, promptTok, cacheRead, cacheWrite, outTok)
 	}
 	if !sawDone || len(doneCalls) != 0 {
 		t.Fatalf("expected Done with no tool calls, sawDone=%v calls=%+v", sawDone, doneCalls)

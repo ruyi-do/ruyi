@@ -104,8 +104,29 @@ func writeExtensionManifest(dir string, m extensions.Manifest) error {
 // the user and workspace extension directories on every request.
 func (s *Server) handleListExtensions(w http.ResponseWriter, r *http.Request) {
 	reg := extensions.NewRegistry()
-	for _, dir := range s.extensionDirs(r.URL.Query().Get("root")) {
+	dirs := s.extensionDirs(r.URL.Query().Get("root"))
+	managed := map[string]bool{}
+	for _, dir := range dirs {
+		if dir != "" {
+			managed[cleanAbsPath(dir)] = true
+		}
+	}
+	for _, root := range s.defaultRoots {
+		managed[cleanAbsPath(filepath.Join(root, ".ruyi", "extensions"))] = true
+	}
+	for _, dir := range dirs {
 		_, _ = reg.LoadFromDir(dir)
+	}
+	if s.extensions != nil {
+		for _, m := range s.extensions.List() {
+			if _, exists := reg.Get(m.ID); exists {
+				continue
+			}
+			if m.SourceDir != "" && managed[cleanAbsPath(m.SourceDir)] {
+				continue
+			}
+			_ = reg.Register(m)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"extensions":     reg.List(),
@@ -113,6 +134,13 @@ func (s *Server) handleListExtensions(w http.ResponseWriter, r *http.Request) {
 		"runtimeStatus":  extensions.RuntimeStatus,
 		"runtimeNotice":  extensions.RuntimeNotice,
 	})
+}
+
+func cleanAbsPath(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(path)
 }
 
 // handleExtensionPut installs or replaces a user extension manifest at

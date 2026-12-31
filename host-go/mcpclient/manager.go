@@ -215,11 +215,6 @@ func (m *Manager) connectEntry(st *serverEntry) {
 	if err == nil {
 		defs, err = listTools(ctx, t)
 	}
-	toolNames := make([]string, 0, len(defs))
-	for _, d := range defs {
-		toolNames = append(toolNames, d.Name)
-	}
-	sort.Strings(toolNames)
 
 	m.mu.Lock()
 	if m.states[st.name] != st || m.closed {
@@ -233,7 +228,6 @@ func (m *Manager) connectEntry(st *serverEntry) {
 		st.status = StatusError
 		st.err = err.Error()
 		st.transport = nil
-		st.toolNames = []string{}
 		st.rawTools = nil
 		m.rebuildRoutesLocked()
 		m.mu.Unlock()
@@ -245,7 +239,6 @@ func (m *Manager) connectEntry(st *serverEntry) {
 	st.transport = t
 	st.status = StatusConnected
 	st.err = ""
-	st.toolNames = toolNames
 	st.rawTools = defs
 	m.rebuildRoutesLocked()
 	m.mu.Unlock()
@@ -319,6 +312,7 @@ func (m *Manager) rebuildRoutesLocked() {
 		st := m.states[name]
 		if st.status != StatusConnected {
 			st.tools = []ehabi.McpTool{}
+			st.toolNames = []string{}
 			continue
 		}
 		tools := make([]ehabi.McpTool, 0, len(st.rawTools)+len(syntheticToolDefs))
@@ -350,6 +344,10 @@ func (m *Manager) rebuildRoutesLocked() {
 			return tools[i].Name < tools[j].Name
 		})
 		st.tools = tools
+		st.toolNames = make([]string, 0, len(tools))
+		for _, tool := range tools {
+			st.toolNames = append(st.toolNames, tool.Name)
+		}
 	}
 }
 

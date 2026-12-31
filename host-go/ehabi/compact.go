@@ -123,6 +123,7 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 					Headers:        s.providers.ResolveHeaders(def.ID),
 					Protocol:       def.Protocol,
 					ThinkingFormat: def.ThinkingFormat,
+					MaxTokens:      anthropicModelMaxTokens(def, parsed.ModelID),
 				}
 				joined := truncateUTF8Bytes(strings.Join(p.Texts, "\n---\n"), maxCompactPromptBytes)
 				prompt := compactSummarizePrompt + joined

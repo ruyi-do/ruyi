@@ -43,7 +43,7 @@ func newAnthropicProtocolTestServer(t *testing.T, handler http.HandlerFunc) *Ser
 				"env":      []string{"LOCAL_ANTHROPIC_KEY"},
 				"models": map[string]any{
 					"claude-mock": map[string]any{
-						"name": "Claude Mock", "contextLimit": 200000, "outputLimit": 8192,
+						"name": "Claude Mock", "contextLimit": 200000, "outputLimit": 16384,
 						"vision": true, "toolCall": true, "reasoning": true,
 					},
 				},
@@ -99,7 +99,7 @@ func TestHandleLlmCallAnthropicProtocolStreamsTools(t *testing.T) {
 			Body:    body,
 		}
 		writeAnthropicTestSSE(w,
-			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_e1\",\"usage\":{\"input_tokens\":44,\"cache_read_input_tokens\":12,\"output_tokens\":1}}}\n\n",
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_e1\",\"usage\":{\"input_tokens\":44,\"cache_read_input_tokens\":12,\"cache_creation_input_tokens\":5,\"output_tokens\":1}}}\n\n",
 			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
 			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Reading README.\"}}\n\n",
 			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
@@ -184,7 +184,7 @@ func TestHandleLlmCallAnthropicProtocolStreamsTools(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected usage: %#v", res["usage"])
 	}
-	if usage["inputTokens"] != 44 || usage["cacheReadTokens"] != 12 || usage["outputTokens"] != 9 {
+	if usage["inputTokens"] != 61 || usage["cacheReadTokens"] != 12 || usage["cacheWriteTokens"] != 5 || usage["outputTokens"] != 9 {
 		t.Fatalf("unexpected usage: %+v", usage)
 	}
 
@@ -201,7 +201,7 @@ func TestHandleLlmCallAnthropicProtocolStreamsTools(t *testing.T) {
 		t.Fatalf("unexpected auth headers: x-api-key=%q anthropic-version=%q", captured.APIKey, captured.Version)
 	}
 	body := captured.Body
-	if body["model"] != "claude-mock" || body["stream"] != true || body["max_tokens"] != float64(8192) {
+	if body["model"] != "claude-mock" || body["stream"] != true || body["max_tokens"] != float64(16384) {
 		t.Fatalf("unexpected anthropic body meta: %+v", body)
 	}
 	if body["system"] != "You are a test." {
@@ -287,7 +287,7 @@ func TestHandleCompactSummarizeAnthropicProtocol(t *testing.T) {
 	if captured.Method != http.MethodPost || captured.Path != "/v1/messages" || captured.APIKey != "sk-ant-local" || captured.Version != "2023-06-01" {
 		t.Fatalf("unexpected compact request: %+v", captured)
 	}
-	if captured.Body["model"] != "claude-mock" || captured.Body["stream"] != true {
+	if captured.Body["model"] != "claude-mock" || captured.Body["stream"] != true || captured.Body["max_tokens"] != float64(16384) {
 		t.Fatalf("unexpected compact anthropic body: %+v", captured.Body)
 	}
 	if _, hasSystem := captured.Body["system"]; hasSystem {
