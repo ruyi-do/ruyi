@@ -44,7 +44,6 @@ func truncateRunes(s string, maxRunes int) string {
 	return s
 }
 
-// Mirrors kernel/compaction.blood:truncate_utf8_bytes.
 func truncateUTF8Bytes(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
@@ -56,7 +55,6 @@ func truncateUTF8Bytes(s string, maxBytes int) string {
 	return s[:cut]
 }
 
-// Mirrors kernel/compaction.blood:suffix_utf8_bytes.
 func suffixUTF8Bytes(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
@@ -70,7 +68,6 @@ func suffixUTF8Bytes(s string, maxBytes int) string {
 
 // compactPromptBudgetBytes derives a conservative input budget from the
 // summary model's real context window, leaving room for output and instructions.
-// Mirrors kernel/compaction.blood:compact_prompt_budget_bytes.
 func compactPromptBudgetBytes(contextWindow int) int {
 	if contextWindow <= 0 {
 		contextWindow = DefaultContextWindow
@@ -87,7 +84,6 @@ func compactPromptBudgetBytes(contextWindow int) int {
 
 // compactPromptInput keeps the original goal at the head and the newest work at
 // the tail when the compacted span exceeds the summary model's input budget.
-// Mirrors kernel/compaction.blood:compact_prompt_input.
 func compactPromptInput(texts []string, maxBytes int) string {
 	joined := strings.Join(texts, "\n---\n")
 	if maxBytes <= 0 || len(joined) <= maxBytes {

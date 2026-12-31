@@ -917,7 +917,6 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     let call_id = call.id.clone()
                     let tool_name = call.name.clone()
                     let arguments_raw = call.argumentsRaw.clone()
-                    let id_esc = json_escape(call_id)
                     let _ = log_ok(ev_tool_call(turn, cur_step, call_id, tool_name, arguments_raw), next_id, mut pending)?
                     next_id = next_id + 1
                     let call_failed = false

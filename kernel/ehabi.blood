@@ -772,8 +772,8 @@ pub fn collect_read_batch(ids: Vec<u64>, mut pending: std.bytes.Bytes) -> Option
                     let done = got.get(idx) ?? false
                     if !done && want == resp_id {
                         let raw = line.to_str() ?? ""
-                        let _ = try { got.set(idx, true)? } catch { std.NotFound { .. } => () }
-                        let _ = try { lines.set(idx, raw)? } catch { std.NotFound { .. } => () }
+                        try { got.set(idx, true)? } catch { std.NotFound { .. } => return .None }
+                        try { lines.set(idx, raw)? } catch { std.NotFound { .. } => return .None }
                         remaining = remaining - 1
                         idx = total
                     } else {

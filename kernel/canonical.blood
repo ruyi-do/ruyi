@@ -245,21 +245,10 @@ pub fn canonical_json_bytes(value: std.json.Value) -> Option<str> {
     .Some(out.to_str() ?? "")
 }
 
-pub fn canonical_json_text(text: str) -> Option<str> {
-    let value = try {
-        std.json.decode_value_bytes(std.bytes.of_str(text), 512)?
-    } catch {
-        std.json.Bad { .. } => return .None
-    }
-    let result = canonical_json_bytes(value)?
-    .Some(result)
-}
-
 pub fn canonical_digest_hex(value: std.json.Value) -> Option<str> {
     let text = canonical_json_bytes(value)?
     .Some(sha256_hex_text(text))
 }
-
 
 /// Escape a text value for embedding inside a JSON string literal.
 pub fn json_escape(text: str) -> str {

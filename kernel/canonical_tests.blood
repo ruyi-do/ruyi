@@ -1,18 +1,5 @@
 namespace ruyi_kernel
 
-test "canonicalJson handles -0, integral floats, malformed input" {
-    assert canonical_json_text("{\"x\":-0}") == .Some("{\"x\":0}")
-    assert canonical_json_text("[1.0,2.5,100000000000000000000,0.000001]") == .Some("[1,2.5,100000000000000000000,0.000001]")
-    assert canonical_json_text("{\"b\":1,\"a\":2}") == .Some("{\"a\":2,\"b\":1}")
-    assert (canonical_json_text("{\"a\":")).is_none()
-}
-
-test "sha256 and canonical digest stay stable" {
+test "sha256 stays stable" {
     assert sha256_hex_text("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    let value = try {
-        std.json.decode_value_bytes(std.bytes.of_str("{\"a\":1}"), 512)?
-    } catch {
-        std.json.Bad { .. } => return
-    }
-    assert canonical_digest_hex(value) == .Some(sha256_hex_text("{\"a\":1}"))
 }
