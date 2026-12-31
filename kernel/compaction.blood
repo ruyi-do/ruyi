@@ -19,6 +19,16 @@ pub fn estimate_tokens(char_len: u64) -> u64 {
     ((char_len - 1) / 4) + 1
 }
 
+/// Token estimate using fixed-point (x100) chars-per-token ratio (ceil).
+/// Falls back to 400 (4.00 chars/token) when ratio_x100 is 0.
+pub fn estimate_tokens_calibrated(char_len: u64, ratio_x100: u64) -> u64 {
+    if char_len == 0 {
+        return 0;
+    }
+    let ratio = if ratio_x100 == 0 { 400 } else { ratio_x100 };
+    ((char_len * 100) + ratio - 1) / ratio
+}
+
 /// Compaction threshold in tokens (ratio_pct clamped to 1..=100; e.g. 75 for 75%).
 pub fn compaction_threshold_tokens(context_window: u64, ratio_pct: u64) -> u64 {
     let pct = if ratio_pct < 1 {

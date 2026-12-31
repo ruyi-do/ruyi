@@ -416,13 +416,14 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
     let verify_attempts: u64 = 0
     let compact_count: u64 = 0
     let last_compact_tokens: u64 = 0
+    let chars_per_token_x100: u64 = 400
     let state = r2.state
 
     // The loop terminates by reaching Idle through Finalize.
     while state.phase != Phase.Idle {
         // Compaction pressure (T4/T12): replace old assistant/tool nodes when >=75% of the window.
         if state.phase is .Assemble {
-            let estimate_tokens = (history_json.len() + tools_json.len()) / 4
+            let estimate_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
             let threshold_tokens = context_window * 3 / 4
             let entry_count = entry_jsons.len()
             let compact_start: u64 = entry_count
@@ -486,7 +487,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                         entry_kinds = next_kinds
                         history_json = join_history(entry_jsons.view_of())
                         compact_count = compact_count + 1
-                        last_compact_tokens = (history_json.len() + tools_json.len()) / 4
+                        last_compact_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
                         let compact_done = advance(state, Signal.CompactDone { owed: state.step_open })?
                         state = compact_done.state
                         header_logged = false
@@ -665,7 +666,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                             entry_kinds = next_kinds
                             history_json = join_history(entry_jsons.view_of())
                             compact_count = compact_count + 1
-                            last_compact_tokens = (history_json.len() + tools_json.len()) / 4
+                            last_compact_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
                             let compact_done = advance(state, Signal.CompactDone { owed: state.step_open })?
                             state = compact_done.state
                             header_logged = false
@@ -714,6 +715,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             match outcome.usage {
                 .Some(u) => {
                     turn_tokens_used = turn_tokens_used + effective_turn_tokens(u.inputTokens, u.cacheReadTokens, u.outputTokens)
+                    if u.inputTokens > 0 {
+                        chars_per_token_x100 = calibrate_chars_per_token_x100(u.inputTokens, history_json.len() + tools_json.len(), chars_per_token_x100)
+                    }
                 }
                 .None => {}
             }
