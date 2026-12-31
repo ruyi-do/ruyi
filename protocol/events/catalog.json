@@ -42,6 +42,7 @@
     "loop/tripped",
     "todo/updated",
     "goal/updated",
+    "plan/updated",
     "session/end-seed"
   ],
   "surfaceEventTypes": [

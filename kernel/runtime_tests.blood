@@ -632,3 +632,105 @@ test "goal result text notice continuation helper and schema" {
     assert prompt.contains("persist a goal")
     assert prompt.contains("mark it complete when finished")
 }
+
+fn plan_step(content: str, status: str) -> PlanStepArgs {
+    PlanStepArgs { content: content.clone(), status: status.clone() }
+}
+
+test "plan steps validation accepts valid plans and rejects bad steps" {
+    let valid = Vec.new<PlanStepArgs>()
+    valid.push(plan_step("inspect the codebase", "completed"))
+    valid.push(plan_step("  draft the plan  ", "in_progress"))
+    valid.push(plan_step("implement", "pending"))
+    assert plan_args_valid(valid.view_of(), .None)
+    assert plan_args_valid(valid.view_of(), .Some("why this approach".clone()))
+
+    let empty = Vec.new<PlanStepArgs>()
+    assert plan_args_valid(empty.view_of(), .None)
+    assert plan_args_valid(empty.view_of(), .Some("".clone()))
+
+    let bad_status = Vec.new<PlanStepArgs>()
+    bad_status.push(plan_step("x", "done"))
+    assert !plan_args_valid(bad_status.view_of(), .None)
+
+    let blank = Vec.new<PlanStepArgs>()
+    blank.push(plan_step("   ", "pending"))
+    assert !plan_args_valid(blank.view_of(), .None)
+
+    let at_limit = Vec.new<PlanStepArgs>()
+    at_limit.push(plan_step(std.text.repeat("a", 2000), "pending"))
+    assert plan_args_valid(at_limit.view_of(), .None)
+
+    let too_long = Vec.new<PlanStepArgs>()
+    too_long.push(plan_step(std.text.repeat("a", 2001), "pending"))
+    assert !plan_args_valid(too_long.view_of(), .None)
+
+    let many = Vec.new<PlanStepArgs>()
+    let i: u64 = 0
+    while i < 30 {
+        many.push(plan_step("step", "pending"))
+        i = i + 1
+    }
+    assert plan_args_valid(many.view_of(), .None)
+    many.push(plan_step("one too many", "pending"))
+    assert !plan_args_valid(many.view_of(), .None)
+
+    assert plan_explanation_valid(.None)
+    assert plan_explanation_valid(.Some("  short  ".clone()))
+    assert plan_explanation_valid(.Some("".clone()))
+    assert plan_explanation_valid(.Some(std.text.repeat("a", 4000).clone()))
+    assert !plan_explanation_valid(.Some(std.text.repeat("a", 4001).clone()))
+
+    assert decode_args<PlanArgs>("{\"steps\":[{\"content\":\"x\",\"status\":\"pending\"}]}").is_some()
+    assert decode_args<PlanArgs>("{\"steps\":[],\"explanation\":\"clear\"}").is_some()
+    assert decode_args<PlanArgs>("{\"steps\":[\"not-an-object\"]}").is_none()
+    assert decode_args<PlanArgs>("{\"explanation\":\"no steps\"}").is_none()
+    assert decode_args<PlanArgs>("{}").is_none()
+}
+
+test "plan event json escapes content and explanation and includes turn" {
+    let steps = Vec.new<PlanStepArgs>()
+    steps.push(plan_step("say \"hi\"\\now", "in_progress"))
+    steps.push(plan_step("ship", "pending"))
+    let ev = plan_event_json(steps.view_of(), .Some("why \"this\"\\path".clone()), 3)
+    assert ev.contains("\"type\":\"plan/updated\"")
+    assert ev.contains("\"turn\":3")
+    assert ev.contains("\"content\":\"say \\\"hi\\\"\\\\now\"")
+    assert ev.contains("\"status\":\"in_progress\"")
+    assert ev.contains("\"explanation\":\"why \\\"this\\\"\\\\path\"")
+    assert !ev.contains("surfaceOp")
+    let plain = plan_event_json(steps.view_of(), .None, 2)
+    assert plain.contains("\"turn\":2")
+    assert !plain.contains("explanation")
+    let blank_expl = plan_event_json(steps.view_of(), .Some("   ".clone()), 2)
+    assert !blank_expl.contains("explanation")
+    let empty = Vec.new<PlanStepArgs>()
+    let cleared = plan_event_json(empty.view_of(), .None, 4)
+    assert cleared == "{\"type\":\"plan/updated\",\"data\":{\"steps\":[],\"turn\":4}}"
+}
+
+test "plan result text renders checklist markers and clear message" {
+    let steps = Vec.new<PlanStepArgs>()
+    steps.push(plan_step("inspect", "completed"))
+    steps.push(plan_step("  draft  ", "in_progress"))
+    steps.push(plan_step("ship", "pending"))
+    let text = plan_result_text(steps.view_of())
+    assert text == "Plan updated (1/3 completed):\n- [x] inspect\n- [>] draft\n- [ ] ship"
+    let empty = Vec.new<PlanStepArgs>()
+    assert plan_result_text(empty.view_of()) == "Plan cleared (0 steps)."
+}
+
+test "plan tool schema and base prompt advertise structured planning" {
+    let schema = plan_tool_json()
+    assert schema.contains("\"name\":\"plan\"")
+    assert schema.contains("\"steps\"")
+    assert schema.contains("\"content\"")
+    assert schema.contains("\"explanation\"")
+    assert schema.contains("\"enum\":[\"pending\",\"in_progress\",\"completed\"]")
+    assert schema.contains("\"required\":[\"steps\"]")
+    assert schema.contains("multi-step")
+    let prompt = base_system_prompt()
+    assert prompt.contains("plan tool")
+    assert prompt.contains("structured plan steps")
+    assert prompt.contains("multi-step")
+}
