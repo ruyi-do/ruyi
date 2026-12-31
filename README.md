@@ -106,7 +106,7 @@ Latest verification on 2026-12-30 (unit checks on `0.9.0`; live-eval rows are th
 | :--- | :--- |
 | Go contract / architecture guards (`tests/go`) | pass |
 | `host-go` packages (`executil` / `ehabi` / `httpapi`, `-race` + `go vet`) | pass |
-| Blood kernel check + tests | 94/94 pass |
+| Blood kernel check + tests | 96/96 pass |
 | Flutter desktop analyze + tests | 0 issues, 120/120 pass |
 | Local 24-task oracle eval (`make eval`) | 24/24 pass |
 | Tier-1 live calibration (`24×5`, `deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, p50/p95 10.2s/17.0s |
