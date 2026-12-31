@@ -104,7 +104,7 @@ void main() {
   testWidgets('tool group shows running status and expands on failure', (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);
     final h = await _pump(tester, repo);
-    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+    h.wb.add(WorkbenchEventsReceived('ses_tl', [
       EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
       EventEntity(seq: 2, time: 101, type: 'tool/call', data: {
         'name': 'shell',
@@ -140,6 +140,90 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.textContaining('1 failed'), findsOneWidget);
     expect(find.textContaining('boom'), findsOneWidget);
+    await _close(tester, h);
+  });
+
+  testWidgets('tool group summarizes completed steps without swallowing reasoning',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'assistant/message', data: {
+        'message': {
+          'content': [
+            {'type': 'reasoning', 'thinking': 'inspect the workspace first'},
+          ],
+        },
+      }),
+      EventEntity(seq: 3, time: 102, type: 'tool/call', data: {
+        'name': 'read',
+        'argumentsRaw': '{"path":"a.go"}',
+        'callId': 'c1',
+        'turn': 1,
+      }),
+      EventEntity(seq: 4, time: 103, type: 'tool/call', data: {
+        'name': 'read',
+        'argumentsRaw': '{"path":"b.go"}',
+        'callId': 'c2',
+        'turn': 1,
+      }),
+      EventEntity(seq: 5, time: 104, type: 'tool/call', data: {
+        'name': 'edit',
+        'argumentsRaw': '{"path":"c.go"}',
+        'callId': 'c3',
+        'turn': 1,
+      }),
+      EventEntity(seq: 6, time: 105, type: 'tool/call', data: {
+        'name': 'shell',
+        'argumentsRaw': '{"command":"go test ./..."}',
+        'callId': 'c4',
+        'turn': 1,
+      }),
+      EventEntity(seq: 7, time: 106, type: 'tool/result', data: {
+        'callId': 'c1',
+        'message': {
+          'isError': false,
+          'content': [
+            {'type': 'text', 'text': 'ok'},
+          ],
+        },
+      }),
+      EventEntity(seq: 8, time: 107, type: 'tool/result', data: {
+        'callId': 'c2',
+        'message': {
+          'isError': false,
+          'content': [
+            {'type': 'text', 'text': 'ok'},
+          ],
+        },
+      }),
+      EventEntity(seq: 9, time: 108, type: 'tool/result', data: {
+        'callId': 'c3',
+        'message': {
+          'isError': false,
+          'content': [
+            {'type': 'text', 'text': 'ok'},
+          ],
+        },
+      }),
+      EventEntity(seq: 10, time: 109, type: 'tool/result', data: {
+        'callId': 'c4',
+        'message': {
+          'isError': false,
+          'content': [
+            {'type': 'text', 'text': 'ok'},
+          ],
+        },
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.textContaining('Executed 4 steps'), findsOneWidget);
+    expect(find.textContaining('read ×2 · edit · shell'), findsOneWidget);
+    expect(find.text('Reasoning'), findsOneWidget);
+    expect(find.text('inspect the workspace first'), findsNothing);
     await _close(tester, h);
   });
 

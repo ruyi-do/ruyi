@@ -3298,18 +3298,44 @@ class _OnboardHint extends StatelessWidget {
 List<List<TimelineCard>> _groupTimelineCards(List<TimelineCard> cards) {
   final result = <List<TimelineCard>>[];
   for (final card in cards) {
-    final isGroupable =
-        card.kind == TimelineCardKind.tool || card.kind == TimelineCardKind.reasoning;
+    final isGroupable = card.kind == TimelineCardKind.tool;
     if (isGroupable &&
         result.isNotEmpty &&
-        (result.last.last.kind == TimelineCardKind.tool ||
-            result.last.last.kind == TimelineCardKind.reasoning)) {
+        result.last.last.kind == TimelineCardKind.tool) {
       result.last.add(card);
     } else {
       result.add([card]);
     }
   }
   return result;
+}
+
+/// Compact breakdown of the tools inside a collapsed group, e.g.
+/// `read ×2 · edit ×1`, ordered by frequency then first appearance.
+String _toolGroupBreakdown(List<TimelineCard> cards) {
+  final counts = <String, int>{};
+  for (final card in cards) {
+    if (card.kind != TimelineCardKind.tool) continue;
+    final name = (card.toolName ?? card.title.replaceFirst('tool: ', '')).trim();
+    if (name.isEmpty) continue;
+    counts[name] = (counts[name] ?? 0) + 1;
+  }
+  if (counts.isEmpty) return '';
+  final names = counts.keys.toList(growable: false);
+  final order = <String, int>{
+    for (var i = 0; i < names.length; i++) names[i]: i,
+  };
+  final sorted = names.toList()
+    ..sort((a, b) {
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      return byCount != 0 ? byCount : order[a]!.compareTo(order[b]!);
+    });
+  final shown = sorted.take(3).map((name) {
+    final count = counts[name]!;
+    return count > 1 ? '$name ×$count' : name;
+  }).join(' · ');
+  if (sorted.length <= 3) return shown;
+  return '$shown · +${sorted.length - 3}';
 }
 
 class _ToolGroupCard extends StatefulWidget {
@@ -3356,14 +3382,20 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final count = widget.cards.length;
-    final running = widget.cards.where((c) => c.toolStatus == 'running').toList(growable: false);
-    final errors = widget.cards.where((c) => c.toolStatus == 'error').toList(growable: false);
+    final toolCards = widget.cards
+        .where((c) => c.kind == TimelineCardKind.tool)
+        .toList(growable: false);
+    final cards = toolCards.isEmpty ? widget.cards : toolCards;
+    final count = cards.length;
+    final running = cards.where((c) => c.toolStatus == 'running').toList(growable: false);
+    final errors = cards.where((c) => c.toolStatus == 'error').toList(growable: false);
     final hasRunning = running.isNotEmpty;
     final hasError = errors.isNotEmpty;
-    final active = hasRunning ? running.last : (hasError ? errors.last : widget.cards.last);
-    final totalMs = widget.cards.fold<int>(0, (sum, c) => sum + (c.durationMs ?? 0));
+    final active = hasRunning ? running.last : (hasError ? errors.last : cards.last);
+    final totalMs = cards.fold<int>(0, (sum, c) => sum + (c.durationMs ?? 0));
     final doneCount = count - running.length;
+    final breakdown = _toolGroupBreakdown(cards);
+    final breakdownSuffix = breakdown.isEmpty ? '' : ' · $breakdown';
     final String headerText;
     if (hasRunning) {
       final step = doneCount + 1;
@@ -3382,15 +3414,15 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
     } else if (hasError) {
       headerText = tr(
         context,
-        en: 'Executed $count steps · ${errors.length} failed',
-        zh: '执行工具 $count 次 · ${errors.length} 次失败',
+        en: 'Executed $count steps · ${errors.length} failed$breakdownSuffix',
+        zh: '执行工具 $count 次 · ${errors.length} 次失败$breakdownSuffix',
       );
     } else {
       final suffix = totalMs > 0 ? ' · ${(totalMs / 1000).toStringAsFixed(1)}s' : '';
       headerText = tr(
         context,
-        en: 'Executed $count steps$suffix',
-        zh: '执行工具 $count 次$suffix',
+        en: 'Executed $count steps$breakdownSuffix$suffix',
+        zh: '执行工具 $count 次$breakdownSuffix$suffix',
       );
     }
     final statusColor = hasRunning
