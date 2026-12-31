@@ -464,3 +464,64 @@ func TestRunSandboxedDeniesHomeCredentialFiles(t *testing.T) {
 		t.Fatalf("expected ~/.netrc read to fail: %q", res.Stdout)
 	}
 }
+
+func TestRunSandboxedSuppressesXcrunDBErrors(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("darwin-only xcrun_db regression test")
+	}
+	if _, err := os.Stat(DefaultSandboxExec); err != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+	root := t.TempDir()
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shellHome := t.TempDir()
+	wantDB := filepath.Join(canonicalPath(shellHome), "xcrun_db")
+	cmd, err := BuildSandboxCmd(context.Background(), []string{realRoot}, realRoot, "echo hi", shellHome)
+	if err != nil {
+		t.Fatalf("BuildSandboxCmd: %v", err)
+	}
+	foundEnv := false
+	for _, kv := range cmd.Env {
+		if kv == "xcrun_db="+wantDB {
+			foundEnv = true
+		}
+	}
+	if !foundEnv {
+		t.Fatalf("expected xcrun_db=%s in cmd.Env, got %v", wantDB, cmd.Env)
+	}
+	// Ensure write isolation holds: Seatbelt must NOT allow writing to DARWIN_USER_TEMP_DIR
+	// outside workspace roots and shellHome.
+	outsideDir := canonicalPath(t.TempDir())
+	siblingProbe := filepath.Join(outsideDir, "ruyi-xcrun-isolation-probe")
+	script := `/usr/bin/git --version`
+	if _, err := os.Stat("/usr/bin/python3"); err == nil {
+		script += ` && /usr/bin/python3 --version`
+	}
+	script += ` && (touch "` + siblingProbe + `" 2>/dev/null; echo SIBLING_RC=$?)`
+	res, err := RunSandboxedWithHome(context.Background(), []string{realRoot}, realRoot, script, shellHome, 10*time.Second, 4096)
+	if err != nil {
+		t.Fatalf("RunSandboxedWithHome: %v", err)
+	}
+	if !res.OK || res.ExitCode != 0 {
+		t.Fatalf("expected exit 0, got ok=%v exit=%d stdout=%q stderr=%q", res.OK, res.ExitCode, res.Stdout, res.Stderr)
+	}
+	if strings.Contains(res.Stderr, "xcrun_db") {
+		t.Fatalf("unexpected xcrun_db error in stderr: %q", res.Stderr)
+	}
+	if !strings.Contains(res.Stdout, "SIBLING_RC=1") {
+		t.Fatalf("sandbox must deny writes to DARWIN_USER_TEMP_DIR outside shellHome: %+v", res)
+	}
+	// Also verify empty shellHome does not emit a relative xcrun_db path.
+	emptyCmd, err := BuildSandboxCmd(context.Background(), []string{realRoot}, realRoot, "echo hi", "")
+	if err != nil {
+		t.Fatalf("BuildSandboxCmd empty shellHome: %v", err)
+	}
+	for _, kv := range emptyCmd.Env {
+		if strings.HasPrefix(kv, "xcrun_db=") {
+			t.Fatalf("expected no xcrun_db when shellHome is empty, got %q", kv)
+		}
+	}
+}
