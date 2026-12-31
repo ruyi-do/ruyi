@@ -304,7 +304,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                               ),
                             ])
                               ActionChip(
-                                label: Text(item.$1, style: const TextStyle(fontSize: 11.5)),
+                                label: Text(item.$1, style: RuyiTextStyles.caption),
                                 onPressed: () => widget.onQuickPrompt!(item.$2),
                               ),
                           ],
@@ -615,15 +615,24 @@ class _TimelinePaneState extends State<TimelinePane> {
                                     ),
                                   const SizedBox(width: 2),
                                   InkWell(
-                                    borderRadius: RuyiRadius.radiusSm,
+                                    borderRadius: RuyiRadius.radiusXs,
                                     onTap: () => widget.onCloseSearch?.call(),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: palette.bgSubtle,
+                                        borderRadius: RuyiRadius.radiusXs,
+                                        border: Border.all(color: palette.borderHairline),
+                                      ),
                                       child: Text(
                                         'Esc',
-                                        style: RuyiTextStyles.caption.copyWith(
+                                        style: RuyiTextStyles.micro.copyWith(
                                           color: palette.textMuted,
-                                          fontSize: 10,
+                                          fontFamily: RuyiTextStyles.monoFamily,
+                                          fontFamilyFallback: RuyiTextStyles.monoFallback,
                                         ),
                                       ),
                                     ),
@@ -696,7 +705,6 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         Text(
                                           p.basename(sec.path),
                                           style: RuyiTextStyles.mono.copyWith(
-                                            fontSize: 11.5,
                                             fontWeight: FontWeight.w500,
                                             color: palette.textPrimary,
                                           ),
@@ -718,7 +726,6 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         Text(
                                           '+${sec.addedCount}',
                                           style: RuyiTextStyles.mono.copyWith(
-                                            fontSize: 11.5,
                                             fontWeight: FontWeight.w600,
                                             color: palette.diffAddedText,
                                             fontFeatures: const [
@@ -730,7 +737,6 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         Text(
                                           '-${sec.removedCount}',
                                           style: RuyiTextStyles.mono.copyWith(
-                                            fontSize: 11.5,
                                             fontWeight: FontWeight.w600,
                                             color: palette.diffRemovedText,
                                             fontFeatures: const [
@@ -881,19 +887,26 @@ class _TimelinePaneState extends State<TimelinePane> {
                             if (showJump)
                               InkWell(
                                 onTap: _scrollToBottom,
-                                borderRadius: RuyiRadius.radiusSm,
-                                child: Padding(
+                                borderRadius: RuyiRadius.radiusPill,
+                                hoverColor: palette.bgHover,
+                                child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
+                                    horizontal: 9,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.bgSubtle,
+                                    borderRadius: RuyiRadius.radiusPill,
+                                    border: Border.all(color: palette.borderHairline),
+                                    boxShadow: context.tokens.elevationLow,
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       HugeIcon(
                                         icon: RuyiIcons.arrowDown,
-                                        size: 13.5,
-                                        color: palette.textSecondary,
+                                        size: 13,
+                                        color: palette.accent,
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
@@ -1193,8 +1206,10 @@ class _CardItemState extends State<_CardItem> {
                 children: [
                   Text(
                     label,
-                    style: TextStyle(
-                      fontSize: isDebugDivider ? 10.5 : 11,
+                    style: (isDebugDivider
+                            ? RuyiTextStyles.micro
+                            : RuyiTextStyles.caption)
+                        .copyWith(
                       color: isTurnDivider
                           ? palette.textSecondary
                           : palette.textMuted.withValues(
@@ -1252,9 +1267,9 @@ class _CardItemState extends State<_CardItem> {
                       ),
                       child: Text(
                         card.meta!,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                        style: RuyiTextStyles.micro.copyWith(
+                          fontFamily: RuyiTextStyles.monoFamily,
+                          fontFamilyFallback: RuyiTextStyles.monoFallback,
                           color: palette.textMuted,
                         ),
                       ),
@@ -1322,8 +1337,7 @@ class _CardItemState extends State<_CardItem> {
                         const SizedBox(width: 4),
                         Text(
                           tr(context, en: 'ARGS', zh: '参数'),
-                          style: TextStyle(
-                            fontSize: 10,
+                          style: RuyiTextStyles.micro.copyWith(
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.5,
                             color: palette.textMuted,
@@ -1435,8 +1449,7 @@ class _CardItemState extends State<_CardItem> {
                         isErrorResult
                             ? tr(context, en: 'ERROR', zh: '错误')
                             : tr(context, en: 'OUTPUT', zh: '输出'),
-                        style: TextStyle(
-                          fontSize: 10,
+                        style: RuyiTextStyles.micro.copyWith(
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.5,
                           color: isErrorResult ? palette.error : palette.textMuted,
@@ -1836,11 +1849,13 @@ class _CardItemState extends State<_CardItem> {
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: 0.25),
+                  ),
                 ),
                 child: Text(
                   statusLabel,
-                  style: TextStyle(
-                    fontSize: 10,
+                  style: RuyiTextStyles.micro.copyWith(
                     fontWeight: FontWeight.w600,
                     color: statusColor,
                   ),
