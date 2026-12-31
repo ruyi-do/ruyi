@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -114,7 +115,15 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	if err != nil {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
 	}
-	if !info.IsDir() && info.Size() > MaxFsReadBytes {
+	isPDF := !info.IsDir() && strings.EqualFold(filepath.Ext(resolved), ".pdf")
+	if isPDF {
+		if info.Size() > MaxPDFFileBytes {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{
+				"code":    "PDF_TOO_LARGE",
+				"message": fmt.Sprintf("PDF file size %d exceeds limit %d bytes", info.Size(), MaxPDFFileBytes),
+			}})
+		}
+	} else if !info.IsDir() && info.Size() > MaxFsReadBytes {
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{
 			"code":    "FILE_TOO_LARGE",
 			"message": fmt.Sprintf("file size %d exceeds read limit %d bytes", info.Size(), MaxFsReadBytes),
@@ -125,6 +134,58 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "NOT_FOUND", "message": err.Error()}})
 	}
 	contentHash := workspace.SHA256Bytes(data)
+	if isPDF {
+		if len(data) > MaxPDFFileBytes {
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{
+				"code":    "PDF_TOO_LARGE",
+				"message": fmt.Sprintf("PDF file size %d exceeds limit %d bytes", len(data), MaxPDFFileBytes),
+			}})
+		}
+		text, truncated, pdfErr := extractPDFText(data)
+		if pdfErr != nil {
+			code := "PDF_INVALID"
+			message := pdfErr.Error()
+			var pe *PDFError
+			if errors.As(pdfErr, &pe) {
+				code = pe.Code
+				message = pe.Message
+			}
+			return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": message}})
+		}
+		if p.CallID != "" && s.store != nil && sessionID != "" {
+			obs := map[string]any{
+				"path":        resolved,
+				"contentHash": contentHash,
+				"size":        len(data),
+				"mtimeNs":     info.ModTime().UnixNano(),
+				"callId":      p.CallID,
+			}
+			if p.Token != nil && p.Token.Turn > 0 {
+				obs["turn"] = p.Token.Turn
+			}
+			_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+				{Type: "fs/observed", Data: obs},
+			})
+		}
+		content := text
+		if truncated {
+			content += pdfTruncatedMarker
+		}
+		res := map[string]any{
+			"ok":          true,
+			"path":        resolved,
+			"content":     content,
+			"size":        len(data),
+			"contentHash": contentHash,
+			"pdf":         true,
+			"truncated":   truncated,
+		}
+		if s.mode == ModeDryRun {
+			res["simulated"] = true
+		}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
 	// Model reads (callId present) record fs/observed for read-before-edit freshness.
 	// Internal recovery pre-reads omit callId and must not satisfy read-before-edit.
 	if p.CallID != "" && s.store != nil && sessionID != "" {
