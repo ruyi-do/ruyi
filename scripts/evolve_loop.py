@@ -275,6 +275,8 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
 
         _, head_sha = run(["git", "rev-parse", "HEAD"], wt, policy)
         head_sha = head_sha.strip()
+        _, subject_out = run(["git", "log", "-1", "--format=%s", "HEAD"], wt, policy)
+        commit_subject = subject_out.strip()
         run(["git", "update-ref", f"refs/heads/{branch}", head_sha, base_sha], ROOT, policy)
 
         state["consecutive_failures"] = 0
@@ -288,7 +290,9 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
             "branch": branch,
             "sha": head_sha,
             "mode": mode,
+            "commit_subject": commit_subject,
             "files": changed,
+            "summary": f"[ruyi:{mode}] merged {head_sha[:8]} -> {branch} ({len(changed)} files): {commit_subject}",
         })
         print(f"[{ts}] MERGED {head_sha[:8]} -> {branch} (mode={mode}, files={len(changed)})")
     except Exception as exc:
@@ -298,11 +302,14 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
             state["daily_rounds"] += 1
             save_state(state)
             if state["consecutive_failures"] >= policy["max_consecutive_failures"]:
+                err_tail = str(exc)[-500:]
+                first_line = err_tail.splitlines()[0] if err_tail else "unknown error"
                 notify_webhook(policy, "circuit_breaker", {
                     "consecutive_failures": state["consecutive_failures"],
                     "limit": policy["max_consecutive_failures"],
                     "branch": branch,
-                    "error": str(exc)[-500:],
+                    "error": err_tail,
+                    "summary": f"[ruyi] circuit breaker tripped ({state['consecutive_failures']}/{policy['max_consecutive_failures']}) on {branch}: {first_line}",
                 })
         print(f"[{ts}] FAILED & DISCARDED: {exc}", file=sys.stderr)
         sys.exit(1)

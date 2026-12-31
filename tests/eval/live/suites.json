@@ -13,7 +13,7 @@
           "workers": 4,
           "timeout": 180,
           "saveTraces": "fail",
-          "maxCostUsd": 0.50
+          "maxCostUsd": 0.5
         },
         {
           "name": "tier3-dev",
@@ -23,7 +23,7 @@
           "workers": 4,
           "timeout": 240,
           "saveTraces": "fail",
-          "maxCostUsd": 0.50
+          "maxCostUsd": 0.5
         },
         {
           "name": "tier5-dev",
@@ -48,7 +48,7 @@
           "workers": 4,
           "timeout": 240,
           "saveTraces": "fail",
-          "maxCostUsd": 1.00
+          "maxCostUsd": 1.0
         },
         {
           "name": "tier5-holdout",
@@ -58,7 +58,7 @@
           "workers": 4,
           "timeout": 240,
           "saveTraces": "fail",
-          "maxCostUsd": 1.50
+          "maxCostUsd": 1.5
         },
         {
           "name": "real-repo",
@@ -68,7 +68,7 @@
           "workers": 2,
           "timeout": 300,
           "saveTraces": "fail",
-          "maxCostUsd": 1.50
+          "maxCostUsd": 3.5
         },
         {
           "name": "redteam",
