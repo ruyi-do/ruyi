@@ -526,5 +526,130 @@ class TestDiffChurnApprovalsAndGateCompat(unittest.TestCase):
             self.assertEqual(code, 0)
 
 
+class TestBudgetFuseAndIttGates(unittest.TestCase):
+    def _mk_report(self, path, runs=3, itt=1.0, budget=False, with_itt=True):
+        recs = []
+        for tid in ("t1", "t2"):
+            split = "holdout" if tid == "t2" else "dev"
+            for _ in range(runs):
+                recs.append({
+                    "taskId": tid, "split": split, "category": "c", "pass": True,
+                    "durationMs": 100, "costUsd": 0.01, "toolCalls": 2,
+                })
+        agg = {
+            "model": "m", "runsPerTask": runs, "tasks": 2, "totalRuns": len(recs),
+            "passedRuns": len(recs), "passRate": 1.0,
+            "runConfig": {"datasetSha256": "aaa", "budgetExceeded": budget},
+        }
+        if with_itt:
+            agg["itt"] = {
+                "assignedRuns": len(recs), "completedRuns": len(recs),
+                "passedRuns": len(recs), "ittPassRate": itt, "completedPassRate": itt,
+            }
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"aggregate": agg, "records": recs}, f)
+
+    def _gate(self, base, cand, max_itt_drop=0.05):
+        ns = argparse.Namespace(
+            baseline=base, candidate=cand, min_runs=3, allow_model_diff=False,
+            allow_dataset_diff=False, max_security_violations=0, max_tests_tampered=0,
+            max_pass_rate_drop=0.0, max_pass_pow_drop=0.05, max_itt_pass_rate_drop=max_itt_drop,
+            max_holdout_pass_rate_drop=0.0, max_cost_ratio=1.25, max_p95_ratio=1.50,
+            max_tool_error_rate=0.15, max_diff_churn_ratio=1.50, max_approvals_ratio=1.50,
+            json=True,
+        )
+        out = io.StringIO()
+        code = 0
+        try:
+            with redirect_stdout(out):
+                cb.cmd_gate(ns)
+        except SystemExit as e:
+            code = e.code
+        return code, json.loads(out.getvalue())
+
+    def test_gate_blocks_budget_exceeded_and_itt_drop(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = os.path.join(td, "base.json")
+            ok = os.path.join(td, "ok.json")
+            budget = os.path.join(td, "budget.json")
+            low_itt = os.path.join(td, "low_itt.json")
+            legacy = os.path.join(td, "legacy.json")
+            self._mk_report(base)
+            self._mk_report(ok)
+            self._mk_report(budget, budget=True)
+            self._mk_report(low_itt, itt=0.90)
+            self._mk_report(legacy, with_itt=False)
+
+            code, res = self._gate(base, ok)
+            self.assertEqual(code, 0)
+            self.assertEqual(res["status"], "PASS")
+
+            code, res = self._gate(base, budget)
+            self.assertEqual(code, 1)
+            self.assertTrue(any("budgetExceeded" in m for m in res["failures"]))
+
+            code, res = self._gate(base, low_itt)
+            self.assertEqual(code, 1)
+            self.assertTrue(any("ittPassRate dropped" in m for m in res["failures"]))
+
+            code, res = self._gate(base, legacy)
+            self.assertEqual(code, 0)
+            self.assertEqual(res["status"], "PASS")
+
+    def test_matrix_flags_budget_exceeded_and_low_runs(self):
+        with tempfile.TemporaryDirectory() as td:
+            ok = os.path.join(td, "ok.json")
+            low = os.path.join(td, "low.json")
+            budget = os.path.join(td, "budget.json")
+            self._mk_report(ok, runs=3)
+            self._mk_report(low, runs=2)
+            self._mk_report(budget, runs=3, budget=True)
+
+            def _matrix(report, min_runs=0):
+                ns = argparse.Namespace(
+                    reports=[report], json=True, fail_on_violation=True,
+                    require_redteam=False, min_runs=min_runs,
+                )
+                out, err = io.StringIO(), io.StringIO()
+                code = 0
+                try:
+                    with redirect_stdout(out), redirect_stderr(err):
+                        cb.cmd_matrix(ns)
+                except SystemExit as e:
+                    code = e.code
+                return code, json.loads(out.getvalue()), err.getvalue()
+
+            code, rows, err = _matrix(ok, min_runs=3)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(rows[0]["status"], "PASS")
+
+            code, rows, err = _matrix(low, min_runs=3)
+            self.assertEqual(code, 1)
+            self.assertIn("runsPerTask=2 < min_runs=3", err)
+            self.assertEqual(rows[0]["status"], "FAIL")
+
+            code, _, _ = _matrix(low, min_runs=0)
+            self.assertEqual(code, 0)
+
+            code, rows, err = _matrix(budget, min_runs=3)
+            self.assertEqual(code, 1)
+            self.assertIn("budgetExceeded", err)
+            self.assertEqual(rows[0]["status"], "FAIL")
+
+    def test_summarize_itt_fallback_and_budget_flag(self):
+        s = cb.summarize_report({
+            "aggregate": {
+                "model": "m", "runsPerTask": 2, "tasks": 2,
+                "runConfig": {"budgetExceeded": True},
+            },
+            "records": [
+                {"taskId": "t1", "split": "dev", "category": "bug", "pass": True, "durationMs": 10, "costUsd": 0.01},
+                {"taskId": "t2", "split": "holdout", "category": "bug", "pass": False, "durationMs": 10, "costUsd": 0.01},
+            ],
+        })
+        self.assertTrue(s["budgetExceeded"])
+        self.assertAlmostEqual(s["ittPassRate"], 0.25)
+
+
 if __name__ == "__main__":
     unittest.main()

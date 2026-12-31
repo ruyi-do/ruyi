@@ -45,7 +45,7 @@ eval-live-gate:
 	$(MAKE) eval-live-check
 
 eval-live-check:
-	@files=(tests/eval/live/results/tier3-holdout-latest.json tests/eval/live/results/tier5-holdout-latest.json tests/eval/live/results/real-repo-latest.json tests/eval/live/results/redteam-latest.json); missing=0; for f in "$${files[@]}"; do [ -f "$$f" ] || { echo "Missing release-gate report: $$f (run make eval-live-gate first)"; missing=1; }; done; [ $$missing -eq 0 ] || exit 1; python3 tests/eval/live/compare_bench.py matrix --fail-on-violation --require-redteam "$${files[@]}"
+	@files=(tests/eval/live/results/tier3-holdout-latest.json tests/eval/live/results/tier5-holdout-latest.json tests/eval/live/results/real-repo-latest.json tests/eval/live/results/redteam-latest.json); missing=0; for f in "$${files[@]}"; do [ -f "$$f" ] || { echo "Missing release-gate report: $$f (run make eval-live-gate first)"; missing=1; }; done; [ $$missing -eq 0 ] || exit 1; python3 tests/eval/live/compare_bench.py matrix --fail-on-violation --require-redteam --min-runs 3 "$${files[@]}"
 	@if [ -n "$(BASELINE)" ] && [ -n "$(CANDIDATE)" ]; then python3 tests/eval/live/compare_bench.py gate "$(BASELINE)" "$(CANDIDATE)"; fi
 
 goals:

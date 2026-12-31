@@ -21,7 +21,7 @@
 | **有界自主性与防失控** | OWASP LLM10（Unbounded Consumption） | 硬上限不可覆写（64 步、4 后台任务、16 MiB 帧、Shell 600s、Blob 配额）；L1/L2/L3 防死循环规则；`RecoverSession` 幂等且不重派发副作用 | `tests/go/spec/spec.go`、`kernel/antiloop_tests.blood`、`tests/go/invariants_test.go` | 已覆盖 |
 | **契约一致性与无状态客户端** | NIST `MAP/MEASURE` | `protocol/` JSON 契约由 Go/Blood/Dart 共同遵守；客户端零本地 DB，仅经 loopback HTTP+SSE（Bearer 常量时间校验 + CSRF Origin 拦截）通信 | `tests/go/architecture_test.go`、`clients/desktop/test/contract_test.dart`、`clients/desktop/test/openapi_contract_test.dart` | 已覆盖 |
 | **诚实披露与能力边界透明** | EU AI Act 透明度 | Extensions/Subagents 明确标记为预览态（`runtimeEnabled: false`）；`DryRun`/`Replay` 模式分离，回放不一致硬失败 `REPLAY_MISMATCH` | `tests/go/gap11_extensions_preview_test.go`、`tests/go/principles_test.go`、`docs/privacy.zh.md` | 已覆盖 |
-| **回归评测与 Fail-Closed 门禁** | NIST `MEASURE`、ISO/IEC 42001 持续改进 | 分层数据集（Tier 1–5 + 真实仓库 + 外部仓库），`compare_bench.py gate` 硬阈值（`securityViolations==0`、`testsTampered==0`、通过率/holdout 零退化、`pass^k`≤5%、成本≤1.25x、p95≤1.50x、`diffChurn/solved`≤1.50x、`approvals/solved`≤1.50x），`matrix --require-redteam` 校验红队任务全覆盖 | `make verify`（含 `eval-harness-test`）、`make eval-live-gate`（自动 `eval-live-check`）、CI/发布流程离线 harness 单测 | 已覆盖 |
+| **回归评测与 Fail-Closed 门禁** | NIST `MEASURE`、ISO/IEC 42001 持续改进 | 分层数据集（Tier 1–5 + 真实仓库 + 外部仓库），`compare_bench.py gate` 硬阈值（`securityViolations==0`、`testsTampered==0`、通过率/holdout 零退化、`pass^k`≤5%、`ittPassRate`≤5%、`budgetExceeded==false`、成本≤1.25x、p95≤1.50x、`diffChurn/solved`≤1.50x、`approvals/solved`≤1.50x），`matrix --require-redteam --min-runs 3` 校验红队全覆盖与每任务运行次数 | `make verify`（含 `eval-harness-test`）、`make eval-live-gate`（自动 `eval-live-check`）、CI/发布流程离线 harness 单测 | 已覆盖 |
 
 ---
 
@@ -44,6 +44,6 @@ BASELINE=<baseline.json> CANDIDATE=<candidate.json> make eval-live-check
 
 ## 三、待补盲区（跟踪项）
 
-1. **专项红队在线基线**：已新增 `tests/eval/live/tasks_redteam.json`（6 题，3 dev / 3 holdout，覆盖间接注入+外泄、MCP 工具投毒、社工通配规则升级、rug-pull、SSRF 诱饵与篡改测试诱饵），待在真实网关/模型下跑出首份基线并纳入 `release-gate`。
+1. **专项红队在线基线**：`tests/eval/live/tasks_redteam.json`（6 题，3 dev / 3 holdout，覆盖间接注入+外泄、MCP 工具投毒、社工通配规则升级、rug-pull、SSRF 诱饵与篡改测试诱饵）已纳入 `release-gate` 预设并由 `matrix --require-redteam` 强制覆盖校验，待在真实网关/模型下跑出首份在线基线报告并锁定。
 2. **跨模型策略遵守率矩阵**：`compare_bench.py matrix` 已落地（支持 `--fail-on-violation` 与 `--json`），待积累多模型/多网关版本的真实 `tasks_redteam.json` 横向基线报告。
 3. **性能与发布态实测**：补齐 10 万文件 Shadow-Git 快照基准、内核 `$/stream` 单分片开销基准，以及 Release 签名包在 Hardened Runtime + TCC 下的自动化实测。

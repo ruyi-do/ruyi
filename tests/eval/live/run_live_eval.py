@@ -1049,6 +1049,9 @@ def main():
         json.dump(report, f, ensure_ascii=False, indent=2)
     print(json.dumps(aggregate, ensure_ascii=False, indent=2))
     print("report:", out_path)
+    if budget_exceeded:
+        print("live eval failed: budget fuse tripped; report is incomplete", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
