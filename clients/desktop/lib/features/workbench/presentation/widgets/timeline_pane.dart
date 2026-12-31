@@ -20,6 +20,7 @@ import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
+import 'icon_rail.dart';
 import 'mermaid_preview.dart';
 import 'trust_bar.dart';
 
@@ -422,17 +423,12 @@ class _TimelinePaneState extends State<TimelinePane> {
                           builder: (context, listConstraints) {
                             const baseLeft = 24.0;
                             const baseRight = 24.0;
-                            final innerW =
-                                (listConstraints.maxWidth - baseLeft - baseRight)
-                                    .clamp(0.0, double.infinity);
-                            final naturalGap =
-                                ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
-                            final leftPad = widget.floatingLeftRailInset > 0
-                                ? baseLeft +
-                                    (widget.floatingLeftRailInset -
-                                            (baseLeft + naturalGap))
-                                        .clamp(0.0, double.infinity)
-                                : baseLeft;
+                            final leftPad = floatingLeftRailPadding(
+                              availableWidth: listConstraints.maxWidth,
+                              baseLeft: baseLeft,
+                              baseRight: baseRight,
+                              floatingLeftRailInset: widget.floatingLeftRailInset,
+                            );
                             return ListView.builder(
                           controller: widget.scrollController,
                           physics: const ClampingScrollPhysics(),
@@ -660,17 +656,14 @@ class _TimelinePaneState extends State<TimelinePane> {
                             final useCentered = widget.floatingLeftRailInset > 0;
                             final baseLeft = useCentered ? 20.0 : 12.0;
                             final baseRight = useCentered ? 20.0 : 12.0;
-                            final innerW = (expandedConstraints.maxWidth -
-                                    baseLeft -
-                                    baseRight)
-                                .clamp(0.0, double.infinity);
-                            final naturalGap =
-                                ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
                             final leftPad = useCentered
-                                ? baseLeft +
-                                    (widget.floatingLeftRailInset -
-                                            (baseLeft + naturalGap))
-                                        .clamp(0.0, double.infinity)
+                                ? floatingLeftRailPadding(
+                                    availableWidth: expandedConstraints.maxWidth,
+                                    baseLeft: baseLeft,
+                                    baseRight: baseRight,
+                                    floatingLeftRailInset:
+                                        widget.floatingLeftRailInset,
+                                  )
                                 : baseLeft;
                             return ConstrainedBox(
                               constraints: const BoxConstraints(maxHeight: 190),
@@ -767,17 +760,14 @@ class _TimelinePaneState extends State<TimelinePane> {
                             final useCentered = widget.floatingLeftRailInset > 0;
                             final baseLeft = useCentered ? 20.0 : 16.0;
                             final baseRight = useCentered ? 20.0 : 16.0;
-                            final innerW = (footerConstraints.maxWidth -
-                                    baseLeft -
-                                    baseRight)
-                                .clamp(0.0, double.infinity);
-                            final naturalGap =
-                                ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
                             final leftPad = useCentered
-                                ? baseLeft +
-                                    (widget.floatingLeftRailInset -
-                                            (baseLeft + naturalGap))
-                                        .clamp(0.0, double.infinity)
+                                ? floatingLeftRailPadding(
+                                    availableWidth: footerConstraints.maxWidth,
+                                    baseLeft: baseLeft,
+                                    baseRight: baseRight,
+                                    floatingLeftRailInset:
+                                        widget.floatingLeftRailInset,
+                                  )
                                 : baseLeft;
                             final row = Row(
                           children: [

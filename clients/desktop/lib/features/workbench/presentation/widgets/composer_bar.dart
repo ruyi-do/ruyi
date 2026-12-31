@@ -21,6 +21,7 @@ import '../../domain/repositories/workbench_repository.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
+import 'icon_rail.dart';
 
 class ComposerBar extends StatefulWidget {
   const ComposerBar({
@@ -800,14 +801,12 @@ class _ComposerBarState extends State<ComposerBar> {
           builder: (context, composerConstraints) {
             const baseLeft = 20.0;
             const baseRight = 20.0;
-            final innerW = (composerConstraints.maxWidth - baseLeft - baseRight)
-                .clamp(0.0, double.infinity);
-            final naturalGap = ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
-            final leftPad = widget.floatingLeftRailInset > 0
-                ? baseLeft +
-                    (widget.floatingLeftRailInset - (baseLeft + naturalGap))
-                        .clamp(0.0, double.infinity)
-                : baseLeft;
+            final leftPad = floatingLeftRailPadding(
+              availableWidth: composerConstraints.maxWidth,
+              baseLeft: baseLeft,
+              baseRight: baseRight,
+              floatingLeftRailInset: widget.floatingLeftRailInset,
+            );
             return Container(
               key: const ValueKey('composer_inner_padding'),
               color: palette.bgCanvas,

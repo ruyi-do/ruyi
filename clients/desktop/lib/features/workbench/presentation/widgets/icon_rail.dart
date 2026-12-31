@@ -10,6 +10,25 @@ import '../bloc/inspector_tab.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_state.dart';
 
+/// Computes the effective left padding for centered content inside a canvas
+/// card when an [IconRail] floats transparently over the left edge.
+double floatingLeftRailPadding({
+  required double availableWidth,
+  required double baseLeft,
+  required double baseRight,
+  required double floatingLeftRailInset,
+  double contentMaxWidth = 820.0,
+}) {
+  if (floatingLeftRailInset <= 0) return baseLeft;
+  final innerWidth =
+      (availableWidth - baseLeft - baseRight).clamp(0.0, double.infinity);
+  final naturalGap =
+      ((innerWidth - contentMaxWidth) / 2).clamp(0.0, double.infinity);
+  return baseLeft +
+      (floatingLeftRailInset - (baseLeft + naturalGap))
+          .clamp(0.0, double.infinity);
+}
+
 class IconRail extends StatelessWidget {
   const IconRail({
     super.key,

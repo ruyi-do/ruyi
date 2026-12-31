@@ -11,6 +11,7 @@ import '../../domain/entities/workbench_entities.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
+import 'icon_rail.dart';
 
 class InteractionDock extends StatelessWidget {
   const InteractionDock({
@@ -37,14 +38,12 @@ class InteractionDock extends StatelessWidget {
           builder: (context, constraints) {
             final baseLeft = 20.0;
             final baseRight = 20.0;
-            final innerW =
-                (constraints.maxWidth - baseLeft - baseRight).clamp(0.0, double.infinity);
-            final naturalGap = ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
-            final leftPad = floatingLeftRailInset > 0
-                ? baseLeft +
-                    (floatingLeftRailInset - (baseLeft + naturalGap))
-                        .clamp(0.0, double.infinity)
-                : baseLeft;
+            final leftPad = floatingLeftRailPadding(
+              availableWidth: constraints.maxWidth,
+              baseLeft: baseLeft,
+              baseRight: baseRight,
+              floatingLeftRailInset: floatingLeftRailInset,
+            );
             return Container(
               color: palette.bgCanvas,
               padding: EdgeInsets.fromLTRB(leftPad, 4, baseRight, 6),

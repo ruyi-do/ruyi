@@ -1390,14 +1390,12 @@ class _MissingAuthBanner extends StatelessWidget {
           builder: (context, constraints) {
             const baseLeft = 20.0;
             const baseRight = 20.0;
-            final innerW =
-                (constraints.maxWidth - baseLeft - baseRight).clamp(0.0, double.infinity);
-            final naturalGap = ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
-            final leftPad = floatingLeftRailInset > 0
-                ? baseLeft +
-                    (floatingLeftRailInset - (baseLeft + naturalGap))
-                        .clamp(0.0, double.infinity)
-                : baseLeft;
+            final leftPad = floatingLeftRailPadding(
+              availableWidth: constraints.maxWidth,
+              baseLeft: baseLeft,
+              baseRight: baseRight,
+              floatingLeftRailInset: floatingLeftRailInset,
+            );
             return Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 820),
