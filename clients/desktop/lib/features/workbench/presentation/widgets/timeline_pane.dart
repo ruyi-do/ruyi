@@ -56,6 +56,16 @@ class _TimelinePaneState extends State<TimelinePane> {
   bool _pinnedToBottom = true;
   bool _diffSummaryExpanded = false;
   int _lastCardCount = 0;
+  List<TimelineCard>? _derivedCardsSource;
+  bool _derivedShowAudit = false;
+  bool _derivedFiltering = false;
+  String _derivedQuery = '';
+  List<TimelineCard> _derivedVisibleCards = const <TimelineCard>[];
+  List<TimelineCard> _derivedDedupedCards = const <TimelineCard>[];
+  Map<int, String> _derivedApprovalOutcome = const <int, String>{};
+  int? _derivedLastAssistantSeq;
+  List<List<TimelineCard>> _derivedGrouped = const <List<TimelineCard>>[];
+  bool _derivedHasRunningTool = false;
 
   @override
   void initState() {
@@ -126,7 +136,7 @@ class _TimelinePaneState extends State<TimelinePane> {
             state.session.streamingText.isNotEmpty ||
                 state.session.streamingReasoning.isNotEmpty;
         if (_pinnedToBottom &&
-            (state.visibleCards.isNotEmpty ||
+            (state.session.cards.isNotEmpty ||
                 hasStreaming ||
                 (state.session.optimisticPrompt ?? '').trim().isNotEmpty)) {
           WidgetsBinding.instance.addPostFrameCallback(
@@ -359,34 +369,60 @@ class _TimelinePaneState extends State<TimelinePane> {
             : _diffParser.parseSections(diff.diff);
         final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
         final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
-        final allVisibleCards = state.visibleCards;
+        final cardsIdentity = state.session.cards;
         final trimmedQuery = _searchQuery.trim().toLowerCase();
         final filtering = widget.searchOpen && trimmedQuery.isNotEmpty;
-        final visibleCards = filtering
-            ? allVisibleCards
-                .where(
-                  (c) =>
-                      c.title.toLowerCase().contains(trimmedQuery) ||
-                      c.body.toLowerCase().contains(trimmedQuery),
-                )
-                .toList(growable: false)
-            : allVisibleCards;
+        if (!identical(cardsIdentity, _derivedCardsSource) ||
+            state.showAuditCards != _derivedShowAudit ||
+            filtering != _derivedFiltering ||
+            trimmedQuery != _derivedQuery) {
+          final allVisibleCards = state.showAuditCards
+              ? cardsIdentity
+              : cardsIdentity
+                  .where((c) => c.kind != TimelineCardKind.audit)
+                  .toList(growable: false);
+          final visible = filtering
+              ? allVisibleCards
+                  .where(
+                    (c) =>
+                        c.title.toLowerCase().contains(trimmedQuery) ||
+                        c.body.toLowerCase().contains(trimmedQuery),
+                  )
+                  .toList(growable: false)
+              : allVisibleCards;
+          final collapsed = _collapseResolvedApprovals(visible);
+          int? lastAssistantSeq;
+          for (var i = collapsed.cards.length - 1; i >= 0; i--) {
+            if (collapsed.cards[i].kind == TimelineCardKind.assistant) {
+              lastAssistantSeq = collapsed.cards[i].seq;
+              break;
+            }
+          }
+          _derivedCardsSource = cardsIdentity;
+          _derivedShowAudit = state.showAuditCards;
+          _derivedFiltering = filtering;
+          _derivedQuery = trimmedQuery;
+          _derivedVisibleCards = visible;
+          _derivedDedupedCards = collapsed.cards;
+          _derivedApprovalOutcome = collapsed.approvalOutcomeByToolSeq;
+          _derivedLastAssistantSeq = lastAssistantSeq;
+          _derivedGrouped = _groupTimelineCards(collapsed.cards);
+          _derivedHasRunningTool = collapsed.cards.any(
+            (c) => c.kind == TimelineCardKind.tool && c.toolStatus == 'running',
+          );
+        }
+        final visibleCards = _derivedVisibleCards;
+        final dedupedCards = _derivedDedupedCards;
+        final approvalOutcomeByToolSeq = _derivedApprovalOutcome;
+        final lastAssistantSeq = _derivedLastAssistantSeq;
+        final grouped = _derivedGrouped;
+        final hasRunningTool = _derivedHasRunningTool;
         final hasDiffSummary = diff != null && diff.paths.isNotEmpty;
         final showJump = !_pinnedToBottom && visibleCards.isNotEmpty;
 
         final hasStreaming =
             !filtering &&
             (state.session.streamingText.isNotEmpty || state.session.streamingReasoning.isNotEmpty);
-        final collapsed = _collapseResolvedApprovals(visibleCards);
-        final dedupedCards = collapsed.cards;
-        final approvalOutcomeByToolSeq = collapsed.approvalOutcomeByToolSeq;
-        int? lastAssistantSeq;
-        for (var i = dedupedCards.length - 1; i >= 0; i--) {
-          if (dedupedCards[i].kind == TimelineCardKind.assistant) {
-            lastAssistantSeq = dedupedCards[i].seq;
-            break;
-          }
-        }
         return Container(
           color: palette.bgCanvas,
           child: Column(
@@ -413,13 +449,9 @@ class _TimelinePaneState extends State<TimelinePane> {
                             ),
                           );
                         }
-                        final grouped = _groupTimelineCards(dedupedCards);
                         final optimistic =
                             filtering ? '' : (state.session.optimisticPrompt ?? '').trim();
                         final showOptimistic = optimistic.isNotEmpty;
-                        final hasRunningTool = dedupedCards.any(
-                          (c) => c.kind == TimelineCardKind.tool && c.toolStatus == 'running',
-                        );
                         final showWaiting =
                             !filtering &&
                             state.session.turnRunning &&
