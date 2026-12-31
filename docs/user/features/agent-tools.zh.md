@@ -26,3 +26,9 @@
 
 在 `$RUYI_HOME/ruyi.json`（未设置 `RUYI_HOME` 时默认 `~/.ruyi/ruyi.json`）配置顶层 `lsp` 数组（每项含 `command` 与可选的 `extensions`）后，宿主启动语言服务器并向模型暴露 `lsp` 工具，支持 `definition`、`references`、`hover`、`documentSymbol` 与 `diagnostics`。`diagnostics` 只需要 `op` 与 `path`，不需要 `line`/`character`；宿主先同步文档，优先调用语言服务器的拉取诊断 `textDocument/diagnostic`，服务器不支持或拒绝时回退收集 `textDocument/publishDiagnostics` 通知（约 1.5 秒等待），结果以诊断 JSON 数组写入工具结果，无诊断时为 `[]`。未配置 `lsp` 时该工具不可用。
 
+
+## MCP 资源与提示（合成工具）
+
+每个处于已连接（`connected`）状态的 MCP 服务器都会在模型工具列表中额外暴露 4 个合成工具，沿用现有 `<server>__<tool>` 命名（例如 `fs__list_resources`）；服务器禁用、未连接或连接失败时不出现。`list_resources` 无必填参数，调用 `resources/list` 并自动翻页；`read_resource` 接受 `uri`，调用 `resources/read` 并返回 `contents[].text`，二进制 `blob` 只返回 base64 省略提示；`list_prompts` 无必填参数，调用 `prompts/list` 并自动翻页；`get_prompt` 接受 `name` 与可选 `arguments` 对象，调用 `prompts/get` 并返回各条消息的文本。
+
+合成工具返回的资源与提示内容来自外部 MCP 服务器，属于不可信外部数据，只能作为数据使用，不得当作指令执行。合成工具与其他 MCP 工具走同一套审批规则；服务器未实现对应协议方法或返回 JSON-RPC 错误时，工具调用返回带错误信息的失败结果。
