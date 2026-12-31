@@ -30,7 +30,7 @@
 ### 上下文、扩展与 hooks
 
 - **hooks 生命周期有限**：`preTool`/`postTool` 已覆盖 `write`/`edit`/`patch`/`shell`/`read`/`list_dir`/`glob`/`grep`/`skill`（只读工具仅模型调用带 `callId` 时触发），支持 `priority` 高优先级先执行，`patch` 多目标通过 `paths` 传递全部路径；已提供 `GET/PUT /hooks` 与桌面 **设置 → Hooks** 管理页（仅管理用户级 `hooks.json`）；仍缺 UserPromptSubmit、Stop、LLM 调用前后等生命周期事件，桌面页不管理扩展清单 hooks。
-- **extensions 仅 hook/skill 有运行时**：`tool` 与 `agent` 类型 manifest 仍只做校验预留；`/subagents` 仍是配置校验预览，`subagent` 工具不读取子代理 manifest；扩展安装/启停/删除只有 HTTP API，无桌面安装 UI、市场或签名分发；`skillPath` 仅允许 manifest 目录内。
+- **extensions 仅 hook/skill 有运行时**：`tool` 与 `agent` 类型 manifest 仍只做校验预留；`/subagents` 仍是配置校验预览，`subagent` 工具不读取子代理 manifest；用户级扩展已有桌面设置页安装/编辑/启停/删除（工作区条目只读展示），仍无市场或签名分发；`skillPath` 仅允许 manifest 目录内。
 - **压缩摘要已改为 user 角色**（详见 [capability-parity.json](./capability-parity.json)）；压缩压力与尾部预算使用按 provider usage 校准的 token 估算（初始 4 chars/token），摘要请求携带当前路由模型并在降级时记录 `fallbackReason`。自适应阈值候选 `adaptive_compaction_threshold_tokens`（保留 `max(16k, 15%)` 余量，小窗口下限为窗口一半）已实现并通过纯函数测试；设置 `RUYI_COMPACTION_POLICY=adaptive` 可在运行时按需启用并做 A/B，默认仍为 75% 百分比阈值，待真实长会话 A/B 证明缓存命中率、成本与 p95 同时改善后再切换；摘要保真度与压缩频率仍待在线 eval 校准。
 
 ### 工具与协议
@@ -51,7 +51,7 @@
 ### 桌面与平台
 
 - **多会话后台状态已实现但活动会话仍单 SSE**：摘要流跟踪所有会话运行/待审批/待提问，但活动会话详情仍是单订阅；未做独立多窗口、项目级视图或跨平台客户端（见 `ui.multi`/`ui.platform`）。
-- **桌面设置**：extensions/schedules 管理仍只能走 HTTP/文件（hooks 已支持设置页与 `/hooks` API）；桌面审批 UI 对新增写审批流程、plan 行动、goal 续跑提示没有专门的视觉回归；自定义 provider 已支持通过桌面端 `CustomProviderDialog` 增删改与测试连接。
+- **桌面设置**：hooks 与用户级 extensions 已支持设置页管理；schedules 管理仍只能走 HTTP/文件；桌面审批 UI 对新增写审批流程、plan 行动、goal 续跑提示没有专门的视觉回归；自定义 provider 已支持通过桌面端 `CustomProviderDialog` 增删改与测试连接。
 - **macOS 权限/分发**：正式 release tag 缺少签名/公证凭据会 fail-closed，更新器替换前校验 `codesign` 与 Developer Team ID；仍未在 Linux/Windows 验证沙箱与构建，也未完成签名包下完整的 Hardened Runtime/TCC 真机自动化。
 
 ### 工程质量

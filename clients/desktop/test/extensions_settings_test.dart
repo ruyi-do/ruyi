@@ -1,0 +1,170 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ruyi_desktop/core/network/ruyi_api_client.dart';
+import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
+import 'package:ruyi_desktop/features/settings/presentation/widgets/extensions_settings_pane.dart';
+import 'package:ruyi_desktop/l10n/app_localizations.dart';
+
+class _FakeExtensionsClient extends RuyiApiClient {
+  _FakeExtensionsClient() : super(baseUrl: 'http://localhost');
+
+  final List<String> calls = <String>[];
+  bool enabled = true;
+  bool deleted = false;
+
+  @override
+  Future<Map<String, dynamic>> requestJson(
+    String method,
+    String path, {
+    Object? body,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    calls.add('$method $path');
+    if (method == 'GET' && path == '/extensions') {
+      return <String, dynamic>{
+        'extensions': deleted
+            ? <Map<String, dynamic>>[]
+            : <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'lint-on-write',
+                  'name': 'Lint on write',
+                  'version': '1.2.0',
+                  'description': 'Runs gofmt',
+                  'kind': 'hook',
+                  'enabled': enabled,
+                  'capabilities': <String>['fs.write'],
+                  'event': 'postTool',
+                  'tools': <String>['write'],
+                  'command': 'gofmt -w .',
+                },
+              ],
+        'runtimeEnabled': true,
+        'runtimeNotice': 'hook and skill runtimes are enabled',
+      };
+    }
+    if (method == 'POST' && path == '/extensions/lint-on-write/enabled') {
+      enabled = (body as Map<String, dynamic>)['enabled'] == true;
+      return <String, dynamic>{
+        'ok': true,
+        'extension': <String, dynamic>{
+          'id': 'lint-on-write',
+          'name': 'Lint on write',
+          'version': '1.2.0',
+          'kind': 'hook',
+          'enabled': enabled,
+          'event': 'postTool',
+          'tools': <String>['write'],
+          'command': 'gofmt -w .',
+        },
+      };
+    }
+    if (method == 'DELETE' && path == '/extensions/lint-on-write') {
+      deleted = true;
+      return <String, dynamic>{'ok': true};
+    }
+    throw StateError('unexpected request $method $path');
+  }
+}
+
+void main() {
+  test('ExtensionConfigEntry round-trips hook and skill fields', () {
+    final hook = ExtensionConfigEntry.fromJson(const <String, dynamic>{
+      'id': 'lint-on-write',
+      'name': 'Lint on write',
+      'version': '1.2.0',
+      'description': 'Runs gofmt',
+      'kind': 'hook',
+      'enabled': false,
+      'limits': <String, dynamic>{'maxSteps': 4, 'maxJobs': 1},
+      'event': 'postTool',
+      'tools': ['write', 'edit'],
+      'command': 'gofmt -w .',
+    });
+    expect(hook.id, 'lint-on-write');
+    expect(hook.kind, 'hook');
+    expect(hook.enabled, isFalse);
+    expect(hook.maxSteps, 4);
+    expect(hook.maxJobs, 1);
+    expect(hook.toJson(), <String, dynamic>{
+      'id': 'lint-on-write',
+      'name': 'Lint on write',
+      'version': '1.2.0',
+      'description': 'Runs gofmt',
+      'kind': 'hook',
+      'enabled': false,
+      'limits': <String, dynamic>{'maxSteps': 4, 'maxJobs': 1},
+      'event': 'postTool',
+      'tools': ['write', 'edit'],
+      'command': 'gofmt -w .',
+    });
+
+    final skill = ExtensionConfigEntry.fromJson(const <String, dynamic>{
+      'id': 'release-notes',
+      'name': 'Release notes',
+      'kind': 'skill',
+      'skillPath': 'release-notes-skill',
+    });
+    expect(skill.version, '0.1.0');
+    expect(skill.enabled, isTrue);
+    expect(skill.toJson()['skillPath'], 'release-notes-skill');
+  });
+
+  testWidgets('ExtensionsSettingsPane renders disconnected state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRuyiLightTheme(),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: ExtensionsSettingsPane()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Host API is not connected'), findsOneWidget);
+    expect(find.textContaining('~/.ruyi/extensions'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ExtensionsSettingsPane lists, toggles and deletes manifests', (
+    tester,
+  ) async {
+    final client = _FakeExtensionsClient();
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRuyiLightTheme(),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: ExtensionsSettingsPane(client: client)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lint on write'), findsOneWidget);
+    expect(find.text('hook'), findsOneWidget);
+    expect(find.text('fs.write'), findsOneWidget);
+    expect(find.text('hook and skill runtimes are enabled'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST /extensions/lint-on-write/enabled'));
+    expect(client.enabled, isFalse);
+
+    await tester.tap(find.byTooltip('Delete extension'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('DELETE /extensions/lint-on-write'));
+    expect(find.text('No extension manifests'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

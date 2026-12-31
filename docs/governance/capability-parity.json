@@ -288,7 +288,7 @@
       "name": "扩展/插件运行时与分发",
       "weight": 2,
       "status": "implemented",
-      "evidence": "extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；tool/agent manifest 仍预留；docs/user/features/extensions-subagents.zh.md"
+      "evidence": "extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、工作区只读展示）；tool/agent manifest 仍预留；docs/user/features/extensions-subagents.zh.md"
     },
     {
       "id": "ext.schedule",

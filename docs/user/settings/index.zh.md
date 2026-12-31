@@ -23,6 +23,10 @@
 
 **设置 → Hooks** 管理用户级 `~/.ruyi/hooks.json`：添加/编辑/删除 `preTool`/`postTool` 钩子，选择工具（留空表示全部工具）、设置 `priority` 与 Shell 命令；保存后宿主下次工具调用即生效。对应 HTTP API 为 `GET /hooks` 与 `PUT /hooks`，行为与限制见[生命周期钩子](../features/hooks.zh.md)。
 
+## Extensions
+
+**设置 → 扩展** 管理用户级 `~/.ruyi/extensions/*.json`：支持新增、编辑、启停与删除 `hook` / `skill` / `tool` / `agent` 清单，并校验 ID、能力列表与 limits。`hook` 与 `skill` 保存后立即进入运行时；`tool` / `agent` 仍为配置校验预览。工作区 `.ruyi/extensions` 条目会在同一页面只读展示。对应 HTTP API 为 `GET /extensions`、`PUT /extensions/{id}`、`POST /extensions/{id}/enabled` 与 `DELETE /extensions/{id}`，行为见[扩展与子代理](../features/extensions-subagents.zh.md)。
+
 ## 数据导出与 API
 
 - 导出会话日志、快照或 OTLP JSON spans：`GET /sessions/{id}/export?format=jsonl|json|otlp`

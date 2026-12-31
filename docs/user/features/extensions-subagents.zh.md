@@ -75,4 +75,4 @@ curl -X PUT http://127.0.0.1:<port>/extensions/block-rm \
 
 ## 桌面端
 
-桌面端插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理：配置校验预览，运行时暂未启用」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。
+**设置 → 扩展** 可管理用户级扩展清单：查看运行时状态与提示，新增/编辑/删除 `hook` / `skill` / `tool` / `agent` 清单，切换启停，并编辑 `kind` 专属字段、能力列表与 limits。工作区 `.ruyi/extensions` 与内置清单同页只读展示，避免误删工作区文件。插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理：配置校验预览，运行时暂未启用」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。

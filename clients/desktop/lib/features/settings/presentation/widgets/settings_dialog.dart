@@ -21,11 +21,13 @@ import '../../../workbench/presentation/bloc/workbench_state.dart';
 import '../cubit/settings_cubit.dart';
 import '../cubit/settings_state.dart';
 import 'custom_provider_dialog.dart';
+import 'extensions_settings_pane.dart';
 import 'hooks_settings_pane.dart';
 
 enum _SettingsSection {
   general,
   appearance,
+  extensions,
   hooks,
   keys,
   updates,
@@ -74,6 +76,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final sections = <_SettingsSection>[
       _SettingsSection.general,
       _SettingsSection.appearance,
+      _SettingsSection.extensions,
       _SettingsSection.hooks,
       if (widget.onOpenProviderKeys != null) _SettingsSection.keys,
       if (updateCubit != null) _SettingsSection.updates,
@@ -132,6 +135,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                 state: state,
                                 cubit: cubit,
                               ),
+                            _SettingsSection.extensions =>
+                              const ExtensionsSettingsPane(),
                             _SettingsSection.hooks => const HooksSettingsPane(),
                             _SettingsSection.keys => wbBloc != null
                                 ? BlocBuilder<WorkbenchBloc, WorkbenchState>(
@@ -193,6 +198,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return switch (section) {
       _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
       _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
+      _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
       _SettingsSection.hooks => tr(context, en: 'Hooks', zh: 'Hooks'),
       _SettingsSection.keys => l10n.providersSection,
       _SettingsSection.updates => l10n.updatesSection,
@@ -255,6 +261,7 @@ class _SettingsSidebar extends StatelessWidget {
                       icon: switch (section) {
                         _SettingsSection.general => RuyiIcons.filters,
                         _SettingsSection.appearance => RuyiIcons.magic,
+                        _SettingsSection.extensions => RuyiIcons.extension,
                         _SettingsSection.hooks => RuyiIcons.shell,
                         _SettingsSection.keys => RuyiIcons.plugin,
                         _SettingsSection.updates => RuyiIcons.update,
@@ -262,6 +269,7 @@ class _SettingsSidebar extends StatelessWidget {
                       label: switch (section) {
                         _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
                         _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
+                        _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
                         _SettingsSection.hooks => tr(context, en: 'Hooks', zh: 'Hooks'),
                         _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
