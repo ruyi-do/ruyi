@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,7 @@ import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/code_highlighter.dart';
 import '../../../../core/utils/ui_feedback.dart';
+import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import 'mermaid_preview.dart';
@@ -56,6 +58,25 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
   String? _error;
   bool _loading = true;
   bool _started = false;
+  bool _showRawMarkdown = false;
+  bool _copied = false;
+  Timer? _copyTimer;
+
+  @override
+  void dispose() {
+    _copyTimer?.cancel();
+    super.dispose();
+  }
+
+  void _copyContent() {
+    Clipboard.setData(ClipboardData(text: _text ?? widget.relativePath));
+    RuyiToast.show(context, context.l10n.copied, kind: RuyiToastKind.success);
+    setState(() => _copied = true);
+    _copyTimer?.cancel();
+    _copyTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
 
   static const int _maxTextBytes = 200 * 1024;
   static const Set<String> _imageExts = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'};
@@ -153,8 +174,10 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+            ColoredBox(
+              color: palette.bgSidebar.withValues(alpha: 0.65),
+              child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
               child: Row(
                 children: [
                   HugeIcon(icon: RuyiIcons.file, size: 16, color: palette.accent),
@@ -166,31 +189,42 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                         widget.relativePath.isEmpty ? widget.fullPath : widget.relativePath,
                         overflow: TextOverflow.ellipsis,
                         style: RuyiTextStyles.body.copyWith(
-                          
-                          fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                          fontFamily: RuyiTextStyles.monoFamily,
+                          fontFamilyFallback: RuyiTextStyles.monoFallback,
                           fontWeight: FontWeight.w600,
                           color: palette.textPrimary,
                         ),
                       ),
                     ),
                   ),
+                  if (_isMarkdown && !_loading && _error == null) ...[
+                    RuyiCompactSegments<bool>(
+                      palette: palette,
+                      value: _showRawMarkdown,
+                      items: [
+                        (false, null, tr(context, en: 'Preview', zh: '预览')),
+                        (true, null, tr(context, en: 'Source', zh: '源码')),
+                      ],
+                      onChanged: (v) => setState(() => _showRawMarkdown = v),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   TextButton(
                     onPressed: _addToChat,
                     child: Text(tr(context, en: 'Add to chat', zh: '添加到对话')),
                   ),
                   IconButton(
-                    tooltip: l10n.copy,
-                    icon: HugeIcon(icon: RuyiIcons.copy, size: 15, color: palette.textMuted),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(
-                        text: _text ?? widget.relativePath,
-                      ));
-                      RuyiToast.show(
-                        context,
-                        l10n.copied,
-                        kind: RuyiToastKind.success,
-                      );
-                    },
+                    tooltip: _copied ? l10n.copied : l10n.copy,
+                    icon: AnimatedSwitcher(
+                      duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                      child: HugeIcon(
+                        key: ValueKey(_copied),
+                        icon: _copied ? RuyiIcons.check : RuyiIcons.copy,
+                        size: 15,
+                        color: _copied ? palette.success : palette.textMuted,
+                      ),
+                    ),
+                    onPressed: _copyContent,
                   ),
                   IconButton(
                     tooltip: l10n.openInEditor,
@@ -214,6 +248,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
+              ),
               ),
             ),
             const Divider(height: 1),
@@ -382,7 +417,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                             ],
                                           ),
                                         )
-                                      : _isMarkdown
+                                      : (_isMarkdown && !_showRawMarkdown)
                                           ? SingleChildScrollView(
                                               padding: const EdgeInsets.all(16),
                                               child: SelectionArea(
