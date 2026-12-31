@@ -33,12 +33,12 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-256]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/interaction_dock.dart` | Shortcut hint is flat mono text; long approval resources lack one-click copy | Add crisp keycap badges, copy-resource action with feedback, and token styling | 高
 - `[EV-257]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/trust_bar.dart` | Copy footer icons give no inline visual confirmation (checkmark flash) | Add animated copy-confirmation icon swap matching code block card UX | 中
 - `[EV-258]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_shell.dart`, `inspector_terminal_tab.dart`, `inspector/review_tab.dart` | Tab pill close affordance & raw `fontSize` tokens in review/terminal chrome | Polish tab pill indicator/close hover and migrate raw badge font sizes to tokens | 中
 - `[EV-259]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/composer_bar.dart`, `settings_dialog.dart` | Composer focus ring polish & remaining raw `fontSize` cleanup + final full regression | Polish focus elevation/border transition, verify full test suite & token ratchet drop | 中
 
 ## Done
+- `[EV-256]` `clients/desktop/lib/features/workbench/presentation/widgets/interaction_dock.dart`, `clients/desktop/test/interaction_dock_layout_test.dart` | added `_ShortcutHint` keycaps (`⌥A`/`⌥⇧A`/`⌥D`), `SelectableText` resource box with `_CopyResourceButton` animated checkmark confirmation, replaced 2 raw `fontSize:` styles (31→29); `flutter analyze` + 11/11 tests PASS | feat(desktop)
 - `[EV-255]` `clients/desktop/lib/features/workbench/presentation/widgets/timeline_pane.dart` | replaced 10 raw `fontSize:` styles with `RuyiTextStyles` (41→31), elevated Jump-to-latest pill, styled Esc search keycap, and added subtle borders on status chips; `flutter analyze` + 24/24 tests PASS | feat(desktop)
 - `[EV-254]` `clients/desktop/lib/features/workbench/presentation/widgets/icon_rail.dart`, `top_toolbar.dart` | tokenized `RuyiRadius.radiusPill` on `IconRail`, added accentSoft/accent active indicator & pending badge elevation, added `_HostStatusPill` hover transition and tinted `Running` status pill in `TopToolbar`; `flutter analyze` + 23/23 tests PASS | feat(desktop)
 - `[EV-253]` `clients/desktop/lib/features/workbench/presentation/widgets/sessions_sidebar.dart`, `clients/desktop/test/composer_reliability_test.dart` | polished filtered/empty sidebar state with icon badge & 1-click Show all/Clear filters button, animated archived toggle with border/tabular figures, removed 5 raw `fontSize:` styles (46→41); `flutter analyze` + 20/20 tests PASS | feat(desktop)

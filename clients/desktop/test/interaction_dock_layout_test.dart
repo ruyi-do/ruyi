@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -69,5 +70,64 @@ void main() {
 
     expect(dockSize.height, lessThan(260));
     expect(timelineSize.height, greaterThan(740));
+  });
+
+  testWidgets('approval card shows shortcut keycaps and copies resource',
+      (tester) async {
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<Object?, Object?>;
+        copiedText = args['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    const approval = ApprovalEntity(
+      approvalId: 'apr_copy',
+      toolName: 'bash',
+      action: 'execute',
+      resource: 'git status --short',
+      reason: 'inspect workspace',
+      createdAt: 0,
+    );
+    final bloc = _StubWorkbenchBloc(
+      const WorkbenchState(
+        session: SessionViewState(pendingApprovals: [approval]),
+      ),
+    );
+    addTearDown(bloc.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRuyiLightTheme(),
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WorkbenchBloc>.value(
+          value: bloc,
+          child: const Scaffold(body: InteractionDock()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('⌥A'), findsOneWidget);
+    expect(find.text('⌥⇧A'), findsOneWidget);
+    expect(find.text('⌥D'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Copy resource'));
+    await tester.pump();
+    expect(copiedText, 'git status --short');
+    expect(find.byTooltip('Copied'), findsOneWidget);
+
+    // Advance past the confirmation flash timer so no pending timer remains.
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(find.byTooltip('Copy resource'), findsOneWidget);
   });
 }

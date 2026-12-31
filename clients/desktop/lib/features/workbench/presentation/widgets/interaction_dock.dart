@@ -103,17 +103,24 @@ class InteractionDock extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                tr(
-                                  context,
-                                  en: '⌥A allow · ⌥⇧A always · ⌥D deny',
-                                  zh: '⌥A 允许 · ⌥⇧A 总是允许 · ⌥D 拒绝',
-                                ),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                                  color: palette.textMuted,
-                                ),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  _ShortcutHint(
+                                    keys: '⌥A',
+                                    label: tr(context, en: 'allow', zh: '允许'),
+                                  ),
+                                  _ShortcutHint(
+                                    keys: '⌥⇧A',
+                                    label: tr(context, en: 'always', zh: '总是'),
+                                  ),
+                                  _ShortcutHint(
+                                    keys: '⌥D',
+                                    label: tr(context, en: 'deny', zh: '拒绝'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -140,6 +147,105 @@ class InteractionDock extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+class _ShortcutHint extends StatelessWidget {
+  const _ShortcutHint({required this.keys, required this.label});
+
+  final String keys;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          decoration: BoxDecoration(
+            color: palette.bgCanvas,
+            borderRadius: RuyiRadius.radiusXs,
+            border: Border.all(color: palette.warningBorder.withValues(alpha: 0.45)),
+          ),
+          child: Text(
+            keys,
+            style: RuyiTextStyles.micro.copyWith(
+              fontFamily: RuyiTextStyles.monoFamily,
+              fontFamilyFallback: RuyiTextStyles.monoFallback,
+              fontWeight: FontWeight.w600,
+              color: palette.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: RuyiTextStyles.micro.copyWith(
+            color: palette.textMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CopyResourceButton extends StatefulWidget {
+  const _CopyResourceButton({required this.text});
+
+  final String text;
+
+  @override
+  State<_CopyResourceButton> createState() => _CopyResourceButtonState();
+}
+
+class _CopyResourceButtonState extends State<_CopyResourceButton> {
+  bool _copied = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final tip = _copied
+        ? tr(context, en: 'Copied', zh: '已复制')
+        : tr(context, en: 'Copy resource', zh: '复制内容');
+    return Tooltip(
+      message: tip,
+      child: InkWell(
+        onTap: _copy,
+        borderRadius: RuyiRadius.radiusXs,
+        hoverColor: palette.bgHover,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: AnimatedSwitcher(
+            duration: RuyiMotion.effective(context, RuyiMotion.instant),
+            child: HugeIcon(
+              key: ValueKey(_copied),
+              icon: _copied ? RuyiIcons.check : RuyiIcons.copy,
+              size: 13,
+              color: _copied ? palette.success : palette.textMuted,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -237,8 +343,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                 ),
                 child: Text(
                   riskLabel,
-                  style: TextStyle(
-                    fontSize: 10,
+                  style: RuyiTextStyles.micro.copyWith(
                     fontWeight: FontWeight.w600,
                     color: riskColor,
                   ),
@@ -249,21 +354,32 @@ class _ApprovalCardState extends State<_ApprovalCard> {
           const SizedBox(height: 6),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
             decoration: BoxDecoration(
               color: palette.bgSubtle,
               borderRadius: BorderRadius.circular(RuyiRadius.sm),
               border: Border.all(color: palette.borderHairline),
             ),
-            child: Text(
-              a.resource,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: RuyiTextStyles.caption.copyWith(
-                
-                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                color: palette.textPrimary,
-              ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: SelectableText(
+                      a.resource,
+                      maxLines: 3,
+                      style: RuyiTextStyles.caption.copyWith(
+                        fontFamily: RuyiTextStyles.monoFamily,
+                        fontFamilyFallback: RuyiTextStyles.monoFallback,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                _CopyResourceButton(text: a.resource),
+              ],
             ),
           ),
           if (a.reason != null && a.reason!.trim().isNotEmpty) ...[
