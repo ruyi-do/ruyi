@@ -227,6 +227,54 @@ void main() {
     await _close(tester, h);
   });
 
+  testWidgets('policy, checkpoint, and loop guard notices render readable labels',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'user/message', data: {
+        'content': [
+          {
+            'type': 'text',
+            'text':
+                '[policy] Approval policy is never: shell, webfetch, and MCP calls that require approval will be rejected without prompting.',
+          },
+        ],
+        'source': {'kind': 'policy-notice'},
+      }),
+      EventEntity(seq: 2, time: 101, type: 'user/message', data: {
+        'content': [
+          {
+            'type': 'text',
+            'text':
+                '[budget] Step checkpoint reached after 24 steps. Continue the current task without repeating completed work.',
+          },
+        ],
+        'source': {'kind': 'policy-notice'},
+      }),
+      EventEntity(seq: 3, time: 102, type: 'user/message', data: {
+        'content': [
+          {
+            'type': 'text',
+            'text': '[loop-guard L2] no_progress: user answered Continue',
+          },
+        ],
+        'source': {'kind': 'policy-notice'},
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+      find.text('Approval policy: never (approval-gated commands are rejected)'),
+      findsOneWidget,
+    );
+    expect(find.text('Step checkpoint · 24 steps · continuing'), findsOneWidget);
+    expect(find.text('Loop guard · no progress · Continue'), findsOneWidget);
+    expect(find.textContaining('[loop-guard L2]'), findsNothing);
+    await _close(tester, h);
+  });
+
   testWidgets('streaming content renders inline and thinking indicator shows before tokens',
       (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);

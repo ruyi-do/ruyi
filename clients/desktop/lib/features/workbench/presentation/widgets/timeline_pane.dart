@@ -1500,6 +1500,7 @@ class _CardItemState extends State<_CardItem> {
       final isDebugDivider = !isTurnDivider && isSeriesDivider;
       final String label;
       String? seriesReasonLabel;
+      String? noticeRaw;
       if (turnMatch != null) {
         label = tr(
           context,
@@ -1528,6 +1529,57 @@ class _CardItemState extends State<_CardItem> {
         label = tr(context, en: 'Stopped at budget limit', zh: '达到预算上限已停止');
       } else if (rawLabel == 'error') {
         label = tr(context, en: 'Ended with error', zh: '因错误结束');
+      } else if (rawLabel.startsWith('[policy]')) {
+        noticeRaw = rawLabel;
+        final text = rawLabel.substring('[policy]'.length).trim();
+        final lower = text.toLowerCase();
+        if (lower.contains('approval policy is never')) {
+          label = tr(
+            context,
+            en: 'Approval policy: never (approval-gated commands are rejected)',
+            zh: '审批策略：从不询问（需审批的命令会被拒绝）',
+          );
+        } else if (lower.contains('approval policy is ask')) {
+          label = tr(
+            context,
+            en: 'Approval policy: ask before running commands',
+            zh: '审批策略：运行命令前询问',
+          );
+        } else {
+          label = text;
+        }
+      } else if (rawLabel.startsWith('[budget]')) {
+        noticeRaw = rawLabel;
+        final stepMatch = RegExp(r'after (\d+) steps').firstMatch(rawLabel);
+        final stepText = stepMatch != null ? ' · ${stepMatch.group(1)} steps' : '';
+        label = tr(
+          context,
+          en: 'Step checkpoint$stepText · continuing',
+          zh: '步骤检查点$stepText · 继续执行',
+        );
+      } else if (rawLabel.startsWith('[loop-guard')) {
+        noticeRaw = rawLabel;
+        final String guard;
+        if (rawLabel.contains('no_progress')) {
+          guard = tr(context, en: 'no progress', zh: '连续无进展');
+        } else if (rawLabel.contains('repeated_failure')) {
+          guard = tr(context, en: 'repeated failure', zh: '重复失败');
+        } else {
+          guard = '';
+        }
+        final answer =
+            RegExp(r'user answered (.*)$').firstMatch(rawLabel)?.group(1)?.trim() ?? '';
+        if (guard.isEmpty) {
+          label = tr(context, en: 'Loop guard', zh: '循环保护');
+        } else if (answer.isEmpty) {
+          label = tr(context, en: 'Loop guard · $guard', zh: '循环保护 · $guard');
+        } else {
+          label = tr(
+            context,
+            en: 'Loop guard · $guard · $answer',
+            zh: '循环保护 · $guard · $answer',
+          );
+        }
       } else if (isDebugDivider) {
         final reason = RegExp(r'\(([^()]*)\)')
             .firstMatch(rawLabel)
@@ -1585,6 +1637,28 @@ class _CardItemState extends State<_CardItem> {
           );
         }
       }
+      final labelText = Text(
+        label,
+        style: (isDebugDivider
+                ? RuyiTextStyles.micro
+                : RuyiTextStyles.caption)
+            .copyWith(
+          color: isTurnDivider
+              ? palette.textSecondary
+              : palette.textMuted.withValues(
+                  alpha: isDebugDivider ? 0.75 : 1.0,
+                ),
+          fontWeight: isTurnDivider ? FontWeight.w600 : FontWeight.w500,
+          fontStyle: isDebugDivider ? FontStyle.italic : FontStyle.normal,
+        ),
+      );
+      final labelWidget = noticeRaw == null
+          ? labelText
+          : Tooltip(
+              message: noticeRaw,
+              waitDuration: const Duration(milliseconds: 250),
+              child: labelText,
+            );
       return Padding(
         padding: EdgeInsets.symmetric(vertical: isTurnDivider ? 12 : 6),
         child: Row(
@@ -1602,21 +1676,7 @@ class _CardItemState extends State<_CardItem> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    label,
-                    style: (isDebugDivider
-                            ? RuyiTextStyles.micro
-                            : RuyiTextStyles.caption)
-                        .copyWith(
-                      color: isTurnDivider
-                          ? palette.textSecondary
-                          : palette.textMuted.withValues(
-                              alpha: isDebugDivider ? 0.75 : 1.0,
-                            ),
-                      fontWeight: isTurnDivider ? FontWeight.w600 : FontWeight.w500,
-                      fontStyle: isDebugDivider ? FontStyle.italic : FontStyle.normal,
-                    ),
-                  ),
+                  labelWidget,
                   if (coldStartChip != null) ...[
                     const SizedBox(width: 6),
                     Tooltip(
