@@ -86,7 +86,7 @@
     },
     "compact.summarize": {
       "params": { "texts": "string[]" },
-      "result": { "summary": "string", "strategy": "model|mechanical" }
+      "result": { "summary": "string", "strategy": "model|mechanical", "durationMs": "number?", "usage": "TokenUsage?", "usedModel": "string?" }
     },
     "mcp.list": {
       "params": {},

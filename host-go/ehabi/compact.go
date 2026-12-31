@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"ruyi.local/host/adapter"
@@ -106,6 +107,10 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 		return okResp(id, res)
 	}
 
+	var durationMs int64
+	var promptTok, outTok, cacheRead, cacheWrite int
+	var usedModel string
+
 	if s.providers != nil {
 		modelRef := p.Model
 		if modelRef == "" {
@@ -129,6 +134,7 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 				prompt := compactSummarizePrompt + joined
 				var out strings.Builder
 				finish := ""
+				start := time.Now()
 				err := client.Stream(ctx, parsed.ModelID, []adapter.Message{
 					{Role: "user", Content: prompt},
 				}, "off", func(ch adapter.StreamChunk) {
@@ -143,7 +149,23 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 					if ch.FinishReason != "" {
 						finish = ch.FinishReason
 					}
+					if ch.PromptTokens > 0 {
+						promptTok = ch.PromptTokens
+					}
+					if ch.OutputTokens > 0 {
+						outTok = ch.OutputTokens
+					}
+					if ch.CacheRead > 0 {
+						cacheRead = ch.CacheRead
+					}
+					if ch.CacheWrite > 0 {
+						cacheWrite = ch.CacheWrite
+					}
 				})
+				if d := time.Since(start).Milliseconds(); d > 0 {
+					durationMs = d
+				}
+				usedModel = def.ID + "/" + parsed.ModelID
 				if err == nil && finish == "stop" {
 					if trimmed := strings.TrimSpace(out.String()); trimmed != "" {
 						summary = trimmed
@@ -154,8 +176,21 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 		}
 	}
 	res := map[string]any{
-		"summary":  summary,
-		"strategy": strategy,
+		"summary":    summary,
+		"strategy":   strategy,
+		"durationMs": durationMs,
+	}
+	hasUsage := promptTok > 0 || outTok > 0 || cacheRead > 0 || cacheWrite > 0
+	if hasUsage {
+		res["usage"] = map[string]any{
+			"inputTokens":      promptTok,
+			"cacheReadTokens":  cacheRead,
+			"cacheWriteTokens": cacheWrite,
+			"outputTokens":     outTok,
+		}
+	}
+	if usedModel != "" && (strategy == "model" || hasUsage) {
+		res["usedModel"] = usedModel
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
