@@ -164,6 +164,42 @@ void main() {
     await _close(tester, h);
   });
 
+  testWidgets('goal progress renders above timeline and updates on completion',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'goal/updated', data: {
+        'goal': 'ship the desktop goal banner',
+        'active': true,
+        'rounds': 1,
+        'maxRounds': 5,
+        'turn': 1,
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Goal in progress'), findsOneWidget);
+    expect(find.text('rounds 1/5'), findsOneWidget);
+    expect(find.text('ship the desktop goal banner'), findsOneWidget);
+
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 3, time: 102, type: 'goal/updated', data: {
+        'goal': 'ship the desktop goal banner',
+        'active': false,
+        'rounds': 1,
+        'maxRounds': 5,
+        'turn': 1,
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Goal completed'), findsOneWidget);
+    expect(find.text('Goal in progress'), findsNothing);
+    await _close(tester, h);
+  });
+
   testWidgets('optimistic user bubble appears while sending and clears on user/message',
       (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);

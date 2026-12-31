@@ -140,6 +140,7 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.session.cards != n.session.cards ||
           p.session.trustByTurn != n.session.trustByTurn ||
           p.session.planSteps != n.session.planSteps ||
+          p.session.goal != n.session.goal ||
           p.showAuditCards != n.showAuditCards ||
           p.session.activeDiff != n.session.activeDiff ||
           p.session.turnRunning != n.session.turnRunning ||
@@ -387,6 +388,8 @@ class _TimelinePaneState extends State<TimelinePane> {
           color: palette.bgCanvas,
           child: Column(
             children: [
+              if (state.session.goal != null)
+                _GoalBanner(goal: state.session.goal!),
               Expanded(
                 child: Stack(
                   children: [
@@ -960,6 +963,112 @@ class _TimelinePaneState extends State<TimelinePane> {
           ),
         );
       },
+    );
+  }
+}
+
+class _GoalBanner extends StatelessWidget {
+  const _GoalBanner({required this.goal});
+
+  final GoalEntity goal;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final active = goal.active;
+    final rounds = goal.maxRounds > 0
+        ? '${goal.rounds}/${goal.maxRounds}'
+        : '${goal.rounds}';
+    final label = active
+        ? tr(context, en: 'Goal in progress', zh: '目标进行中')
+        : tr(context, en: 'Goal completed', zh: '目标已完成');
+    final accent = active ? palette.accent : palette.success;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: active ? palette.accentSoft : palette.bgSidebar,
+        border: Border(
+          bottom: BorderSide(color: palette.borderHairline),
+        ),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: HugeIcon(
+                  icon: active ? RuyiIcons.speed : RuyiIcons.statusSuccess,
+                  size: 15,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          label,
+                          style: RuyiTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: accent,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.bgCanvas.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                            border: Border.all(color: palette.borderHairline),
+                          ),
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'rounds $rounds',
+                              zh: '续跑 $rounds 轮',
+                            ),
+                            style: RuyiTextStyles.micro.copyWith(
+                              color: palette.textMuted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (goal.text.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Tooltip(
+                        message: goal.text,
+                        child: Text(
+                          goal.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: RuyiTextStyles.label.copyWith(
+                            height: 1.4,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

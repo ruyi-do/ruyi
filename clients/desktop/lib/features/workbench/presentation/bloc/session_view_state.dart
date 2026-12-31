@@ -34,6 +34,7 @@ class SessionViewState extends Equatable {
     this.optimisticPrompt,
     this.trustByTurn = const {},
     this.planSteps = const [],
+    this.goal,
   });
 
   final int lastSeq;
@@ -66,6 +67,7 @@ class SessionViewState extends Equatable {
   final String? optimisticPrompt;
   final Map<int, TurnTrustStats> trustByTurn;
   final List<PlanStep> planSteps;
+  final GoalEntity? goal;
 
   SessionViewState copyWith({
     int? lastSeq,
@@ -109,6 +111,8 @@ class SessionViewState extends Equatable {
     bool clearOptimisticPrompt = false,
     Map<int, TurnTrustStats>? trustByTurn,
     List<PlanStep>? planSteps,
+    GoalEntity? goal,
+    bool clearGoal = false,
   }) {
     return SessionViewState(
       lastSeq: lastSeq ?? this.lastSeq,
@@ -159,6 +163,7 @@ class SessionViewState extends Equatable {
           : (optimisticPrompt ?? this.optimisticPrompt),
       trustByTurn: trustByTurn ?? this.trustByTurn,
       planSteps: planSteps ?? this.planSteps,
+      goal: clearGoal ? null : (goal ?? this.goal),
     );
   }
 
@@ -179,6 +184,7 @@ class SessionViewState extends Equatable {
       clearActiveJobOutput: true,
       clearMetrics: true,
       clearStreaming: true,
+      clearGoal: true,
     );
   }
 
@@ -214,5 +220,6 @@ class SessionViewState extends Equatable {
         optimisticPrompt,
         trustByTurn,
         planSteps,
+        goal,
       ];
 }

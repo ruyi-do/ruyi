@@ -269,6 +269,129 @@ void main() {
     expect(audit.body, contains('subagent completed · write · 3 steps'));
   });
 
+  test('EventProjector folds goal/updated across continuation and completion', () {
+    const projector = EventProjector();
+    final setGoal = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 1,
+          time: 1,
+          type: 'goal/updated',
+          data: {
+            'goal': 'ship the feature',
+            'active': true,
+            'rounds': 0,
+            'maxRounds': 5,
+            'turn': 1,
+          },
+        ),
+      ],
+      lastSeq: 0,
+      turnRunning: true,
+      turn: 1,
+      step: 1,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+    expect(setGoal.goal?.text, 'ship the feature');
+    expect(setGoal.goal?.active, isTrue);
+    expect(setGoal.goal?.rounds, 0);
+    expect(setGoal.goal?.maxRounds, 5);
+
+    final continued = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 2,
+          time: 2,
+          type: 'goal/updated',
+          data: {
+            'goal': 'ship the feature',
+            'active': true,
+            'rounds': 1,
+            'maxRounds': 5,
+            'turn': 2,
+          },
+        ),
+      ],
+      lastSeq: 1,
+      turnRunning: true,
+      turn: 2,
+      step: 1,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+      existingGoal: setGoal.goal,
+    );
+    expect(continued.goal?.active, isTrue);
+    expect(continued.goal?.rounds, 1);
+
+    final completed = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 3,
+          time: 3,
+          type: 'goal/updated',
+          data: {
+            'goal': 'ship the feature',
+            'active': false,
+            'rounds': 1,
+            'maxRounds': 5,
+            'turn': 2,
+          },
+        ),
+      ],
+      lastSeq: 2,
+      turnRunning: false,
+      turn: 2,
+      step: 1,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+      existingGoal: continued.goal,
+    );
+    expect(completed.goal?.active, isFalse);
+    expect(completed.goal?.text, 'ship the feature');
+
+    final cleared = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 4,
+          time: 4,
+          type: 'goal/updated',
+          data: {
+            'goal': '',
+            'active': false,
+            'rounds': 1,
+            'maxRounds': 5,
+            'turn': 2,
+          },
+        ),
+      ],
+      lastSeq: 3,
+      turnRunning: false,
+      turn: 2,
+      step: 1,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+      existingGoal: completed.goal,
+    );
+    expect(cleared.goal, isNull);
+  });
+
   test('AnsiParser converts SGR colors and strips cursor escape codes', () {
     final span = AnsiParser.toTextSpan(
       '\x1B[2J\x1B[1;32mPASS\x1B[0m done',

@@ -19,6 +19,7 @@ class ProjectionOutcome {
     required this.notifyUser,
     this.trustByTurn = const {},
     this.planSteps = const [],
+    this.goal,
   });
 
   final bool turnRunning;
@@ -36,6 +37,7 @@ class ProjectionOutcome {
   final bool notifyUser;
   final Map<int, TurnTrustStats> trustByTurn;
   final List<PlanStep> planSteps;
+  final GoalEntity? goal;
 }
 
 /// Pure deterministic event-to-view projection (zero Flutter/IO dependencies).
@@ -64,6 +66,7 @@ class EventProjector {
     List<TimelineCard> existingCards = const [],
     Map<int, TurnTrustStats> existingTrustByTurn = const {},
     List<PlanStep> existingPlanSteps = const [],
+    GoalEntity? existingGoal,
   }) {
     var nextTurnRunning = turnRunning;
     var nextTurn = turn;
@@ -75,6 +78,7 @@ class EventProjector {
     var nextPreSnapSeq = lastPreSnapSeq;
     var nextStagedRevert = stagedRevertSeq;
     var nextPlanSteps = List<PlanStep>.from(existingPlanSteps);
+    var nextGoal = existingGoal;
     var refreshAux = false;
     var notifyUser = false;
     final added = <TimelineCard>[];
@@ -1206,6 +1210,27 @@ class EventProjector {
               appendCard(planCard);
             }
           }
+        case 'goal/updated':
+          final goalText = ((data['goal'] as String?) ?? '').trim();
+          final active = data['active'] == true;
+          final rounds = (data['rounds'] as num?)?.toInt() ??
+              nextGoal?.rounds ??
+              0;
+          final maxRounds = (data['maxRounds'] as num?)?.toInt() ??
+              nextGoal?.maxRounds ??
+              0;
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+          if (!active && goalText.isEmpty) {
+            nextGoal = null;
+          } else {
+            nextGoal = GoalEntity(
+              text: goalText,
+              active: active,
+              rounds: rounds,
+              maxRounds: maxRounds,
+              turn: turnIdx,
+            );
+          }
       }
 
       // Keep per-turn seq bounds current for Fork upToSeq and rollback targets.
@@ -1239,6 +1264,7 @@ class EventProjector {
       notifyUser: notifyUser,
       trustByTurn: nextTrust,
       planSteps: nextPlanSteps,
+      goal: nextGoal,
     );
   }
 

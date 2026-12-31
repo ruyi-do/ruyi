@@ -155,6 +155,25 @@ class RuleEntity extends Equatable {
   List<Object?> get props => [ruleId, action, resource];
 }
 
+class GoalEntity extends Equatable {
+  const GoalEntity({
+    required this.text,
+    required this.active,
+    required this.rounds,
+    required this.maxRounds,
+    this.turn,
+  });
+
+  final String text;
+  final bool active;
+  final int rounds;
+  final int maxRounds;
+  final int? turn;
+
+  @override
+  List<Object?> get props => [text, active, rounds, maxRounds, turn];
+}
+
 class ApprovalEntity extends Equatable {
   const ApprovalEntity({
     required this.approvalId,

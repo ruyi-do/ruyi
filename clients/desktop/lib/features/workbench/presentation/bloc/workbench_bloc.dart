@@ -652,6 +652,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       existingCards: state.session.cards,
       existingTrustByTurn: state.session.trustByTurn,
       existingPlanSteps: state.session.planSteps,
+      existingGoal: state.session.goal,
     );
 
     final nextCards = outcome.updatedCards;
@@ -689,6 +690,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         clearOptimisticPrompt: shouldClearOptimistic,
         trustByTurn: outcome.trustByTurn,
         planSteps: outcome.planSteps,
+        goal: outcome.goal,
+        clearGoal: outcome.goal == null,
       ),
       clearError: clearSseError,
       gitRefreshNonce: outcome.refreshAux
