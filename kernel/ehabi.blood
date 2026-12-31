@@ -482,6 +482,34 @@ fn write_line(line: str) -> bool needs { std.sys.Stdio } {
     }
 }
 
+fn optional_call_id_suffix(call_id: Option<str>) -> str {
+    match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+}
+
+fn optional_u64_suffix(name: str, value: Option<u64>) -> str {
+    match value {
+        .Some(v) => ",\"${name}\":${v}"
+        .None => ""
+    }
+}
+
+fn optional_str_suffix(name: str, value: Option<str>) -> str {
+    match value {
+        .Some(v) => ",\"${name}\":\"${json_escape(v)}\""
+        .None => ""
+    }
+}
+
+fn optional_bool_suffix(name: str, value: Option<bool>) -> str {
+    match value {
+        .Some(v) => if v { ",\"${name}\":true" } else { ",\"${name}\":false" }
+        .None => ""
+    }
+}
+
 fn decode_line<T: std.Json>(line: std.bytes.Bytes) -> Option<T> {
     try {
         .Some(std.json.decode_bytes<T>(line.view_of())?)
@@ -521,9 +549,13 @@ fn wait_response_line(target: u64, mut pending: std.bytes.Bytes) -> Option<std.b
     .None
 }
 
-fn rpc_request(method: str, params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+fn rpc_send(method: str, params_json: str, id: u64) -> bool needs { std.sys.Stdio } {
     let line = "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"${method}\",\"params\":${params_json}}"
-    if !write_line(line) {
+    write_line(line)
+}
+
+fn rpc_request(method: str, params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    if !rpc_send(method, params_json, id) {
         return .None
     }
     wait_response_line(id, mut pending)
@@ -581,95 +613,33 @@ pub fn call_llm(effect_id: str, request_json: str, id: u64, mut pending: std.byt
 }
 
 pub fn fs_read(path: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
-    let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
-    let params = "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}}"
-    let line = rpc_request("fs.read", params, id, mut pending)?
-    let response: ReadResponse = decode_line<ReadResponse>(line)?
-    if response.id != id {
-        .None
-    } else {
-        .Some(response.result)
-    }
+    fs_search_call(fs_read_params(path, token_json, call_id, .None, .None), id, mut pending)
 }
 
 pub fn fs_read_range(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
-    let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
-    let off_suffix = match offset {
-        .Some(v) => ",\"offset\":${v}"
-        .None => ""
-    }
-    let lim_suffix = match limit {
-        .Some(v) => ",\"limit\":${v}"
-        .None => ""
-    }
-    let params = "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
-    let line = rpc_request("fs.read", params, id, mut pending)?
-    let response: ReadResponse = decode_line<ReadResponse>(line)?
-    if response.id != id {
-        .None
-    } else {
-        .Some(response.result)
-    }
+    fs_search_call(fs_read_params(path, token_json, call_id, offset, limit), id, mut pending)
 }
 
 /// Sends an fs.read request frame without waiting for the response so multiple
 /// read-only calls can execute concurrently on the Go host.
 pub fn fs_read_send(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>, id: u64) -> bool needs { std.sys.Stdio } {
-    let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
-    let off_suffix = match offset {
-        .Some(v) => ",\"offset\":${v}"
-        .None => ""
-    }
-    let lim_suffix = match limit {
-        .Some(v) => ",\"limit\":${v}"
-        .None => ""
-    }
-    let params = "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
-    let frame = "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"fs.read\",\"params\":${params}}"
-    write_line(frame)
+    fs_params_send(fs_read_params(path, token_json, call_id, offset, limit), id)
 }
 
 /// Builds fs.read params for a plain file read (offset/limit optional).
 pub fn fs_read_params(path: str, token_json: str, call_id: Option<str>, offset: Option<u64>, limit: Option<u64>) -> str {
     let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
-    let off_suffix = match offset {
-        .Some(v) => ",\"offset\":${v}"
-        .None => ""
-    }
-    let lim_suffix = match limit {
-        .Some(v) => ",\"limit\":${v}"
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
+    let off_suffix = optional_u64_suffix("offset", offset)
+    let lim_suffix = optional_u64_suffix("limit", limit)
     "{\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${off_suffix}${lim_suffix}}"
 }
 
 /// Builds fs.read params for the read-only list_dir search op.
 pub fn fs_list_dir_params(path: str, token_json: str, call_id: Option<str>, depth: Option<u64>) -> str {
     let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
-    let depth_suffix = match depth {
-        .Some(v) => ",\"depth\":${v}"
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
+    let depth_suffix = optional_u64_suffix("depth", depth)
     "{\"op\":\"list_dir\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${depth_suffix}}"
 }
 
@@ -677,10 +647,7 @@ pub fn fs_list_dir_params(path: str, token_json: str, call_id: Option<str>, dept
 pub fn fs_glob_params(pattern: str, path: str, token_json: str, call_id: Option<str>) -> str {
     let escaped_pattern = json_escape(pattern)
     let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
     "{\"op\":\"glob\",\"pattern\":\"${escaped_pattern}\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}}"
 }
 
@@ -688,26 +655,16 @@ pub fn fs_glob_params(pattern: str, path: str, token_json: str, call_id: Option<
 pub fn fs_grep_params(pattern: str, path: str, glob: str, case_sensitive: Option<bool>, max_results: Option<u64>, token_json: str, call_id: Option<str>) -> str {
     let escaped_pattern = json_escape(pattern)
     let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
     let glob_suffix = if glob.len() > 0 { ",\"glob\":\"${json_escape(glob)}\"" } else { "" }
-    let case_suffix = match case_sensitive {
-        .Some(v) => if v { ",\"caseSensitive\":true" } else { ",\"caseSensitive\":false" }
-        .None => ""
-    }
-    let max_suffix = match max_results {
-        .Some(v) => ",\"maxResults\":${v}"
-        .None => ""
-    }
+    let case_suffix = optional_bool_suffix("caseSensitive", case_sensitive)
+    let max_suffix = optional_u64_suffix("maxResults", max_results)
     "{\"op\":\"grep\",\"pattern\":\"${escaped_pattern}\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}${glob_suffix}${case_suffix}${max_suffix}}"
 }
 
 /// Sends an already-built fs.read params JSON without waiting for the reply.
 pub fn fs_params_send(params_json: str, id: u64) -> bool needs { std.sys.Stdio } {
-    let frame = "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"fs.read\",\"params\":${params_json}}"
-    write_line(frame)
+    rpc_send("fs.read", params_json, id)
 }
 
 /// Blocking fs.read request for a search op; result shape is ReadResultJson.
@@ -724,10 +681,7 @@ pub fn fs_search_call(params_json: str, id: u64, mut pending: std.bytes.Bytes) -
 /// Blocking webfetch call multiplexed over fs.read (op=webfetch).
 pub fn fs_webfetch_call(url: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
     let escaped_url = json_escape(url)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
     let params = "{\"op\":\"webfetch\",\"url\":\"${escaped_url}\",\"token\":${token_json}${call_suffix}}"
     fs_search_call(params, id, mut pending)
 }
@@ -735,10 +689,7 @@ pub fn fs_webfetch_call(url: str, token_json: str, call_id: Option<str>, id: u64
 /// Builds fs.read params for the websearch op (multiplexed over fs.read).
 pub fn fs_websearch_params(query: str, max_results: u64, token_json: str, call_id: Option<str>) -> str {
     let escaped_query = json_escape(query)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
     "{\"op\":\"websearch\",\"query\":\"${escaped_query}\",\"maxResults\":${max_results},\"token\":${token_json}${call_suffix}}"
 }
 
@@ -750,10 +701,7 @@ pub fn fs_websearch_call(query: str, max_results: u64, token_json: str, call_id:
 /// Builds fs.read params for the skill load op (multiplexed over fs.read).
 pub fn fs_skill_params(name: str, token_json: str, call_id: Option<str>) -> str {
     let escaped_name = json_escape(name)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\"",
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
     "{\"op\":\"skill\",\"name\":\"${escaped_name}\",\"token\":${token_json}${call_suffix}}"
 }
 
@@ -765,10 +713,7 @@ pub fn fs_skill_call(name: str, token_json: str, call_id: Option<str>, id: u64, 
 /// Builds fs.read params for the notebook read op (multiplexed over fs.read).
 pub fn fs_notebook_read_params(path: str, token_json: str, call_id: Option<str>) -> str {
     let escaped_path = json_escape(path)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
     "{\"op\":\"notebook\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}}"
 }
 
@@ -781,18 +726,9 @@ pub fn fs_notebook_read(path: str, token_json: str, call_id: Option<str>, id: u6
 pub fn fs_notebook_write_params(path: str, action: str, index: Option<u64>, cell_type: Option<str>, content: Option<str>, token_json: str) -> str {
     let escaped_path = json_escape(path)
     let escaped_action = json_escape(action)
-    let idx_suffix = match index {
-        .Some(v) => ",\"index\":${v}"
-        .None => ""
-    }
-    let ct_suffix = match cell_type {
-        .Some(v) => ",\"cellType\":\"${json_escape(v)}\""
-        .None => ""
-    }
-    let content_suffix = match content {
-        .Some(v) => ",\"content\":\"${json_escape(v)}\""
-        .None => ""
-    }
+    let idx_suffix = optional_u64_suffix("index", index)
+    let ct_suffix = optional_str_suffix("cellType", cell_type)
+    let content_suffix = optional_str_suffix("content", content)
     "{\"op\":\"notebook\",\"path\":\"${escaped_path}\",\"action\":\"${escaped_action}\",\"token\":${token_json}${idx_suffix}${ct_suffix}${content_suffix}}"
 }
 
@@ -1001,10 +937,7 @@ pub fn fs_write(path: str, content: str, token_json: str, id: u64, mut pending: 
 pub fn fs_memory_params(action: str, content: str, token_json: str, call_id: Option<str>) -> str {
     let escaped_action = json_escape(action)
     let escaped_content = json_escape(content)
-    let call_suffix = match call_id {
-        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\"",
-        .None => ""
-    }
+    let call_suffix = optional_call_id_suffix(call_id)
     "{\"op\":\"memory\",\"action\":\"${escaped_action}\",\"content\":\"${escaped_content}\",\"token\":${token_json}${call_suffix}}"
 }
 
@@ -1102,14 +1035,8 @@ pub fn shell_exec(command: str, workdir: str, timeout_ms: u64, background: bool,
 pub fn job_output_params(job_id: str, offset: Option<u64>, limit: Option<u64>, call_id: str, token_json: str) -> str {
     let escaped_job = json_escape(job_id)
     let escaped_call = json_escape(call_id)
-    let offset_suffix = match offset {
-        .Some(value) => ",\"offset\":${value}"
-        .None => ""
-    }
-    let limit_suffix = match limit {
-        .Some(value) => ",\"limit\":${value}"
-        .None => ""
-    }
+    let offset_suffix = optional_u64_suffix("offset", offset)
+    let limit_suffix = optional_u64_suffix("limit", limit)
     "{\"op\":\"job_output\",\"jobId\":\"${escaped_job}\"${offset_suffix}${limit_suffix},\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
 }
 

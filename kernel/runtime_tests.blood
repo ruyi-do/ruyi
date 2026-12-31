@@ -8,6 +8,61 @@ fn tc(id: str, name: str, args_raw: str) -> ToolCallJson {
     ToolCallJson { id: id.clone(), name: name.clone(), argumentsRaw: args_raw.clone() }
 }
 
+test "tool definitions include optional schemas only when enabled" {
+    let mcp_tools = Vec.new<McpToolJson>()
+    mcp_tools.push(McpToolJson {
+        name: "docs_search".clone(),
+        description: "Search docs".clone(),
+        parametersJson: "{\"type\":\"object\"}".clone(),
+    })
+    let full = tool_definitions_json(true, true, true, mcp_tools.clone())
+    assert full.starts_with("[")
+    assert full.ends_with("]")
+    assert full.contains("\"name\":\"read\"")
+    assert full.contains("\"name\":\"patch\"")
+    assert full.contains("\"name\":\"lsp\"")
+    assert full.contains("\"name\":\"webfetch\"")
+    assert full.contains("\"name\":\"websearch\"")
+    assert full.contains("\"name\":\"docs_search\"")
+    assert full.contains("\"name\":\"job_output\"")
+
+    let minimal = tool_definitions_json(false, false, false, Vec.new<McpToolJson>())
+    assert minimal.contains("\"name\":\"read\"")
+    assert !minimal.contains("\"name\":\"patch\"")
+    assert !minimal.contains("\"name\":\"lsp\"")
+    assert !minimal.contains("\"name\":\"webfetch\"")
+    assert !minimal.contains("\"name\":\"websearch\"")
+    assert !minimal.contains("\"name\":\"docs_search\"")
+}
+
+test "fs.read params encode optional fields and omit absent values" {
+    let params = fs_read_params("dir/a\"b", "{}", .Some("call\"1"), .Some(2), .Some(3))
+    assert params.contains("\"path\":\"dir/a\\\"b\"")
+    assert params.contains("\"callId\":\"call\\\"1\"")
+    assert params.contains("\"offset\":2")
+    assert params.contains("\"limit\":3")
+
+    let minimal = fs_read_params("a", "{}", .None, .None, .None)
+    assert !minimal.contains("\"callId\"")
+    assert !minimal.contains("\"offset\"")
+    assert !minimal.contains("\"limit\"")
+}
+
+test "search params share optional field encoding" {
+    let grep = fs_grep_params("a\"b", "src", "*.go", .Some(false), .Some(7), "{}", .Some("c\"1"))
+    assert grep.contains("\"pattern\":\"a\\\"b\"")
+    assert grep.contains("\"glob\":\"*.go\"")
+    assert grep.contains("\"caseSensitive\":false")
+    assert grep.contains("\"maxResults\":7")
+    assert grep.contains("\"callId\":\"c\\\"1\"")
+
+    let defaults = fs_grep_params("needle", "src", "", .None, .None, "{}", .None)
+    assert !defaults.contains("\"glob\"")
+    assert !defaults.contains("\"caseSensitive\"")
+    assert !defaults.contains("\"maxResults\"")
+    assert !defaults.contains("\"callId\"")
+}
+
 test "parallel_run_end batches contiguous read runs only" {
     let calls = Vec.new<ToolCallJson>()
     calls.push(tc("c1", "read", "{\"path\":\"a\"}"))
