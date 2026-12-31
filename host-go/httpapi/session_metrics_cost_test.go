@@ -83,3 +83,80 @@ func TestServerSessionMetricsPricesPerRecordModel(t *testing.T) {
 		t.Fatalf("expected per-model cost %.10f, got %.10f", want, body.Cost.TotalUSD)
 	}
 }
+
+func TestServerSessionMetricsAggregatesCompactionSummary(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		Env:          map[string]string{"DEEPSEEK_API_KEY": "k"},
+		AuthFilePath: "/nonexistent/auth.json",
+		DefaultModel: "deepseek/deepseek-flash",
+	})
+	srv := New(Options{Store: store, Providers: reg, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_cmp"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	_, err = store.Append("ses_cmp", []eventstore.EventInput{
+		// Top-level durationMs + usage without durationMs -> adds 1200ms.
+		{Type: "compaction/summary", Data: map[string]any{
+			"summary":    "s1",
+			"durationMs": 1200,
+			"usedModel":  "deepseek/deepseek-v4-pro",
+			"usage":      map[string]any{"inputTokens": 1000, "outputTokens": 200, "cacheReadTokens": 100},
+		}},
+		// Both top-level durationMs and usage.durationMs -> must not double count (adds 800ms, not 1600ms).
+		{Type: "compaction/summary", Data: map[string]any{
+			"summary":    "s2",
+			"durationMs": 800,
+			"usedModel":  "deepseek/deepseek-flash",
+			"usage":      map[string]any{"inputTokens": 500, "outputTokens": 100, "cacheReadTokens": 0, "durationMs": 800},
+		}},
+		// Failure/fallback event with only durationMs -> still adds 300ms.
+		{Type: "compaction/summary", Data: map[string]any{
+			"summary":    "s3",
+			"durationMs": 300,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append compaction events: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_cmp/metrics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("metrics failed: %d %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		LLMDurationMs int64   `json:"llmDurationMs"`
+		TPS           float64 `json:"tps"`
+		Tokens        struct {
+			Input     int64 `json:"input"`
+			Output    int64 `json:"output"`
+			CacheRead int64 `json:"cacheRead"`
+		} `json:"tokens"`
+		Cost struct {
+			TotalUSD float64 `json:"totalUsd"`
+		} `json:"cost"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode metrics: %v", err)
+	}
+	if body.LLMDurationMs != 2300 {
+		t.Fatalf("expected llmDurationMs=2300, got %d", body.LLMDurationMs)
+	}
+	if body.Tokens.Input != 1500 || body.Tokens.Output != 300 || body.Tokens.CacheRead != 100 {
+		t.Fatalf("unexpected compaction tokens: %+v", body.Tokens)
+	}
+	wantTPS := 300.0 / 2.3
+	if body.TPS < wantTPS-1e-6 || body.TPS > wantTPS+1e-6 {
+		t.Fatalf("expected tps=%.6f, got %.6f", wantTPS, body.TPS)
+	}
+	wantCost := ((900*0.55 + 100*0.14 + 200*2.19) + (500*0.27 + 100*1.1)) / 1_000_000
+	if body.Cost.TotalUSD < wantCost-1e-9 || body.Cost.TotalUSD > wantCost+1e-9 {
+		t.Fatalf("expected compaction cost %.10f, got %.10f", wantCost, body.Cost.TotalUSD)
+	}
+}

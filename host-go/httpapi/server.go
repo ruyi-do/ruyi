@@ -1137,6 +1137,20 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			if u, ok := data["usage"].(map[string]any); ok {
 				recordUsage(u, assistantMessageModelRef(data))
 			}
+		case "compaction/summary":
+			usedModel, _ := data["usedModel"].(string)
+			usageDurAdded := false
+			if u, ok := data["usage"].(map[string]any); ok {
+				recordUsage(u, usedModel)
+				if d, ok := u["durationMs"].(float64); ok && d > 0 {
+					usageDurAdded = true
+				}
+			}
+			if !usageDurAdded {
+				if d, ok := data["durationMs"].(float64); ok && d > 0 {
+					llmDurationMs += int64(d)
+				}
+			}
 		}
 	}
 	hitRate := 0.0
