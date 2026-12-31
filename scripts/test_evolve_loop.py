@@ -194,6 +194,30 @@ class TestEvolveLoopSafety(unittest.TestCase):
                 quiet=True,
             )
 
+    def test_heavy_gate_manual_by_default_and_explicit_opt_in(self):
+        manual_pol = {
+            **self.policy,
+            "heavy_gate_mode": "manual",
+            "heavy_gate_every_n_commits": 1,
+            "heavy_gate_trigger_prefixes": ["kernel/", "host-go/ehabi/"],
+        }
+        state = {"commits_since_heavy": 99}
+        self.assertFalse(evolve_loop.should_run_heavy_gate(["kernel/main.blood"], state, manual_pol, force_heavy=False))
+        self.assertTrue(evolve_loop.should_run_heavy_gate(["kernel/main.blood"], state, manual_pol, force_heavy=True))
+
+        omitted_pol = {**self.policy, "heavy_gate_every_n_commits": 1, "heavy_gate_trigger_prefixes": ["kernel/"]}
+        self.assertFalse(evolve_loop.should_run_heavy_gate(["kernel/main.blood"], state, omitted_pol, force_heavy=False))
+
+        auto_pol = {
+            **self.policy,
+            "heavy_gate_mode": "auto",
+            "heavy_gate_every_n_commits": 3,
+            "heavy_gate_trigger_prefixes": ["kernel/"],
+        }
+        self.assertTrue(evolve_loop.should_run_heavy_gate(["kernel/main.blood"], {"commits_since_heavy": 0}, auto_pol))
+        self.assertFalse(evolve_loop.should_run_heavy_gate(["docs/a.md"], {"commits_since_heavy": 1}, auto_pol))
+        self.assertTrue(evolve_loop.should_run_heavy_gate(["docs/a.md"], {"commits_since_heavy": 2}, auto_pol))
+
 
 if __name__ == "__main__":
     unittest.main()

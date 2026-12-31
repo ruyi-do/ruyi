@@ -326,6 +326,23 @@ def audit_diff(wt: Path, base_sha: str, mode: str, policy: dict) -> list[str]:
     return changed
 
 
+def should_run_heavy_gate(
+    changed: list[str],
+    state: dict,
+    policy: dict,
+    force_heavy: bool = False,
+) -> bool:
+    if force_heavy:
+        return True
+    if policy.get("heavy_gate_mode", "manual") != "auto":
+        return False
+    prefixes = policy.get("heavy_gate_trigger_prefixes", [])
+    every_n = int(policy.get("heavy_gate_every_n_commits", 0) or 0)
+    prefix_hit = any(f.startswith(prefix) for f in changed for prefix in prefixes)
+    cadence_hit = every_n > 0 and (state.get("commits_since_heavy", 0) + 1 >= every_n)
+    return prefix_hit or cadence_hit
+
+
 def run_gates(
     wt: Path,
     changed: list[str],
@@ -334,6 +351,7 @@ def run_gates(
     policy: dict,
     log_path: Path | None = None,
     quiet: bool = False,
+    force_heavy: bool = False,
 ) -> None:
     if mode == "discover":
         return
@@ -347,10 +365,7 @@ def run_gates(
     if any(f.startswith("clients/desktop/") for f in changed):
         gates.append((["make", "desktop-test"], t))
 
-    need_heavy = (
-        any(f.startswith(prefix) for f in changed for prefix in policy["heavy_gate_trigger_prefixes"])
-        or state["commits_since_heavy"] + 1 >= policy["heavy_gate_every_n_commits"]
-    )
+    need_heavy = should_run_heavy_gate(changed, state, policy, force_heavy=force_heavy)
     if need_heavy:
         gates.append((["make", "eval-live-gate"], t * 2))
 
@@ -364,7 +379,50 @@ def run_gates(
     if need_heavy:
         state["commits_since_heavy"] = 0
     else:
-        state["commits_since_heavy"] += 1
+        state["commits_since_heavy"] = state.get("commits_since_heavy", 0) + 1
+
+
+def run_heavy_gate_only(policy: dict, quiet: bool = False) -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    start_t = time.monotonic()
+    state = load_state()
+    branch = policy["integration_branch"]
+    rc, _ = run(["git", "rev-parse", "--verify", branch], ROOT, policy, check=False)
+    start_ref = branch if rc == 0 else "HEAD"
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    wt = Path(f"/tmp/ruyi-heavy-{ts}")
+    log_path = LOG_DIR / f"{ts}-heavy-gate.log"
+    log_path.write_text("", encoding="utf-8")
+    update_latest_symlink(log_path)
+    run(["git", "worktree", "add", "--detach", str(wt), start_ref], ROOT, policy)
+    try:
+        _, base_sha = run(["git", "rev-parse", "HEAD"], wt, policy)
+        log_stage(
+            "HEAVY_GATE",
+            f"running make eval-live-gate on {start_ref} ({base_sha.strip()[:8]}) log={log_path.relative_to(ROOT)}",
+            log_path=log_path,
+            quiet=quiet,
+        )
+        run(
+            ["make", "eval-live-gate"],
+            wt,
+            policy,
+            timeout=policy["gate_timeout_sec"] * 2,
+            stream=True,
+            log_path=log_path,
+            label="make eval-live-gate",
+            quiet=quiet,
+        )
+        state["commits_since_heavy"] = 0
+        save_state(state)
+        log_stage(
+            "HEAVY_GATE",
+            f"PASS ({int(time.monotonic() - start_t)}s)",
+            log_path=log_path,
+            quiet=quiet,
+        )
+    finally:
+        run(["git", "worktree", "remove", "--force", str(wt)], ROOT, policy, check=False)
 
 
 def run_one_round(
@@ -373,6 +431,7 @@ def run_one_round(
     forced_mode: str | None = None,
     reset_breaker: bool = False,
     quiet: bool = False,
+    force_heavy: bool = False,
 ) -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     round_start = time.monotonic()
@@ -460,7 +519,7 @@ def run_one_round(
         log_stage("3/5 AUDIT", f"PASS ({len(changed)} files: {', '.join(changed)})", log_path=log_path, quiet=quiet)
 
         log_stage("4/5 GATES", "starting path-routed verification...", log_path=log_path, quiet=quiet)
-        run_gates(wt, changed, state, mode, policy, log_path=log_path, quiet=quiet)
+        run_gates(wt, changed, state, mode, policy, log_path=log_path, quiet=quiet, force_heavy=force_heavy)
 
         _, head_sha = run(["git", "rev-parse", "HEAD"], wt, policy)
         head_sha = head_sha.strip()
@@ -522,6 +581,8 @@ def main() -> None:
     parser.add_argument("--reset-breaker", action="store_true", help="Reset consecutive failure counter before running.")
     parser.add_argument("--test-webhook", action="store_true", help="Send a single test payload to the configured webhook URL and exit 0.")
     parser.add_argument("--quiet", action="store_true", help="Write live output only to log files instead of stdout.")
+    parser.add_argument("--with-heavy-gate", action="store_true", help="Explicitly run make eval-live-gate at the end of this round.")
+    parser.add_argument("--heavy-gate-only", action="store_true", help="Manually run make eval-live-gate in an isolated worktree without running the agent.")
     args = parser.parse_args()
 
     policy = load_policy()
@@ -534,6 +595,9 @@ def main() -> None:
         print(f"WEBHOOK_TEST: {'OK' if ok else 'FAILED'} ({url})")
         return
     with acquire_run_lock():
+        if args.heavy_gate_only:
+            run_heavy_gate_only(policy, quiet=args.quiet)
+            return
         for _ in range(args.rounds):
             run_one_round(
                 policy,
@@ -541,6 +605,7 @@ def main() -> None:
                 forced_mode=args.mode,
                 reset_breaker=args.reset_breaker,
                 quiet=args.quiet,
+                force_heavy=args.with_heavy_gate,
             )
 
 

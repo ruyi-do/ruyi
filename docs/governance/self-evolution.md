@@ -9,7 +9,7 @@
 1. **确定性外层控制面**：循环调度、工作区隔离、超时强杀进程组（`os.killpg`）、单实例文件锁（`.git/evolve.lock`）、连续失败熔断与每日轮次上限全部由 [`scripts/evolve_loop.py`](../../scripts/evolve_loop.py) 强执行，不依赖 LLM 自觉。
 2. **物理隔离与无感合入**：每轮在 `/tmp/ruyi-wt-<ts>` 开独立 `git worktree`；全门禁通过后以 `git update-ref` 原子 fast-forward 到集成分支 `evolve/auto`，全程不切换或污染 `main` 与本地未提交工作区；当 `evolve/auto` 已被合入 `main` 时自动追齐最新 `main`。
 3. **不可伪造的外部信号驱动发现**：外环只读发现优先消费 `tests/eval/live/results/dogfood/`、`.probe-out/chaos-failures/`（[`probe/chaos-smoke.sh`](../../probe/chaos-smoke.sh)）与离线/在线评测失败报告，严禁凭空编造需求。
-4. **修改权与裁判权物理隔离**：开发期快门禁由改动路径路由（`invariants-test` / `host-test` / `kernel-test` / `desktop-test`）；触及核心路径（`kernel/`、`host-go/ehabi/`、`host-go/httpapi/`）或每满 3 轮强制触发锁死盲测与红队重门禁（`make eval-live-gate`）；宪法守卫、评测题库、提示词与调度脚本全部列入 `immutable_globs` 禁止修改。
+4. **修改权与裁判权物理隔离**：日常演进默认只跑零 API 成本的本地确定性快门禁（`invariants-test` / `host-test` / `kernel-test` / `desktop-test`）；高消耗的盲测与红队重门禁（`make eval-live-gate`）默认关闭自动触发（`heavy_gate_mode: "manual"`），仅在人工显式传 `--with-heavy-gate` 或 `--heavy-gate-only`（如合入 `main` 前或发版前）时运行；宪法守卫、评测题库、提示词与调度脚本全部列入 `immutable_globs` 禁止修改。
 5. **强制负代码行减熵轮**：每累计合入 6 轮 `evolve` 自动切入 1 轮 `shrink`，机械校验净删行数必须满足 `deletions > insertions` 且全门禁全绿，持续对抗 AI 的增量堆砌倾向。
 
 ## 二、双环状态机与权责边界
@@ -28,8 +28,8 @@
 | 类别 | 文件 | 职责 |
 | :--- | :--- | :--- |
 | 控制面脚本 | [`scripts/evolve_loop.py`](../../scripts/evolve_loop.py) | 确定性状态机、worktree 隔离、进程组超时强杀、实时流式 tee、机械 diff 审计、双层门禁路由、Webhook 推送与单实例锁 |
-| 硬策略配置 | [`scripts/evolve_policy.json`](../../scripts/evolve_policy.json) | `agent_cmd_template`、爆炸半径、减熵周期、重门禁触发前缀、`immutable_globs` 与熔断阈值 |
-| 控制面单测 | [`scripts/test_evolve_loop.py`](../../scripts/test_evolve_loop.py) | 8 项纯离线确定性单测，覆盖模式优先级、宪法路径保护、减熵校验、Webhook 隔离与流式超时强杀 |
+| 硬策略配置 | [`scripts/evolve_policy.json`](../../scripts/evolve_policy.json) | `agent_cmd_template`、爆炸半径、减熵周期、重门禁模式（默认 `manual`）、`immutable_globs` 与熔断阈值 |
+| 控制面单测 | [`scripts/test_evolve_loop.py`](../../scripts/test_evolve_loop.py) | 10 项纯离线确定性单测，覆盖模式优先级、宪法路径保护、减熵校验、重门禁手动门控、Webhook 隔离与流式超时强杀 |
 | 定时无人值守 | [`scripts/com.ruyi.evolve.plist.tmpl`](../../scripts/com.ruyi.evolve.plist.tmpl)、[`scripts/install-evolve-launchd.sh`](../../scripts/install-evolve-launchd.sh) | macOS `launchd` 后台定时模板与一键 `install / uninstall / status / run-now / render-check` 管理脚本 |
 | 角色提示词 | [`code-self.md`](../../code-self.md)、[`discover-self.md`](../../discover-self.md)、[`shrink-self.md`](../../shrink-self.md) | 执行环、只读发现环、强制减熵环提示词（均受 `immutable_globs` 保护） |
 | 状态与待办 | [`EVOLUTION.md`](../../EVOLUTION.md)、[`EVOLVE_TODO.md`](../../EVOLVE_TODO.md) | 持久化演进记忆（基线、不变量、`Open`、`Done`、`Proposals`）与上线清单 |
@@ -50,6 +50,10 @@ python3 scripts/evolve_loop.py --dry-run
 python3 scripts/evolve_loop.py --rounds 3
 python3 scripts/evolve_loop.py --mode discover --rounds 1
 python3 scripts/evolve_loop.py --mode shrink --rounds 1
+
+# 3b. 仅在必要时（如合入 main 前）手动触发高消耗盲测重门禁
+python3 scripts/evolve_loop.py --heavy-gate-only
+python3 scripts/evolve_loop.py --mode evolve --with-heavy-gate
 
 # 4. 另开终端实时跟踪当前日志
 tail -f .git/evolve-logs/latest.log

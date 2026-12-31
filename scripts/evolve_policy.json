@@ -10,7 +10,8 @@
   "gate_timeout_sec": 1200,
   "max_consecutive_failures": 2,
   "shrink_every_n_commits": 6,
-  "heavy_gate_every_n_commits": 3,
+  "heavy_gate_mode": "manual",
+  "heavy_gate_every_n_commits": 0,
   "max_files_evolve": 5,
   "max_net_loc_evolve": 150,
   "max_daily_rounds": 12,
@@ -35,11 +36,7 @@
     "clients/desktop/pubspec.yaml",
     "clients/desktop/pubspec.lock"
   ],
-  "heavy_gate_trigger_prefixes": [
-    "kernel/",
-    "host-go/ehabi/",
-    "host-go/httpapi/"
-  ],
+  "heavy_gate_trigger_prefixes": [],
   "env": {
     "BLOOD_BIN": "/Users/laijihua/.blood/bin/blood"
   },
