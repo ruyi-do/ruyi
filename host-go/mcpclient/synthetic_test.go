@@ -376,7 +376,7 @@ func TestManagerSyntheticResourcesPromptsRoutingAndPagination(t *testing.T) {
 	if err != nil || isErr {
 		t.Fatalf("get_prompt failed: out=%q isErr=%v err=%v", out, isErr, err)
 	}
-	if !strings.Contains(out, "[user]") || !strings.Contains(out, "Review go") || !strings.Contains(out, "[assistant]") || !strings.Contains(out, "Looks good") {
+	if !strings.Contains(out, "Description: review code") || !strings.Contains(out, "[user]") || !strings.Contains(out, "Review go") || !strings.Contains(out, "[assistant]") || !strings.Contains(out, "Looks good") {
 		t.Fatalf("unexpected get_prompt output: %q", out)
 	}
 	promptGetCalls := alpha.calls("prompts/get")
@@ -394,6 +394,35 @@ func TestManagerSyntheticResourcesPromptsRoutingAndPagination(t *testing.T) {
 	}
 	if !strings.Contains(out, "beta://only") || strings.Contains(out, "file:///one") {
 		t.Fatalf("synthetic call routed to wrong server: %s", out)
+	}
+}
+
+func TestFormatPromptMessagesStructuredContent(t *testing.T) {
+	got := formatPromptMessages("review code", []mcpPromptMessage{
+		{Role: "user", Content: json.RawMessage(`{"type":"text","text":"Review go"}`)},
+		{Role: "user", Content: json.RawMessage(`{"type":"image","mimeType":"image/png","data":"AQIDBA=="}`)},
+		{Role: "assistant", Content: json.RawMessage(`{"type":"audio","mimeType":"audio/wav","data":"AQIDBA=="}`)},
+		{Role: "user", Content: json.RawMessage(`{"type":"resource_link","uri":"file:///spec","name":"spec","mimeType":"text/markdown","description":"spec doc"}`)},
+		{Role: "user", Content: json.RawMessage(`{"type":"resource","resource":{"uri":"file:///spec","mimeType":"text/plain","text":"embedded body"}}`)},
+		{Role: "user", Content: json.RawMessage(`{"type":"resource","resource":{"uri":"file:///bin","mimeType":"application/octet-stream","blob":"AQIDBA=="}}`)},
+		{Role: "user", Content: json.RawMessage(`{"type":"future","payload":"secret"}`)},
+	})
+	for _, want := range []string{
+		"Description: review code",
+		"Review go",
+		"[image content: base64 8 chars, mimeType=image/png]",
+		"[audio content: base64 8 chars, mimeType=audio/wav]",
+		"[resource link, uri=file:///spec, name=spec, mimeType=text/markdown, description=spec doc]",
+		"[embedded resource: uri=file:///spec, mimeType=text/plain]\nembedded body",
+		"[embedded binary resource omitted: base64 8 chars, uri=file:///bin, mimeType=application/octet-stream]",
+		"[unsupported prompt content type=future]",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("formatted prompt missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "AQIDBA==") || strings.Contains(got, "secret") {
+		t.Fatalf("formatted prompt leaked binary or unsupported payload:\n%s", got)
 	}
 }
 

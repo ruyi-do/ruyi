@@ -211,9 +211,13 @@ type mcpGetPromptResult struct {
 	Messages    []mcpPromptMessage `json:"messages"`
 }
 
-func formatPromptMessages(messages []mcpPromptMessage) string {
+func formatPromptMessages(description string, messages []mcpPromptMessage) string {
+	prefix := ""
+	if desc := strings.TrimSpace(description); desc != "" {
+		prefix = "Description: " + desc + "\n\n"
+	}
 	if len(messages) == 0 {
-		return "MCP prompt returned no messages."
+		return prefix + "MCP prompt returned no messages."
 	}
 	parts := make([]string, 0, len(messages))
 	for _, message := range messages {
@@ -223,7 +227,7 @@ func formatPromptMessages(messages []mcpPromptMessage) string {
 		}
 		parts = append(parts, "["+role+"]\n"+promptContentText(message.Content))
 	}
-	return strings.Join(parts, "\n\n")
+	return prefix + strings.Join(parts, "\n\n")
 }
 
 func promptContentText(raw json.RawMessage) string {
@@ -232,13 +236,81 @@ func promptContentText(raw json.RawMessage) string {
 		return "[empty message content]"
 	}
 	var content struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		MimeType    string `json:"mimeType"`
+		Data        string `json:"data"`
+		URI         string `json:"uri"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Resource    *struct {
+			URI      string  `json:"uri"`
+			MimeType string  `json:"mimeType"`
+			Text     *string `json:"text"`
+			Blob     string  `json:"blob"`
+		} `json:"resource"`
 	}
-	if err := json.Unmarshal(trimmed, &content); err == nil && content.Text != "" {
+	if err := json.Unmarshal(trimmed, &content); err != nil {
+		return "[invalid message content]"
+	}
+	kind := strings.ToLower(strings.TrimSpace(content.Type))
+	if kind == "" && content.Text != "" {
 		return content.Text
 	}
-	return "[non-text content] " + string(trimmed)
+	switch kind {
+	case "text":
+		if content.Text == "" {
+			return "[empty text content]"
+		}
+		return content.Text
+	case "image", "audio":
+		mime := strings.TrimSpace(content.MimeType)
+		if mime == "" {
+			mime = "unknown"
+		}
+		return fmt.Sprintf("[%s content: base64 %d chars, mimeType=%s]", kind, len(strings.TrimSpace(content.Data)), mime)
+	case "resource_link":
+		fields := []string{"[resource link"}
+		if uri := strings.TrimSpace(content.URI); uri != "" {
+			fields = append(fields, "uri="+uri)
+		}
+		if name := strings.TrimSpace(content.Name); name != "" {
+			fields = append(fields, "name="+name)
+		}
+		if mime := strings.TrimSpace(content.MimeType); mime != "" {
+			fields = append(fields, "mimeType="+mime)
+		}
+		if desc := strings.TrimSpace(content.Description); desc != "" {
+			fields = append(fields, "description="+desc)
+		}
+		return strings.Join(fields, ", ") + "]"
+	case "resource":
+		if content.Resource == nil {
+			return "[embedded resource missing resource payload]"
+		}
+		uri := strings.TrimSpace(content.Resource.URI)
+		if uri == "" {
+			uri = "unknown"
+		}
+		mime := strings.TrimSpace(content.Resource.MimeType)
+		if mime == "" {
+			mime = "unknown"
+		}
+		if content.Resource.Text != nil {
+			if *content.Resource.Text == "" {
+				return fmt.Sprintf("[embedded empty text resource: uri=%s, mimeType=%s]", uri, mime)
+			}
+			return fmt.Sprintf("[embedded resource: uri=%s, mimeType=%s]\n%s", uri, mime, *content.Resource.Text)
+		}
+		if blob := strings.TrimSpace(content.Resource.Blob); blob != "" {
+			return fmt.Sprintf("[embedded binary resource omitted: base64 %d chars, uri=%s, mimeType=%s]", len(blob), uri, mime)
+		}
+		return fmt.Sprintf("[embedded empty resource: uri=%s, mimeType=%s]", uri, mime)
+	case "":
+		return "[prompt content missing type]"
+	default:
+		return fmt.Sprintf("[unsupported prompt content type=%s]", kind)
+	}
 }
 
 func callSyntheticTool(ctx context.Context, t transport, kind string, arguments json.RawMessage) (string, bool, error) {
@@ -290,7 +362,7 @@ func callSyntheticTool(ctx context.Context, t transport, kind string, arguments 
 		if err := t.request(ctx, "prompts/get", params, &res); err != nil {
 			return syntheticFailure("prompts/get failed: %v", err)
 		}
-		return formatPromptMessages(res.Messages), false, nil
+		return formatPromptMessages(res.Description, res.Messages), false, nil
 	default:
 		return syntheticFailure("unknown synthetic MCP tool %q", kind)
 	}
