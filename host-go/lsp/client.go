@@ -156,8 +156,8 @@ func startSession(root string, cfg ServerConfig) (*session, error) {
 	}
 	initRes, err := s.readResp(initCtx, initID)
 	if err != nil {
-		diag := s.stderr.String()
 		s.closeLocked()
+		diag := s.stderr.String()
 		if diag != "" {
 			return nil, fmt.Errorf("LSP initialize failed: %w (%s)", err, diag)
 		}
