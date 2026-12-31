@@ -4,6 +4,15 @@
 
 此外，已启用的 `kind: "hook"` 扩展清单也会作为钩子运行（先于用户扩展与工作区扩展的执行顺序见[扩展与子代理](./extensions-subagents.zh.md)）。
 
+## 桌面与 HTTP 管理
+
+桌面端 **设置 → Hooks** 可以直接查看、添加、编辑与删除 `~/.ruyi/hooks.json` 中的条目（事件、工具、优先级、命令），保存后立即生效，无需重启宿主。它只管理用户级 `hooks.json`，不修改扩展清单里的 hooks。
+
+同一份配置也可通过宿主 HTTP API 管理：
+
+- `GET /hooks`：返回 `{"hooks":[...]}`；配置文件不存在时返回空数组，文件损坏或包含非法条目时返回 `422 INVALID_HOOKS_CONFIG`。
+- `PUT /hooks`：请求体 `{"hooks":[...]}`，校验事件、工具名（九种支持工具）、命令非空且不超过 32 KiB、最多 100 条后，以 `0600` 权限原子写入 `hooks.json`；校验失败返回 `400 INVALID_HOOKS_CONFIG` 且不改动现有文件。
+
 ## 配置格式
 
 ```json

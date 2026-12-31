@@ -1,0 +1,712 @@
+import 'package:flutter/services.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../app/di/injection.dart';
+import '../../../../core/network/ruyi_api_client.dart';
+import '../../../../core/network/ruyi_api_client_manager.dart';
+import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
+import '../../../../core/widgets/ruyi_dialog_controls.dart';
+
+const List<String> kHookToolNames = <String>[
+  'write',
+  'edit',
+  'patch',
+  'shell',
+  'read',
+  'list_dir',
+  'glob',
+  'grep',
+  'skill',
+];
+
+class HookConfigEntry {
+  const HookConfigEntry({
+    required this.event,
+    this.tools = const <String>[],
+    required this.command,
+    this.priority = 0,
+  });
+
+  final String event;
+  final List<String> tools;
+  final String command;
+  final int priority;
+
+  factory HookConfigEntry.fromJson(Map<String, dynamic> json) {
+    final rawTools = json['tools'];
+    return HookConfigEntry(
+      event: json['event'] is String ? json['event'] as String : 'preTool',
+      tools: rawTools is List
+          ? rawTools.map((e) => e.toString()).toList(growable: false)
+          : const <String>[],
+      command: json['command'] is String ? json['command'] as String : '',
+      priority: json['priority'] is num ? (json['priority'] as num).toInt() : 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'event': event,
+        if (tools.isNotEmpty) 'tools': tools,
+        'command': command,
+        'priority': priority,
+      };
+
+  HookConfigEntry copyWith({
+    String? event,
+    List<String>? tools,
+    String? command,
+    int? priority,
+  }) {
+    return HookConfigEntry(
+      event: event ?? this.event,
+      tools: tools ?? this.tools,
+      command: command ?? this.command,
+      priority: priority ?? this.priority,
+    );
+  }
+}
+
+class HooksSettingsPane extends StatefulWidget {
+  const HooksSettingsPane({super.key});
+
+  @override
+  State<HooksSettingsPane> createState() => _HooksSettingsPaneState();
+}
+
+class _HooksSettingsPaneState extends State<HooksSettingsPane> {
+  List<HookConfigEntry> _hooks = const <HookConfigEntry>[];
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  RuyiApiClient? _currentClient() {
+    if (!sl.isRegistered<RuyiApiClientManager>()) return null;
+    return sl<RuyiApiClientManager>().current;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final client = _currentClient();
+    if (client == null) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = null;
+        _hooks = const <HookConfigEntry>[];
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await client.requestJson('GET', '/hooks');
+      final raw = res['hooks'];
+      final entries = raw is List
+          ? raw
+              .whereType<Map>()
+              .map((e) => HookConfigEntry.fromJson(
+                    e.map((k, v) => MapEntry(k.toString(), v)),
+                  ))
+              .toList(growable: false)
+          : const <HookConfigEntry>[];
+      if (!mounted) return;
+      setState(() {
+        _hooks = entries;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<bool> _save(List<HookConfigEntry> next) async {
+    final client = _currentClient();
+    if (client == null || _saving) return false;
+    setState(() => _saving = true);
+    try {
+      await client.requestJson(
+        'PUT',
+        '/hooks',
+        body: <String, dynamic>{
+          'hooks': [for (final entry in next) entry.toJson()],
+        },
+      );
+      if (!mounted) return false;
+      setState(() => _hooks = next);
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Hooks saved', zh: 'Hooks 已保存'),
+        kind: RuyiToastKind.success,
+      );
+      return true;
+    } catch (e) {
+      if (mounted) {
+        RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _editHook({HookConfigEntry? existing, int? index}) async {
+    final result = await showDialog<HookConfigEntry>(
+      context: context,
+      builder: (_) => _HookEditorDialog(existing: existing),
+    );
+    if (result == null || !mounted) return;
+    final next = List<HookConfigEntry>.of(_hooks);
+    if (index == null) {
+      next.add(result);
+    } else {
+      next[index] = result;
+    }
+    await _save(next);
+  }
+
+  Future<void> _deleteHook(int index) async {
+    final ok = await showRuyiConfirmDialog(
+      context,
+      title: tr(context, en: 'Delete hook?', zh: '删除 hook？'),
+      message: tr(
+        context,
+        en: 'This removes the hook from ~/.ruyi/hooks.json immediately.',
+        zh: '将立即从 ~/.ruyi/hooks.json 移除该 hook。',
+      ),
+      confirmLabel: context.l10n.deleteAction,
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    final next = List<HookConfigEntry>.of(_hooks)..removeAt(index);
+    await _save(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final client = _currentClient();
+    if (client == null) {
+      return RuyiSettingsCard(
+        palette: palette,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr(
+                    context,
+                    en: 'Host API is not connected',
+                    zh: '宿主 API 未连接',
+                  ),
+                  style: RuyiTextStyles.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  tr(
+                    context,
+                    en: 'Connect to the host to manage lifecycle hooks stored in ~/.ruyi/hooks.json.',
+                    zh: '连接宿主后即可管理 ~/.ruyi/hooks.json 中的生命周期 hooks。',
+                  ),
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 48),
+        child: Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (_error != null) {
+      return RuyiSettingsCard(
+        palette: palette,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr(
+                    context,
+                    en: 'Could not load hooks.json',
+                    zh: '无法读取 hooks.json',
+                  ),
+                  style: RuyiTextStyles.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: palette.error,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _error!,
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _load,
+                  icon: HugeIcon(
+                    icon: RuyiIcons.refresh,
+                    size: 14,
+                    color: palette.textPrimary,
+                  ),
+                  label: Text(
+                    tr(context, en: 'Retry', zh: '重试'),
+                    style: RuyiTextStyles.label,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                tr(
+                  context,
+                  en: 'Shell commands run before or after tool calls. Higher priority runs first; empty tool selection applies to all tools.',
+                  zh: '在工具调用前后执行 Shell 命令；priority 越大越先执行，未选择工具表示对全部工具生效。',
+                ),
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textSecondary,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: tr(context, en: 'Reload', zh: '刷新'),
+              onPressed: _saving ? null : _load,
+              icon: HugeIcon(
+                icon: RuyiIcons.refresh,
+                size: 16,
+                color: palette.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 4),
+            FilledButton.icon(
+              onPressed: _saving ? null : () => _editHook(),
+              icon: HugeIcon(
+                icon: RuyiIcons.add,
+                size: 15,
+                color: Theme.of(context).colorScheme.onPrimary,
+              ),
+              label: Text(
+                tr(context, en: 'Add hook', zh: '添加 hook'),
+                style: RuyiTextStyles.label,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_hooks.isEmpty)
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    HugeIcon(
+                      icon: RuyiIcons.shell,
+                      size: 24,
+                      color: palette.textMuted,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      tr(context, en: 'No hooks configured', zh: '尚未配置 hook'),
+                      style: RuyiTextStyles.body.copyWith(
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      tr(
+                        context,
+                        en: 'Add a preTool or postTool hook to block, format, or annotate tool calls.',
+                        zh: '添加 preTool 或 postTool hook，用于阻断、格式化或补充工具调用结果。',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: RuyiTextStyles.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          )
+        else
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              for (var i = 0; i < _hooks.length; i++)
+                _HookRow(
+                  palette: palette,
+                  entry: _hooks[i],
+                  busy: _saving,
+                  onEdit: () => _editHook(existing: _hooks[i], index: i),
+                  onDelete: () => _deleteHook(i),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _HookRow extends StatelessWidget {
+  const _HookRow({
+    required this.palette,
+    required this.entry,
+    required this.busy,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final RuyiPalette palette;
+  final HookConfigEntry entry;
+  final bool busy;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPre = entry.event == 'preTool';
+    final badgeColor = isPre ? palette.warning : palette.success;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+            ),
+            child: Text(
+              entry.event,
+              style: RuyiTextStyles.caption.copyWith(
+                color: badgeColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    _MetaPill(
+                      palette: palette,
+                      label: 'P${entry.priority}',
+                    ),
+                    if (entry.tools.isEmpty)
+                      _MetaPill(
+                        palette: palette,
+                        label: tr(context, en: 'All tools', zh: '全部工具'),
+                      )
+                    else
+                      for (final tool in entry.tools)
+                        _MetaPill(palette: palette, label: tool),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  entry.command,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: RuyiTextStyles.mono.copyWith(
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: tr(context, en: 'Edit hook', zh: '编辑 hook'),
+            onPressed: busy ? null : onEdit,
+            icon: HugeIcon(
+              icon: RuyiIcons.edit,
+              size: 15,
+              color: palette.textSecondary,
+            ),
+          ),
+          IconButton(
+            tooltip: tr(context, en: 'Delete hook', zh: '删除 hook'),
+            onPressed: busy ? null : onDelete,
+            icon: HugeIcon(
+              icon: RuyiIcons.delete,
+              size: 15,
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetaPill extends StatelessWidget {
+  const _MetaPill({required this.palette, required this.label});
+
+  final RuyiPalette palette;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: palette.bgSubtle,
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
+        border: Border.all(color: palette.borderHairline),
+      ),
+      child: Text(
+        label,
+        style: RuyiTextStyles.caption.copyWith(
+          color: palette.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+class _HookEditorDialog extends StatefulWidget {
+  const _HookEditorDialog({this.existing});
+
+  final HookConfigEntry? existing;
+
+  @override
+  State<_HookEditorDialog> createState() => _HookEditorDialogState();
+}
+
+class _HookEditorDialogState extends State<_HookEditorDialog> {
+  late String _event = widget.existing?.event ?? 'preTool';
+  late final Set<String> _tools =
+      Set<String>.of(widget.existing?.tools ?? const []);
+  late final TextEditingController _priorityCtrl = TextEditingController(
+    text: '${widget.existing?.priority ?? 0}',
+  );
+  late final TextEditingController _commandCtrl = TextEditingController(
+    text: widget.existing?.command ?? '',
+  );
+  String? _commandError;
+
+  @override
+  void dispose() {
+    _priorityCtrl.dispose();
+    _commandCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return AlertDialog(
+      title: Text(
+        widget.existing == null
+            ? tr(context, en: 'Add hook', zh: '添加 hook')
+            : tr(context, en: 'Edit hook', zh: '编辑 hook'),
+      ),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _event,
+                      decoration: InputDecoration(
+                        labelText: tr(context, en: 'Event', zh: '事件'),
+                        isDense: true,
+                      ),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'preTool',
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'preTool · before tool',
+                              zh: 'preTool · 调用前',
+                            ),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'postTool',
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'postTool · after tool',
+                              zh: 'postTool · 调用后',
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _event = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 120,
+                    child: TextField(
+                      controller: _priorityCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        signed: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'-?\d*')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: tr(context, en: 'Priority', zh: '优先级'),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _tools.isEmpty
+                    ? tr(
+                        context,
+                        en: 'Tools · all tools (none selected)',
+                        zh: '工具 · 全部工具（未选择）',
+                      )
+                    : tr(context, en: 'Tools', zh: '工具'),
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tool in kHookToolNames)
+                    FilterChip(
+                      label: Text(tool),
+                      selected: _tools.contains(tool),
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (selected) {
+                        setState(() {
+                          if (selected) {
+                            _tools.add(tool);
+                          } else {
+                            _tools.remove(tool);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _commandCtrl,
+                minLines: 3,
+                maxLines: 6,
+                style: RuyiTextStyles.mono.copyWith(
+                  color: palette.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  labelText: tr(context, en: 'Command', zh: '命令'),
+                  hintText: 'gofmt -l . 2>/dev/null || true',
+                  errorText: _commandError,
+                  alignLabelWithHint: true,
+                ),
+                onChanged: (_) {
+                  if (_commandError != null) {
+                    setState(() => _commandError = null);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            final command = _commandCtrl.text.trim();
+            if (command.isEmpty) {
+              setState(() {
+                _commandError = tr(
+                  context,
+                  en: 'Command must not be empty',
+                  zh: '命令不能为空',
+                );
+              });
+              return;
+            }
+            final priority = int.tryParse(_priorityCtrl.text.trim()) ?? 0;
+            Navigator.of(context).pop(
+              HookConfigEntry(
+                event: _event,
+                tools: kHookToolNames
+                    .where(_tools.contains)
+                    .toList(growable: false),
+                command: command,
+                priority: priority,
+              ),
+            );
+          },
+          child: Text(context.l10n.saveAction),
+        ),
+      ],
+    );
+  }
+}

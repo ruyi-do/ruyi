@@ -19,6 +19,10 @@
 
 查看当前会话或全局的 turns、steps、tokens、缓存命中率、系列冷启动归因与费用估算（对应 `GET /metrics` 与 `GET /sessions/{id}/metrics`）。
 
+## Hooks
+
+**设置 → Hooks** 管理用户级 `~/.ruyi/hooks.json`：添加/编辑/删除 `preTool`/`postTool` 钩子，选择工具（留空表示全部工具）、设置 `priority` 与 Shell 命令；保存后宿主下次工具调用即生效。对应 HTTP API 为 `GET /hooks` 与 `PUT /hooks`，行为与限制见[生命周期钩子](../features/hooks.zh.md)。
+
 ## 数据导出与 API
 
 - 导出会话日志、快照或 OTLP JSON spans：`GET /sessions/{id}/export?format=jsonl|json|otlp`

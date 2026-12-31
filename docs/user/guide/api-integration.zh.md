@@ -42,6 +42,7 @@ ruyi-host --host 127.0.0.1 --port 8788 \
 | `POST /sessions/{id}/git/commit` | 提交会话工作树改动 |
 | `GET /sessions/{id}/jobs`、`/jobs/{jobId}/output`、`/jobs/{jobId}/input`、`/jobs/{jobId}/kill` | 后台作业查看与控制 |
 | `GET /schedules`、`POST /schedules` 等 | 定时任务，见 [定时任务](../features/scheduled-tasks.zh.md) |
+| `GET /hooks`、`PUT /hooks` | 读取/校验并原子写入用户级生命周期 hooks，见 [生命周期钩子](../features/hooks.zh.md) |
 | `GET /providers`、`POST /providers/reload`、`GET /models` | Provider 与模型元数据，密钥本身不会返回 |
 
 ## 最小 Python 示例

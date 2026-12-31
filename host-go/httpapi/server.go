@@ -164,6 +164,8 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("PUT /extensions/{id}", s.handleExtensionPut)
 	s.mux.HandleFunc("POST /extensions/{id}/enabled", s.handleExtensionSetEnabled)
 	s.mux.HandleFunc("DELETE /extensions/{id}", s.handleExtensionDelete)
+	s.mux.HandleFunc("GET /hooks", s.handleGetHooks)
+	s.mux.HandleFunc("PUT /hooks", s.handlePutHooks)
 	s.mux.HandleFunc("GET /subagents", s.handleListSubagents)
 	s.mux.HandleFunc("POST /sessions/{id}/subagents/run", s.handleSubagentsRun)
 	s.mux.HandleFunc("GET /teams", s.handleListTeams)
@@ -351,6 +353,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/extensions":                  map[string]any{"get": map[string]string{"summary": "List validated extension manifests (hook/skill runtime; tool/agent preview only)"}},
 			"/extensions/{id}":             map[string]any{"put": map[string]string{"summary": "Create or update a user extension manifest"}, "delete": map[string]string{"summary": "Delete a user extension manifest"}},
 			"/extensions/{id}/enabled":     map[string]any{"post": map[string]string{"summary": "Enable or disable a user extension manifest"}},
+			"/hooks":                       map[string]any{"get": map[string]string{"summary": "List user lifecycle hook entries from hooks.json"}, "put": map[string]string{"summary": "Validate and replace user lifecycle hook entries in hooks.json"}},
 			"/subagents":                   map[string]any{"get": map[string]string{"summary": "List subagent manifests (config-validation preview only; runtime not enabled)"}},
 			"/sessions/{id}/subagents/run": map[string]any{"post": map[string]string{"summary": "Run parallel subagents with isolated git worktrees"}},
 			"/teams": map[string]any{
