@@ -13,6 +13,6 @@
    - 已被新路径取代的死分支、未引用符号或冗余兼容层；
    - 过度拆分且只有单一调用方的薄包装。
 2. 只选 **1 个** 局部边界清晰的清理目标（≤ 5 个文件），确保模块依赖边界（如 `host-go/lsp` 零内部依赖、`host-go/httpapi` 不引入 `workspace`）完全保持。
-3. 按 `快→慢` 跑完受影响模块的测试与 `make invariants-test`，确认全绿。
+3. 会话内仅跑受影响包的定向单测确认行为零变化（全量 `make invariants-test` 与跨包回归由外层控制面免费兜底，避免重复输出浪费上下文）。
 4. 更新 `EVOLUTION.md`（记入 `## Done`，注明净删行数 `-N`），仅提交本轮文件与 `EVOLUTION.md`：
    `git add <本轮文件> EVOLUTION.md && git commit -m "refactor(<模块>): <简短减熵描述>"`

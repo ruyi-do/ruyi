@@ -7,7 +7,7 @@
 3. **禁止附加 `Co-Authored-By` trailer**。
 
 ## 信号采集顺序（按信噪比从高到低，禁止全仓盲扫）
-1. **Dogfooding 失败 Trace（第一优先级）**：检查 `tests/eval/live/results/dogfood/` 下的归档报错日志、高频重试记录与 replay fixture，以及 `.probe-out/chaos-failures/` 下的混沌冒烟复现日志。
+1. **异步抽检与 Dogfooding 失败 Trace（第一优先级）**：检查 `tests/eval/live/results/canary-failures/`、`tests/eval/live/results/dogfood/` 下的归档报错日志与 replay fixture，以及 `.probe-out/chaos-failures/` 下的混沌冒烟复现日志；凡由此生成的 `Open` 任务，DoD 中必须要求沉淀为永久零成本的离线单测或 Replay 回归用例。
 2. **最近评估与红队结果**：检查 `tests/eval/live/results/` 下最新的 JSON 报告，重点找失败用例、高 `toolErrorRate`、高 `p95` 延迟、重复重试或缓存命中率异常。
 3. **审计与目标漂移**：读取 `docs/audit/` 与 `docs/governance/project-goals.md`，提取尚未落地且可拆成单轮（≤ 5 文件、≤ 150 净增行）的最小缺口。
 4. **已知 Gap 与高频热点**：结合 `EVOLUTION.md` 的 `## Blocked & Proposals` 与近 20 次 `git log --stat`，识别反复修补的脆弱模块或缺失的确定性测试覆盖。

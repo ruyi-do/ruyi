@@ -41,18 +41,7 @@
 - `[EV-235]` `host-go/executil/exec.go`, `host-go/executil/exec_test.go` | darwin `xcrun_db` redirected into canonical `shellHome`; `go test -race ./executil` (17/17) + `go vet ./executil` + `tests/go` PASS | evolve(executil)
 - `[EV-231]` iteration 51 | controlled `webfetch` (NetFetch token, approval + savedRule, SSRF guard, HTML extraction, DryRun/Replay, Blob spill) + desktop network risk label + docs version guard; disabled by default via `enableWebfetch` / `--enable-webfetch`; real Magpie + public example.com smoke passed (single approval + savedRule reuse, see docs/gates/iteration-51-webfetch.md) | full regression PASS
 - `[EV-232]` iteration 51 | replay determinism fixes (request-id-scoped clock.now fixture key; deterministic inputId for explicit idempotency keys) + full Real→Replay webfetch session test (`TestRealBloodKernelWebFetchRecordReplay`) + live 24×5 eval runner (`tests/eval/live/`): 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, report docs/gates/iteration-51-live-eval.md | PASS
-- `[EV-215b]` `host-go/cmd/ruyi-host/main.go` | registered `defer lspMgr.Close()` so warm LSP children exit on SIGTERM (GAP-05) | docs aligned PR1
-- `[EV-230]` `EVOLUTION.md` | full-stack final gate (`ruyi-goals` 9/9, `host-go` 16/16 `-race` + `go vet`, Blood 44/44, Flutter analyze + 78/78, `ruyi-eval` 24/24) PASS | round-50
-- `[EV-229]` `docs/gates/perf.md` | `tests/go` PASS | round-49
-- `[EV-228]` `scripts/bench-perf.sh` | Go-native microbenchmark suite (`mcpclient`, `lsp`, `eventstore`, `snapshot`, `adapter`, `framing`, `workspace`) PASS | round-48
-- `[EV-227]` `kernel/compaction.blood`, `kernel/compaction_tests.blood` | `blood check . && blood test .` (44/44) PASS | round-47
-- `[EV-226]` `host-go/httpapi/mcp_status.go` | `go test -race ./httpapi && go vet` + `TestArchitectureGuards` PASS | round-46
-- `[EV-225]` `clients/desktop/lib/core/network/ruyi_api_client.dart` | `flutter analyze` clean + `workbench_wave1_test` 13/13 PASS (-94 lines dup) | round-45
-- `[EV-224]` `clients/desktop/lib/core/host/daemon_manager.dart` | `flutter analyze` clean + `workbench_wave1_test` 13/13 PASS | round-44
-- `[EV-223]` `clients/desktop/lib/features/workbench/domain/usecases/event_projector.dart` | `flutter analyze` clean + `workbench_wave1_test` 13/13 PASS | round-43
-- `[EV-222]` `clients/desktop/lib/features/workbench/domain/usecases/diff_parser.dart` | `flutter analyze` clean + `workbench_wave1_test` 13/13 PASS | round-42
-- `[EV-221]` `clients/desktop/lib/core/utils/ansi_parser.dart` | `flutter analyze` clean + 78/78 tests PASS | round-41
-- _(Historical archive: earlier `EV-000`–`EV-220` rounds completed, incl. rounds 1–40 of this 50-round run; see `git log` for full commit trail.)_
+- _(Older `EV-000`–`EV-230` archived in `docs/audit/evolution-archive.md` to keep per-round context compact.)_
 
 ## Blocked & Proposals
 - `RFC-101`: Full Web-IDE browser E2E automation harness (Web-IDE client retired per ADR 0005; out of scope).

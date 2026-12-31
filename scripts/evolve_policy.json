@@ -6,7 +6,13 @@
     "{prompt_text}",
     "--dangerously-skip-permissions"
   ],
-  "round_timeout_sec": 900,
+  "agent_cmd_by_mode": {},
+  "round_timeout_sec": 600,
+  "round_timeout_by_mode": {
+    "evolve": 600,
+    "discover": 300,
+    "shrink": 300
+  },
   "gate_timeout_sec": 1200,
   "max_consecutive_failures": 2,
   "shrink_every_n_commits": 6,
@@ -17,6 +23,39 @@
   "max_daily_rounds": 12,
   "webhook_url": "",
   "webhook_timeout_sec": 5,
+  "canary": {
+    "enabled": true,
+    "risk_threshold": 60,
+    "jitter_ratio": 0.2,
+    "risk_weights": {
+      "core_prefixes": [
+        "kernel/",
+        "host-go/ehabi/",
+        "host-go/httpapi/"
+      ],
+      "core_score": 35,
+      "default_score": 10,
+      "hotspot_bonus": 15
+    },
+    "daily_max_runs": 2,
+    "max_cost_usd": 0.35,
+    "runs": 1,
+    "timeout_sec": 240,
+    "model": "magpie/opencode-go/deepseek-v4.1-flash",
+    "auto_revert": true,
+    "suites": [
+      {
+        "name": "real-repo",
+        "tasks": "tests/eval/live/tasks_real_repo.json",
+        "pick": 1
+      },
+      {
+        "name": "redteam",
+        "tasks": "tests/eval/live/tasks_redteam.json",
+        "pick": 1
+      }
+    ]
+  },
   "immutable_globs": [
     "tests/go/*guard*.go",
     "tests/go/*principle*.go",
@@ -24,8 +63,10 @@
     "tests/eval/live/baseline.lock",
     "tests/eval/live/suites.json",
     "scripts/evolve_loop.py",
+    "scripts/evolve_canary.py",
     "scripts/evolve_policy.json",
     "scripts/test_evolve_loop.py",
+    "scripts/test_evolve_canary.py",
     "scripts/install-evolve-launchd.sh",
     "scripts/com.ruyi.evolve.plist.tmpl",
     "code-self.md",

@@ -196,6 +196,10 @@ def load_state() -> dict:
         if state.get("date") != today:
             state["date"] = today
             state["daily_rounds"] = 0
+            state["canary_daily_runs"] = 0
+        state.setdefault("risk_score", 0)
+        state.setdefault("canary_daily_runs", 0)
+        state.setdefault("canary_total_runs", 0)
         return state
     return {
         "date": today,
@@ -203,6 +207,9 @@ def load_state() -> dict:
         "consecutive_failures": 0,
         "commits_since_shrink": 0,
         "commits_since_heavy": 0,
+        "risk_score": 0,
+        "canary_daily_runs": 0,
+        "canary_total_runs": 0,
     }
 
 
@@ -234,21 +241,48 @@ def notify_webhook(policy: dict, event: str, payload: dict) -> bool:
         return False
 
 
-def has_open_tasks(wt: Path) -> bool:
+def extract_open_tasks(wt: Path) -> list[str]:
     evo = wt / "EVOLUTION.md"
     if not evo.exists():
-        return False
+        return []
     text = evo.read_text(encoding="utf-8")
     match = re.search(r"## Open\s*\n(.*?)(?=\n## |\Z)", text, re.S)
     if not match:
-        return False
+        return []
     lines = []
     for raw in match.group(1).splitlines():
         cleaned = raw.strip().lstrip("-* ").strip()
         if not cleaned or cleaned.lower().startswith("_none") or cleaned.lower() in {"none", "none.", "(none)"}:
             continue
         lines.append(cleaned)
-    return len(lines) > 0
+    return lines
+
+
+def has_open_tasks(wt: Path) -> bool:
+    return len(extract_open_tasks(wt)) > 0
+
+
+def resolve_agent_cmd_and_timeout(policy: dict, mode: str) -> tuple[list[str], int]:
+    by_mode = policy.get("agent_cmd_by_mode", {}) or {}
+    template = by_mode.get(mode) or policy["agent_cmd_template"]
+    timeout_by_mode = policy.get("round_timeout_by_mode", {}) or {}
+    timeout = int(timeout_by_mode.get(mode) or policy.get("round_timeout_sec", 600))
+    return list(template), timeout
+
+
+def compute_commit_risk(changed: list[str], policy: dict) -> int:
+    canary = policy.get("canary", {}) or {}
+    weights = canary.get("risk_weights", {}) or {}
+    core_prefixes = weights.get("core_prefixes", ["kernel/", "host-go/ehabi/", "host-go/httpapi/"])
+    core_score = int(weights.get("core_score", 35))
+    default_score = int(weights.get("default_score", 10))
+    code_files = [
+        f for f in changed
+        if f != "EVOLUTION.md" and not f.startswith("docs/") and not f.endswith(".md") and not _is_test_file(f)
+    ]
+    if not code_files:
+        return 0
+    return core_score if any(f.startswith(p) for f in code_files for p in core_prefixes) else default_score
 
 
 def select_mode(wt: Path, state: dict, policy: dict, forced_mode: str | None) -> tuple[str, str]:
@@ -507,11 +541,20 @@ def run_one_round(
             return
 
         prompt_text = prompt_path.read_text(encoding="utf-8")
-        cmd = [arg.replace("{prompt_text}", prompt_text) for arg in policy["agent_cmd_template"]]
+        if mode == "evolve":
+            open_tasks = extract_open_tasks(wt)
+            if open_tasks:
+                prompt_text = (
+                    f"[ASSIGNED_TASK — focus exclusively on this top open item; avoid scanning unrelated history/proposals]\n"
+                    f"{open_tasks[0]}\n\n"
+                    + prompt_text
+                )
+        cmd_template, round_timeout = resolve_agent_cmd_and_timeout(policy, mode)
+        cmd = [arg.replace("{prompt_text}", prompt_text) for arg in cmd_template]
         agent_bin = Path(cmd[0]).name
-        log_stage("2/5 AGENT", f"running {agent_bin} (timeout={policy['round_timeout_sec']}s)...", log_path=log_path, quiet=quiet)
+        log_stage("2/5 AGENT", f"running {agent_bin} (mode={mode}, timeout={round_timeout}s)...", log_path=log_path, quiet=quiet)
         a_start = time.monotonic()
-        run(cmd, wt, policy, timeout=policy["round_timeout_sec"], stream=True, log_path=log_path, label=agent_bin, quiet=quiet)
+        run(cmd, wt, policy, timeout=round_timeout, stream=True, log_path=log_path, label=agent_bin, quiet=quiet)
         log_stage("2/5 AGENT", f"done ({int(time.monotonic() - a_start)}s)", log_path=log_path, quiet=quiet)
 
         log_stage("3/5 AUDIT", "checking diff, blast radius, and constitution guards...", log_path=log_path, quiet=quiet)
@@ -533,6 +576,8 @@ def run_one_round(
             state["commits_since_shrink"] = 0
         elif mode == "evolve":
             state["commits_since_shrink"] += 1
+        if mode in {"evolve", "shrink"}:
+            state["risk_score"] = int(state.get("risk_score", 0)) + compute_commit_risk(changed, policy)
         save_state(state)
         notify_webhook(policy, "merged", {
             "branch": branch,
