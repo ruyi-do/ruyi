@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"ruyi.local/host/adapter"
-	"ruyi.local/host/provider"
 )
 
 const (
@@ -109,69 +107,27 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 
 	var durationMs int64
 	var promptTok, outTok, cacheRead, cacheWrite int
-	var usedModel string
+	var usedModel, fallbackFrom string
 
 	if s.providers != nil {
-		modelRef := p.Model
-		if modelRef == "" {
-			modelRef = s.providers.DefaultModel()
-		}
-		parsed := provider.ParseModelRef(modelRef, "deepseek")
-		if def, ok := s.providers.GetProvider(parsed.ProviderID); ok {
-			keyAuth, _, _ := s.providers.ResolveAuth(def.ID)
-			if strings.TrimSpace(keyAuth) != "" || def.AuthOptional {
-				client := &adapter.Client{
-					ProviderName:   def.Name,
-					BaseURL:        def.BaseURL,
-					APIKey:         keyAuth,
-					AuthOptional:   def.AuthOptional,
-					Headers:        s.providers.ResolveHeaders(def.ID),
-					Protocol:       def.Protocol,
-					ThinkingFormat: def.ThinkingFormat,
-					MaxTokens:      anthropicModelMaxTokens(def, parsed.ModelID),
-				}
-				joined := truncateUTF8Bytes(strings.Join(p.Texts, "\n---\n"), maxCompactPromptBytes)
-				prompt := compactSummarizePrompt + joined
-				var out strings.Builder
-				finish := ""
-				start := time.Now()
-				err := client.Stream(ctx, parsed.ModelID, []adapter.Message{
-					{Role: "user", Content: prompt},
-				}, "off", func(ch adapter.StreamChunk) {
-					if ch.Text != "" && out.Len() < maxCompactSummaryBytes {
-						rem := maxCompactSummaryBytes - out.Len()
-						if len(ch.Text) > rem {
-							out.WriteString(truncateUTF8Bytes(ch.Text, rem))
-						} else {
-							out.WriteString(ch.Text)
-						}
-					}
-					if ch.FinishReason != "" {
-						finish = ch.FinishReason
-					}
-					if ch.PromptTokens > 0 {
-						promptTok = ch.PromptTokens
-					}
-					if ch.OutputTokens > 0 {
-						outTok = ch.OutputTokens
-					}
-					if ch.CacheRead > 0 {
-						cacheRead = ch.CacheRead
-					}
-					if ch.CacheWrite > 0 {
-						cacheWrite = ch.CacheWrite
-					}
-				})
-				if d := time.Since(start).Milliseconds(); d > 0 {
-					durationMs = d
-				}
-				usedModel = def.ID + "/" + parsed.ModelID
-				if err == nil && finish == "stop" {
-					if trimmed := strings.TrimSpace(out.String()); trimmed != "" {
-						summary = trimmed
-						strategy = "model"
-					}
-				}
+		joined := truncateUTF8Bytes(strings.Join(p.Texts, "\n---\n"), maxCompactPromptBytes)
+		prompt := compactSummarizePrompt + joined
+		rr := s.streamWithRouting(ctx, routedStreamRequest{
+			PrimaryRef:        p.Model,
+			ThinkingMode:      "off",
+			Messages:          []adapter.Message{{Role: "user", Content: prompt}},
+			MaxTextBytes:      maxCompactSummaryBytes,
+			RequireStopFinish: true,
+			SkipEmptyAuth:     true,
+		})
+		durationMs = rr.DurationMs
+		promptTok, outTok, cacheRead, cacheWrite = rr.PromptTokens, rr.OutputTokens, rr.CacheRead, rr.CacheWrite
+		usedModel = rr.UsedModel
+		fallbackFrom = rr.FallbackFrom
+		if rr.OK && rr.FinishReason == "stop" {
+			if trimmed := strings.TrimSpace(rr.Text); trimmed != "" {
+				summary = trimmed
+				strategy = "model"
 			}
 		}
 	}
@@ -191,6 +147,9 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 	}
 	if usedModel != "" && (strategy == "model" || hasUsage) {
 		res["usedModel"] = usedModel
+	}
+	if fallbackFrom != "" && (strategy == "model" || hasUsage) {
+		res["fallbackFrom"] = fallbackFrom
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)

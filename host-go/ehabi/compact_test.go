@@ -302,3 +302,75 @@ func TestHandleCompactSummarizeReplayLegacyFixture(t *testing.T) {
 		t.Fatalf("legacy replay must remain unmodified: %+v", res)
 	}
 }
+
+func TestHandleCompactSummarizeRoutingFallbackAndCircuitBreaker(t *testing.T) {
+	var primaryHits, backupHits int
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		primaryHits++
+		http.Error(w, "upstream down", http.StatusServiceUnavailable)
+	}))
+	defer primary.Close()
+
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backupHits++
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"backup summary\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":60,\"completion_tokens\":15}}\n\ndata: [DONE]\n\n")
+	}))
+	defer backup.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"p1": map[string]any{
+				"name":         "Primary",
+				"baseUrl":      primary.URL,
+				"authOptional": true,
+				"models":       map[string]any{"m1": map[string]any{"name": "M1"}},
+			},
+			"p2": map[string]any{
+				"name":         "Backup",
+				"baseUrl":      backup.URL,
+				"authOptional": true,
+				"models":       map[string]any{"m2": map[string]any{"name": "M2"}},
+			},
+		},
+		"routing": map[string]any{
+			"fallbacks":          map[string][]string{"p1/m1": {"p2/m2"}},
+			"maxRetries":         0,
+			"circuitThreshold":   1,
+			"circuitCooldownSec": 60,
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		AuthFilePath: "/nonexistent/auth.json",
+		ConfigPaths:  []string{cfgPath},
+	})
+	srv := NewServer(Options{Providers: reg, WorkspaceRoots: []string{t.TempDir()}})
+	srv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_compact_fb"}}`))
+
+	req := []byte(`{"jsonrpc":"2.0","id":2,"method":"compact.summarize","params":{"texts":["alpha"],"model":"p1/m1"}}`)
+	resp := srv.Handle(context.Background(), req)
+	res := resp.Result.(map[string]any)
+	if res["strategy"] != "model" || res["summary"] != "backup summary" {
+		t.Fatalf("expected backup model summary, got %+v", res)
+	}
+	if res["usedModel"] != "p2/m2" || res["fallbackFrom"] != "p1/m1" {
+		t.Fatalf("expected usedModel=p2/m2 fallbackFrom=p1/m1, got %+v", res)
+	}
+	if primaryHits != 1 || backupHits != 1 {
+		t.Fatalf("expected primary=1 backup=1, got primary=%d backup=%d", primaryHits, backupHits)
+	}
+
+	// Second call skips primary because its circuit breaker is open.
+	resp2 := srv.Handle(context.Background(), req)
+	res2 := resp2.Result.(map[string]any)
+	if res2["strategy"] != "model" || res2["usedModel"] != "p2/m2" {
+		t.Fatalf("expected circuit-broken call to route to backup, got %+v", res2)
+	}
+	if primaryHits != 1 || backupHits != 2 {
+		t.Fatalf("expected primary still 1 and backup 2, got primary=%d backup=%d", primaryHits, backupHits)
+	}
+}
