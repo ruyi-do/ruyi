@@ -559,6 +559,36 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Future<List<SessionSearchHitEntity>> searchSessionMessages(
+    String query, {
+    int limit = 20,
+  }) async {
+    final q = query.trim();
+    if (q.isEmpty) return const <SessionSearchHitEntity>[];
+    final qs = 'q=${Uri.encodeQueryComponent(q)}&limit=$limit';
+    final data = await _apiManager.requireClient().requestJson(
+          'GET',
+          '/sessions/search?$qs',
+        );
+    final raw = data['results'];
+    if (raw is! List) return const <SessionSearchHitEntity>[];
+    return raw
+        .whereType<Map>()
+        .map((e) {
+          final seq = e['seq'];
+          return SessionSearchHitEntity(
+            sessionId: e['sessionId'] is String ? e['sessionId'] as String : '',
+            sessionTitle: e['sessionTitle'] is String ? e['sessionTitle'] as String : '',
+            seq: seq is num ? seq.toInt() : -1,
+            type: e['type'] is String ? e['type'] as String : '',
+            snippet: e['snippet'] is String ? e['snippet'] as String : '',
+          );
+        })
+        .where((h) => h.sessionId.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  @override
   Future<void> createWorkspaceFile({
     String? root,
     required String path,

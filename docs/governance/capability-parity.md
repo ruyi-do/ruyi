@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：91.4%**（100.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：91.8%**（101.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -16,7 +16,7 @@
 | 上下文与记忆 | 10 | 10.0 | 100.0% |
 | 模型与 provider | 10 | 9.0 | 90.0% |
 | 权限与安全 | 10 | 10.0 | 100.0% |
-| 工作区与会话 | 8 | 7.5 | 93.8% |
+| 工作区与会话 | 8 | 8.0 | 100.0% |
 | 桌面体验与集成 | 10 | 8.5 | 85.0% |
 | 评测与可观测 | 10 | 10.0 | 100.0% |
 
@@ -79,7 +79,7 @@
 | `ws.log` | 追加式 SQLite 事件日志与崩溃恢复 | 1 | 已实现 | host-go/eventstore/store.go; host-go/ehabi/recovery.go |
 | `ws.worktree` | Worktree 隔离、提交与合并 | 1 | 已实现 | host-go/httpapi worktree routes; clients/desktop |
 | `ws.diff` | Shadow-Git 快照、Diff、Hunk 回滚与两段式 Revert | 1 | 已实现 | host-go/snapshot; host-go/httpapi hunk_revert.go |
-| `ws.search` | 全局与会话内搜索 | 1 | 部分 | 侧栏会话过滤 + 命令面板会话/工作区文件搜索；缺事件正文全文搜索 |
+| `ws.search` | 全局与会话内搜索 | 1 | 已实现 | GET /sessions/search（eventstore SearchSessionMessages 全文匹配用户/助手/工具结果与会话标题）+ 侧栏会话过滤 + 命令面板会话/工作区文件/消息全文搜索 |
 | `ws.concurrent` | 多会话并发运行与后台焦点保持 | 1 | 已实现 | desktop sessionSummaries SSE 为所有会话跟踪 turnRunning/pendingApprovals/pendingQuestions/lastError；unread 与 Dock 角标；多会话后台状态可见 |
 | `ws.git` | Git 状态、Commit 与分支操作 | 1 | 已实现 | host-go/httpapi git_commit.go |
 | `ui.desktop` | 原生 macOS Flutter 工作台 | 1 | 已实现 | clients/desktop |

@@ -519,8 +519,8 @@
       "category": "ws",
       "name": "全局与会话内搜索",
       "weight": 1,
-      "status": "partial",
-      "evidence": "侧栏会话过滤 + 命令面板会话/工作区文件搜索；缺事件正文全文搜索"
+      "status": "implemented",
+      "evidence": "GET /sessions/search（eventstore SearchSessionMessages 全文匹配用户/助手/工具结果与会话标题）+ 侧栏会话过滤 + 命令面板会话/工作区文件/消息全文搜索"
     },
     {
       "id": "ws.concurrent",

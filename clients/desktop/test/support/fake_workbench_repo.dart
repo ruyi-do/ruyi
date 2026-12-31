@@ -7,6 +7,8 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
     List<SessionEntity>? sessions,
     this.worktrees = const <WorktreeStatusEntity>[],
     this.workspaceFiles = const <WorkspaceFileEntity>[],
+    this.sessionSearchHits = const <SessionSearchHitEntity>[],
+    this.sessionSearchDelays = const <String, Duration>{},
     this.savedRules = const <RuleEntity>[],
     this.approvals = const <ApprovalEntity>[],
     this.promptError,
@@ -15,6 +17,10 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
   final List<SessionEntity> sessions;
   final List<WorktreeStatusEntity> worktrees;
   final List<WorkspaceFileEntity> workspaceFiles;
+  final List<SessionSearchHitEntity> sessionSearchHits;
+  final Map<String, Duration> sessionSearchDelays;
+  Object? sessionSearchError;
+  final List<({String query, int limit})> sessionSearchCalls = [];
   final List<RuleEntity> savedRules;
   final List<ApprovalEntity> approvals;
   Object? promptError;
@@ -191,6 +197,27 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
     final q = query.toLowerCase();
     return workspaceFiles
         .where((f) => f.path.toLowerCase().contains(q))
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<SessionSearchHitEntity>> searchSessionMessages(
+    String query, {
+    int limit = 20,
+  }) async {
+    sessionSearchCalls.add((query: query, limit: limit));
+    final delay = sessionSearchDelays[query];
+    if (delay != null && delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+    }
+    if (sessionSearchError != null) throw sessionSearchError!;
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const <SessionSearchHitEntity>[];
+    return sessionSearchHits
+        .where((h) =>
+            h.snippet.toLowerCase().contains(q) ||
+            h.sessionTitle.toLowerCase().contains(q))
         .take(limit)
         .toList(growable: false);
   }

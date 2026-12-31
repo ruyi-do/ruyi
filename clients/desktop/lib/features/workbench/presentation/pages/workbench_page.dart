@@ -2014,6 +2014,9 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   List<WorkspaceFileEntity> _files = const <WorkspaceFileEntity>[];
   Timer? _fileTimer;
   int _fileSeq = 0;
+  List<SessionSearchHitEntity> _messageHits = const <SessionSearchHitEntity>[];
+  Timer? _messageTimer;
+  int _messageSeq = 0;
 
   @override
   void initState() {
@@ -2024,6 +2027,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   @override
   void dispose() {
     _fileTimer?.cancel();
+    _messageTimer?.cancel();
     _scroll.dispose();
     _focus.dispose();
     _ctrl.dispose();
@@ -2037,17 +2041,31 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       _active = 0;
     });
     _fileTimer?.cancel();
+    _messageTimer?.cancel();
     final q = value.trim();
+    void clearHits() {
+      // Bump both sequence counters so in-flight responses from an earlier
+      // query cannot repopulate the palette after the query changed/cleared.
+      _fileSeq++;
+      _messageSeq++;
+      if (_files.isEmpty && _messageHits.isEmpty) return;
+      setState(() {
+        _files = const <WorkspaceFileEntity>[];
+        _messageHits = const <SessionSearchHitEntity>[];
+      });
+    }
+
     if (q.isEmpty || !sl.isRegistered<WorkbenchRepository>()) {
-      if (_files.isNotEmpty) setState(() => _files = const <WorkspaceFileEntity>[]);
+      clearHits();
       return;
     }
+    final repo = sl<WorkbenchRepository>();
     _fileTimer = Timer(const Duration(milliseconds: 120), () async {
       final seq = ++_fileSeq;
       try {
         final root = widget.wbBloc.state
             .activeWorkspaceRoot(widget.hostBloc.state.workspaceRoot);
-        final res = await sl<WorkbenchRepository>().listWorkspaceFiles(
+        final res = await repo.listWorkspaceFiles(
           root: root.isEmpty ? null : root,
           query: q,
           limit: 8,
@@ -2056,6 +2074,37 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         setState(() => _files = res);
       } catch (_) {}
     });
+    if (q.length < 2) {
+      _messageSeq++;
+      if (_messageHits.isNotEmpty) {
+        setState(() => _messageHits = const <SessionSearchHitEntity>[]);
+      }
+      return;
+    }
+    _messageTimer = Timer(const Duration(milliseconds: 120), () async {
+      final seq = ++_messageSeq;
+      try {
+        final res = await repo.searchSessionMessages(q, limit: 8);
+        if (!mounted || seq != _messageSeq) return;
+        setState(() => _messageHits = res);
+      } catch (_) {
+        if (!mounted || seq != _messageSeq) return;
+        setState(() => _messageHits = const <SessionSearchHitEntity>[]);
+      }
+    });
+  }
+
+  List<List<dynamic>> _messageHitIcon(String type) {
+    switch (type) {
+      case 'tool/result':
+        return RuyiIcons.tool;
+      case 'assistant/message':
+        return RuyiIcons.sparkles;
+      case 'user/message':
+        return RuyiIcons.chat;
+      default:
+        return RuyiIcons.note;
+    }
   }
 
   List<_PaletteEntry> _buildEntries(WorkbenchState wbState) {
@@ -2226,6 +2275,16 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           hint: f.name,
           icon: RuyiIcons.file,
           run: () => widget.onInsertPrompt('@${f.path} '),
+        ),
+      for (final m in _messageHits)
+        _PaletteEntry(
+          section: tr(context, en: 'Messages', zh: '消息命中'),
+          label: m.snippet.isNotEmpty
+              ? m.snippet
+              : (m.sessionTitle.isNotEmpty ? m.sessionTitle : m.sessionId),
+          hint: m.sessionTitle.isNotEmpty ? m.sessionTitle : m.sessionId,
+          icon: _messageHitIcon(m.type),
+          run: () => widget.wbBloc.add(WorkbenchSelectSessionRequested(m.sessionId)),
         ),
     ];
     final q = _query.trim().toLowerCase();

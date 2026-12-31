@@ -137,6 +137,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions", s.handleListSessions)
 	s.mux.HandleFunc("GET /sessions/summary", s.handleSessionsSummary)
 	s.mux.HandleFunc("GET /sessions/summary/stream", s.handleSessionsSummaryStream)
+	s.mux.HandleFunc("GET /sessions/search", s.handleSearchSessions)
 	s.mux.HandleFunc("GET /workspace/files", s.handleWorkspaceFiles)
 	s.mux.HandleFunc("POST /workspace/files/create", s.handleWorkspaceFileCreate)
 	s.mux.HandleFunc("PUT /workspace/files/write", s.handleWorkspaceFileWrite)
@@ -337,6 +338,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions":                            map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
 			"/sessions/summary":                    map[string]any{"get": map[string]string{"summary": "List lightweight session summaries"}},
 			"/sessions/summary/stream":             map[string]any{"get": map[string]string{"summary": "SSE stream of session summary updates"}},
+			"/sessions/search":                     map[string]any{"get": map[string]string{"summary": "Full-text search across session messages and titles"}},
 			"/sessions/{id}":                       map[string]any{"get": map[string]string{"summary": "Get session summary"}, "delete": map[string]string{"summary": "Delete session safely"}},
 			"/sessions/{id}/archive":               map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
 			"/worktrees":                           map[string]any{"get": map[string]string{"summary": "List managed session worktrees"}},

@@ -844,6 +844,26 @@ class WorkspaceFileEntity extends Equatable {
   List<Object?> get props => [path, name];
 }
 
+/// One full-text message hit from `GET /sessions/search`.
+class SessionSearchHitEntity extends Equatable {
+  const SessionSearchHitEntity({
+    required this.sessionId,
+    required this.sessionTitle,
+    required this.seq,
+    required this.type,
+    required this.snippet,
+  });
+
+  final String sessionId;
+  final String sessionTitle;
+  final int seq;
+  final String type;
+  final String snippet;
+
+  @override
+  List<Object?> get props => [sessionId, sessionTitle, seq, type, snippet];
+}
+
 class GitStatusFileEntity extends Equatable {
   const GitStatusFileEntity({
     required this.path,
