@@ -134,6 +134,17 @@ jobs:
           "$BLOOD_BIN" check .
           "$BLOOD_BIN" test .
 
+      - name: Enforce zero-tolerance Blood lint checks
+        run: |
+          cd kernel
+          out="$("$BLOOD_BIN" lint . 2>&1 || true)"
+          bad="$(printf '%s\n' "$out" | grep -E 'lint\[(empty_catch_swallow|unused_local)\]' || true)"
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad"
+            echo "error: forbidden Blood lint warnings found (empty_catch_swallow / unused_local)" >&2
+            exit 1
+          fi
+
       - name: Build Blood kernel and run integration suites
         run: |
           mkdir -p .probe-out
