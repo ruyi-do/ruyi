@@ -21,3 +21,8 @@
 ## 子代理（`subagent`）
 
 模型用 `subagent` 工具把自包含任务委派给独立上下文的顺序子循环。`mode` 默认为 `read`，只读调研只能调用 `read`、`list_dir`、`glob`、`grep`、`skill`；`mode` 为 `write` 时额外允许 `write`、`edit`、`patch`，可在工作区创建或修改文件。两种模式都不能运行 Shell，也不能调用 `question`、`memory`、`job_*`、`todo`、`goal`、`plan`、`subagent`、`mcp` 等工具；`write` 模式仍按顺序执行，目前不支持并行子代理或可写 worktree 隔离。父会话只收到子代理的最终文本摘要。`maxSteps` 默认 8、上限 16。子代理不把中间步骤写入会话事件，只保留父级的 `tool/call` 与摘要结果；宿主仍会为 `write` 模式下子代理的读写记录 `fs/observed` 以维持先读后改校验。`write` 模式子代理成功修改文件后，父回合会触发 `verifyCommand` 验证闸门（若已配置）；在 `plan` 策略预设下，宿主以 `CAPABILITY_DENIED` 拒绝子代理的写操作，子代理会把该错误作为工具结果看到。
+
+## 语言服务器诊断（`lsp`）
+
+在 `$RUYI_HOME/ruyi.json`（未设置 `RUYI_HOME` 时默认 `~/.ruyi/ruyi.json`）配置顶层 `lsp` 数组（每项含 `command` 与可选的 `extensions`）后，宿主启动语言服务器并向模型暴露 `lsp` 工具，支持 `definition`、`references`、`hover`、`documentSymbol` 与 `diagnostics`。`diagnostics` 只需要 `op` 与 `path`，不需要 `line`/`character`；宿主先同步文档，优先调用语言服务器的拉取诊断 `textDocument/diagnostic`，服务器不支持或拒绝时回退收集 `textDocument/publishDiagnostics` 通知（约 1.5 秒等待），结果以诊断 JSON 数组写入工具结果，无诊断时为 `[]`。未配置 `lsp` 时该工具不可用。
+

@@ -97,7 +97,7 @@
       "result": { "ok": "boolean", "content": "string?", "isError": "boolean?", "simulated": "boolean?", "error": "EhabiOpError?" }
     },
     "lsp.query": {
-      "params": { "op": "definition|references|hover|documentSymbol", "path": "string", "line": "number?", "character": "number?", "includeDeclaration": "boolean?", "token": "CapabilityToken" },
+      "params": { "op": "definition|references|hover|documentSymbol|diagnostics", "path": "string", "line": "number?", "character": "number?", "includeDeclaration": "boolean?", "token": "CapabilityToken" },
       "result": { "ok": "boolean", "path": "string?", "content": "string?", "simulated": "boolean?", "error": "EhabiOpError?" }
     }
   }

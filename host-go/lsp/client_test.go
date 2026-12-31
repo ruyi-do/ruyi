@@ -378,6 +378,181 @@ func TestSessionCancelAndInitDiagnostics(t *testing.T) {
 	}
 }
 
+func TestHelperLSPDiagnosticsServer(t *testing.T) {
+	mode := os.Getenv("RUYI_LSP_DIAG_HELPER")
+	if mode == "" {
+		return
+	}
+	send := func(payload any) {
+		frame, _ := EncodeFrame(payload)
+		_, _ = os.Stdout.Write(frame)
+	}
+	dec := &FrameDecoder{}
+	buf := make([]byte, 8192)
+	for {
+		n, err := os.Stdin.Read(buf)
+		if n > 0 {
+			msgs, dErr := dec.Push(buf[:n])
+			if dErr != nil {
+				os.Exit(2)
+			}
+			for _, raw := range msgs {
+				var req struct {
+					ID     *int            `json:"id"`
+					Method string          `json:"method"`
+					Params json.RawMessage `json:"params"`
+				}
+				if json.Unmarshal(raw, &req) != nil {
+					continue
+				}
+				if req.Method == "exit" {
+					os.Exit(0)
+				}
+				switch req.Method {
+				case "textDocument/didOpen", "textDocument/didChange":
+					if mode == "publish" || mode == "fallback" {
+						var doc struct {
+							TextDocument struct {
+								URI string `json:"uri"`
+							} `json:"textDocument"`
+						}
+						_ = json.Unmarshal(req.Params, &doc)
+						diags := []map[string]any{}
+						if !strings.Contains(doc.TextDocument.URI, "clean") {
+							diags = append(diags, map[string]any{
+								"range":    map[string]any{"start": map[string]any{"line": 0, "character": 0}, "end": map[string]any{"line": 0, "character": 1}},
+								"severity": 1,
+								"message":  "publish-diag",
+								"source":   "fake",
+								"code":     "P1",
+							})
+						}
+						send(map[string]any{
+							"jsonrpc": "2.0",
+							"method":  "textDocument/publishDiagnostics",
+							"params":  map[string]any{"uri": doc.TextDocument.URI, "diagnostics": diags},
+						})
+					}
+					continue
+				}
+				if req.ID == nil {
+					continue
+				}
+				var resp map[string]any
+				switch req.Method {
+				case "initialize":
+					caps := map[string]any{}
+					if mode == "pull" || mode == "fallback" {
+						caps["diagnosticProvider"] = map[string]any{"interFileDependencies": true, "workspaceDiagnostics": false}
+					}
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{"capabilities": caps}}
+				case "textDocument/diagnostic":
+					if mode == "fallback" {
+						resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "error": map[string]any{"code": -32601, "message": "method not found"}}
+					} else {
+						var p struct {
+							TextDocument struct {
+								URI string `json:"uri"`
+							} `json:"textDocument"`
+						}
+						_ = json.Unmarshal(req.Params, &p)
+						items := []map[string]any{}
+						if !strings.Contains(p.TextDocument.URI, "clean") {
+							items = append(items, map[string]any{
+								"range":    map[string]any{"start": map[string]any{"line": 0, "character": 0}, "end": map[string]any{"line": 0, "character": 1}},
+								"severity": 1,
+								"message":  "pull-diag",
+								"source":   "fake",
+								"code":     "E1",
+							})
+						}
+						resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{"kind": "full", "items": items}}
+					}
+				case "textDocument/hover":
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": map[string]any{"contents": "hover-ok"}}
+				case "shutdown":
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": nil}
+				default:
+					resp = map[string]any{"jsonrpc": "2.0", "id": *req.ID, "error": map[string]any{"code": -32601, "message": "method not found"}}
+				}
+				send(resp)
+			}
+		}
+		if err != nil {
+			os.Exit(0)
+		}
+	}
+}
+
+func TestDiagnosticsPullPublishFallbackAndSessionCoherence(t *testing.T) {
+	for _, tc := range []struct {
+		mode     string
+		wantDiag string
+	}{
+		{"pull", "pull-diag"},
+		{"publish", "publish-diag"},
+		{"fallback", "publish-diag"},
+		{"silent", ""},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			root := t.TempDir()
+			sample := filepath.Join(root, "main.go")
+			if err := os.WriteFile(sample, []byte("package main\nfunc main() {}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			clean := filepath.Join(root, "clean.go")
+			if err := os.WriteFile(clean, []byte("package main\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("RUYI_LSP_DIAG_HELPER", tc.mode)
+			mgr := NewManager([]ServerConfig{{
+				Command:    []string{os.Args[0], "-test.run=^TestHelperLSPDiagnosticsServer$"},
+				Extensions: []string{".go"},
+			}})
+			defer mgr.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			res, err := mgr.Query(ctx, []string{root}, QueryParams{Op: "diagnostics", Path: sample})
+			if err != nil {
+				t.Fatalf("diagnostics failed: %v", err)
+			}
+			if !json.Valid(res) || len(res) == 0 || res[0] != '[' {
+				t.Fatalf("diagnostics must be a JSON array, got %s", res)
+			}
+			if tc.wantDiag != "" {
+				if !strings.Contains(string(res), tc.wantDiag) {
+					t.Fatalf("expected %q in diagnostics, got %s", tc.wantDiag, res)
+				}
+				for _, field := range []string{`"range"`, `"severity"`, `"message"`, `"source"`, `"code"`} {
+					if !strings.Contains(string(res), field) {
+						t.Fatalf("diagnostics missing %s: %s", field, res)
+					}
+				}
+			} else if string(res) != "[]" {
+				t.Fatalf("expected empty diagnostics, got %s", res)
+			}
+
+			cleanRes, err := mgr.Query(ctx, []string{root}, QueryParams{Op: "diagnostics", Path: clean})
+			if err != nil {
+				t.Fatalf("clean diagnostics failed: %v", err)
+			}
+			if string(cleanRes) != "[]" {
+				t.Fatalf("expected empty array for clean file, got %s", cleanRes)
+			}
+
+			// A normal query after diagnostics must still receive its own response.
+			hoverRes, err := mgr.Query(ctx, []string{root}, QueryParams{Op: "hover", Path: sample, Line: 1, Character: 2})
+			if err != nil {
+				t.Fatalf("hover after diagnostics failed: %v", err)
+			}
+			if !strings.Contains(string(hoverRes), "hover-ok") {
+				t.Fatalf("unexpected hover result after diagnostics: %s", hoverRes)
+			}
+		})
+	}
+}
+
 func TestManagerEvictIdle(t *testing.T) {
 	var nilMgr *Manager
 	if n := nilMgr.EvictIdle(time.Minute); n != 0 {

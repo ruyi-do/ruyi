@@ -638,9 +638,11 @@ while True:
     mid = m.get("id")
     meth = m.get("method")
     if meth == "initialize":
-        send({"jsonrpc":"2.0","id":mid,"result":{"capabilities":{"documentSymbolProvider":True}}})
+        send({"jsonrpc":"2.0","id":mid,"result":{"capabilities":{"documentSymbolProvider":True,"diagnosticProvider":{"interFileDependencies":False,"workspaceDiagnostics":False}}}})
     elif meth == "textDocument/documentSymbol":
         send({"jsonrpc":"2.0","id":mid,"result":[{"name":"FakeSym","kind":12}]})
+    elif meth == "textDocument/diagnostic":
+        send({"jsonrpc":"2.0","id":mid,"result":{"kind":"full","items":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"severity":1,"message":"FakeDiag","source":"fake","code":"D1"}]}})
     elif meth == "shutdown":
         send({"jsonrpc":"2.0","id":mid,"result":None})
     elif meth == "exit":
@@ -701,6 +703,32 @@ while True:
 		lMap := lResp.Result.(map[string]any)
 		if lMap["ok"] != true || !strings.Contains(lMap["content"].(string), "FakeSym") {
 			t.Fatalf("lsp.query failed: %+v", lResp)
+		}
+
+		// diagnostics needs no line/character and keeps the LspQuery token expectation.
+		noTokReq, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 5, "method": "lsp.query",
+			"params": map[string]any{"op": "diagnostics", "path": target},
+		})
+		noTokResp := srv.Handle(ctx, noTokReq)
+		noTokMap := noTokResp.Result.(map[string]any)
+		noTokErr, _ := noTokMap["error"].(map[string]string)
+		if noTokMap["ok"] != false || noTokErr["code"] != "CAPABILITY_DENIED" {
+			t.Fatalf("diagnostics without token must be denied: %+v", noTokResp)
+		}
+		diagTok, _ := json.Marshal(&capability.Token{
+			CapID: "cap_l2", SessionID: "ses_ext", Turn: 1, Step: 3,
+			EffectKind: "LspQuery", Ops: []string{"query"}, Resources: []string{target},
+			Write: false, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+		})
+		diagReq, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 6, "method": "lsp.query",
+			"params": map[string]any{"op": "diagnostics", "path": target, "token": json.RawMessage(diagTok)},
+		})
+		diagResp := srv.Handle(ctx, diagReq)
+		diagMap := diagResp.Result.(map[string]any)
+		if diagMap["ok"] != true || !strings.Contains(diagMap["content"].(string), "FakeDiag") {
+			t.Fatalf("lsp.query diagnostics failed: %+v", diagResp)
 		}
 	}
 }

@@ -220,6 +220,22 @@ test "base system prompt covers inspect, verify, untrusted data, and summary" {
     assert prompt.contains("1-2 line summary")
 }
 
+test "lsp tool schema exposes diagnostics without required position" {
+    let schema = lsp_tool_schema(true)
+    assert schema.contains("\"name\":\"lsp\"")
+    assert schema.contains("\"enum\":[\"definition\",\"references\",\"hover\",\"documentSymbol\",\"diagnostics\"]")
+    assert schema.contains("documentSymbol, diagnostics")
+    assert schema.contains("\"required\":[\"op\",\"path\"]")
+    assert lsp_tool_schema(false) == ""
+    let parsed = decode_args<LspArgs>("{\"op\":\"diagnostics\",\"path\":\"a.go\"}") ?? LspArgs { op: "".clone(), path: "".clone(), line: .None, character: .None }
+    assert parsed.op == "diagnostics"
+    assert parsed.path == "a.go"
+    assert parsed.line.is_none()
+    assert parsed.character.is_none()
+    assert decode_args<LspArgs>("{\"op\":\"hover\",\"path\":\"a.go\",\"line\":2,\"character\":3}").is_some()
+    assert decode_args<LspArgs>("{\"op\":\"diagnostics\"}").is_none()
+}
+
 test "skill tool schema, params, prompt, and result wrapper are pure-testable" {
     let schema = skill_tool_json()
     assert schema.contains("\"name\":\"skill\"")

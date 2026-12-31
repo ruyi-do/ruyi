@@ -290,6 +290,14 @@ func TestContractsCatalogs(t *testing.T) {
 	} else {
 		t.Fatal("methods.json shell.exec entry missing")
 	}
+	if lq, ok := methods.Methods["lsp.query"].(map[string]any); ok {
+		params, _ := lq["params"].(map[string]any)
+		if op, _ := params["op"].(string); !strings.Contains(op, "diagnostics") {
+			t.Fatalf("methods.json lsp.query params op missing diagnostics: %q", op)
+		}
+	} else {
+		t.Fatal("methods.json lsp.query entry missing")
+	}
 	if _, ok := methods.Notifications["$/cancelRequest"]; !ok {
 		t.Fatal("methods.json missing $/cancelRequest notification")
 	}

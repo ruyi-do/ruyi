@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -25,6 +26,8 @@ func killGroup(pgid int, sig syscall.Signal) {
 }
 
 const maxSourceBytes = 16 * 1024 * 1024
+
+const diagnosticsWaitTimeout = 1500 * time.Millisecond
 
 var (
 	ErrUnavailable = errors.New("LSP_UNAVAILABLE")
@@ -73,17 +76,23 @@ func (r *stderrRing) String() string {
 }
 
 type session struct {
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	stdout   io.ReadCloser
-	stderr   *stderrRing
-	dec      *FrameDecoder
-	buf      []byte
-	nextID   int
-	docs     map[string]openDocState
-	lastUsed time.Time
-	dead     bool
+	mu         sync.Mutex
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	stdout     io.ReadCloser
+	stderr     *stderrRing
+	dec        *FrameDecoder
+	inbox      chan json.RawMessage
+	readErrCh  chan error
+	quit       chan struct{}
+	quitOnce   sync.Once
+	readerDone chan struct{}
+	nextID     int
+	docs       map[string]openDocState
+	diags      map[string]json.RawMessage
+	lastUsed   time.Time
+	dead       bool
+	pullDiags  bool
 }
 
 func startSession(root string, cfg ServerConfig) (*session, error) {
@@ -109,16 +118,21 @@ func startSession(root string, cfg ServerConfig) (*session, error) {
 		return nil, err
 	}
 	s := &session{
-		cmd:    cmd,
-		stdin:  stdin,
-		stdout: stdout,
-		stderr: stderr,
-		dec:    &FrameDecoder{},
-		buf:    make([]byte, 32*1024),
-		nextID:   1,
-		docs:     make(map[string]openDocState),
-		lastUsed: time.Now(),
+		cmd:        cmd,
+		stdin:      stdin,
+		stdout:     stdout,
+		stderr:     stderr,
+		dec:        &FrameDecoder{},
+		inbox:      make(chan json.RawMessage, 64),
+		readErrCh:  make(chan error, 1),
+		quit:       make(chan struct{}),
+		readerDone: make(chan struct{}),
+		nextID:     1,
+		docs:       make(map[string]openDocState),
+		diags:      make(map[string]json.RawMessage),
+		lastUsed:   time.Now(),
 	}
+	go s.readLoop()
 	rootURI := ""
 	if root != "" {
 		rootURI = fileURI(root)
@@ -140,7 +154,8 @@ func startSession(root string, cfg ServerConfig) (*session, error) {
 		s.closeLocked()
 		return nil, err
 	}
-	if _, err := s.readResp(initCtx, initID); err != nil {
+	initRes, err := s.readResp(initCtx, initID)
+	if err != nil {
 		diag := s.stderr.String()
 		s.closeLocked()
 		if diag != "" {
@@ -148,6 +163,7 @@ func startSession(root string, cfg ServerConfig) (*session, error) {
 		}
 		return nil, err
 	}
+	s.pullDiags = supportsPullDiagnostics(initRes)
 	if err := s.send(map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}}); err != nil {
 		s.closeLocked()
 		return nil, fmt.Errorf("send initialized: %w", err)
@@ -164,65 +180,177 @@ func (s *session) send(msg any) error {
 	return err
 }
 
-func (s *session) readResp(ctx context.Context, targetID int) (json.RawMessage, error) {
-	type readResult struct {
-		n   int
-		err error
-	}
+func (s *session) readLoop() {
+	defer close(s.readerDone)
+	buf := make([]byte, 32*1024)
 	for {
-		if err := ctx.Err(); err != nil {
-			s.dead = true
-			return nil, err
-		}
-		ch := make(chan readResult, 1)
-		go func() {
-			n, err := s.stdout.Read(s.buf)
-			ch <- readResult{n: n, err: err}
-		}()
-		var res readResult
-		select {
-		case <-ctx.Done():
-			// Kill the process group so the blocked read goroutine unblocks immediately.
-			s.dead = true
-			if s.cmd.Process != nil {
-				killGroup(s.cmd.Process.Pid, syscall.SIGKILL)
-			}
-			<-ch
-			return nil, ctx.Err()
-		case res = <-ch:
-		}
-		if res.n > 0 {
-			msgs, dErr := s.dec.Push(s.buf[:res.n])
+		n, err := s.stdout.Read(buf)
+		if n > 0 {
+			msgs, dErr := s.dec.Push(buf[:n])
 			if dErr != nil {
-				s.dead = true
-				return nil, dErr
+				s.sendReadErr(dErr)
+				return
 			}
 			for _, raw := range msgs {
-				var env struct {
-					ID     *int            `json:"id"`
-					Result json.RawMessage `json:"result"`
-					Error  json.RawMessage `json:"error"`
+				select {
+				case s.inbox <- raw:
+				case <-s.quit:
+					return
 				}
-				if json.Unmarshal(raw, &env) != nil || env.ID == nil || *env.ID != targetID {
-					continue
-				}
-				if len(env.Error) > 0 && string(env.Error) != "null" {
-					return nil, fmt.Errorf("LSP error: %s", string(env.Error))
-				}
-				if len(env.Result) == 0 {
-					return json.RawMessage("null"), nil
-				}
-				return env.Result, nil
 			}
 		}
-		if res.err != nil {
-			s.dead = true
-			return nil, res.err
+		if err != nil {
+			s.sendReadErr(err)
+			return
 		}
 	}
 }
 
-func (s *session) syncDocumentLocked(uri, langID string, src []byte) error {
+func (s *session) sendReadErr(err error) {
+	select {
+	case s.readErrCh <- err:
+	case <-s.quit:
+	}
+}
+
+func (s *session) stopReader() {
+	s.quitOnce.Do(func() { close(s.quit) })
+}
+
+func (s *session) nextMessage(ctx context.Context) (json.RawMessage, error) {
+	select {
+	case raw := <-s.inbox:
+		return raw, nil
+	default:
+	}
+	select {
+	case raw := <-s.inbox:
+		return raw, nil
+	case err := <-s.readErrCh:
+		s.dead = true
+		return nil, err
+	case <-ctx.Done():
+		s.dead = true
+		if s.cmd.Process != nil {
+			killGroup(s.cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil, ctx.Err()
+	}
+}
+
+type rpcEnvelope struct {
+	ID     *int            `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+	Error  json.RawMessage `json:"error"`
+}
+
+func supportsPullDiagnostics(raw json.RawMessage) bool {
+	var init struct {
+		Capabilities struct {
+			DiagnosticProvider json.RawMessage `json:"diagnosticProvider"`
+		} `json:"capabilities"`
+	}
+	if json.Unmarshal(raw, &init) != nil {
+		return false
+	}
+	dp := bytes.TrimSpace(init.Capabilities.DiagnosticProvider)
+	return len(dp) > 0 && string(dp) != "null" && string(dp) != "false"
+}
+
+func normalizeDiagnostics(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return json.RawMessage("[]")
+	}
+	cp := make([]byte, len(trimmed))
+	copy(cp, trimmed)
+	return json.RawMessage(cp)
+}
+
+func cloneRaw(raw json.RawMessage) json.RawMessage {
+	cp := make([]byte, len(raw))
+	copy(cp, raw)
+	return json.RawMessage(cp)
+}
+
+func (s *session) recordDiagnostics(params json.RawMessage) {
+	var p struct {
+		URI         string          `json:"uri"`
+		Version     *int            `json:"version"`
+		Diagnostics json.RawMessage `json:"diagnostics"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.URI == "" {
+		return
+	}
+	if p.Version != nil {
+		if st, ok := s.docs[p.URI]; ok && st.version != *p.Version {
+			return
+		}
+	}
+	s.diags[p.URI] = normalizeDiagnostics(p.Diagnostics)
+}
+
+func pullDiagnosticItems(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return json.RawMessage("[]")
+	}
+	if trimmed[0] == '[' {
+		return normalizeDiagnostics(trimmed)
+	}
+	var report struct {
+		Kind        string          `json:"kind"`
+		Items       json.RawMessage `json:"items"`
+		Diagnostics json.RawMessage `json:"diagnostics"`
+	}
+	if json.Unmarshal(trimmed, &report) != nil {
+		return json.RawMessage("[]")
+	}
+	if items := bytes.TrimSpace(report.Items); len(items) > 0 && string(items) != "null" {
+		return normalizeDiagnostics(report.Items)
+	}
+	if diags := bytes.TrimSpace(report.Diagnostics); len(diags) > 0 && string(diags) != "null" {
+		return normalizeDiagnostics(report.Diagnostics)
+	}
+	return json.RawMessage("[]")
+}
+
+func (s *session) readResp(ctx context.Context, targetID int) (json.RawMessage, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			s.dead = true
+			if s.cmd.Process != nil {
+				killGroup(s.cmd.Process.Pid, syscall.SIGKILL)
+			}
+			return nil, err
+		}
+		raw, err := s.nextMessage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var env rpcEnvelope
+		if json.Unmarshal(raw, &env) != nil {
+			continue
+		}
+		if env.Method == "textDocument/publishDiagnostics" {
+			s.recordDiagnostics(env.Params)
+		}
+		if env.ID == nil || *env.ID != targetID {
+			continue
+		}
+		if len(env.Error) > 0 && string(env.Error) != "null" {
+			return nil, fmt.Errorf("LSP error: %s", string(env.Error))
+		}
+		if len(env.Result) == 0 {
+			return json.RawMessage("null"), nil
+		}
+		return env.Result, nil
+	}
+}
+
+func (s *session) syncDocumentLocked(uri, langID string, src []byte, force bool) (bool, error) {
 	sum := sha256.Sum256(src)
 	prev, opened := s.docs[uri]
 	if !opened {
@@ -239,13 +367,14 @@ func (s *session) syncDocumentLocked(uri, langID string, src []byte) error {
 			},
 		}); err != nil {
 			s.dead = true
-			return fmt.Errorf("send didOpen: %w", err)
+			return false, fmt.Errorf("send didOpen: %w", err)
 		}
 		s.docs[uri] = openDocState{version: 1, hash: sum}
-		return nil
+		delete(s.diags, uri)
+		return true, nil
 	}
-	if prev.hash == sum {
-		return nil
+	if !force && prev.hash == sum {
+		return false, nil
 	}
 	nextVer := prev.version + 1
 	if err := s.send(map[string]any{
@@ -262,10 +391,124 @@ func (s *session) syncDocumentLocked(uri, langID string, src []byte) error {
 		},
 	}); err != nil {
 		s.dead = true
-		return fmt.Errorf("send didChange: %w", err)
+		return false, fmt.Errorf("send didChange: %w", err)
 	}
 	s.docs[uri] = openDocState{version: nextVer, hash: sum}
-	return nil
+	delete(s.diags, uri)
+	return true, nil
+}
+
+func (s *session) waitPublishDiagnostics(ctx context.Context, uri string) (json.RawMessage, error) {
+	if d, ok := s.diags[uri]; ok {
+		return cloneRaw(d), nil
+	}
+	timer := time.NewTimer(diagnosticsWaitTimeout)
+	defer timer.Stop()
+	handle := func(raw json.RawMessage) bool {
+		var env rpcEnvelope
+		if json.Unmarshal(raw, &env) != nil {
+			return false
+		}
+		if env.Method != "textDocument/publishDiagnostics" {
+			return false
+		}
+		s.recordDiagnostics(env.Params)
+		_, ok := s.diags[uri]
+		return ok
+	}
+	for {
+		for {
+			select {
+			case raw := <-s.inbox:
+				if handle(raw) {
+					return cloneRaw(s.diags[uri]), nil
+				}
+				continue
+			default:
+			}
+			break
+		}
+		select {
+		case <-ctx.Done():
+			s.dead = true
+			if s.cmd.Process != nil {
+				killGroup(s.cmd.Process.Pid, syscall.SIGKILL)
+			}
+			return nil, ctx.Err()
+		case err := <-s.readErrCh:
+			for {
+				select {
+				case raw := <-s.inbox:
+					if handle(raw) {
+						return cloneRaw(s.diags[uri]), nil
+					}
+					continue
+				default:
+				}
+				break
+			}
+			s.dead = true
+			return nil, err
+		case raw := <-s.inbox:
+			if handle(raw) {
+				return cloneRaw(s.diags[uri]), nil
+			}
+		case <-timer.C:
+			for {
+				select {
+				case raw := <-s.inbox:
+					if handle(raw) {
+						return cloneRaw(s.diags[uri]), nil
+					}
+					continue
+				default:
+				}
+				break
+			}
+			if d, ok := s.diags[uri]; ok {
+				return cloneRaw(d), nil
+			}
+			return json.RawMessage("[]"), nil
+		}
+	}
+}
+
+func (s *session) diagnosticsLocked(ctx context.Context, q QueryParams, src []byte) (json.RawMessage, error) {
+	uri := fileURI(q.Path)
+	langID := languageIDFor(q.Path)
+	changed, err := s.syncDocumentLocked(uri, langID, src, false)
+	if err != nil {
+		return nil, err
+	}
+	if s.pullDiags {
+		id := s.nextID
+		s.nextID++
+		if err := s.send(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      id,
+			"method":  "textDocument/diagnostic",
+			"params":  map[string]any{"textDocument": map[string]any{"uri": uri}},
+		}); err != nil {
+			s.dead = true
+			return nil, err
+		}
+		res, pErr := s.readResp(ctx, id)
+		if pErr == nil {
+			return pullDiagnosticItems(res), nil
+		}
+		if ctx.Err() != nil || s.dead {
+			return nil, pErr
+		}
+	}
+	if !changed {
+		if d, ok := s.diags[uri]; ok {
+			return cloneRaw(d), nil
+		}
+		if _, err := s.syncDocumentLocked(uri, langID, src, true); err != nil {
+			return nil, err
+		}
+	}
+	return s.waitPublishDiagnostics(ctx, uri)
 }
 
 func (s *session) query(ctx context.Context, method string, q QueryParams, src []byte) (json.RawMessage, error) {
@@ -275,8 +518,11 @@ func (s *session) query(ctx context.Context, method string, q QueryParams, src [
 		return nil, io.EOF
 	}
 	s.lastUsed = time.Now()
+	if method == "textDocument/diagnostic" {
+		return s.diagnosticsLocked(ctx, q, src)
+	}
 	uri := fileURI(q.Path)
-	if err := s.syncDocumentLocked(uri, languageIDFor(q.Path), src); err != nil {
+	if _, err := s.syncDocumentLocked(uri, languageIDFor(q.Path), src, false); err != nil {
 		return nil, err
 	}
 	reqParams := map[string]any{
@@ -298,6 +544,7 @@ func (s *session) query(ctx context.Context, method string, q QueryParams, src [
 }
 
 func (s *session) closeLocked() {
+	s.stopReader()
 	if s.dead {
 		_ = s.stdin.Close()
 		_ = s.stdout.Close()
@@ -527,6 +774,8 @@ func (m *Manager) Query(ctx context.Context, roots []string, q QueryParams) (jso
 		method = "textDocument/hover"
 	case "documentSymbol":
 		method = "textDocument/documentSymbol"
+	case "diagnostics":
+		method = "textDocument/diagnostic"
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupported, q.Op)
 	}
