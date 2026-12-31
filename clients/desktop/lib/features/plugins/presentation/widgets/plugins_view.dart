@@ -9,6 +9,7 @@ import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
 import '../../../workbench/domain/repositories/workbench_repository.dart';
 import '../../../workbench/presentation/widgets/timeline_pane.dart';
@@ -946,7 +947,7 @@ class _PluginsViewState extends State<PluginsView> {
 
   Widget _buildSkillsBody(
     RuyiPalette palette,
-    dynamic l10n,
+    AppLocalizations l10n,
     List<SkillEntry> skills,
     SkillEntry? activeSkill,
     List<String> orderedSources,
@@ -992,7 +993,7 @@ class _PluginsViewState extends State<PluginsView> {
                         child: Padding(
                           padding: const EdgeInsets.all(24),
                           child: Text(
-                            l10n.noSkillsFound as String,
+                            l10n.noSkillsFound,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12.5,
@@ -1060,7 +1061,7 @@ class _PluginsViewState extends State<PluginsView> {
 
   Widget _buildSkillDetail(
     RuyiPalette palette,
-    dynamic l10n,
+    AppLocalizations l10n,
     SkillEntry skill,
   ) {
     final enabled = _skillEnabled(skill);
@@ -1142,7 +1143,7 @@ class _PluginsViewState extends State<PluginsView> {
                       ),
                     ),
                   _CompactIconBtn(
-                    tooltip: l10n.revealInFinder as String,
+                    tooltip: l10n.revealInFinder,
                     onPressed: () =>
                         MacosBridge.revealInFinder(skill.directoryPath),
                     child: HugeIcon(
@@ -1258,7 +1259,7 @@ class _PluginsViewState extends State<PluginsView> {
 
   Widget _buildMcpBody(
     RuyiPalette palette,
-    dynamic l10n,
+    AppLocalizations l10n,
     List<McpServerEntry> servers,
   ) {
     return Column(
@@ -1309,7 +1310,7 @@ class _PluginsViewState extends State<PluginsView> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        l10n.noMcpServersConfigured as String,
+                        l10n.noMcpServersConfigured,
                         style: TextStyle(
                           fontSize: 13,
                           color: palette.textMuted,
@@ -1331,7 +1332,7 @@ class _PluginsViewState extends State<PluginsView> {
                           color: palette.textPrimary,
                         ),
                         label: Text(
-                          l10n.addMcpServer as String,
+                          l10n.addMcpServer,
                           style: TextStyle(
                             fontSize: 12,
                             color: palette.textPrimary,
@@ -1539,7 +1540,7 @@ class _PluginsViewState extends State<PluginsView> {
                                 ),
                               ),
                               _CompactIconBtn(
-                                tooltip: l10n.editAction as String,
+                                tooltip: l10n.editAction,
                                 onPressed: () => _openMcpEditor(existing: s),
                                 child: HugeIcon(
                                   icon: RuyiIcons.edit,
@@ -1548,7 +1549,7 @@ class _PluginsViewState extends State<PluginsView> {
                                 ),
                               ),
                               _CompactIconBtn(
-                                tooltip: l10n.deleteAction as String,
+                                tooltip: l10n.deleteAction,
                                 onPressed: () => _deleteMcp(s),
                                 child: HugeIcon(
                                   icon: RuyiIcons.delete,
@@ -1574,7 +1575,7 @@ class _PluginsViewState extends State<PluginsView> {
             children: [
               Expanded(
                 child: Text(
-                  l10n.mcpConfigHint as String,
+                  l10n.mcpConfigHint,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
@@ -1593,7 +1594,7 @@ class _PluginsViewState extends State<PluginsView> {
                   LocalPluginsService.mcpConfigPath,
                 ),
                 child: Text(
-                  l10n.revealInFinder as String,
+                  l10n.revealInFinder,
                   style: const TextStyle(fontSize: 11.5),
                 ),
               ),

@@ -4,11 +4,24 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-Map<String, dynamic> _decodeJsonMap(String text) {
-  final decoded = jsonDecode(text);
+import 'sse_frame_decoder.dart';
+
+Map<String, dynamic>? _toJsonObject(Object? decoded) {
   if (decoded is Map<String, dynamic>) return decoded;
   if (decoded is Map) return Map<String, dynamic>.from(decoded);
-  return <String, dynamic>{};
+  return null;
+}
+
+Map<String, dynamic> _decodeJsonMap(String text) {
+  return _toJsonObject(jsonDecode(text)) ?? <String, dynamic>{};
+}
+
+Map<String, dynamic>? _tryDecodeJsonObject(String text) {
+  try {
+    return _toJsonObject(jsonDecode(text));
+  } catch (_) {
+    return null;
+  }
 }
 
 class RuyiApiException implements Exception {
@@ -28,8 +41,8 @@ class RuyiApiClient {
     required String baseUrl,
     this.clientToken,
     HttpClient? httpClient,
-  })  : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
-        _http = httpClient ?? HttpClient();
+  }) : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
+       _http = httpClient ?? HttpClient();
 
   final String baseUrl;
   final String? clientToken;
@@ -49,22 +62,10 @@ class RuyiApiClient {
     Object? body,
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final req = await _http.openUrl(method, uri).timeout(timeout);
-    if (body != null) {
-      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
-    }
-    if (clientToken != null && clientToken!.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
-    }
-    if (body != null) {
-      req.add(utf8.encode(jsonEncode(body)));
-    }
+    final req = await _openRequest(method, path, body: body, timeout: timeout);
     final res = await req.close().timeout(timeout);
-    final text = await utf8.decodeStream(res).timeout(timeout);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw RuyiApiException(res.statusCode, path, text);
-    }
+    final text = await _readText(res, timeout);
+    _throwForErrorStatus(res.statusCode, path, text);
     if (text.trim().isEmpty) return <String, dynamic>{};
     if (text.length >= _isolateDecodeThreshold) {
       return await Isolate.run(() => _decodeJsonMap(text));
@@ -77,16 +78,10 @@ class RuyiApiClient {
     String path, {
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final req = await _http.openUrl(method, uri).timeout(timeout);
-    if (clientToken != null && clientToken!.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
-    }
+    final req = await _openRequest(method, path, timeout: timeout);
     final res = await req.close().timeout(timeout);
-    final text = await utf8.decodeStream(res).timeout(timeout);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw RuyiApiException(res.statusCode, path, text);
-    }
+    final text = await _readText(res, timeout);
+    _throwForErrorStatus(res.statusCode, path, text);
     return text;
   }
 
@@ -96,20 +91,58 @@ class RuyiApiClient {
     String path, {
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final req = await _http.openUrl(method, uri).timeout(timeout);
-    if (clientToken != null && clientToken!.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
-    }
+    final req = await _openRequest(method, path, timeout: timeout);
     final res = await req.close().timeout(timeout);
     final builder = BytesBuilder(copy: false);
     await for (final chunk in res) {
       builder.add(chunk);
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw RuyiApiException(res.statusCode, path, utf8.decode(builder.takeBytes()));
+    if (!_isSuccess(res.statusCode)) {
+      throw RuyiApiException(
+        res.statusCode,
+        path,
+        utf8.decode(builder.takeBytes()),
+      );
     }
     return builder.takeBytes();
+  }
+
+  Future<HttpClientRequest> _openRequest(
+    String method,
+    String path, {
+    Object? body,
+    required Duration timeout,
+  }) async {
+    final uri = Uri.parse('$baseUrl$path');
+    final req = await _http.openUrl(method, uri).timeout(timeout);
+    _applyAuthentication(req.headers);
+    if (body != null) {
+      req.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
+      req.add(utf8.encode(jsonEncode(body)));
+    }
+    return req;
+  }
+
+  Future<String> _readText(HttpClientResponse response, Duration timeout) =>
+      utf8.decodeStream(response).timeout(timeout);
+
+  void _applyAuthentication(HttpHeaders headers) {
+    final token = clientToken;
+    if (token != null && token.isNotEmpty) {
+      headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    }
+  }
+
+  static bool _isSuccess(int statusCode) =>
+      statusCode >= 200 && statusCode < 300;
+
+  static void _throwForErrorStatus(int statusCode, String path, String body) {
+    if (!_isSuccess(statusCode)) {
+      throw RuyiApiException(statusCode, path, body);
+    }
   }
 
   Future<Map<String, dynamic>> health() =>
@@ -127,8 +160,7 @@ class RuyiApiClient {
   Future<Map<String, dynamic>> upsertProvider(
     String id,
     Map<String, dynamic> body,
-  ) =>
-      requestJson('PUT', '/providers/${Uri.encodeComponent(id)}', body: body);
+  ) => requestJson('PUT', '/providers/${Uri.encodeComponent(id)}', body: body);
 
   Future<Map<String, dynamic>> deleteProvider(String id) =>
       requestJson('DELETE', '/providers/${Uri.encodeComponent(id)}');
@@ -141,91 +173,41 @@ class RuyiApiClient {
   }) {
     late StreamController<Map<String, dynamic>> controller;
     HttpClientRequest? activeReq;
-    StreamSubscription<String>? lineSub;
+    StreamSubscription<SseFrame>? lineSub;
     var cancelled = false;
     var lastSeq = afterSeq;
 
     Future<void> start() async {
       try {
-        final uri = Uri.parse(
-          '$baseUrl/sessions/${Uri.encodeComponent(sessionId)}/stream?after=$lastSeq',
+        final connection = await _openSseConnection(
+          '/sessions/${Uri.encodeComponent(sessionId)}/stream?after=$lastSeq',
+          connectTimeout: connectTimeout,
+          lastEventId: lastSeq >= 0 ? '$lastSeq' : null,
+          onRequest: (request) => activeReq = request,
         );
-        final req = await _http.getUrl(uri).timeout(connectTimeout);
-        activeReq = req;
-        req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
-        if (lastSeq >= 0) {
-          req.headers.set('Last-Event-ID', '$lastSeq');
-        }
-        if (clientToken != null && clientToken!.isNotEmpty) {
-          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
-        }
-        final res = await req.close().timeout(connectTimeout);
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          final body = await utf8.decodeStream(res).timeout(connectTimeout);
-          throw RuyiApiException(res.statusCode, uri.path, body);
-        }
         if (cancelled) {
           activeReq?.abort();
           return;
         }
 
-        final dataLines = <String>[];
-        var currentEvent = '';
-        void flushFrame() {
-          final eventName = currentEvent;
-          currentEvent = '';
-          if (dataLines.isEmpty) return;
-          final payload = dataLines.join('\n');
-          dataLines.clear();
-          if (payload.trim().isEmpty) return;
-          final dynamic decoded;
-          try {
-            decoded = jsonDecode(payload);
-          } catch (_) {
-            // Skip malformed frames rather than killing the live SSE stream.
-            return;
-          }
-          if (decoded is Map) {
-            final map = Map<String, dynamic>.from(decoded);
-            if (eventName == 'stream.delta') {
-              if (!controller.isClosed) {
-                controller.add(<String, dynamic>{
-                  'seq': -1,
-                  'time': 0,
-                  'type': 'stream.delta',
-                  'data': map,
-                });
-              }
+        lineSub = _decodeFrames(connection.response).listen(
+          (frame) {
+            final map = _tryDecodeJsonObject(frame.data);
+            if (map == null || controller.isClosed) return;
+
+            if (frame.event == 'stream.delta') {
+              controller.add(<String, dynamic>{
+                'seq': -1,
+                'time': 0,
+                'type': 'stream.delta',
+                'data': map,
+              });
               return;
             }
             final seq = (map['seq'] as num?)?.toInt() ?? -1;
             if (seq > lastSeq) {
               lastSeq = seq;
-              if (!controller.isClosed) {
-                controller.add(map);
-              }
-            }
-          }
-        }
-
-        lineSub = res
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen(
-          (line) {
-            if (line.isEmpty) {
-              flushFrame();
-              return;
-            }
-            if (line.startsWith(':')) return;
-            if (line.startsWith('event:')) {
-              currentEvent = line.substring(6).trim();
-              return;
-            }
-            if (line.startsWith('data:')) {
-              var rest = line.substring(5);
-              if (rest.startsWith(' ')) rest = rest.substring(1);
-              dataLines.add(rest);
+              controller.add(map);
             }
           },
           onError: (Object err, StackTrace st) {
@@ -234,7 +216,6 @@ class RuyiApiClient {
             }
           },
           onDone: () {
-            flushFrame();
             if (!controller.isClosed) {
               controller.close();
             }
@@ -265,67 +246,29 @@ class RuyiApiClient {
     String pathAndQuery, {
     Duration connectTimeout = const Duration(seconds: 10),
   }) {
-    late StreamController<({String event, Map<String, dynamic> data})> controller;
+    late StreamController<({String event, Map<String, dynamic> data})>
+    controller;
     HttpClientRequest? activeReq;
-    StreamSubscription<String>? lineSub;
+    StreamSubscription<SseFrame>? lineSub;
     var cancelled = false;
 
     Future<void> start() async {
       try {
-        final uri = Uri.parse('$baseUrl$pathAndQuery');
-        final req = await _http.getUrl(uri).timeout(connectTimeout);
-        activeReq = req;
-        req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
-        if (clientToken != null && clientToken!.isNotEmpty) {
-          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $clientToken');
-        }
-        final res = await req.close().timeout(connectTimeout);
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          final body = await utf8.decodeStream(res).timeout(connectTimeout);
-          throw RuyiApiException(res.statusCode, uri.path, body);
-        }
+        final connection = await _openSseConnection(
+          pathAndQuery,
+          connectTimeout: connectTimeout,
+          onRequest: (request) => activeReq = request,
+        );
         if (cancelled) {
           activeReq?.abort();
           return;
         }
-        final dataLines = <String>[];
-        var currentEvent = '';
-        void flushFrame() {
-          final eventName = currentEvent;
-          currentEvent = '';
-          if (dataLines.isEmpty) return;
-          final payload = dataLines.join('\n');
-          dataLines.clear();
-          if (payload.trim().isEmpty) return;
-          try {
-            final decoded = jsonDecode(payload);
-            if (decoded is Map && !controller.isClosed) {
-              controller.add((
-                event: eventName,
-                data: Map<String, dynamic>.from(decoded),
-              ));
-            }
-          } catch (_) {}
-        }
 
-        lineSub = res
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen(
-          (line) {
-            if (line.isEmpty) {
-              flushFrame();
-              return;
-            }
-            if (line.startsWith(':')) return;
-            if (line.startsWith('event:')) {
-              currentEvent = line.substring(6).trim();
-              return;
-            }
-            if (line.startsWith('data:')) {
-              var rest = line.substring(5);
-              if (rest.startsWith(' ')) rest = rest.substring(1);
-              dataLines.add(rest);
+        lineSub = _decodeFrames(connection.response).listen(
+          (frame) {
+            final data = _tryDecodeJsonObject(frame.data);
+            if (data != null && !controller.isClosed) {
+              controller.add((event: frame.event, data: data));
             }
           },
           onError: (Object err, StackTrace st) {
@@ -334,7 +277,6 @@ class RuyiApiClient {
             }
           },
           onDone: () {
-            flushFrame();
             if (!controller.isClosed) {
               controller.close();
             }
@@ -365,4 +307,44 @@ class RuyiApiClient {
     Duration connectTimeout = const Duration(seconds: 10),
   }) =>
       subscribeSse('/sessions/summary/stream', connectTimeout: connectTimeout);
+
+  Future<_SseConnection> _openSseConnection(
+    String pathAndQuery, {
+    required Duration connectTimeout,
+    required void Function(HttpClientRequest request) onRequest,
+    String? lastEventId,
+  }) async {
+    final uri = Uri.parse('$baseUrl$pathAndQuery');
+    final request = await _http.getUrl(uri).timeout(connectTimeout);
+    onRequest(request);
+    request.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
+    if (lastEventId != null) {
+      request.headers.set('Last-Event-ID', lastEventId);
+    }
+    _applyAuthentication(request.headers);
+
+    final response = await request.close().timeout(connectTimeout);
+    if (!_isSuccess(response.statusCode)) {
+      final body = await _readText(response, connectTimeout);
+      throw RuyiApiException(response.statusCode, uri.path, body);
+    }
+    return _SseConnection(response);
+  }
+
+  static Stream<SseFrame> _decodeFrames(HttpClientResponse response) async* {
+    final decoder = SseFrameDecoder();
+    await for (final line
+        in response.transform(utf8.decoder).transform(const LineSplitter())) {
+      final frame = decoder.decodeLine(line);
+      if (frame != null) yield frame;
+    }
+    final finalFrame = decoder.finish();
+    if (finalFrame != null) yield finalFrame;
+  }
+}
+
+class _SseConnection {
+  const _SseConnection(this.response);
+
+  final HttpClientResponse response;
 }

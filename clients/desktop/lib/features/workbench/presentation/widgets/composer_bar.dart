@@ -612,7 +612,7 @@ class _ComposerBarState extends State<ComposerBar> {
     await _addAttachmentPaths(raw.map((e) => '$e').where((e) => e.isNotEmpty).toList());
   }
 
-  Widget _attachmentThumb(_PendingAttachment att, dynamic palette) {
+  Widget _attachmentThumb(_PendingAttachment att, RuyiPalette palette) {
     final isImage = att.mimeType.startsWith('image/') && att.dataBase64 != null;
     if (isImage) {
       try {
