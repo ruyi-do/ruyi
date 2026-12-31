@@ -27,6 +27,10 @@
 
 **设置 → 扩展** 管理用户级 `~/.ruyi/extensions/*.json`：支持新增、编辑、启停与删除 `hook` / `skill` / `tool` / `agent` 清单，并校验 ID、能力列表与 limits。`hook` 与 `skill` 保存后立即进入运行时；`tool` / `agent` 仍为配置校验预览。工作区 `.ruyi/extensions` 条目会在同一页面只读展示。对应 HTTP API 为 `GET /extensions`、`PUT /extensions/{id}`、`POST /extensions/{id}/enabled` 与 `DELETE /extensions/{id}`，行为见[扩展与子代理](../features/extensions-subagents.zh.md)。
 
+## Schedules
+
+**设置 → 定时任务** 管理用户级 `~/.ruyi/schedules.json`：支持创建、编辑、启停、立即运行与删除 cron 任务，展示下次运行时间、上次运行时间、工作区与最近错误。任务由运行中的宿主进程触发；桌面端断开不会停止调度。对应 HTTP API 为 `GET/POST /schedules`、`PUT/PATCH/DELETE /schedules/{id}` 与 `POST /schedules/{id}/run-now`，行为见[定时任务](../features/scheduled-tasks.zh.md)。
+
 ## 数据导出与 API
 
 - 导出会话日志、快照或 OTLP JSON spans：`GET /sessions/{id}/export?format=jsonl|json|otlp`

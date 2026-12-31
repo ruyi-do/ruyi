@@ -23,12 +23,14 @@ import '../cubit/settings_state.dart';
 import 'custom_provider_dialog.dart';
 import 'extensions_settings_pane.dart';
 import 'hooks_settings_pane.dart';
+import 'schedules_settings_pane.dart';
 
 enum _SettingsSection {
   general,
   appearance,
   extensions,
   hooks,
+  schedules,
   keys,
   updates,
 }
@@ -72,12 +74,14 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final palette = context.palette;
     final updateCubit = _tryGetUpdateCubit(context);
     final wbBloc = _tryGetWorkbenchBloc(context);
+    final defaultWorkspaceRoot = wbBloc?.state.activeWorkspaceRoot() ?? '';
 
     final sections = <_SettingsSection>[
       _SettingsSection.general,
       _SettingsSection.appearance,
       _SettingsSection.extensions,
       _SettingsSection.hooks,
+      _SettingsSection.schedules,
       if (widget.onOpenProviderKeys != null) _SettingsSection.keys,
       if (updateCubit != null) _SettingsSection.updates,
     ];
@@ -138,6 +142,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
                             _SettingsSection.extensions =>
                               const ExtensionsSettingsPane(),
                             _SettingsSection.hooks => const HooksSettingsPane(),
+                            _SettingsSection.schedules => SchedulesSettingsPane(
+                                defaultWorkspaceRoot: defaultWorkspaceRoot,
+                              ),
                             _SettingsSection.keys => wbBloc != null
                                 ? BlocBuilder<WorkbenchBloc, WorkbenchState>(
                                     bloc: wbBloc,
@@ -200,6 +207,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
       _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
       _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
       _SettingsSection.hooks => tr(context, en: 'Hooks', zh: 'Hooks'),
+      _SettingsSection.schedules => tr(context, en: 'Schedules', zh: '定时任务'),
       _SettingsSection.keys => l10n.providersSection,
       _SettingsSection.updates => l10n.updatesSection,
     };
@@ -263,6 +271,7 @@ class _SettingsSidebar extends StatelessWidget {
                         _SettingsSection.appearance => RuyiIcons.magic,
                         _SettingsSection.extensions => RuyiIcons.extension,
                         _SettingsSection.hooks => RuyiIcons.shell,
+                        _SettingsSection.schedules => RuyiIcons.timer,
                         _SettingsSection.keys => RuyiIcons.plugin,
                         _SettingsSection.updates => RuyiIcons.update,
                       },
@@ -271,6 +280,7 @@ class _SettingsSidebar extends StatelessWidget {
                         _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
                         _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
                         _SettingsSection.hooks => tr(context, en: 'Hooks', zh: 'Hooks'),
+                        _SettingsSection.schedules => tr(context, en: 'Schedules', zh: '定时任务'),
                         _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
                       },

@@ -45,13 +45,13 @@
 
 - **OTLP 导出**只用 httptest，未接真实 OpenTelemetry Collector/Jaeger/Tempo；已支持通过 `Options.OTelWatermarkPath` 持久化导出水位（`otel_export.go` + `TestOTelWatermarkPersistsAcrossRestart`），真实 Collector 冒烟待补。
 - **在线评测基线滞后**：README 在线评测数据仍基于 0.8.0，本轮大量新能力（goal/verify/plan/subagent/hooks/notebook/PDF/MCP synthetic/extensions runtime 等）未纳入 0.9.x 在线校准；外部 benchmark converter 需用户提供 repo/image/test runner，未真正运行 SWE-bench/Terminal-Bench，也没有公开成绩。
-- **定时任务**无桌面 UI；宿主停机期间错过的触发不重放（最多补一次到期触发）；`StartSession` 的真实内核路径未端到端测试；cron 使用本地时区，无时区字段。
+- **定时任务**桌面端已提供 **设置 → 定时任务** 管理页；宿主停机期间错过的触发不重放（最多补一次到期触发）；`StartSession` 的真实内核路径未端到端测试；cron 使用本地时区，无时区字段。
 - **OTLP/scheduled/子代理等后台循环**的崩溃恢复与长时间运行资源占用未做专项测试。
 
 ### 桌面与平台
 
 - **多会话后台状态已实现但活动会话仍单 SSE**：摘要流跟踪所有会话运行/待审批/待提问，但活动会话详情仍是单订阅；未做独立多窗口、项目级视图或跨平台客户端（见 `ui.multi`/`ui.platform`）。
-- **桌面设置**：hooks 与用户级 extensions 已支持设置页管理；schedules 管理仍只能走 HTTP/文件；桌面审批 UI 对新增写审批流程、plan 行动、goal 续跑提示没有专门的视觉回归；自定义 provider 已支持通过桌面端 `CustomProviderDialog` 增删改与测试连接。
+- **桌面设置**：hooks、用户级 extensions 与 schedules 已支持设置页管理；桌面审批 UI 对新增写审批流程、plan 行动、goal 续跑提示没有专门的视觉回归；自定义 provider 已支持通过桌面端 `CustomProviderDialog` 增删改与测试连接。
 - **macOS 权限/分发**：正式 release tag 缺少签名/公证凭据会 fail-closed，更新器替换前校验 `codesign` 与 Developer Team ID；仍未在 Linux/Windows 验证沙箱与构建，也未完成签名包下完整的 Hardened Runtime/TCC 真机自动化。
 
 ### 工程质量

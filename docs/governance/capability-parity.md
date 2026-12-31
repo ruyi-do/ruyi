@@ -51,7 +51,7 @@
 | `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |
 | `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 已实现 | host-go/ehabi/hooks.go preTool/postTool 覆盖 write/edit/patch/shell/read/list_dir/glob/grep/skill（只读工具仅模型调用带 callId 触发），priority 排序，patch 多路径 paths; kernel append hookOutput; live_kernel_hooks_test.go; GET/PUT /hooks 校验并原子写入 hooks.json; 桌面设置 Hooks 管理页; docs/user/features/hooks.zh.md |
 | `ext.plugins` | 扩展/插件运行时与分发 | 2 | 已实现 | extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、工作区只读展示）；tool/agent manifest 仍预留；docs/user/features/extensions-subagents.zh.md |
-| `ext.schedule` | 定时任务与自动化触发 | 1 | 已实现 | host-go/scheduler cron + JSON store; httpapi /schedules CRUD/run-now + StartScheduler; docs/user/features/scheduled-tasks.zh.md |
+| `ext.schedule` | 定时任务与自动化触发 | 1 | 已实现 | host-go/scheduler cron + JSON store; httpapi /schedules CRUD/run-now + StartScheduler; 桌面设置定时任务管理页（创建/编辑/启停/立即运行/删除）; docs/user/features/scheduled-tasks.zh.md |
 | `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 已实现 | docs/user/guide/api-integration.zh.md + GET /openapi.json; 会话/提示词/SSE/审批/作业/定时任务端点与 Python 示例 |
 | `ctx.prompt` | 系统提示词与行为规范 | 2 | 已实现 | kernel/runtime.blood base_system_prompt 101 词 |
 | `ctx.agents` | AGENTS.md/CLAUDE.md 项目规则注入 | 2 | 已实现 | host-go/ehabi/systemcontext.go 16KiB 上限 |
