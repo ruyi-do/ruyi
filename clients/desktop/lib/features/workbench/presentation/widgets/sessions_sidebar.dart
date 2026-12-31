@@ -186,9 +186,24 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
         final workspaceRoot = context.select((HostBloc b) => b.state.workspaceRoot);
         final query = _query.trim().toLowerCase();
         final archivedCount = state.sessions.where((s) => s.archivedAt != null).length;
-
-        final visibleSessions = state.sessions.where((s) {
+        final baseSessions = state.sessions.where((s) {
           if (!state.showArchived && s.archivedAt != null) return false;
+          if (query.isEmpty) return true;
+          final ws = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : '';
+          return s.sessionId.toLowerCase().contains(query) ||
+              s.title.toLowerCase().contains(query) ||
+              ws.toLowerCase().contains(query);
+        }).toList(growable: false);
+        final allCount = baseSessions.length;
+        final runningCount = baseSessions.where((s) {
+          return (s.sessionId == state.activeSessionId && state.session.turnRunning) ||
+              (state.sessionSummaries[s.sessionId]?.turnRunning == true);
+        }).length;
+        final unreadCount = baseSessions
+            .where((s) => state.unreadSessionIds.contains(s.sessionId))
+            .length;
+
+        final visibleSessions = baseSessions.where((s) {
           final running = (s.sessionId == state.activeSessionId && state.session.turnRunning) ||
               (state.sessionSummaries[s.sessionId]?.turnRunning == true);
           if (_filter == _SessionListFilter.running && !running) return false;
@@ -196,11 +211,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
               !state.unreadSessionIds.contains(s.sessionId)) {
             return false;
           }
-          if (query.isEmpty) return true;
-          final ws = s.workspaceRoots.isNotEmpty ? s.workspaceRoots.first : '';
-          return s.sessionId.toLowerCase().contains(query) ||
-              s.title.toLowerCase().contains(query) ||
-              ws.toLowerCase().contains(query);
+          return true;
         }).toList(growable: false);
 
         // Group sessions by workspace root while preserving active workspace.
@@ -373,47 +384,95 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                     ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
-                    child: Row(
-                      children: [
-                        for (final opt in [
-                          (_SessionListFilter.all, tr(context, en: 'All', zh: '全部')),
-                          (_SessionListFilter.running, tr(context, en: 'Running', zh: '运行中')),
-                          (_SessionListFilter.unread, tr(context, en: 'Unread', zh: '未读')),
-                        ])
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 4),
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: palette.bgHover.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          for (final opt in [
+                            (
+                              _SessionListFilter.all,
+                              tr(context, en: 'All', zh: '全部'),
+                              allCount,
+                            ),
+                            (
+                              _SessionListFilter.running,
+                              tr(context, en: 'Running', zh: '运行中'),
+                              runningCount,
+                            ),
+                            (
+                              _SessionListFilter.unread,
+                              tr(context, en: 'Unread', zh: '未读'),
+                              unreadCount,
+                            ),
+                          ])
+                            Expanded(
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(6),
                                 onTap: () => setState(() => _filter = opt.$1),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 3),
+                                child: AnimatedContainer(
+                                  duration: RuyiMotion.effective(context, RuyiMotion.micro),
+                                  curve: RuyiMotion.curve,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                    horizontal: 4,
+                                  ),
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
                                     color: _filter == opt.$1
-                                        ? palette.bgSubtle
+                                        ? palette.bgCanvas
                                         : Colors.transparent,
                                     borderRadius: BorderRadius.circular(6),
+                                    boxShadow: _filter == opt.$1
+                                        ? context.tokens.elevationLow
+                                        : null,
                                   ),
-                                  child: Text(
-                                    opt.$2,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: _filter == opt.$1
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: _filter == opt.$1
-                                          ? palette.textPrimary
-                                          : palette.textMuted,
-                                    ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          opt.$2,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: _filter == opt.$1
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                            color: _filter == opt.$1
+                                                ? palette.textPrimary
+                                                : palette.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                      if (opt.$3 > 0) ...[
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          '${opt.$3}',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                            color: _filter == opt.$1
+                                                ? palette.accent
+                                                : palette.textMuted,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                   Padding(
@@ -423,8 +482,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         Text(
                           l10n.workspaces,
                           style: TextStyle(
-                            fontSize: 10.5,
-                            letterSpacing: 0.4,
+                            fontSize: 11,
+                            letterSpacing: 0.35,
                             fontWeight: FontWeight.w600,
                             color: palette.textMuted,
                           ),
@@ -910,13 +969,26 @@ class _SessionRowState extends State<_SessionRow> {
               curve: RuyiMotion.curve,
               decoration: BoxDecoration(
                 color: widget.active
-                    ? palette.bgSubtle
+                    ? palette.accentSoft
                     : (_hovered
                         ? palette.bgHover.withValues(alpha: 0.65)
                         : Colors.transparent),
                 borderRadius: BorderRadius.circular(8),
+                border: widget.active
+                    ? Border(
+                        left: BorderSide(
+                          color: palette.accent,
+                          width: 2.5,
+                        ),
+                      )
+                    : null,
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: EdgeInsets.fromLTRB(
+                widget.active ? 7 : 9,
+                6,
+                6,
+                6,
+              ),
               child: Row(
                 children: [
                   if (isArchived)
@@ -1045,8 +1117,8 @@ class _SessionRowState extends State<_SessionRow> {
                   const SizedBox(width: 4),
                   if (showMenu)
                     SizedBox(
-                      width: 20,
-                      height: 20,
+                      width: 28,
+                      height: 28,
                       child: Align(
                         alignment: Alignment.centerRight,
                         child: PopupMenuButton<String>(

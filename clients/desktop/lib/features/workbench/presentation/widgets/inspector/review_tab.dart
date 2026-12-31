@@ -248,107 +248,115 @@ class _DiffInspectorState extends State<_DiffInspector> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                  Row(
                     children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (isRealSession &&
+                                activeWorktree != null &&
+                                activeWorktree.exists &&
+                                activeWorktree.ahead > 0)
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 28),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  side: BorderSide(color: palette.borderHairline),
+                                  foregroundColor: palette.textPrimary,
+                                  backgroundColor: palette.bgCanvas,
+                                  textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
+                                  shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+                                ),
+                                onPressed: activeWorktree.dirty
+                                    ? null
+                                    : () => _confirmMergeWorktree(context, activeWorktree),
+                                child: Text(
+                                  tr(
+                                    context,
+                                    en: 'Merge into ${activeWorktree.baseBranch.isEmpty ? 'base' : activeWorktree.baseBranch}',
+                                    zh: '合并回 ${activeWorktree.baseBranch.isEmpty ? '基线' : activeWorktree.baseBranch}',
+                                  ),
+                                ),
+                              ),
+                            if (showRevertRow &&
+                                state.session.stagedRevertSeq == null &&
+                                state.session.lastPreSnapId != null)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 28),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  side: BorderSide(color: palette.borderHairline),
+                                  foregroundColor: palette.textPrimary,
+                                  backgroundColor: palette.bgCanvas,
+                                  textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
+                                  shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+                                ),
+                                onPressed: () => context.read<WorkbenchBloc>().add(
+                                      WorkbenchStageRevertRequested(
+                                        snapshotId: state.session.lastPreSnapId,
+                                        targetSeq: state.session.lastPreSnapSeq,
+                                      ),
+                                    ),
+                                icon: HugeIcon(
+                                  icon: RuyiIcons.undo,
+                                  size: 13,
+                                  color: palette.textSecondary,
+                                ),
+                                label: Text(l10n.stageUndo),
+                              ),
+                            if (state.session.stagedRevertSeq != null) ...[
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 28),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
+                                  shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+                                ),
+                                onPressed: () => context
+                                    .read<WorkbenchBloc>()
+                                    .add(const WorkbenchCommitRevertRequested()),
+                                child: Text(l10n.commitRevert),
+                              ),
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 28),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  side: BorderSide(color: palette.borderHairline),
+                                  backgroundColor: palette.bgCanvas,
+                                  textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
+                                  shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+                                ),
+                                onPressed: () => context
+                                    .read<WorkbenchBloc>()
+                                    .add(const WorkbenchCancelRevertRequested()),
+                                child: Text(l10n.redoCancel),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Tooltip(
                         message: canCommit
                             ? tr(context, en: 'Commit workspace changes', zh: '提交工作区更改')
                             : tr(context, en: 'No uncommitted changes to commit', zh: '没有可提交的未提交改动'),
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
                             minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            side: BorderSide(color: palette.borderHairline),
-                            foregroundColor: palette.textPrimary,
-                            backgroundColor: palette.bgCanvas,
-                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            backgroundColor: palette.accent,
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: palette.bgSubtle,
+                            disabledForegroundColor: palette.textMuted,
+                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
                             shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
                           ),
                           onPressed: canCommit ? () => _openCommitDialog(context) : null,
                           child: Text(tr(context, en: 'Commit changes', zh: '提交更改')),
                         ),
                       ),
-                      if (isRealSession &&
-                          activeWorktree != null &&
-                          activeWorktree.exists &&
-                          activeWorktree.ahead > 0)
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            side: BorderSide(color: palette.borderHairline),
-                            foregroundColor: palette.textPrimary,
-                            backgroundColor: palette.bgCanvas,
-                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
-                            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
-                          ),
-                          onPressed: activeWorktree.dirty
-                              ? null
-                              : () => _confirmMergeWorktree(context, activeWorktree),
-                          child: Text(
-                            tr(
-                              context,
-                              en: 'Merge into ${activeWorktree.baseBranch.isEmpty ? 'base' : activeWorktree.baseBranch}',
-                              zh: '合并回 ${activeWorktree.baseBranch.isEmpty ? '基线' : activeWorktree.baseBranch}',
-                            ),
-                          ),
-                        ),
-                      if (showRevertRow &&
-                          state.session.stagedRevertSeq == null &&
-                          state.session.lastPreSnapId != null)
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            side: BorderSide(color: palette.borderHairline),
-                            foregroundColor: palette.textPrimary,
-                            backgroundColor: palette.bgCanvas,
-                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
-                            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
-                          ),
-                          onPressed: () => context.read<WorkbenchBloc>().add(
-                                WorkbenchStageRevertRequested(
-                                  snapshotId: state.session.lastPreSnapId,
-                                  targetSeq: state.session.lastPreSnapSeq,
-                                ),
-                              ),
-                          icon: HugeIcon(
-                            icon: RuyiIcons.undo,
-                            size: 13,
-                            color: palette.textSecondary,
-                          ),
-                          label: Text(l10n.stageUndo),
-                        ),
-                      if (state.session.stagedRevertSeq != null) ...[
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
-                            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
-                          ),
-                          onPressed: () => context
-                              .read<WorkbenchBloc>()
-                              .add(const WorkbenchCommitRevertRequested()),
-                          child: Text(l10n.commitRevert),
-                        ),
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            side: BorderSide(color: palette.borderHairline),
-                            backgroundColor: palette.bgCanvas,
-                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
-                            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
-                          ),
-                          onPressed: () => context
-                              .read<WorkbenchBloc>()
-                              .add(const WorkbenchCancelRevertRequested()),
-                          child: Text(l10n.redoCancel),
-                        ),
-                      ],
                     ],
                   ),
                   const SizedBox(height: RuyiSpace.sm),
@@ -681,6 +689,32 @@ class _DiffInspectorState extends State<_DiffInspector> {
                           en: 'Switch scope above or select another snapshot to compare.',
                           zh: '可切换上方范围或选择其他快照进行对比。',
                         ),
+                        actions: [
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 28),
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              side: BorderSide(color: palette.borderHairline),
+                              foregroundColor: palette.accent,
+                              textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
+                              shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+                            ),
+                            onPressed: () {
+                              final nextScope = state.session.diffScope == 'worktree'
+                                  ? 'session'
+                                  : 'worktree';
+                              setState(() => _selectedFile = null);
+                              context
+                                  .read<WorkbenchBloc>()
+                                  .add(WorkbenchDiffScopeChanged(scope: nextScope));
+                            },
+                            child: Text(
+                              state.session.diffScope == 'worktree'
+                                  ? tr(context, en: 'View session changes', zh: '查看本会话变更')
+                                  : tr(context, en: 'View uncommitted', zh: '查看未提交变更'),
+                            ),
+                          ),
+                        ],
                       )
                     else ...[
                       if (visibleSections.isNotEmpty)
@@ -808,6 +842,32 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         en: 'Switch scope above or select another snapshot to compare.',
                         zh: '可切换上方范围或选择其他快照进行对比。',
                       ),
+                      actions: [
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 28),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            side: BorderSide(color: palette.borderHairline),
+                            foregroundColor: palette.accent,
+                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
+                            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+                          ),
+                          onPressed: () {
+                            final nextScope = state.session.diffScope == 'worktree'
+                                ? 'session'
+                                : 'worktree';
+                            setState(() => _selectedFile = null);
+                            context
+                                .read<WorkbenchBloc>()
+                                .add(WorkbenchDiffScopeChanged(scope: nextScope));
+                          },
+                          child: Text(
+                            state.session.diffScope == 'worktree'
+                                ? tr(context, en: 'View session changes', zh: '查看本会话变更')
+                                : tr(context, en: 'View uncommitted', zh: '查看未提交变更'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ],

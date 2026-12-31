@@ -343,7 +343,10 @@ void main() {
     // approval=never is fail-closed in the host: the UI must not present it
     // as an auto-approve mode.
     expect(find.text('Deny'), findsOneWidget);
-    expect(find.text('Auto'), findsNothing);
+    expect(
+      find.descendant(of: find.byType(AlertDialog), matching: find.text('Auto')),
+      findsNothing,
+    );
     expect(find.text('Sensitive actions ask for confirmation.'), findsOneWidget);
     await tester.tap(find.text('Deny'));
     await tester.pump();

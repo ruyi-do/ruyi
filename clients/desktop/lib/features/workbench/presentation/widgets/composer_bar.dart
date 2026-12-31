@@ -1042,7 +1042,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             _PopoverItem(
                                               value: 'preset:build',
                                               icon: RuyiIcons.tool,
-                                              label: tr(context, en: 'Build', zh: '构建 (build)'),
+                                              label: tr(context, en: 'Build', zh: '构建'),
                                               subtitle: tr(
                                                 context,
                                                 en: 'Edit files and run tools',
@@ -1053,7 +1053,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             _PopoverItem(
                                               value: 'preset:plan',
                                               icon: RuyiIcons.checklist,
-                                              label: tr(context, en: 'Plan', zh: '规划 (plan)'),
+                                              label: tr(context, en: 'Plan', zh: '规划'),
                                               subtitle: tr(
                                                 context,
                                                 en: 'Read-only planning mode',
@@ -1068,7 +1068,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             _PopoverItem(
                                               value: 'approval:ask',
                                               icon: RuyiIcons.shield,
-                                              label: tr(context, en: 'Ask', zh: '询问'),
+                                              label: tr(context, en: 'Ask', zh: '需确认'),
                                               subtitle: tr(
                                                 context,
                                                 en: 'Confirm before sensitive ops',
@@ -1082,7 +1082,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                               label: tr(
                                                 context,
                                                 en: 'Never ask (deny)',
-                                                zh: '不询问（直接拒绝）',
+                                                zh: '自动拒绝',
                                               ),
                                               subtitle: tr(
                                                 context,
@@ -1126,11 +1126,11 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   const SizedBox(width: 4),
                                                   Flexible(
                                                     child: Text(
-                                                      '${state.session.preset == 'plan' ? 'plan' : 'build'} · ${state.session.approvalPolicy == 'never' ? tr(context, en: 'deny', zh: '不询问') : tr(context, en: 'ask', zh: '询问')}',
+                                                      '${state.session.preset == 'plan' ? tr(context, en: 'Plan', zh: '规划') : tr(context, en: 'Build', zh: '构建')} · ${state.session.approvalPolicy == 'never' ? tr(context, en: 'Deny', zh: '自动拒绝') : tr(context, en: 'Ask', zh: '需确认')}',
                                                       maxLines: 1,
                                                       overflow: TextOverflow.ellipsis,
                                                       style: TextStyle(
-                                                        fontSize: 11.5,
+                                                        fontSize: 12,
                                                         color: palette.textSecondary,
                                                         fontWeight: FontWeight.w500,
                                                       ),
@@ -1201,9 +1201,9 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 Text(
                                                   widget.delivery == 'queue'
                                                       ? tr(context, en: 'Queue', zh: '排队')
-                                                      : tr(context, en: 'Steer', zh: '即时'),
+                                                      : tr(context, en: 'Steer', zh: '即时插入'),
                                                   style: TextStyle(
-                                                    fontSize: 11.5,
+                                                    fontSize: 12,
                                                     color: palette.textSecondary,
                                                     fontWeight: FontWeight.w500,
                                                   ),
@@ -1327,9 +1327,16 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 ),
                                                 const SizedBox(width: 4),
                                                 Text(
-                                                  state.thinkingLevel,
+                                                  switch (state.thinkingLevel) {
+                                                    'off' => tr(context, en: 'Off', zh: '关闭'),
+                                                    'low' => tr(context, en: 'Low', zh: '低'),
+                                                    'medium' => tr(context, en: 'Medium', zh: '中'),
+                                                    'high' => tr(context, en: 'High', zh: '高'),
+                                                    'max' => tr(context, en: 'Max', zh: '最高'),
+                                                    _ => tr(context, en: 'Auto', zh: '自动'),
+                                                  },
                                                   style: TextStyle(
-                                                    fontSize: 11.5,
+                                                    fontSize: 12,
                                                     color: palette.accent,
                                                     fontWeight: FontWeight.w500,
                                                   ),
@@ -1361,8 +1368,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                         .add(const WorkbenchInterruptRequested()),
                                     borderRadius: BorderRadius.circular(10),
                                     child: Container(
-                                      width: 30,
-                                      height: 30,
+                                      width: 32,
+                                      height: 32,
                                       decoration: BoxDecoration(
                                         color: palette.error,
                                         borderRadius: BorderRadius.circular(10),
@@ -1388,8 +1395,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                   child: AnimatedContainer(
                                     duration: RuyiMotion.effective(context, RuyiMotion.instant),
                                     curve: RuyiMotion.curve,
-                                    width: 30,
-                                    height: 30,
+                                    width: 32,
+                                    height: 32,
                                     decoration: BoxDecoration(
                                       color: canSend ? palette.accent : palette.bgSubtle,
                                       borderRadius: BorderRadius.circular(10),
@@ -2650,12 +2657,15 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    '${widget.usagePct}%',
+                    tr(
+                      context,
+                      en: 'Context ${widget.usagePct}%',
+                      zh: '上下文 ${widget.usagePct}%',
+                    ),
                     style: TextStyle(
                       fontSize: 11,
                       color: palette.textSecondary,
                       fontFeatures: const [FontFeature.tabularFigures()],
-                      fontFamily: 'Menlo',
                     ),
                   ),
                 ],

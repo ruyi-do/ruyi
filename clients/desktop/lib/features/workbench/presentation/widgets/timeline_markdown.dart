@@ -369,8 +369,8 @@ class _MarkdownProse extends StatelessWidget {
           palette,
           trimmed.substring(4),
           TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
             height: 1.4,
             color: palette.textPrimary,
           ),
@@ -384,8 +384,8 @@ class _MarkdownProse extends StatelessWidget {
           palette,
           trimmed.substring(3),
           TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
             height: 1.35,
             color: palette.textPrimary,
           ),
@@ -713,8 +713,8 @@ class _MarkdownTableCardState extends State<_MarkdownTableCard> {
                   controller: _scrollCtrl,
                   scrollDirection: Axis.horizontal,
                   child: DataTable(
-                    headingRowHeight: 34,
-                    dataRowMinHeight: 30,
+                    headingRowHeight: 36,
+                    dataRowMinHeight: 32,
                     dataRowMaxHeight: 72,
                     horizontalMargin: 12,
                     columnSpacing: 18,
@@ -725,7 +725,7 @@ class _MarkdownTableCardState extends State<_MarkdownTableCard> {
                           label: Text(
                             h,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                               color: palette.textPrimary,
                             ),

@@ -249,7 +249,7 @@ void main() {
     expect(find.byTooltip('Stop turn'), findsOneWidget);
     expect(find.text('207 tok/s'), findsOneWidget);
     expect(find.text('48.2M tok · Cache 99%'), findsOneWidget);
-    expect(find.text('39%'), findsOneWidget);
+    expect(find.text('Context 39%'), findsOneWidget);
     expect(find.text('DRY-RUN'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());

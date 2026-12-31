@@ -144,8 +144,8 @@ class TopToolbar extends StatelessWidget {
                                       wsName.isNotEmpty ? wsName : l10n.appTitle,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 13,
-                                        letterSpacing: -0.1,
+                                        fontSize: 15,
+                                        letterSpacing: -0.2,
                                         fontWeight: FontWeight.w600,
                                         color: palette.textPrimary,
                                       ),
@@ -156,8 +156,8 @@ class TopToolbar extends StatelessWidget {
                                           : activeSession.sessionId,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 13,
-                                        letterSpacing: -0.1,
+                                        fontSize: 15,
+                                        letterSpacing: -0.2,
                                         fontWeight: FontWeight.w600,
                                         color: palette.textPrimary,
                                       ),
@@ -210,8 +210,8 @@ class TopToolbar extends StatelessWidget {
                                 ),
                                 iconSize: 16,
                                 constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
+                                  minWidth: 28,
+                                  minHeight: 28,
                                 ),
                                 padding: EdgeInsets.zero,
                                 onSelected: (act) async {
@@ -359,13 +359,20 @@ class TopToolbar extends StatelessWidget {
                               : hostState.isConnecting
                                   ? palette.warning
                                   : palette.error;
+                      final isTimeout = sseError != null &&
+                          sseError.toLowerCase().contains('timeout');
                       final baseShortLabel = sseError != null
-                          ? (sseError.toLowerCase().contains('timeout')
+                          ? (isTimeout
                               ? tr(context, en: 'Stream timeout', zh: '流超时')
                               : tr(context, en: 'Stream error', zh: '流异常'))
                           : tr(context, en: 'Host error', zh: '连接异常');
                       final connShortLabel =
                           hasBothErrors ? '$baseShortLabel (2)' : baseShortLabel;
+                      final chipColor = isTimeout ? palette.warning : palette.error;
+                      final chipBg = isTimeout ? palette.warningBg : palette.errorBg;
+                      final chipBorder = isTimeout
+                          ? palette.warningBorder.withValues(alpha: 0.85)
+                          : palette.errorBorder.withValues(alpha: 0.8);
                       return Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -375,9 +382,9 @@ class TopToolbar extends StatelessWidget {
                               child: Container(
                                 padding: const EdgeInsets.fromLTRB(7, 3, 4, 3),
                                 decoration: BoxDecoration(
-                                  color: palette.errorBg,
+                                  color: chipBg,
                                   border: Border.all(
-                                    color: palette.errorBorder.withValues(alpha: 0.8),
+                                    color: chipBorder,
                                   ),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
@@ -451,9 +458,11 @@ class TopToolbar extends StatelessWidget {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           HugeIcon(
-                                            icon: RuyiIcons.error,
-                                            size: 12.5,
-                                            color: palette.error,
+                                            icon: isTimeout
+                                                ? RuyiIcons.timer
+                                                : RuyiIcons.error,
+                                            size: 12,
+                                            color: chipColor,
                                           ),
                                           const SizedBox(width: 4),
                                           ConstrainedBox(
@@ -465,7 +474,7 @@ class TopToolbar extends StatelessWidget {
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w500,
-                                                color: palette.error,
+                                                color: chipColor,
                                               ),
                                             ),
                                           ),
@@ -491,8 +500,8 @@ class TopToolbar extends StatelessWidget {
                                         padding: const EdgeInsets.all(2),
                                         child: HugeIcon(
                                           icon: RuyiIcons.close,
-                                          size: 11.5,
-                                          color: palette.error,
+                                          size: 12,
+                                          color: chipColor,
                                         ),
                                       ),
                                     ),

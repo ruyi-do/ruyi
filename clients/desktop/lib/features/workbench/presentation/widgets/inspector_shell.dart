@@ -307,9 +307,9 @@ class _InspectorTabPillState extends State<_InspectorTabPill> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: RuyiMotion.effective(context, RuyiMotion.instant),
-          height: 28,
-          constraints: const BoxConstraints(minWidth: 96, maxWidth: 156),
-          padding: const EdgeInsets.fromLTRB(9, 0, 5, 0),
+          height: 32,
+          constraints: const BoxConstraints(minWidth: 88, maxWidth: 180),
+          padding: const EdgeInsets.fromLTRB(10, 0, 6, 0),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: RuyiRadius.radiusMd,
@@ -317,42 +317,46 @@ class _InspectorTabPillState extends State<_InspectorTabPill> {
                 ? Border.all(color: palette.borderHairline.withValues(alpha: 0.9))
                 : null,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              HugeIcon(
-                icon: widget.icon,
-                size: 13,
-                color: widget.selected ? palette.textPrimary : palette.textMuted,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: RuyiTextStyles.caption.copyWith(
-                    color: widget.selected ? palette.textPrimary : palette.textSecondary,
-                    fontWeight: widget.selected ? FontWeight.w500 : FontWeight.w400,
+          child: Tooltip(
+            message: widget.label,
+            waitDuration: const Duration(milliseconds: 500),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HugeIcon(
+                  icon: widget.icon,
+                  size: 14,
+                  color: widget.selected ? palette.accent : palette.textMuted,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: widget.selected ? palette.textPrimary : palette.textSecondary,
+                      fontWeight: widget.selected ? FontWeight.w500 : FontWeight.w400,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 5),
-              InkWell(
-                borderRadius: RuyiRadius.radiusXs,
-                onTap: widget.onClose,
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: HugeIcon(
-                    icon: RuyiIcons.close,
-                    size: 11.5,
-                    color: (widget.selected || _hovered)
-                        ? palette.textMuted
-                        : Colors.transparent,
+                const SizedBox(width: 6),
+                InkWell(
+                  borderRadius: RuyiRadius.radiusXs,
+                  onTap: widget.onClose,
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: HugeIcon(
+                      icon: RuyiIcons.close,
+                      size: 12,
+                      color: (widget.selected || _hovered)
+                          ? palette.textMuted
+                          : Colors.transparent,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -405,7 +409,7 @@ class _NewTabButtonState extends State<_NewTabButton> {
             alignment: Alignment.center,
             child: HugeIcon(
               icon: RuyiIcons.plus,
-              size: 13.5,
+              size: 14,
               color: _hovered ? palette.textPrimary : palette.textSecondary,
             ),
           ),

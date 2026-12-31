@@ -561,4 +561,69 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('UX-03 cancelled attempt shows quiet Stopped state and error hides details',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'user/message', data: {
+        'text': 'Run query',
+        'turn': 1,
+      }),
+      EventEntity(seq: 2, time: 101, type: 'assistant/attempt', data: {
+        'turn': 1,
+        'status': 'error',
+        'failure': {'code': 'CANCELLED', 'message': 'context canceled'},
+      }),
+      EventEntity(seq: 3, time: 102, type: 'assistant/attempt', data: {
+        'turn': 1,
+        'status': 'error',
+        'failure': {'code': 'PROVIDER_ERROR', 'message': 'request timeout'},
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.text('Request timed out'), findsOneWidget);
+    expect(find.text('PROVIDER_ERROR: request timeout'), findsNothing);
+
+    await tester.tap(find.text('Technical details').last);
+    await tester.pump();
+    expect(find.text('PROVIDER_ERROR: request timeout'), findsOneWidget);
+    await _close(tester, h);
+  });
+
+  testWidgets('UX-08 audit card shows friendly snapshot label and expands raw detail',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchAuditVisibilityChanged(true));
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'effect/intent', data: {
+        'turn': 1,
+        'effectId': 'eff_1',
+        'kind': 'Snapshot',
+        'callId': 'snapshot_post',
+      }),
+      EventEntity(seq: 2, time: 101, type: 'effect/outcome', data: {
+        'turn': 1,
+        'effectId': 'eff_1',
+        'kind': 'Snapshot',
+        'status': 'ok',
+        'result': {'snapshotId': 'snap_1234567890'},
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Post-edit snapshot'), findsOneWidget);
+    expect(find.textContaining('effect/Snapshot · toolCall:snapshot_post'), findsNothing);
+
+    await tester.tap(find.text('Post-edit snapshot'));
+    await tester.pump();
+    expect(find.textContaining('effect/Snapshot · toolCall:snapshot_post'), findsOneWidget);
+    await _close(tester, h);
+  });
 }
