@@ -229,6 +229,75 @@ func TestRunParallelSubagentsCleanupOnFailureAndPlanDenied(t *testing.T) {
 	}
 }
 
+func TestRunParallelSubagentsPartialFailureIsolatesSibling(t *testing.T) {
+	repo := initParallelSubagentRepo(t)
+	var mu sync.Mutex
+	rounds := map[string]int{}
+	srv, store, sg, sess := newParallelSubagentTestServer(t, repo, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		taskKey := ""
+		switch {
+		case strings.Contains(body, "create good.txt"):
+			taskKey = "good"
+		case strings.Contains(body, "create bad.txt"):
+			taskKey = "bad"
+		}
+		if taskKey == "bad" {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"message":"boom"}}`))
+			return
+		}
+		mu.Lock()
+		round := rounds[taskKey]
+		rounds[taskKey]++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		if round == 0 {
+			args, _ := json.Marshal(map[string]string{"path": "good.txt", "content": "sibling survived\n"})
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_good\",\"type\":\"function\",\"function\":{\"name\":\"write\",\"arguments\":%q}}]}}]}\n\n", string(args))
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"good done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	})
+	if _, err := store.Append(sess, []eventstore.EventInput{{Type: "policy/set", Data: map[string]any{"key": "approval", "value": "never"}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := srv.RunParallelSubagents(context.Background(), sess, ParallelSubagentsRequest{
+		Model:          "mock/m1",
+		MaxConcurrency: 2,
+		Merge:          true,
+		Tasks: []SubagentTask{
+			{ID: "bad", Task: "create bad.txt", Mode: "write", MaxSteps: 3},
+			{ID: "good", Task: "create good.txt", Mode: "write", MaxSteps: 3},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunParallelSubagents: %v", err)
+	}
+	if len(resp.Results) != 2 {
+		t.Fatalf("got %d results, want 2", len(resp.Results))
+	}
+	bad, good := resp.Results[0], resp.Results[1]
+	if bad.ID != "bad" || bad.OK || bad.Merged || !bad.CleanedUp || bad.Error == "" {
+		t.Fatalf("failed sibling result = %+v", bad)
+	}
+	if good.ID != "good" || !good.OK || !good.Wrote || !good.Merged || !good.CleanedUp {
+		t.Fatalf("successful sibling result = %+v", good)
+	}
+	if got, err := os.ReadFile(filepath.Join(repo, "good.txt")); err != nil || string(got) != "sibling survived\n" {
+		t.Fatalf("good.txt = %q, err=%v", string(got), err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "bad.txt")); !os.IsNotExist(err) {
+		t.Fatalf("bad.txt should not exist in repo (err=%v)", err)
+	}
+	if wts, err := sg.ListWorktrees(); err != nil || len(wts) != 0 {
+		t.Fatalf("expected all worktrees cleaned up, got %+v (err=%v)", wts, err)
+	}
+}
+
 func TestSubagentWritePolicyInheritance(t *testing.T) {
 	ctx := context.Background()
 	// Default ask mode denies without matching allow rule or ApproveFunc.

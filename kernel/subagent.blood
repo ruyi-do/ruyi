@@ -420,6 +420,10 @@ fn subagent_failure(message: str, wrote: bool) -> SubagentOutcome {
     SubagentOutcome { ok: false, code: "SUBAGENT_FAILED".clone(), text: message.clone(), wrote: wrote }
 }
 
+fn subagent_cancelled(message: str, wrote: bool) -> SubagentOutcome {
+    SubagentOutcome { ok: false, code: "CANCELLED".clone(), text: message.clone(), wrote: wrote }
+}
+
 fn subagent_trace_preview(text: str, max_bytes: u64) -> str {
     if text.len() <= max_bytes {
         return text.clone()
@@ -483,17 +487,22 @@ fn run_subagent(parent_call_id: str, mode: str, task: str, max_steps: u64, sessi
         let _ = log_ok(ev_subagent_step(parent_call_id.clone(), task_id.clone(), turn, parent_step, child_step, finish_reason.clone(), subagent_trace_preview(assistant_text, 1200), tool_calls.len(), usage), next_id, mut pending)?
         next_id = next_id + 1
         if finish_reason == "error" || finish_reason == "aborted" {
+            let default_code: str = if finish_reason == "aborted" { "CANCELLED".clone() } else { "UNKNOWN".clone() }
             let code = match outcome.failure {
                 .Some(f) => f.code.clone(),
-                .None => "UNKNOWN".clone()
+                .None => default_code
             }
             let message = match outcome.failure {
                 .Some(f) => f.message.clone(),
                 .None => "llm.call returned no result".clone()
             }
+            let cancelled = finish_reason == "aborted" || code == "CANCELLED"
             let failure_text = "subagent failed (${code}): ${message}"
             let _ = log_ok(ev_subagent_completed(parent_call_id.clone(), task_id.clone(), turn, parent_step, mode.clone(), false, code.clone(), child_step, wrote, subagent_trace_preview(failure_text.clone(), 800)), next_id, mut pending)?
             next_id = next_id + 1
+            if cancelled {
+                return .Some(subagent_cancelled(failure_text, wrote))
+            }
             return .Some(subagent_failure(failure_text, wrote))
         }
         if finish_reason == "stop" && tool_calls.len() == 0 {

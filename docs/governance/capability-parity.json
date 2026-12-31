@@ -128,7 +128,7 @@
       "name": "只读子代理与上下文隔离委派",
       "weight": 3,
       "status": "implemented",
-      "evidence": "kernel/runtime.blood subagent tool + run_subagent 子循环（read 只读，write 可写/编辑/patch）; live_kernel_subagent_test.go + live_kernel_subagent_write_test.go + live_kernel_subagent_coverage_test.go（搜索/技能派发、读模式拒绝写入、写模式 patch、plan 拒绝写、maxSteps 耗尽父循环续跑）"
+      "evidence": "kernel/runtime.blood subagent tool + run_subagent 子循环（read 只读，write 可写/编辑/patch）; live_kernel_subagent_test.go + live_kernel_subagent_write_test.go + live_kernel_subagent_coverage_test.go（搜索/技能派发、读模式拒绝写入、写模式 patch、plan 拒绝写、maxSteps 耗尽父循环续跑）+ live_kernel_subagent_cancel_test.go（子请求取消传播到父回合并终止而不续跑）"
     },
     {
       "id": "delegate.writer",
@@ -136,7 +136,7 @@
       "name": "并行可写子代理与工作树隔离",
       "weight": 2,
       "status": "implemented",
-      "evidence": "host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go + subagents_run_test.go"
+      "evidence": "host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go（含部分失败隔离与成功兄弟合并）+ subagents_run_test.go"
     },
     {
       "id": "delegate.teams",

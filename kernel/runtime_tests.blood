@@ -655,6 +655,10 @@ test "subagent write result text mirrors main tool output" {
     assert subagent_edit_result_text("a.txt", 2, true) == "simulated edit a.txt (2x)"
     assert subagent_patch_result_text(2, false) == "patched 2 file(s)"
     assert subagent_patch_result_text(2, true) == "simulated patch (2 file(s)); no files were modified"
+    let cancelled = subagent_cancelled("subagent failed (CANCELLED): request canceled", false)
+    assert !cancelled.ok
+    assert cancelled.code == "CANCELLED"
+    assert cancelled.text.contains("request canceled")
 }
 
 test "subagent text block extraction reads only text blocks" {

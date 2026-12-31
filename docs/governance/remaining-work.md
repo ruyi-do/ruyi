@@ -23,7 +23,7 @@
 
 ### 子代理、规划、验证与目标
 
-- **子代理覆盖仍不完整**：写模式 `patch`、plan preset 的 `CAPABILITY_DENIED`、读模式拒绝写入、`list_dir`/`glob`/`grep`/`skill` 子派发与 `maxSteps` 耗尽后父循环续跑已有 live 覆盖（`live_kernel_subagent_coverage_test.go`）；子 LLM 流错误/取消与并行子代理部分失败合并仍缺专项 live 测试。
+- **子代理 live 覆盖已补齐**：写模式 `patch`、plan preset 的 `CAPABILITY_DENIED`、读模式拒绝写入、`list_dir`/`glob`/`grep`/`skill` 子派发、`maxSteps` 耗尽后父循环续跑（`live_kernel_subagent_coverage_test.go`），以及子 LLM 请求取消传播到父回合（`live_kernel_subagent_cancel_test.go`）与并行子代理部分失败隔离/成功兄弟仍合并（`subagent_parallel_test.go`）均有专项 live 覆盖。
 - **plan 模式审批仍非内核原语**：桌面 Plan 卡已展示步骤状态、`explanation` 与 **批准并构建** 入口，点击后先写入 `policy/set=build` 再自动发送继续执行的 `user/message`；但审批不是独立的 `ExitPlanMode` 工具或事件，模型收到续跑消息后仍可能停止，且 plan preset 禁止全部 shell（包括只读查询命令），如需只读 shell 需命令白名单与安全评审。
 - **goal 与验证门**：`goal` 的 `maxRounds` 耗尽收尾与 `verifyCommand` 最多 2 次失败后收尾已有 live 测试（`live_kernel_reliability_test.go`）；goal 跨进程恢复状态仍仅由纯函数/投影测试覆盖；桌面端已提供停止、暂停与恢复目标入口（`goal.clear` / `goal.pause` / `goal.resume`，`paused` 参与续跑判断），并有 mid-turn 取消与暂停后恢复的 live 测试；验证门仅在 macOS Seatbelt 验证过，Linux `bwrap` 未跑；`verifyCommand` 已支持配置热更新（`policy.get` 暴露 `verifyEnabled`，内核步边界刷新，live 测试覆盖会话中途开启）。
 
