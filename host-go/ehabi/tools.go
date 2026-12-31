@@ -47,6 +47,8 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		return s.handleWebSearch(id, rawParams, sessionID, key)
 	case "skill":
 		return s.handleFsSkill(id, rawParams, sessionID, key)
+	case "notebook":
+		return s.handleNotebookRead(id, rawParams, sessionID, key)
 	case "", "read":
 	default:
 		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "INVALID_ARGS", "message": "unsupported fs.read op: " + opProbe.Op}})
@@ -184,6 +186,9 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 	_ = json.Unmarshal(rawParams, &opProbe)
 	if opProbe.Op == "memory" {
 		return s.handleMemory(id, rawParams, sessionID, key)
+	}
+	if opProbe.Op == "notebook" {
+		return s.handleNotebookWrite(id, rawParams, sessionID, key)
 	}
 	var p struct {
 		Path    string            `json:"path"`
