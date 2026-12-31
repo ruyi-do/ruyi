@@ -569,3 +569,52 @@ fn run_subagent(mode: str, task: str, max_steps: u64, session_id: str, turn: u64
     .Some(subagent_failure("subagent reached the step limit (${max_steps} steps) without a final answer", wrote))
 }
 
+fn exec_subagent_tool(
+    arguments_raw: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    config_json: str,
+    workspace_root: str,
+    mut policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    write_approval_enabled: bool,
+    mut saved_rules: Vec<LocalRule>,
+    mut edited_in_turn: bool,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<SubagentArgs>(arguments_raw) {
+        .Some(sargs) => {
+            let max_steps = subagent_max_steps(sargs.maxSteps)
+            let mode = subagent_mode(sargs.mode.clone())
+            if !subagent_task_valid(sargs.task.clone()) || !subagent_max_steps_valid(max_steps) || !subagent_mode_valid(mode.clone()) {
+                return .Some(ToolExecOutcome {
+                    text: "subagent requires a non-empty task of at most 8000 bytes, maxSteps between 1 and 16, and mode read or write".clone(),
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+            }
+            let result = run_subagent(mode.clone(), sargs.task.clone(), max_steps, session_id, turn, cur_step, config_json, workspace_root, mut policy_preset, mut policy_digest, mut now_ms, write_approval_enabled, mut saved_rules, mut pending, mut next_id, mut eff_counter)?
+            if mode == "write" && result.wrote {
+                edited_in_turn = true
+            }
+            if result.ok {
+                .Some(ToolExecOutcome { text: result.text.clone(), ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = if result.code.len() > 0 { result.code.clone() } else { "SUBAGENT_FAILED".clone() }
+                .Some(ToolExecOutcome { text: result.text.clone(), ok: false, failure_code: code, progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "subagent requires a JSON object with a task string".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+

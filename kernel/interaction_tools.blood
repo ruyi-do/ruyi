@@ -1,0 +1,112 @@
+namespace ruyi_kernel
+
+// User question and LSP query tool execution helpers extracted from run_turn.
+
+fn exec_question_tool(
+    arguments_raw: str,
+    call_id: str,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<QuestionArgs>(arguments_raw) {
+        .Some(qargs) => {
+            if qargs.question.len() == 0 {
+                return .Some(ToolExecOutcome {
+                    text: "question requires a non-empty question string".clone(),
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+            }
+            let hdr = qargs.header ?? "Question"
+            let opts_json = question_options_json(qargs.options)
+            let questions_json = "[{\"header\":\"${json_escape(hdr)}\",\"question\":\"${json_escape(qargs.question)}\"${opts_json}}]"
+            let ask_id = next_id
+            next_id = next_id + 1
+            let qres = question_ask(questions_json, ask_id, mut pending)?
+            if qres.answered {
+                let ans = qres.answer ?? ""
+                .Some(ToolExecOutcome { text: ans, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let reason = qres.reason ?? "unanswered"
+                .Some(ToolExecOutcome {
+                    text: "question unanswered: ${reason}",
+                    ok: false,
+                    failure_code: "QUESTION_UNANSWERED".clone(),
+                    progress: false,
+                })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "question requires a string question".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
+fn exec_lsp_tool(
+    lsp_enabled: bool,
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    if !lsp_enabled {
+        return .Some(ToolExecOutcome {
+            text: "LSP_UNAVAILABLE: no LSP server is configured".clone(),
+            ok: false,
+            failure_code: "LSP_UNAVAILABLE".clone(),
+            progress: false,
+        })
+    }
+    match decode_args<LspArgs>(arguments_raw) {
+        .Some(largs) => {
+            let resolved = resolve_path(workspace_root, largs.path)
+            let line_num = largs.line ?? 0
+            let char_num = largs.character ?? 0
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_lsp_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "LspQuery", "query", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "LspQuery", call_id, args_hash, token), next_id, mut pending)?
+            next_id = next_id + 1
+            let lsp_id = next_id
+            next_id = next_id + 1
+            let lres = lsp_query(largs.op, resolved, line_num, char_num, token, lsp_id, mut pending)?
+            if lres.ok {
+                let text = lres.content ?? ""
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match lres.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "LSP_ERROR"
+                }
+                let message = match lres.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "lsp query failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "lsp requires string op and path".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}

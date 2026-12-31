@@ -360,3 +360,78 @@ fn exec_goal_tool(
     }
 }
 
+fn exec_memory_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<MemoryArgs>(arguments_raw) {
+        .Some(margs) => {
+            let action = margs.action.clone()
+            let content = match margs.content {
+                .Some(value) => value.trim(),
+                .None => ""
+            }
+            if !memory_action_valid(action.clone()) || (action != "clear" && !memory_content_valid(content.clone())) {
+                return .Some(ToolExecOutcome {
+                    text: "memory requires action add, replace, or clear; add and replace need non-empty content of at most 8192 bytes".clone(),
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "memory", "memory:project", true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let mem_id = next_id
+            next_id = next_id + 1
+            let mem = fs_memory_call(action.clone(), content, token, .Some(call_id.clone()), mem_id, mut pending)?
+            if mem.ok {
+                let stored_action = match mem.action {
+                    .Some(value) => value,
+                    .None => action.clone()
+                }
+                let stored_content = match mem.content {
+                    .Some(value) => value,
+                    .None => ""
+                }
+                let size = mem.size ?? 0
+                let simulated = mem.simulated ?? false
+                let text = memory_result_text(stored_action, stored_content, size, simulated)
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match mem.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "IO_ERROR"
+                }
+                let message = match mem.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "memory update failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "memory requires a JSON object with an action string".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
