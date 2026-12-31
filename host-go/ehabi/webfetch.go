@@ -182,9 +182,17 @@ func originOf(u *url.URL) string {
 	return scheme + "://" + host
 }
 
+func isBlockedWebFetchHostname(host string) bool {
+	return host == "" ||
+		host == "localhost" ||
+		host == "metadata.google.internal" ||
+		strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local")
+}
+
 func validateWebFetchHost(ctx context.Context, resolver webFetchResolver, host string) error {
 	host = strings.ToLower(host)
-	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+	if isBlockedWebFetchHostname(host) {
 		return newWebFetchError("BLOCKED_HOST", "host %q is not a public host", host)
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
@@ -233,7 +241,7 @@ func validateWebFetchSavedRule(resource string) error {
 		return fmt.Errorf("webfetch savedRule must be a normalized origin pattern")
 	}
 	host := strings.ToLower(u.Hostname())
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+	if isBlockedWebFetchHostname(host) {
 		return fmt.Errorf("webfetch savedRule host is not public")
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {

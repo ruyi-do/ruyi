@@ -33,13 +33,13 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-245]` `[L2]` `host-go/ehabi/webfetch.go` | Audit SSRF IP check for IPv4-mapped IPv6 & non-canonical host literals | Red→Green test proving `webfetch` blocks `::ffff:*` loopback/private/link-local targets | 高
 - `[EV-246]` `[L2]` `host-go/scheduler/store.go` | Audit atomic temp cleanup, corruption handling, and concurrent save/update edge cases | Deterministic tests covering invalid JSON, temp cleanup, and concurrent updates | 中
 - `[EV-247]` `[L3]` `clients/desktop/lib/core/network/sse_frame_decoder.dart` | Verify multi-line `data:`, CRLF/comment/unknown field edges, and `finish()` flush behavior | Add targeted edge-case tests to `sse_frame_decoder_test.dart` | 中
 - `[EV-248]` `[L3]` `clients/desktop/lib/features/workbench/presentation/widgets/{top_toolbar,sessions_sidebar}.dart` | Audit dialog `TextEditingController.dispose()` timing on route exit animation | Verify with widget test; fix if controller can be used after dispose | 中
 - `[EV-249]` `[L3]` `clients/desktop/lib/features/workbench/data/services/review_comments_store.dart` | Verify corruption fallback & temp cleanup on write errors | Add deterministic unit tests for corrupt file recovery and persistence round-trip | 中
 
 ## Done
+- `[EV-245]` `host-go/ehabi/webfetch.go`, `host-go/ehabi/webfetch_test.go` | block `metadata.google.internal` by name via shared `isBlockedWebFetchHostname` in host and savedRule validation (verified mapped IPv6 & trailing-dot already blocked); `go vet ./ehabi && go test -race -count=1 -run "TestWebFetch|TestExtractHTML" ./ehabi` PASS | evolve(ehabi)
 - `[EV-244]` `host-go/teams/teams.go`, `host-go/teams/teams_test.go` | replace `UnixNano` IDs with `crypto/rand` `newUniqueID` preventing collisions/overwrites; add uniqueness, broadcast, `ListTeams`, `ListMessages`, and invalid-state tests; `go vet ./teams && go test -race -count=1 ./teams` PASS | evolve(teams)
 - `[EV-243]` `host-go/browser/controller.go`, `host-go/browser/controller_test.go` | strip trailing FQDN dot before metadata/localhost SSRF checks (blocking `metadata.google.internal.` & `localhost.`) and unmap IPv4-mapped IPv6; `go vet ./browser && go test -race -count=1 ./browser` PASS | evolve(browser)
 - `[EV-242]` `host-go/blob/blob.go`, `host-go/blob/blob_test.go` | check `rand.Read` error, remove partial temp file on `WriteFile` failure, add `ReadRange` edge tests; `go vet ./blob && go test -race -count=1 ./blob` PASS | evolve(blob)

@@ -279,6 +279,15 @@ func TestExtractHTMLTextMalformedInput(t *testing.T) {
 	}
 }
 
+func TestWebFetchBlocksMetadataHostByName(t *testing.T) {
+	if err := validateWebFetchHost(context.Background(), publicFetchResolver(), "metadata.google.internal"); err == nil {
+		t.Fatal("expected metadata.google.internal host blocked even if resolver returns public IP")
+	}
+	if err := validateWebFetchSavedRule("http://metadata.google.internal/*"); err == nil {
+		t.Fatal("expected metadata.google.internal savedRule rejected")
+	}
+}
+
 func BenchmarkExtractHTMLText1MiB(b *testing.B) {
 	unit := []byte("<html><body><h1>Demo</h1><p>Hello &amp; world with some text.</p><script>ignored()</script></body></html>")
 	input := make([]byte, 0, 1<<20)
