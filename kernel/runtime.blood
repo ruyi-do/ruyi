@@ -318,7 +318,7 @@ fn job_kill_result_text(job_id: str, status: str, killed: bool) -> str {
     "job ${job_id}: status=${status} killed=${killed}"
 }
 
-fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut approval_policy: str, turn: u64, context_window: u64, turn_token_budget: u64, turn_time_budget_ms: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, mut verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, adaptive_compaction: bool, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>, mut projection_state: ProjectionState, mut last_seq: i64) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut approval_policy: str, turn: u64, context_window: u64, turn_token_budget: u64, turn_time_budget_ms: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, mut verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, adaptive_compaction: bool, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>, mut projection_state: ProjectionState, mut last_seq: i64, mut chars_per_token_x100: u64) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -496,7 +496,6 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
     let verify_attempts: u64 = 0
     let compact_count: u64 = 0
     let last_compact_tokens: u64 = 0
-    let chars_per_token_x100: u64 = 400
     let auto_compaction_policy = if adaptive_compaction { AutoCompactionPolicy.AdaptiveHeadroom } else { default_compaction_policy() }
     let state = r2.state
 
@@ -1576,7 +1575,8 @@ fn runtime_exec(session_id: str, prompt: str, model: str, adaptive_compaction: b
     let last_seq = last_seq_of_events(initial_events)
     let projection_state = new_projection_state()
     let _ = apply_log_events(mut projection_state, initial_events)
-    run_turn(session_id, model_esc, live_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, live_context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, mut verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules, mut projection_state, mut last_seq)
+    let chars_per_token_x100: u64 = 400
+    run_turn(session_id, model_esc, live_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, live_context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, mut verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules, mut projection_state, mut last_seq, mut chars_per_token_x100)
 }
 
 fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<()> needs { std.sys.Stdio } {
@@ -1621,6 +1621,7 @@ fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<
     let projection_state = new_projection_state()
     let _ = apply_log_events(mut projection_state, start_events)
     let turn: u64 = max_turn_of_state(projection_state)
+    let chars_per_token_x100: u64 = 400
     let running = true
     while running {
         let claim = inbox_claim("idle", 5000, next_id, mut pending)?
@@ -1683,7 +1684,7 @@ fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<
                         }
                         .None => {}
                     }
-                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, turn, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, mut verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules, mut projection_state, mut last_seq)?
+                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, turn, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, mut verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules, mut projection_state, mut last_seq, mut chars_per_token_x100)?
                     let post_refresh_id = next_id
                     next_id = next_id + 1
                     match log_read_after(last_seq, post_refresh_id, mut pending) {
