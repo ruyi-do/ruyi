@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +9,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../bloc/workbench_bloc.dart';
 import 'inspector_empty_state.dart';
 
@@ -23,6 +27,8 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
   String? _loadError;
   bool _loading = false;
   bool _platformSupported = false;
+  bool _urlCopied = false;
+  Timer? _copyTimer;
 
   static final RegExp _localUrlRe = RegExp(
     r'https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d{2,5})(?:/[^\s"' r"'" r'<>)]*)?',
@@ -67,8 +73,21 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
 
   @override
   void dispose() {
+    _copyTimer?.cancel();
     _urlCtrl.dispose();
     super.dispose();
+  }
+
+  void _copyUrl() {
+    final target = _currentUrl ?? _urlCtrl.text.trim();
+    if (target.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: target));
+    RuyiToast.show(context, context.l10n.copied, kind: RuyiToastKind.success);
+    setState(() => _urlCopied = true);
+    _copyTimer?.cancel();
+    _copyTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _urlCopied = false);
+    });
   }
 
   void _navigate(String raw) {
@@ -159,6 +178,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                   height: 28,
                   child: TextField(
                     controller: _urlCtrl,
+                    onChanged: (_) => setState(() {}),
                     onSubmitted: _navigate,
                     style: RuyiTextStyles.mono.copyWith(color: palette.textPrimary),
                     decoration: InputDecoration(
@@ -176,6 +196,23 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                         ),
                       ),
                       prefixIconConstraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      suffixIcon: _urlCtrl.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: context.l10n.clearAction,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                              icon: HugeIcon(
+                                icon: RuyiIcons.close,
+                                size: 12,
+                                color: palette.textMuted,
+                              ),
+                              onPressed: () {
+                                _urlCtrl.clear();
+                                setState(() {});
+                              },
+                            )
+                          : null,
+                      suffixIconConstraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: RuyiRadius.radiusMd,
@@ -192,6 +229,12 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                 ),
               ),
               const SizedBox(width: RuyiSpace.xs),
+              _NavIconButton(
+                tooltip: _urlCopied ? context.l10n.copied : tr(context, en: 'Copy URL', zh: '复制地址'),
+                icon: _urlCopied ? RuyiIcons.check : RuyiIcons.copy,
+                iconColor: _urlCopied ? palette.success : null,
+                onPressed: (!hasUrl && _urlCtrl.text.trim().isEmpty) ? null : _copyUrl,
+              ),
               _NavIconButton(
                 tooltip: tr(context, en: 'Open in external browser', zh: '在外部浏览器打开'),
                 icon: RuyiIcons.externalLink,
@@ -317,36 +360,48 @@ class _NavIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.loading = false,
+    this.iconColor,
   });
 
   final String tooltip;
   final List<List<dynamic>> icon;
   final VoidCallback? onPressed;
   final bool loading;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final disabled = onPressed == null;
-    return IconButton(
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-      padding: EdgeInsets.zero,
-      icon: loading
-          ? SizedBox(
-              width: 12,
-              height: 12,
-              child: CircularProgressIndicator(strokeWidth: 1.6, color: palette.accent),
-            )
-          : HugeIcon(
-              icon: icon,
-              size: 13.5,
-              color: disabled
-                  ? palette.textMuted.withValues(alpha: 0.45)
-                  : palette.textSecondary,
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: RuyiRadius.radiusSm,
+          hoverColor: palette.bgHover,
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: Center(
+              child: loading
+                  ? SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 1.6, color: palette.accent),
+                    )
+                  : HugeIcon(
+                      icon: icon,
+                      size: 13.5,
+                      color: disabled
+                          ? palette.textMuted.withValues(alpha: 0.45)
+                          : (iconColor ?? palette.textSecondary),
+                    ),
             ),
-      onPressed: onPressed,
+          ),
+        ),
+      ),
     );
   }
 }
