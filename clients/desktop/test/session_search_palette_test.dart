@@ -127,10 +127,21 @@ void main() {
 
     expect(repo.sessionSearchCalls, isNotEmpty);
     expect(repo.sessionSearchCalls.last.query, 'deploy');
-    expect(repo.sessionSearchCalls.last.limit, 8);
+    expect(repo.sessionSearchCalls.last.limit, 20);
     expect(find.text('MESSAGES'), findsOneWidget);
     expect(find.textContaining('we discussed the deploy pipeline in detail'), findsOneWidget);
     expect(find.textContaining('deploy script finished'), findsOneWidget);
+    final snippetText = tester
+        .widgetList<Text>(find.byType(Text))
+        .firstWhere((t) => (t.textSpan?.toPlainText() ?? '').contains('we discussed the deploy'));
+    final spans = (snippetText.textSpan as TextSpan).children ?? const <InlineSpan>[];
+    expect(
+      spans.any((s) =>
+          s is TextSpan &&
+          s.text?.toLowerCase() == 'deploy' &&
+          s.style?.fontWeight == FontWeight.w700),
+      isTrue,
+    );
 
     await tester.tap(find.textContaining('we discussed the deploy pipeline in detail'));
     await tester.pump();
@@ -139,6 +150,29 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
     expect(ctx.wbBloc.state.activeSessionId, 'ses_target');
 
+    await disposeWorkbench(tester, ctx.wbBloc);
+  });
+
+  testWidgets('palette requests up to 20 message hits', (tester) async {
+    final repo = FakeWorkbenchRepo(
+      sessions: [session('ses_target', 'Deploy notes')],
+      sessionSearchHits: const [
+        SessionSearchHitEntity(
+          sessionId: 'ses_target',
+          sessionTitle: 'Deploy notes',
+          seq: 4,
+          type: 'assistant/message',
+          snippet: 'deploy result',
+        ),
+      ],
+    );
+    final ctx = await pumpWorkbench(tester, repo);
+    await openPalette(tester);
+    await tester.enterText(find.byType(TextField).last, 'deploy');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    await tester.pump();
+    expect(repo.sessionSearchCalls.last.limit, 20);
     await disposeWorkbench(tester, ctx.wbBloc);
   });
 

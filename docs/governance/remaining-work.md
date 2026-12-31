@@ -40,7 +40,7 @@
 - **MCP `isError` 修复**与**子代理写审批**已补 live kernel 测试（fake MCP/LLM），但未测真实外部服务器与桌面审批卡片；memory 等非 write/edit/patch 路径不纳入 `requireWriteApproval`。
 - **LSP diagnostics** 未对真实 gopls/pyright 等服务器验证；publishDiagnostics 回退为约 1.5 秒收集窗口，慢服务器可能返回空诊断；pull diagnostics 未做版本协商细节。
 - **Notebook** 不执行 cell、不生成 outputs（替换 code cell 时清空 outputs/execution_count），只做源码级读写；**PDF** 仅支持基础文本抽取，无 OCR（扫描件不可读）、无 CID/ToUnicode 字体映射、无 LZW 等滤镜、无版面重建；PDF 只读不可编辑。
-- **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；桌面命令面板最多显示 8 条，无高亮、翻页或过滤器；SQL 预筛 + Go 解码扫描在大库上的性能未测，无独立全文索引。
+- **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；桌面命令面板可滚动显示最多 20 条并高亮命中词，暂无分页或类型过滤器；SQL 预筛 + Go 解码扫描在大库上的性能未测，无独立全文索引。
 
 ### 可观测性、评测与定时任务
 

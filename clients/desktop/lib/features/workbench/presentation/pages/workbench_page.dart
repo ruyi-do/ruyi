@@ -2277,7 +2277,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     _messageTimer = Timer(const Duration(milliseconds: 120), () async {
       final seq = ++_messageSeq;
       try {
-        final res = await repo.searchSessionMessages(q, limit: 8);
+        final res = await repo.searchSessionMessages(q, limit: 20);
         if (!mounted || seq != _messageSeq) return;
         setState(() => _messageHits = res);
       } catch (_) {
@@ -2520,6 +2520,33 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     entry.run();
   }
 
+  List<InlineSpan> _highlightLabel(String text, TextStyle style, Color highlightColor) {
+    final q = _query.trim();
+    if (q.isEmpty) return [TextSpan(text: text, style: style)];
+    final lowerText = text.toLowerCase();
+    final lowerQuery = q.toLowerCase();
+    final spans = <InlineSpan>[];
+    var start = 0;
+    while (true) {
+      final idx = lowerText.indexOf(lowerQuery, start);
+      if (idx < 0) {
+        if (start < text.length) {
+          spans.add(TextSpan(text: text.substring(start), style: style));
+        }
+        break;
+      }
+      if (idx > start) {
+        spans.add(TextSpan(text: text.substring(start, idx), style: style));
+      }
+      spans.add(TextSpan(
+        text: text.substring(idx, idx + q.length),
+        style: style.copyWith(color: highlightColor, fontWeight: FontWeight.w700),
+      ));
+      start = idx + q.length;
+    }
+    return spans;
+  }
+
   void _scrollActiveIntoView() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -2583,14 +2610,19 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      item.label,
-                      overflow: TextOverflow.ellipsis,
-                      style: RuyiTextStyles.body.copyWith(
-                        
-                        color: palette.textPrimary,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    child: Text.rich(
+                      TextSpan(
+                        children: _highlightLabel(
+                          item.label,
+                          RuyiTextStyles.body.copyWith(
+                            color: palette.textPrimary,
+                            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                          ),
+                          palette.accent,
+                        ),
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   if (item.hint.isNotEmpty) ...[
