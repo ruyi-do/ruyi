@@ -166,6 +166,12 @@ func validateSavedRule(rule SavedRule, requestedAction string, suggested *SavedR
 		}
 		return nil
 	}
+	if action == "memory" {
+		if resource != memoryCapResource {
+			return fmt.Errorf("%w: memory savedRule must be %s", ErrInvalidRule, memoryCapResource)
+		}
+		return nil
+	}
 	if resource == "*" || resource == "**" {
 		return fmt.Errorf("%w: bare wildcard savedRule rejected", ErrInvalidRule)
 	}

@@ -300,7 +300,9 @@ class _ApprovalCardState extends State<_ApprovalCard> {
     final isWrite = actionLower.contains('write') ||
         actionLower.contains('edit') ||
         actionLower.contains('patch') ||
-        actionLower.contains('create');
+        actionLower.contains('create') ||
+        actionLower.contains('memory') ||
+        toolLower.contains('memory');
     final isNetwork = actionLower.contains('webfetch') ||
         actionLower.contains('fetch') ||
         toolLower.contains('webfetch');

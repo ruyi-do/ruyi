@@ -1019,7 +1019,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                         let out = exec_goal_tool(arguments_raw, turn, mut goal_text, mut goal_active, mut goal_paused, mut goal_rounds, mut goal_max_rounds, mut pending, mut next_id)?
                         record_tool_outcome(out, turn, cur_step, call_id, mut entry_jsons, mut entry_seqs, mut entry_kinds, mut history_json, mut call_failed, mut failure_code, mut step_progress, mut pending, mut next_id)?
                     } else if tool_name == "memory" {
-                        let out = exec_memory_tool(arguments_raw, call_id.clone(), session_id, turn, cur_step, policy_preset, policy_digest, now_ms, mut pending, mut next_id, mut eff_counter)?
+                        let out = exec_memory_tool(arguments_raw, call_id.clone(), session_id, turn, cur_step, policy_preset, mut policy_digest, mut now_ms, write_approval_enabled, mut saved_rules, mut pending, mut next_id, mut eff_counter)?
                         record_tool_outcome(out, turn, cur_step, call_id, mut entry_jsons, mut entry_seqs, mut entry_kinds, mut history_json, mut call_failed, mut failure_code, mut step_progress, mut pending, mut next_id)?
                     } else if tool_name == "subagent" {
                         let out = exec_subagent_tool(arguments_raw, call_id.clone(), session_id, turn, cur_step, config_json.clone(), workspace_root, mut policy_preset, mut policy_digest, mut now_ms, write_approval_enabled, mut saved_rules, mut edited_in_turn, mut pending, mut next_id, mut eff_counter)?

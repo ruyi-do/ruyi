@@ -44,6 +44,8 @@ func TestValidateSavedRuleMatrix(t *testing.T) {
 		{"edit outside root", SavedRule{Action: "patch", Resource: "/tmp/other.go"}, "patch", &SavedRule{Action: "patch", Resource: "/tmp/other.go"}, true},
 		{"other action bare wildcard", SavedRule{Action: "mcp", Resource: "*"}, "mcp", &SavedRule{Action: "mcp", Resource: "*"}, true},
 		{"other action concrete", SavedRule{Action: "mcp", Resource: "github/list"}, "mcp", &SavedRule{Action: "mcp", Resource: "github/list"}, false},
+		{"valid memory rule", SavedRule{Action: "memory", Resource: memoryCapResource}, "memory", &SavedRule{Action: "memory", Resource: memoryCapResource}, false},
+		{"memory arbitrary resource", SavedRule{Action: "memory", Resource: "/tmp/memory.md"}, "memory", &SavedRule{Action: "memory", Resource: "/tmp/memory.md"}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

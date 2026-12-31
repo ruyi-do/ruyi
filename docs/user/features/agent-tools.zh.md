@@ -20,7 +20,7 @@
 
 ## 项目记忆（`memory`）
 
-模型用 `memory` 工具保存跨会话的项目事实与用户偏好，支持 `add` 追加、`replace` 重写、`clear` 清空。记忆文件位于 `~/.ruyi/memory/<workspace-hash>.md`，按工作区隔离，上限 8 KiB，目录权限 `0700`、文件权限 `0600`。新建会话时，宿主把记忆注入系统上下文的 `<project_memory>` 段。
+模型用 `memory` 工具保存跨会话的项目事实与用户偏好，支持 `add` 追加、`replace` 重写、`clear` 清空。记忆文件位于 `~/.ruyi/memory/<workspace-hash>.md`，按工作区隔离，上限 8 KiB，目录权限 `0700`、文件权限 `0600`。新建会话时，宿主把记忆注入系统上下文的 `<project_memory>` 段。开启 `requireWriteApproval` 后，记忆写入与其他写操作一样需要审批，并可通过保存 `memory:project` 规则免去后续提示；`plan` 模式拒绝记忆写入，详见 [审批、模式与沙箱](./approvals-sandbox.zh.md)。
 
 ## 后台作业控制（`job_output`、`job_input`、`job_kill`）
 

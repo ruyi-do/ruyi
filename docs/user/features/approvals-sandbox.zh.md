@@ -9,15 +9,15 @@
 - **审批策略 `ask`（默认）**：需要授权时在界面与 Dock 中提示审批。
 - **审批策略 `never`**：直接拒绝需审批动作，不触达 answerer；内核在回合开始向模型注入策略通知，要求不要调用会被拒绝的工具，被拒绝的工具结果也会明确告知该动作未执行且不要重试，桌面时间线在回合结束时显示“审批阻止了本轮操作”并提供切换为 `ask` 的入口。
 
-审批策略只作用于需要审批的工具：`shell`、`webfetch` 与 MCP 工具调用。默认配置下，`build` 模式工作区内的 `write`、`edit`、`patch` 按规则自动放行，不受 `ask` 或 `never` 影响；`plan` 模式下这些写操作与 `shell` 一律拒绝。
+审批策略只作用于需要审批的工具：`shell`、`webfetch` 与 MCP 工具调用。默认配置下，`build` 模式工作区内的 `write`、`edit`、`patch` 与项目记忆 `memory` 按规则自动放行，不受 `ask` 或 `never` 影响；`plan` 模式下这些写操作与 `shell` 一律拒绝。
 
 ## 写入审批 requireWriteApproval（默认关闭）
 
-- 启用方式：在 `~/.ruyi/ruyi.json`（或 `RUYI_HOME` 指定的状态目录）设置 `"requireWriteApproval": true`。默认 `false`，即保持 `build` 模式下工作区内的 `write`、`edit`、`patch` 自动放行。
-- 开启后，非 `plan` 模式下每次 `write`、`edit`、`patch` 执行前都会检查已保存规则：只有 `action` 等于工具名且 `resource` 通配模式匹配解析后的绝对路径时才免审批；否则请求审批（`ask` 策略）或在 `never` 策略下直接拒绝。
-- 审批建议规则使用解析后的绝对路径（例如 `{"action":"write","resource":"/workspace/notes.txt"}`）；`patch` 按补丁目标文件逐个匹配规则，对未覆盖的目标请求审批并建议该目标的绝对路径。选择 **Allow always** 会保存该规则，后续同一工具对匹配路径的调用不再请求审批。
+- 启用方式：在 `~/.ruyi/ruyi.json`（或 `RUYI_HOME` 指定的状态目录）设置 `"requireWriteApproval": true`。默认 `false`，即保持 `build` 模式下工作区内的 `write`、`edit`、`patch` 与项目记忆 `memory` 自动放行。
+- 开启后，非 `plan` 模式下每次 `write`、`edit`、`patch`、`memory` 执行前都会检查已保存规则：文件工具只有 `action` 等于工具名且 `resource` 通配模式匹配解析后的绝对路径时才免审批，`memory` 则匹配固定的逻辑资源 `memory:project`；否则请求审批（`ask` 策略）或在 `never` 策略下直接拒绝。
+- 审批建议规则使用解析后的绝对路径（例如 `{"action":"write","resource":"/workspace/notes.txt"}`）；`memory` 使用 `{"action":"memory","resource":"memory:project"}`；`patch` 按补丁目标文件逐个匹配规则，对未覆盖的目标请求审批并建议该目标的绝对路径。选择 **Allow always** 会保存该规则，后续同一工具对匹配路径或资源的调用不再请求审批。
 - `write` 模式子代理内的 `write`、`edit`、`patch` 适用同一套写入审批与已保存规则；拒绝时子代理在工具结果中看到 `PERMISSION_DENIED`（取消为 `PERMISSION_CANCELLED`），文件不会被修改，审批保存的规则在同一子代理后续调用与父会话后续步骤中生效。
-- `plan` 模式不受此开关影响：写类工具仍直接返回 `CAPABILITY_DENIED`，不会弹出写入审批。审批可在桌面端与 shell、webfetch 一样通过审批卡处理。
+- `plan` 模式不受此开关影响：写类工具与 `memory` 仍直接返回 `CAPABILITY_DENIED`，不会弹出写入审批。审批可在桌面端与 shell、webfetch 一样通过审批卡处理，写操作与 `memory` 标记为“风险：写入”。
 
 ## 审批操作
 

@@ -130,4 +130,83 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1500));
     expect(find.byTooltip('Copy resource'), findsOneWidget);
   });
+
+  testWidgets('multiple write and memory approvals stay inside compact dock',
+      (tester) async {
+    final approvals = <ApprovalEntity>[
+      ApprovalEntity(
+        approvalId: 'apr_write_1',
+        toolName: 'write',
+        action: 'write',
+        resource: '/Users/example/project/${List.filled(8, 'long-segment').join('/')}/notes.txt',
+        reason: 'write requires approval',
+        suggestedRule: const RuleEntity(
+          action: 'write',
+          resource: '/Users/example/project/notes.txt',
+        ),
+        createdAt: 0,
+      ),
+      const ApprovalEntity(
+        approvalId: 'apr_memory_1',
+        toolName: 'memory',
+        action: 'memory',
+        resource: 'memory:project',
+        reason: 'memory update requires approval',
+        suggestedRule: RuleEntity(action: 'memory', resource: 'memory:project'),
+        createdAt: 1,
+      ),
+      const ApprovalEntity(
+        approvalId: 'apr_patch_1',
+        toolName: 'patch',
+        action: 'patch',
+        resource: '/Users/example/project/src/main.dart',
+        reason: 'write requires approval',
+        suggestedRule: RuleEntity(
+          action: 'patch',
+          resource: '/Users/example/project/src/main.dart',
+        ),
+        createdAt: 2,
+      ),
+    ];
+    final bloc = _StubWorkbenchBloc(
+      WorkbenchState(
+        session: SessionViewState(pendingApprovals: approvals),
+      ),
+    );
+    addTearDown(bloc.close);
+
+    tester.view.physicalSize = const Size(980, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRuyiLightTheme(),
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WorkbenchBloc>.value(
+          value: bloc,
+          child: const Scaffold(
+            body: Column(
+              children: [
+                Expanded(child: SizedBox.expand(key: Key('timeline-stub'))),
+                InteractionDock(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Risk: write'), findsNWidgets(3));
+    expect(find.textContaining('Save rule: memory memory:project'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final dockSize = tester.getSize(find.byType(InteractionDock));
+    expect(dockSize.height, lessThanOrEqualTo(290));
+    final timelineSize = tester.getSize(find.byKey(const Key('timeline-stub')));
+    expect(timelineSize.height, greaterThan(340));
+  });
 }

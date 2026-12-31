@@ -371,8 +371,10 @@ fn exec_memory_tool(
     turn: u64,
     cur_step: u64,
     policy_preset: str,
-    policy_digest: str,
-    now_ms: u64,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    write_approval_enabled: bool,
+    mut saved_rules: Vec<LocalRule>,
     mut pending: std.bytes.Bytes,
     mut next_id: u64,
     mut eff_counter: u64,
@@ -391,6 +393,13 @@ fn exec_memory_tool(
                     failure_code: "INVALID_ARGS".clone(),
                     progress: false,
                 })
+            }
+            if write_approval_required(write_approval_enabled, policy_preset.clone(), saved_rules, "memory", "memory:project") {
+                let suggestion = write_suggestion("memory", "memory:project")
+                match ask_tool_approval(call_id.clone(), "memory", "memory", "memory:project", "memory update requires approval", suggestion, mut policy_digest, mut now_ms, mut saved_rules, mut pending, mut next_id)? {
+                    .Some(denied) => return .Some(denied),
+                    .None => {}
+                }
             }
             eff_counter = eff_counter + 1
             let tool_eff = "eff_fs_${eff_counter}"

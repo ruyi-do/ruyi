@@ -71,7 +71,7 @@
 | `sec.approval` | 审批 fail-closed 与一次性 Capability Token | 2 | 已实现 | host-go/capability; kernel/policy.blood |
 | `sec.sandbox` | 路径、凭据文件与断网沙箱 | 2 | 已实现 | host-go/executil/exec.go |
 | `sec.rules` | 可保存审批规则（shell/webfetch/MCP） | 2 | 已实现 | kernel permission_ask savedRule; host validateSavedRule |
-| `sec.write` | 写操作审批语义与规则编辑体验 | 1 | 已实现 | ruyi.json requireWriteApproval 开关；write/edit/patch 可选审批与 savedRule（路径通配），write 模式子代理同样受控；plan preset 跳过弹窗仍拒绝写；live_kernel_write_approval_test.go；live_kernel_subagent_write_approval_test.go |
+| `sec.write` | 写操作审批语义与规则编辑体验 | 1 | 已实现 | ruyi.json requireWriteApproval 开关；write/edit/patch 与 memory 可选审批与 savedRule（路径通配/memory:project），write 模式子代理同样受控；plan preset 跳过弹窗仍拒绝写；live_kernel_write_approval_test.go；live_kernel_memory_test.go；live_kernel_subagent_write_approval_test.go |
 | `sec.injection` | Prompt injection 标注与不可信内容处理 | 1 | 已实现 | kernel webfetch/websearch 结果统一 <untrusted_external_content> 包裹+警示；基础提示要求将外部内容视为数据 |
 | `sec.secrets` | 密钥存储 0600、敏感目录与导出脱敏 | 2 | 已实现 | host-go/httpapi/export_redact.go; README 安全约束 |
 | `ws.session` | 会话创建、归档、删除与导出 | 1 | 已实现 | host-go/httpapi/server.go |

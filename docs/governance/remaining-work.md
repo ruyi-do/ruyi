@@ -35,7 +35,7 @@
 ### 工具与协议
 
 - **MCP resources/prompts 合成工具**：已按 `initialize` 声明的 `resources`/`prompts` 能力按需暴露对应合成工具（`mcpclient/synthetic_test.go` 覆盖能力过滤与未声明能力时的不可路由）；仍未连接真实 MCP 服务器做端到端测试（仅 fake HTTP MCP）；`read_resource` 对 blob 只返回省略提示、不返回二进制；`get_prompt` 返回描述并结构化格式化文本/嵌入文本资源，图片/音频/`resource_link`/嵌入 blob 仅输出元数据摘要；审批复用工具级规则而非独立资源级规则。
-- **MCP `isError` 修复**与**子代理写审批**已补 live kernel 测试（fake MCP/LLM），但未测真实外部服务器与桌面审批卡片；memory 等非 write/edit/patch 路径不纳入 `requireWriteApproval`。
+- **MCP `isError` 修复**与**子代理写审批**已补 live kernel 测试（fake MCP/LLM），但未测真实外部服务器与桌面审批卡片。
 - **LSP diagnostics** 未对真实 gopls/pyright 等服务器验证；publishDiagnostics 回退为约 1.5 秒收集窗口，慢服务器可能返回空诊断；pull diagnostics 未做版本协商细节。
 - **Notebook** 不执行 cell、不生成 outputs（替换 code cell 时清空 outputs/execution_count），只做源码级读写；**PDF** 仅支持基础文本抽取，无 OCR（扫描件不可读）、无 CID/ToUnicode 字体映射、无 LZW 等滤镜、无版面重建；PDF 只读不可编辑。
 - **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；桌面命令面板可滚动显示最多 20 条并高亮命中词，暂无分页或类型过滤器；SQL 预筛 + Go 解码扫描在大库上的性能未测，无独立全文索引。
@@ -61,7 +61,7 @@
 
 ## 三、建议优先级
 
-1. **P0（真实环境与可靠性）**：三家模型真实 API 冒烟；真实 OpenTelemetry Collector；真实 MCP server（tools/resources/prompts）端到端；真实 websearch/PDF 样本回归；补齐 goal/verify/plan/subagent 关键分支 live 测试；子代理中间步骤审计方案；`requireWriteApproval` 对 memory 等分支的策略确认。
+1. **P0（真实环境与可靠性）**：三家模型真实 API 冒烟；真实 OpenTelemetry Collector；真实 MCP server（tools/resources/prompts）端到端；真实 websearch/PDF 样本回归；补齐 goal/verify/plan/subagent 关键分支 live 测试；子代理中间步骤审计方案。
 2. **P1（补齐高权重能力与体验）**：`delegate.writer` 并行与 worktree 隔离；`model.routing` fallback/退避与健康统计；`model.custom` 桌面管理 UI；session 搜索索引/展示增强；按需把 `runtime.blood` 拆分并接入新功能 benchmark。
 3. **P2（生态与平台）**：`delegate.teams`、`tools.browser`/computer use、`extensions` tool/agent 运行时与分发、`ui.multi` 多窗口、`ui.platform` 跨平台/IDE/远程；结合 0.9.x/1.0 路线图排期。
 4. **持续**：每次合并运行 [AGENTS.md](../../AGENTS.md) 中的检查链与 `make eval`，更新计分卡和本清单，关闭条目前保留可复现证据。

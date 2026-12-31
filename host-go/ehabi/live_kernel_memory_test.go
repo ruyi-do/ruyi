@@ -185,3 +185,69 @@ func TestRealBloodKernelMemoryTool(t *testing.T) {
 		}
 	}
 }
+
+// TestRealBloodKernelMemoryWriteApproval pins requireWriteApproval coverage for
+// persistent project memory: denied updates leave no file, allow-always saves a
+// memory:project rule, and later memory calls in the session skip prompting.
+func TestRealBloodKernelMemoryWriteApproval(t *testing.T) {
+	llm := fakeLLMServer(t, [][][3]string{
+		{{"c1", "memory", `{"action":"add","content":"Do not persist"}`}},
+		{{"c2", "memory", `{"action":"add","content":"Use tabs"}`}},
+		{{"c3", "memory", `{"action":"add","content":"Run go test"}`}},
+	})
+	sessionID := "ses_memory_write_approval"
+	store, sm, root := liveKernelWriteApprovalSession(t, sessionID, llm, func(sm *SessionManager) {
+		sm.RequireWriteApproval = true
+	})
+	if _, _, err := store.AdmitInput(sessionID, "steer", "prompt", "prompt-memory-approval", map[string]string{
+		"text": "remember two facts",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	asked := make([]PendingApprovalInfo, 0, 2)
+	evs := driveWriteApprovalTurn(t, store, sm, sessionID, func(p PendingApprovalInfo, n int) {
+		asked = append(asked, p)
+		if p.ToolName != "memory" || p.Action != "memory" || p.Resource != memoryCapResource {
+			t.Fatalf("unexpected memory approval: %+v", p)
+		}
+		if p.SuggestedRule == nil || *p.SuggestedRule != (SavedRule{Action: "memory", Resource: memoryCapResource}) {
+			t.Fatalf("unexpected memory suggestedRule: %+v", p.SuggestedRule)
+		}
+		if n == 0 {
+			if _, err := sm.GetServer(sessionID).RespondApproval(p.ApprovalID, "deny", nil); err != nil {
+				t.Fatalf("RespondApproval deny: %v", err)
+			}
+			return
+		}
+		if _, err := sm.GetServer(sessionID).RespondApproval(p.ApprovalID, "allow", p.SuggestedRule); err != nil {
+			t.Fatalf("RespondApproval allow: %v", err)
+		}
+	})
+
+	if len(asked) != 2 {
+		t.Fatalf("approvals requested %d times, want 2 (denied then saved): %+v", len(asked), asked)
+	}
+	results := writeToolResultTexts(evs)
+	if !strings.Contains(results["c1"], "PERMISSION_DENIED") {
+		t.Fatalf("denied memory result missing PERMISSION_DENIED: %+v", results)
+	}
+	for _, cid := range []string{"c2", "c3"} {
+		if strings.Contains(results[cid], "PERMISSION_DENIED") || !strings.Contains(results[cid], "Memory updated") {
+			t.Fatalf("allowed memory call %s failed: %+v", cid, results)
+		}
+	}
+	if n := countEvent(evs, "approval/asked", nil); n != 2 {
+		t.Fatalf("approval/asked count = %d, want 2", n)
+	}
+	if n := countEvent(evs, "effect/intent", func(d string) bool { return strings.Contains(d, "FsWrite") }); n != 2 {
+		t.Fatalf("FsWrite intent count = %d, want 2", n)
+	}
+	got, err := os.ReadFile(MemoryPath(root))
+	if err != nil {
+		t.Fatalf("memory file was not written: %v", err)
+	}
+	if string(got) != "- Use tabs\n- Run go test\n" {
+		t.Fatalf("memory file = %q", string(got))
+	}
+}
