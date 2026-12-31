@@ -1,28 +1,78 @@
-# 扩展与子代理（配置校验预览）
+# 扩展与子代理
 
-> 状态：**配置校验预览，运行时暂未启用**。
+> 状态：**hook / skill 扩展运行时已启用**；**tool / agent 扩展仍为配置校验预览**；**子代理清单为配置校验预览，运行时暂未启用**。
 
-Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作区 `.ruyi/extensions`、`.ruyi/subagents` 下的 JSON 清单，但当前**没有执行这些清单的运行时**：清单不会注入提示词、工具或会话事件，也不会产生任何实际效果。模型侧另有一个内置 `subagent` 工具（默认只读，可显式启用 write 模式），不读取这些清单，见 [智能体工具](./agent-tools.zh.md)。
-
-## 接口
-
-- `GET /extensions`：返回通过校验的扩展清单。
-- `GET /subagents`：返回通过校验的子代理清单。
-
-两个响应都带 `runtimeEnabled: false`、`runtimeStatus: "config-validation-preview"`、`runtimeNotice: "配置校验预览，运行时暂未启用"`。
+Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作区 `.ruyi/extensions`、`.ruyi/subagents` 下的 JSON 清单。已启用的 `kind: "hook"` 扩展作为工具生命周期钩子运行，已启用的 `kind: "skill"` 扩展作为技能进入技能索引并可被 `skill` 工具加载；`kind: "tool"` 与 `kind: "agent"` 扩展仍然只做配置校验，不会执行或注入会话。子代理清单仍为配置校验预览，模型侧内置 `subagent` 工具不读取这些清单，见 [智能体工具](./agent-tools.zh.md)。
 
 ## 扩展清单
 
-`~/.ruyi/extensions/*.json` 可用字段：`id`、`name`、`version`、`description`、`kind`、`capabilities`、`enabled`、`limits`（`maxSteps` / `maxJobs` / `maxFrameBytes`）。
+`~/.ruyi/extensions/*.json` 与 `<workspace>/.ruyi/extensions/*.json` 的公共字段：`id`、`name`、`version`、`description`、`kind`、`capabilities`、`enabled`、`limits`（`maxSteps` / `maxJobs` / `maxFrameBytes`），以及按 `kind` 必填的专属字段。
 
 校验规则：`id` 需匹配 `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`；`name` 必填；`kind` 只能是 `skill` / `tool` / `agent` / `hook`；`capabilities` 只能取 `fs.read`、`fs.write`、`shell.exec`、`lsp.query`、`mcp.call`、`question.ask`（禁止通配）；`limits` 超过硬上限（`maxSteps` 64、`maxJobs` 4、`maxFrameBytes` 16 MiB）会被拒绝。
 
+### Hook 扩展（运行时）
+
+`kind: "hook"` 必填：`event`（`preTool` 或 `postTool`）、`command`（非空 Shell 命令）；可选 `tools`（取值 `write` / `edit` / `patch` / `shell` 的子集，省略或空数组表示所有受支持工具）。扩展 hook 与 `hooks.json` 中的钩子使用相同的沙箱、stdin JSON 负载、`RUYI_HOOK_EVENT` / `RUYI_HOOK_TOOL` 环境变量和输出截断规则：`preTool` 非零退出以 `HOOK_BLOCKED` 阻断工具，`postTool` 输出汇入 `hookOutput`，详见 [生命周期钩子（Hooks）](./hooks.zh.md)。
+
+```json
+{
+  "id": "block-rm",
+  "name": "Block rm -rf",
+  "version": "1.0.0",
+  "kind": "hook",
+  "enabled": true,
+  "event": "preTool",
+  "tools": ["shell"],
+  "command": "printf 'blocked by extension hook' >&2; exit 1"
+}
+```
+
+合并顺序固定：先 `$RUYI_HOME/hooks.json`，再 `$RUYI_HOME/extensions` 中已启用的 hook 扩展（按 `id` 排序），最后 `<workspace>/.ruyi/extensions` 中已启用的 hook 扩展（按 `id` 排序）。无效清单、`enabled: false` 的扩展以及非 `hook` 类型会被跳过；每次工具调用前重新读取清单，安装、启用或删除后无需重启宿主。
+
+### Skill 扩展（运行时）
+
+`kind: "skill"` 必填 `skillPath`：指向包含 `SKILL.md` 的技能目录，可写相对清单所在目录的路径或绝对路径。安全规则：相对路径不得逃出清单所在目录；绝对路径经符号链接解析后同样必须位于清单所在目录内；禁止 `.git`、`.ssh`、`.aws`、`.gnupg`、`.kube` 路径段；目录不存在或不含 `SKILL.md` 时该扩展被跳过。
+
+```json
+{
+  "id": "release-notes",
+  "name": "Release Notes Skill",
+  "version": "1.0.0",
+  "kind": "skill",
+  "enabled": true,
+  "skillPath": "release-notes-skill"
+}
+```
+
+技能目录与清单同目录布局示例：`~/.ruyi/extensions/release-notes.json` + `~/.ruyi/extensions/release-notes-skill/SKILL.md`。已启用的 skill 扩展会进入系统上下文技能索引、`GET /skills` 列表，并可通过 `skill` 工具按技能名加载，来源标签为 `extension:<id>`。技能根顺序为：工作区既有技能目录、用户既有技能目录、工作区 `.ruyi/extensions` 中的 skill 扩展（按 `id` 排序）、`$RUYI_HOME/extensions` 中的 skill 扩展（按 `id` 排序）；同名技能以先出现的根为准。
+
+### Tool / Agent 扩展（仅配置校验）
+
+`kind: "tool"` 与 `kind: "agent"` 仍为保留类型，只校验公共字段，不要求专属字段，也不会执行或注入会话。
+
 ## 子代理清单
 
-`~/.ruyi/subagents/*.json` 可用字段：`id`、`name`、`description`、`model`、`maxSteps`、`readonly`、`systemPrompt`、`allowedTools`。
+子代理清单仍为配置校验预览，运行时暂未启用。`~/.ruyi/subagents/*.json` 可用字段：`id`、`name`、`description`、`model`、`maxSteps`、`readonly`、`systemPrompt`、`allowedTools`。
 
 校验规则：`systemPrompt` 必填；`maxSteps` 取值 0..64；`allowedTools` 只能是 `read`、`write`、`edit`、`patch`、`shell`、`lsp`、`question`；`readonly: true` 时只允许 `read`、`lsp`、`question`。
 
+## 接口
+
+- `GET /extensions`：每次请求重新读取并通过校验的扩展清单。响应带 `runtimeEnabled: true`、`runtimeStatus: "hook-skill-runtime"`、`runtimeNotice: "扩展运行时已启用：已启用的 hook 扩展在工具调用前后执行，skill 扩展进入技能索引；tool / agent 扩展仍为配置校验预览"`。
+- `PUT /extensions/{id}`：安装或替换用户级扩展清单，请求体为扩展清单 JSON。路径 `id` 必须匹配扩展 ID 规则；请求体省略 `id` 时自动补为路径值，提供且不一致时返回 `400 ID_MISMATCH`；校验失败返回 `400 INVALID_EXTENSION_SPEC`（超出硬上限为 `400 HARD_LIMIT_OVERRIDE`）。写入 `$RUYI_HOME/extensions/<id>.json`（文件权限 `0600`，目录权限 `0700`，临时文件 + rename 原子替换）。
+- `POST /extensions/{id}/enabled`：请求体 `{"enabled": true|false}`，更新该用户级扩展的 `enabled` 字段并校验后原子写回；扩展不存在返回 `404 NOT_FOUND`。
+- `DELETE /extensions/{id}`：删除 `$RUYI_HOME/extensions/<id>.json`；不存在返回 `404 NOT_FOUND`。
+- `GET /subagents`：返回通过校验的子代理清单，响应带 `runtimeEnabled: false`、`runtimeStatus: "config-validation-preview"`、`runtimeNotice: "配置校验预览，运行时暂未启用"`。
+
+安装示例：
+
+```bash
+curl -X PUT http://127.0.0.1:<port>/extensions/block-rm \
+  -H "Authorization: Bearer $RUYI_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Block rm -rf","version":"1.0.0","kind":"hook","enabled":true,"event":"preTool","tools":["shell"],"command":"echo blocked >&2; exit 1"}'
+```
+
 ## 桌面端
 
-桌面端插件页会固定显示状态提示「配置校验预览，运行时暂未启用」。扩展与子代理当前没有可运行入口，请不要依赖这些清单改变会话行为。
+桌面端插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理：配置校验预览，运行时暂未启用」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。

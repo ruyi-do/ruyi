@@ -24,4 +24,4 @@
 - 导出会话日志、快照或 OTLP JSON spans：`GET /sessions/{id}/export?format=jsonl|json|otlp`
 - 查看完整无头 HTTP + SSE 路由定义：`GET /openapi.json`
 - 隐私与本地存储路径说明：[隐私与数据流](../../privacy.zh.md)
-- 扩展与子代理清单同样只有配置校验预览（运行时暂未启用），见[扩展与子代理](../features/extensions-subagents.zh.md)。
+- hook / skill 扩展清单运行时已启用；tool / agent 扩展与子代理清单仍只有配置校验预览（运行时暂未启用），见[扩展与子代理](../features/extensions-subagents.zh.md)。
