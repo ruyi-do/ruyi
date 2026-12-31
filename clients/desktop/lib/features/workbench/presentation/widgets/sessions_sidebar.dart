@@ -97,11 +97,11 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                   controlAffinity: ListTileControlAffinity.leading,
                   title: Text(
                     tr(context, en: 'Also remove worktree', zh: '同时移除 worktree'),
-                    style: const TextStyle(fontSize: 13.5),
+                    style: RuyiTextStyles.body,
                   ),
                   subtitle: Text(
                     tr(context, en: 'Refused while it has uncommitted changes', zh: '有未提交更改时会拒绝清理'),
-                    style: const TextStyle(fontSize: 11.5),
+                    style: RuyiTextStyles.caption,
                   ),
                 ),
               ],
@@ -472,22 +472,30 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               .read<WorkbenchBloc>()
                               .add(const WorkbenchArchivedFilterToggled()),
                           borderRadius: BorderRadius.circular(RuyiRadius.sm),
-                          child: Container(
+                          hoverColor: palette.bgHover.withValues(alpha: 0.55),
+                          child: AnimatedContainer(
+                            duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                            curve: RuyiMotion.curve,
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: state.showArchived
                                   ? palette.bgSubtle
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                              border: state.showArchived
+                                  ? Border.all(color: palette.borderHairline)
+                                  : null,
                             ),
                             child: Text(
                               archivedLabel,
-                              style: TextStyle(
-                                fontSize: 10,
+                              style: RuyiTextStyles.micro.copyWith(
+                                fontFeatures: const [FontFeature.tabularFigures()],
                                 color: state.showArchived
                                     ? palette.textPrimary
                                     : palette.textMuted,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: state.showArchived
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
                               ),
                             ),
                           ),
@@ -501,17 +509,66 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 16),
-                              child: Text(
-                                query.isNotEmpty
-                                    ? l10n.noMatchingSessions
-                                    : _filter == _SessionListFilter.running
-                                        ? tr(context, en: 'No running sessions', zh: '没有运行中的会话')
-                                        : tr(context, en: 'No unread sessions', zh: '没有未读会话'),
-                                textAlign: TextAlign.center,
-                                style: RuyiTextStyles.label.copyWith(
-                                  
-                                  color: palette.textMuted,
-                                ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: palette.bgSubtle,
+                                      borderRadius: BorderRadius.circular(RuyiRadius.md),
+                                      border: Border.all(color: palette.borderHairline),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: HugeIcon(
+                                      icon: query.isNotEmpty
+                                          ? RuyiIcons.search
+                                          : RuyiIcons.filters,
+                                      size: 16,
+                                      color: palette.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    query.isNotEmpty
+                                        ? l10n.noMatchingSessions
+                                        : _filter == _SessionListFilter.running
+                                            ? tr(context, en: 'No running sessions', zh: '没有运行中的会话')
+                                            : tr(context, en: 'No unread sessions', zh: '没有未读会话'),
+                                    textAlign: TextAlign.center,
+                                    style: RuyiTextStyles.caption.copyWith(
+                                      color: palette.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      backgroundColor: palette.bgSubtle,
+                                    ),
+                                    onPressed: () {
+                                      setState(() {
+                                        _filter = _SessionListFilter.all;
+                                        _searchCtrl.clear();
+                                        _query = '';
+                                      });
+                                    },
+                                    child: Text(
+                                      query.isNotEmpty
+                                          ? tr(context, en: 'Clear filters', zh: '清除筛选')
+                                          : tr(context, en: 'Show all', zh: '显示全部'),
+                                      style: RuyiTextStyles.caption.copyWith(
+                                        fontWeight: FontWeight.w500,
+                                        color: palette.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           )
@@ -1024,9 +1081,9 @@ class _SessionRowState extends State<_SessionRow> {
                                   ),
                                   child: Text(
                                     '${widget.pendingCount}',
-                                    style: TextStyle(
-                                      fontSize: 9.5,
+                                    style: RuyiTextStyles.micro.copyWith(
                                       fontWeight: FontWeight.w700,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
                                       color: palette.warning,
                                     ),
                                   ),
@@ -1078,15 +1135,14 @@ class _SessionRowState extends State<_SessionRow> {
                                 borderRadius: BorderRadius.circular(RuyiRadius.xs),
                                 border: Border.all(color: palette.warningBorder),
                               ),
-                              child: Text(
-                                session.mode.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  letterSpacing: 0.25,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.warning,
+                                child: Text(
+                                  session.mode.toUpperCase(),
+                                  style: RuyiTextStyles.micro.copyWith(
+                                    letterSpacing: 0.25,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.warning,
+                                  ),
                                 ),
-                              ),
                             ),
                           ),
                       ],

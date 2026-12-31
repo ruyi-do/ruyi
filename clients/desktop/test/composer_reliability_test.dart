@@ -361,7 +361,8 @@ void main() {
     await tester.tap(find.text('Unread'));
     await tester.pump();
     expect(find.text('No unread sessions'), findsOneWidget);
-    await tester.tap(find.text('All'));
+    expect(find.text('Show all'), findsOneWidget);
+    await tester.tap(find.text('Show all'));
     await tester.pump();
     expect(find.text('Test session'), findsWidgets);
     await _tearDownHarness(tester, h);
