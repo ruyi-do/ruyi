@@ -287,8 +287,8 @@
       "category": "ext",
       "name": "扩展/插件运行时与分发",
       "weight": 2,
-      "status": "missing",
-      "evidence": "host-go/extensions/preview.go 仅配置校验预览"
+      "status": "partial",
+      "evidence": "extensions manifest 校验/加载与 HTTP 列表已有；无执行运行时与分发市场界面"
     },
     {
       "id": "ext.schedule",
@@ -527,8 +527,8 @@
       "category": "ws",
       "name": "多会话并发运行与后台焦点保持",
       "weight": 1,
-      "status": "partial",
-      "evidence": "宿主可并行；桌面 WorkbenchBloc 单焦点（历史审计）"
+      "status": "implemented",
+      "evidence": "desktop sessionSummaries SSE 为所有会话跟踪 turnRunning/pendingApprovals/pendingQuestions/lastError；unread 与 Dock 角标；多会话后台状态可见"
     },
     {
       "id": "ws.git",
