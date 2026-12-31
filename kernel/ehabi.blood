@@ -178,6 +178,9 @@ pub struct QuestionResultJson {
 pub struct CompactSummaryResultJson {
     pub summary: str
     pub strategy: str
+    pub durationMs: Option<u64>
+    pub usage: Option<UsageJson>
+    pub usedModel: Option<str>
 }
 
 @derive(std.Json)
