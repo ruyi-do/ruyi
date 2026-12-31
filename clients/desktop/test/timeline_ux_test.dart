@@ -15,6 +15,7 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/composer_bar.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/timeline_pane.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
 import 'support/fake_workbench_repo.dart';
@@ -26,6 +27,20 @@ const _session = SessionEntity(
   updatedAt: 2000,
   title: 'Timeline session',
 );
+
+class _DiffWorkbenchRepo extends FakeWorkbenchRepo {
+  _DiffWorkbenchRepo({super.sessions, required this.diff});
+
+  final SnapshotDiffEntity diff;
+
+  @override
+  Future<SnapshotDiffEntity> getSnapshotDiff(
+    String sessionId, {
+    String? fromSnapshotId,
+    String? toSnapshotId,
+    String? scope,
+  }) async => diff;
+}
 
 Future<({WorkbenchBloc wb, HostBloc host})> _pump(WidgetTester tester, FakeWorkbenchRepo repo) async {
   tester.view.physicalSize = const Size(1440, 900);
@@ -187,6 +202,56 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(h.wb.state.optimisticPrompt, isNull);
     expect(h.wb.state.lastFailedPrompt, 'will fail');
+    await _close(tester, h);
+  });
+
+  testWidgets('diff summary expands and collapses without unbounded constraint tween',
+      (tester) async {
+    final repo = _DiffWorkbenchRepo(
+      sessions: const [_session],
+      diff: const SnapshotDiffEntity(
+        fromSnapshotId: 'snap_1',
+        toSnapshotId: 'snap_2',
+        paths: ['lib/a.dart'],
+        diff: 'diff --git a/lib/a.dart b/lib/a.dart\n'
+            '--- a/lib/a.dart\n'
+            '+++ b/lib/a.dart\n'
+            '@@ -1 +1,2 @@\n'
+            '-old\n'
+            '+new\n'
+            '+added\n',
+        truncated: false,
+      ),
+    );
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchSnapshotDiffRequested(
+      fromSnapshotId: 'snap_1',
+      toSnapshotId: 'snap_2',
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final timeline = find.byType(TimelinePane);
+    final summary = find.descendant(
+      of: timeline,
+      matching: find.text('1 file changed'),
+    );
+    expect(summary, findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(summary);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.takeException(), isNull);
+    expect(find.text('a.dart'), findsOneWidget);
+
+    await tester.tap(summary);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.takeException(), isNull);
+    expect(find.text('a.dart'), findsNothing);
     await _close(tester, h);
   });
 }

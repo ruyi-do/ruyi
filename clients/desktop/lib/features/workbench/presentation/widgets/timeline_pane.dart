@@ -598,9 +598,9 @@ class _TimelinePaneState extends State<TimelinePane> {
                     alignment: Alignment.centerRight,
                     child: AnimatedContainer(
                       duration: RuyiMotion.effective(context, RuyiMotion.micro),
-                      constraints: BoxConstraints(
-                        maxWidth: _diffSummaryExpanded ? 540 : double.infinity,
-                      ),
+                      // AnimatedContainer tweens constraints, and BoxConstraintsTween
+                      // cannot interpolate between finite and unbounded constraints.
+                      constraints: const BoxConstraints(maxWidth: 540),
                       decoration: BoxDecoration(
                         color: palette.bgCanvas,
                         borderRadius: BorderRadius.circular(
