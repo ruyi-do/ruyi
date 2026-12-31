@@ -39,26 +39,32 @@ func defaultStatePath(explicit, fallback string, rel ...string) string {
 }
 
 type hostRuntimeConfig struct {
-	EnablePatch       bool
-	EnableWebfetch    bool
-	WebSearchEndpoint string
-	VerifyCommand     string
-	LSPServers        []lsp.ServerConfig
+	EnablePatch         bool
+	EnableWebfetch      bool
+	WebSearchEndpoint   string
+	VerifyCommand       string
+	LSPServers          []lsp.ServerConfig
+	OtelEndpoint        string
+	OtelIntervalSeconds int
+	OtelHeaders         map[string]string
 }
 
 func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
-	var cfg hostRuntimeConfig
+	cfg := hostRuntimeConfig{OtelIntervalSeconds: 30}
 	for _, p := range paths {
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			continue
 		}
 		var doc struct {
-			EnablePatch       *bool  `json:"enablePatch"`
-			EnableWebfetch    *bool  `json:"enableWebfetch"`
-			WebSearchEndpoint string `json:"webSearchEndpoint"`
-			VerifyCommand     string `json:"verifyCommand"`
-			LSP               []struct {
+			EnablePatch         *bool             `json:"enablePatch"`
+			EnableWebfetch      *bool             `json:"enableWebfetch"`
+			WebSearchEndpoint   string            `json:"webSearchEndpoint"`
+			VerifyCommand       string            `json:"verifyCommand"`
+			OtelEndpoint        string            `json:"otelEndpoint"`
+			OtelIntervalSeconds *int              `json:"otelIntervalSeconds"`
+			OtelHeaders         map[string]string `json:"otelHeaders"`
+			LSP                 []struct {
 				Command    []string `json:"command"`
 				Extensions []string `json:"extensions"`
 			} `json:"lsp"`
@@ -77,6 +83,21 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 		}
 		if strings.TrimSpace(doc.VerifyCommand) != "" {
 			cfg.VerifyCommand = strings.TrimSpace(doc.VerifyCommand)
+		}
+		if ep := strings.TrimSpace(doc.OtelEndpoint); ep != "" {
+			cfg.OtelEndpoint = ep
+		}
+		if doc.OtelIntervalSeconds != nil && *doc.OtelIntervalSeconds > 0 {
+			cfg.OtelIntervalSeconds = *doc.OtelIntervalSeconds
+		}
+		for k, v := range doc.OtelHeaders {
+			if strings.TrimSpace(k) == "" {
+				continue
+			}
+			if cfg.OtelHeaders == nil {
+				cfg.OtelHeaders = map[string]string{}
+			}
+			cfg.OtelHeaders[k] = v
 		}
 		for _, srv := range doc.LSP {
 			if len(srv.Command) == 0 || srv.Command[0] == "" {
@@ -200,6 +221,7 @@ func main() {
 		Worktrees:    shadowWorktreeService{snaps: snaps},
 		Git:          shadowWorktreeService{snaps: snaps},
 		MCP:          mcpMgr,
+		OTelHeaders:  rtCfg.OtelHeaders,
 		DefaultRoots: []string{ws},
 	})
 
@@ -215,6 +237,11 @@ func main() {
 	// Start the persistent schedule loop; it stops when the host context is
 	// canceled during shutdown.
 	handler.StartScheduler(ctx)
+	// Start continuous OTLP/HTTP trace export when configured; it stops when
+	// the host context is canceled and never blocks startup.
+	if rtCfg.OtelEndpoint != "" {
+		handler.StartOTelExporter(ctx, rtCfg.OtelEndpoint, time.Duration(rtCfg.OtelIntervalSeconds)*time.Second)
+	}
 	if *watchParentStdin {
 		go func() {
 			buf := make([]byte, 64)

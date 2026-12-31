@@ -54,6 +54,7 @@ type Options struct {
 	MCP          *mcpclient.Manager
 	Schedules    *scheduler.Store
 	DefaultRoots []string
+	OTelHeaders  map[string]string
 }
 
 type Server struct {
@@ -76,6 +77,10 @@ type Server struct {
 	schedMu sync.Mutex
 	fireMu  sync.Mutex
 
+	otelMu           sync.Mutex
+	otelLastExported map[string]int
+	otelHeaders      map[string]string
+
 	summaryCacheMu sync.Mutex
 	summaryCache   map[string]cachedSessionSummary
 
@@ -96,22 +101,24 @@ func New(opts Options) *Server {
 		fixtures = ehabi.NewFixtureStore()
 	}
 	s := &Server{
-		token:        opts.ClientToken,
-		providers:    p,
-		blobs:        opts.Blobs,
-		store:        opts.Store,
-		jobs:         opts.Jobs,
-		sessions:     opts.Sessions,
-		fixtures:     fixtures,
-		extensions:   opts.Extensions,
-		snapshots:    opts.Snapshots,
-		worktrees:    opts.Worktrees,
-		git:          opts.Git,
-		mcp:          opts.MCP,
-		schedules:    opts.Schedules,
-		defaultRoots: append([]string(nil), opts.DefaultRoots...),
-		mux:          http.NewServeMux(),
-		summaryCache: map[string]cachedSessionSummary{},
+		token:            opts.ClientToken,
+		providers:        p,
+		blobs:            opts.Blobs,
+		store:            opts.Store,
+		jobs:             opts.Jobs,
+		sessions:         opts.Sessions,
+		fixtures:         fixtures,
+		extensions:       opts.Extensions,
+		snapshots:        opts.Snapshots,
+		worktrees:        opts.Worktrees,
+		git:              opts.Git,
+		mcp:              opts.MCP,
+		schedules:        opts.Schedules,
+		defaultRoots:     append([]string(nil), opts.DefaultRoots...),
+		otelHeaders:      cloneStringMap(opts.OTelHeaders),
+		otelLastExported: map[string]int{},
+		mux:              http.NewServeMux(),
+		summaryCache:     map[string]cachedSessionSummary{},
 	}
 	if s.store != nil && s.jobs != nil {
 		ehabi.AttachJobHooks(s.store, s.jobs, s.blobs)

@@ -99,6 +99,9 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 		"enablePatch": true,
 		"webSearchEndpoint": "https://search.example/find?q={query}",
 		"verifyCommand": "go test ./...",
+		"otelEndpoint": "https://collector.example/v1/traces",
+		"otelIntervalSeconds": 15,
+		"otelHeaders": {"Authorization": "{{SECRET_4m7fqk2a}}", "X-Scope-OrgID": "ruyi"},
 		"lsp": [
 			{"command": ["gopls"], "extensions": [".go"]},
 			{"command": []}
@@ -119,5 +122,53 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 	}
 	if len(cfg.LSPServers) != 1 || cfg.LSPServers[0].Command[0] != "gopls" {
 		t.Fatalf("expected 1 valid LSP server (gopls), got %+v", cfg.LSPServers)
+	}
+	if cfg.OtelEndpoint != "https://collector.example/v1/traces" {
+		t.Fatalf("expected OtelEndpoint loaded, got %q", cfg.OtelEndpoint)
+	}
+	if cfg.OtelIntervalSeconds != 15 {
+		t.Fatalf("expected OtelIntervalSeconds=15, got %d", cfg.OtelIntervalSeconds)
+	}
+	if cfg.OtelHeaders["Authorization"] != "{{SECRET_4m7fqk2a}}" || cfg.OtelHeaders["X-Scope-OrgID"] != "ruyi" {
+		t.Fatalf("expected OtelHeaders loaded, got %+v", cfg.OtelHeaders)
+	}
+}
+
+func TestLoadHostRuntimeConfigOTelDefaults(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	if err := os.WriteFile(cfgPath, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadHostRuntimeConfig([]string{cfgPath})
+	if cfg.OtelEndpoint != "" {
+		t.Fatalf("expected empty OtelEndpoint by default, got %q", cfg.OtelEndpoint)
+	}
+	if cfg.OtelIntervalSeconds != 30 {
+		t.Fatalf("expected default OtelIntervalSeconds=30, got %d", cfg.OtelIntervalSeconds)
+	}
+	if len(cfg.OtelHeaders) != 0 {
+		t.Fatalf("expected no OtelHeaders by default, got %+v", cfg.OtelHeaders)
+	}
+
+	content := `{"otelEndpoint": "  http://127.0.0.1:4318/v1/traces  ", "otelIntervalSeconds": 0}`
+	if err := os.WriteFile(cfgPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg = loadHostRuntimeConfig([]string{cfgPath})
+	if cfg.OtelEndpoint != "http://127.0.0.1:4318/v1/traces" {
+		t.Fatalf("expected trimmed OtelEndpoint, got %q", cfg.OtelEndpoint)
+	}
+	if cfg.OtelIntervalSeconds != 30 {
+		t.Fatalf("non-positive OtelIntervalSeconds must keep default 30, got %d", cfg.OtelIntervalSeconds)
+	}
+
+	content = `{"otelIntervalSeconds": -5}`
+	if err := os.WriteFile(cfgPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg = loadHostRuntimeConfig([]string{cfgPath})
+	if cfg.OtelIntervalSeconds != 30 {
+		t.Fatalf("negative OtelIntervalSeconds must keep default 30, got %d", cfg.OtelIntervalSeconds)
 	}
 }
