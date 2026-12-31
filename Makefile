@@ -2,7 +2,7 @@ SHELL := /bin/bash
 GO ?= go
 BLOOD_BIN ?= blood
 
-.PHONY: test verify host-test contract-test invariants-test kernel-test kernel-build kernel-integration eval eval-harness-test eval-live eval-live-dev eval-live-gate eval-live-check goals goals-full desktop-test bench p0
+.PHONY: test verify host-test contract-test invariants-test kernel-test kernel-build kernel-integration eval eval-harness-test eval-live eval-live-dev eval-live-gate eval-live-check evolve-test evolve-status goals goals-full desktop-test bench p0
 
 host-test:
 	cd host-go && $(GO) test -race -count=1 ./... && $(GO) vet ./...
@@ -63,6 +63,16 @@ bench:
 p0:
 	bash probe/run-p0.sh
 
+evolve-test:
+	PYTHONPATH=scripts python3 -m unittest scripts/test_evolve_loop.py -v
+	bash scripts/install-evolve-launchd.sh render-check
+
+evolve-status:
+	@echo "=== state ==="; cat .git/evolve-state.json 2>/dev/null || echo "(no state)"
+	@echo "=== worktrees ==="; git worktree list
+	@echo "=== pending main..evolve/auto ==="; git log --oneline -n 10 main..evolve/auto 2>/dev/null || echo "(none)"
+	@echo "=== recent logs ==="; ls -lt .git/evolve-logs 2>/dev/null | head -n 6 || echo "(none)"
+
 test: host-test contract-test kernel-test
 
-verify: host-test contract-test kernel-test eval eval-harness-test
+verify: host-test contract-test kernel-test eval eval-harness-test evolve-test
