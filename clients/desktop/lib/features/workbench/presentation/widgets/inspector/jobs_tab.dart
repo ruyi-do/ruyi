@@ -56,23 +56,13 @@ class _JobsInspectorState extends State<_JobsInspector> {
                 padding: const EdgeInsets.all(RuyiSpace.md),
                 children: [
                   if (state.session.jobs.isEmpty)
-                    _InspectorSectionCard(
-                      padding: const EdgeInsets.all(RuyiSpace.lg),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: RuyiIcons.cpu,
-                            size: 20,
-                            color: palette.textMuted,
-                          ),
-                          const SizedBox(height: RuyiSpace.sm),
-                          Text(
-                            l10n.noBackgroundJobs,
-                            textAlign: TextAlign.center,
-                            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                          ),
-                        ],
+                    InspectorEmptyState(
+                      icon: RuyiIcons.cpu,
+                      title: l10n.noBackgroundJobs,
+                      description: tr(
+                        context,
+                        en: 'Background jobs and their output appear here.',
+                        zh: '后台任务会在这里显示输出与状态。',
                       ),
                     ),
                   for (final job in state.session.jobs)

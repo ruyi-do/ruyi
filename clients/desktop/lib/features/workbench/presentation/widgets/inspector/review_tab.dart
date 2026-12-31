@@ -1,5 +1,10 @@
 part of '../inspector_shell.dart';
 
+String _shortSnapshotId(String id) {
+  if (id.length <= 13) return id;
+  return '${id.substring(0, 7)}…${id.substring(id.length - 4)}';
+}
+
 class _DiffInspector extends StatefulWidget {
   const _DiffInspector();
 
@@ -504,14 +509,27 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                                     color: palette.textPrimary,
                                                   ),
                                                 ),
-                                                Text(
-                                                  snap.snapshotId.length > 12
-                                                      ? snap.snapshotId.substring(0, 12)
-                                                      : snap.snapshotId,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: RuyiTextStyles.mono.copyWith(
-                                                    color: palette.textMuted,
+                                                Tooltip(
+                                                  message: snap.snapshotId,
+                                                  child: InkWell(
+                                                    borderRadius: RuyiRadius.radiusXs,
+                                                    onTap: () {
+                                                      Clipboard.setData(ClipboardData(text: snap.snapshotId));
+                                                      RuyiToast.show(
+                                                        context,
+                                                        tr(context, en: 'Snapshot ID copied', zh: '已复制快照 ID'),
+                                                        kind: RuyiToastKind.success,
+                                                        duration: const Duration(milliseconds: 1400),
+                                                      );
+                                                    },
+                                                    child: Text(
+                                                      _shortSnapshotId(snap.snapshotId),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: RuyiTextStyles.mono.copyWith(
+                                                        color: palette.textMuted,
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
                                               ],
@@ -555,9 +573,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
                       children: [
                         Expanded(
                           child: Tooltip(
-                            message: '${diff.fromSnapshotId} -> ${diff.toSnapshotId}',
+                            message: '${diff.fromSnapshotId} → ${diff.toSnapshotId}',
                             child: Text(
-                              '${diff.fromSnapshotId} → ${diff.toSnapshotId}',
+                              '${_shortSnapshotId(diff.fromSnapshotId)} → ${_shortSnapshotId(diff.toSnapshotId)}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: RuyiTextStyles.mono.copyWith(
@@ -655,12 +673,13 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     ],
                     const SizedBox(height: RuyiSpace.md),
                     if (visibleSections.isEmpty && untrackedPaths.isEmpty)
-                      _InspectorSectionCard(
-                        child: Center(
-                          child: Text(
-                            l10n.noFileDifferences,
-                            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                          ),
+                      InspectorEmptyState(
+                        icon: RuyiIcons.fileDiff,
+                        title: l10n.noFileDifferences,
+                        description: tr(
+                          context,
+                          en: 'Switch scope above or select another snapshot to compare.',
+                          zh: '可切换上方范围或选择其他快照进行对比。',
                         ),
                       )
                     else ...[
@@ -781,23 +800,13 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     ],
                   ] else ...[
                     const SizedBox(height: RuyiSpace.lg),
-                    _InspectorSectionCard(
-                      padding: const EdgeInsets.all(RuyiSpace.lg),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: RuyiIcons.fileDiff,
-                            size: 20,
-                            color: palette.textMuted,
-                          ),
-                          const SizedBox(height: RuyiSpace.sm),
-                          Text(
-                            l10n.noFileDifferences,
-                            textAlign: TextAlign.center,
-                            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                          ),
-                        ],
+                    InspectorEmptyState(
+                      icon: RuyiIcons.fileDiff,
+                      title: l10n.noFileDifferences,
+                      description: tr(
+                        context,
+                        en: 'Switch scope above or select another snapshot to compare.',
+                        zh: '可切换上方范围或选择其他快照进行对比。',
                       ),
                     ),
                   ],

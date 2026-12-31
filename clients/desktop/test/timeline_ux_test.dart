@@ -15,6 +15,7 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/composer_bar.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/inspector_empty_state.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/timeline_pane.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
@@ -336,5 +337,228 @@ void main() {
     await tester.pumpAndSettle();
     expect(position.pixels, greaterThan(0));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('UX-01 docked footer does not overlap timeline and hides jump at bottom',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    final events = <EventEntity>[
+      for (var i = 1; i <= 40; i++) ...[
+        EventEntity(
+          seq: i * 2 - 1,
+          time: 100 + i,
+          type: 'user/message',
+          data: {'text': 'Question $i', 'turn': i},
+        ),
+        EventEntity(
+          seq: i * 2,
+          time: 100 + i,
+          type: 'assistant/message',
+          data: {
+            'turn': i,
+            'message': {
+              'content': [
+                {'type': 'text', 'text': 'Answer line $i\n\nMore detail for item $i.'}
+              ],
+            },
+          },
+        ),
+      ],
+    ];
+    h.wb.add(WorkbenchEventsReceived('ses_tl', events));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final listView = find.descendant(
+      of: find.byType(TimelinePane),
+      matching: find.byType(ListView),
+    ).first;
+    final scrollable = find.descendant(of: listView, matching: find.byType(Scrollable)).first;
+    final pos = tester.state<ScrollableState>(scrollable).position;
+    expect(pos.maxScrollExtent, greaterThan(0));
+
+    // Scroll to the middle -> docked footer appears with Jump to latest.
+    pos.jumpTo(pos.maxScrollExtent / 2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final footer = find.byKey(const ValueKey('timeline_docked_footer'));
+    expect(footer, findsOneWidget);
+    expect(find.text('Jump to latest'), findsOneWidget);
+
+    final listRect = tester.getRect(listView);
+    final footerRect = tester.getRect(footer);
+    expect(footerRect.top, greaterThanOrEqualTo(listRect.bottom - 1.5));
+
+    // Scroll to bottom -> Jump to latest disappears.
+    pos.jumpTo(pos.maxScrollExtent);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Jump to latest'), findsNothing);
+    await _close(tester, h);
+  });
+
+  testWidgets('UX-02 denied approval collapses into tool card with user-friendly summary',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'tool/call', data: {
+        'name': 'shell',
+        'argumentsRaw': '{"command":"ls web/src/game"}',
+        'callId': 'c_deny',
+        'turn': 1,
+      }),
+      EventEntity(seq: 3, time: 102, type: 'approval/asked', data: {
+        'approvalId': 'a_deny',
+        'toolName': 'shell',
+        'resource': 'ls web/src/game',
+        'turn': 1,
+      }),
+      EventEntity(seq: 4, time: 103, type: 'approval/decided', data: {
+        'approvalId': 'a_deny',
+        'outcome': 'rejected',
+        'turn': 1,
+      }),
+      EventEntity(seq: 5, time: 104, type: 'tool/result', data: {
+        'callId': 'c_deny',
+        'isError': true,
+        'message': {
+          'isError': true,
+          'content': [
+            {'type': 'text', 'text': 'PERMISSION_DENIED: approval outcome rejected'}
+          ],
+        },
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // Single deduplicated shell tool card with Denied badge.
+    expect(find.text('shell'), findsOneWidget);
+    expect(find.text('Denied'), findsOneWidget);
+    expect(find.textContaining('Denied by approval policy'), findsOneWidget);
+    expect(find.textContaining('PERMISSION_DENIED'), findsNothing);
+
+    // Expanding Details reveals the raw protocol error.
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    expect(find.textContaining('PERMISSION_DENIED'), findsOneWidget);
+    await _close(tester, h);
+  });
+
+  testWidgets('UX-04/05 markdown code block wrap toggle and table render cleanly',
+      (tester) async {
+    final longLine = 'echo "${List.filled(18, '0123456789').join(' ')}"';
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: buildRuyiLightTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 340,
+            child: SingleChildScrollView(
+              child: FormattedMarkdownBody(
+                body: '```bash\n$longLine\n```\n\n'
+                    '| Module | Description |\n'
+                    '| --- | --- |\n'
+                    '| Renderer | Long description that wraps cleanly without overflowing the viewport |\n',
+                parseFences: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Scrollbar), findsWidgets);
+
+    // Before Wrap: horizontal SingleChildScrollView exists for both code and table.
+    final horizontalFinder = find.descendant(
+      of: find.byType(FormattedMarkdownBody),
+      matching: find.byWidgetPredicate(
+        (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+      ),
+    );
+    expect(horizontalFinder, findsNWidgets(2));
+
+    // Toggle Wrap -> code block removes its horizontal scroll view.
+    await tester.tap(find.text('Wrap'));
+    await tester.pump();
+    expect(horizontalFinder, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('UX-12 assistant copy feedback and overflow menu expose Retry and Fork here',
+      (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'user/message', data: {
+        'text': 'Say hi',
+        'turn': 1,
+      }),
+      EventEntity(seq: 2, time: 101, type: 'assistant/message', data: {
+        'turn': 1,
+        'message': {
+          'content': [
+            {'type': 'text', 'text': 'Hello world'}
+          ],
+        },
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // Last assistant message action bar is visible without hover.
+    final copyBtn = find.text('Copy').last;
+    expect(copyBtn, findsOneWidget);
+    await tester.tap(copyBtn);
+    await tester.pump();
+    expect(find.text('Copied'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1450));
+    expect(find.text('Copied'), findsNothing);
+
+    // Overflow menu reveals Retry and Fork here.
+    await tester.tap(find.byTooltip('More actions').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Fork here'), findsOneWidget);
+    await _close(tester, h);
+  });
+
+  testWidgets('UX-14 InspectorEmptyState renders icon, title, and description',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: buildRuyiLightTheme(),
+        home: const Scaffold(
+          body: InspectorEmptyState(
+            icon: RuyiIcons.fileDiff,
+            title: 'No file differences',
+            description: 'Switch scope above or select another snapshot to compare.',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('No file differences'), findsOneWidget);
+    expect(
+      find.text('Switch scope above or select another snapshot to compare.'),
+      findsOneWidget,
+    );
   });
 }

@@ -14,6 +14,7 @@ import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
 import '../bloc/workbench_bloc.dart';
+import 'inspector_empty_state.dart';
 
 class InspectorTerminalTab extends StatefulWidget {
   const InspectorTerminalTab({
@@ -385,53 +386,13 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
         : hostRoot;
 
     if (sessionId == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(RuyiSpace.xl),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 260),
-            padding: const EdgeInsets.all(RuyiSpace.lg),
-            decoration: BoxDecoration(
-              color: palette.bgSubtle.withValues(alpha: 0.45),
-              borderRadius: RuyiRadius.radiusLg,
-              border: Border.all(
-                color: palette.borderHairline.withValues(alpha: 0.8),
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: palette.bgCanvas,
-                    borderRadius: RuyiRadius.radiusMd,
-                    border: Border.all(color: palette.borderHairline),
-                  ),
-                  alignment: Alignment.center,
-                  child: HugeIcon(
-                    icon: RuyiIcons.shell,
-                    size: 18,
-                    color: palette.textMuted,
-                  ),
-                ),
-                const SizedBox(height: RuyiSpace.md),
-                Text(
-                  tr(context, en: 'No active session', zh: '暂无活动会话'),
-                  style: RuyiTextStyles.sectionHeader.copyWith(
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: RuyiSpace.xs),
-                Text(
-                  tr(context, en: 'Select a session to open an interactive shell.', zh: '请先选择会话以打开交互式终端。'),
-                  textAlign: TextAlign.center,
-                  style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                ),
-              ],
-            ),
-          ),
+      return InspectorEmptyState(
+        icon: RuyiIcons.shell,
+        title: tr(context, en: 'No active session', zh: '暂无活动会话'),
+        description: tr(
+          context,
+          en: 'Select a session to open an interactive shell.',
+          zh: '请先选择会话以打开交互式终端。',
         ),
       );
     }

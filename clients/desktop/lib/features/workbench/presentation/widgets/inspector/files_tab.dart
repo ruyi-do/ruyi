@@ -407,33 +407,22 @@ class _FilesInspectorState extends State<_FilesInspector> {
                       ),
                     )
                   : _files.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(RuyiSpace.xl),
-                            child: _InspectorSectionCard(
-                              padding: const EdgeInsets.all(RuyiSpace.lg),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  HugeIcon(
-                                    icon: RuyiIcons.folder,
-                                    size: 20,
-                                    color: palette.textMuted,
-                                  ),
-                                  const SizedBox(height: RuyiSpace.sm),
-                                  Text(
-                                    root.isEmpty
-                                        ? tr(context, en: 'Open a workspace first', zh: '请先打开工作区')
-                                        : tr(context, en: 'No matching files', zh: '没有匹配的文件'),
-                                    textAlign: TextAlign.center,
-                                    style: RuyiTextStyles.caption.copyWith(
-                                      color: palette.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                      ? InspectorEmptyState(
+                          icon: RuyiIcons.folder,
+                          title: root.isEmpty
+                              ? tr(context, en: 'Open a workspace first', zh: '请先打开工作区')
+                              : tr(context, en: 'No matching files', zh: '没有匹配的文件'),
+                          description: root.isEmpty
+                              ? tr(
+                                  context,
+                                  en: 'Choose a project folder to browse and edit files.',
+                                  zh: '选择一个项目目录以浏览和编辑文件。',
+                                )
+                              : tr(
+                                  context,
+                                  en: 'Try a different filter keyword or refresh.',
+                                  zh: '换个筛选关键词或点击刷新。',
+                                ),
                         )
                       : Builder(
                           builder: (context) {

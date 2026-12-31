@@ -100,7 +100,7 @@ class _TimelinePaneState extends State<TimelinePane> {
     final pos = widget.scrollController.position;
     pos.jumpTo(pos.maxScrollExtent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.scrollController.hasClients) return;
+      if (!mounted || !widget.scrollController.hasClients || !_pinnedToBottom) return;
       final settled = widget.scrollController.position;
       if ((settled.maxScrollExtent - settled.pixels).abs() > 1) {
         settled.jumpTo(settled.maxScrollExtent);
@@ -368,515 +368,502 @@ class _TimelinePaneState extends State<TimelinePane> {
         final hasStreaming =
             !filtering &&
             (state.session.streamingText.isNotEmpty || state.session.streamingReasoning.isNotEmpty);
+        final collapsed = _collapseResolvedApprovals(visibleCards);
+        final dedupedCards = collapsed.cards;
+        final approvalOutcomeByToolSeq = collapsed.approvalOutcomeByToolSeq;
+        int? lastAssistantSeq;
+        for (var i = dedupedCards.length - 1; i >= 0; i--) {
+          if (dedupedCards[i].kind == TimelineCardKind.assistant) {
+            lastAssistantSeq = dedupedCards[i].seq;
+            break;
+          }
+        }
         return Container(
           color: palette.bgCanvas,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return Stack(
-                children: [
-                  Builder(
-                    builder: (context) {
-                      if (filtering && visibleCards.isEmpty) {
-                        return Center(
-                          child: Text(
-                            tr(
-                              context,
-                              en: 'No messages match "$_searchQuery"',
-                              zh: '没有匹配“$_searchQuery”的消息',
-                            ),
-                            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                          ),
-                        );
-                      }
-                      final grouped = _groupTimelineCards(visibleCards);
-                      final optimistic =
-                          filtering ? '' : (state.session.optimisticPrompt ?? '').trim();
-                      final showOptimistic = optimistic.isNotEmpty;
-                      final hasRunningTool = visibleCards.any(
-                        (c) => c.kind == TimelineCardKind.tool && c.toolStatus == 'running',
-                      );
-                      final showWaiting =
-                          !filtering &&
-                          state.session.turnRunning &&
-                          !hasStreaming &&
-                          !hasRunningTool;
-                      final tailCount = (showOptimistic ? 1 : 0) +
-                          (hasStreaming ? 1 : 0) +
-                          (showWaiting ? 1 : 0);
-                      return ListView.builder(
-                        controller: widget.scrollController,
-                        physics: const ClampingScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(24, widget.searchOpen ? 56 : 16, 24, 52),
-                        itemCount: grouped.length + tailCount,
-                        itemBuilder: (context, index) {
-                          Widget cardWidget;
-                          if (index < grouped.length) {
-                            final entry = grouped[index];
-                            if (entry.length > 1) {
-                              cardWidget = _ToolGroupCard(
-                                key: ValueKey('${state.activeSessionId ?? ''}:grp:${entry.first.seq}:$index'),
-                                cards: entry,
-                              );
-                            } else {
-                              final card = entry.first;
-                              final isTurnEnd = card.kind == TimelineCardKind.system &&
-                                  (card.title == 'turn/end' ||
-                                      card.title.startsWith('turn/abort') ||
-                                      card.title.startsWith('turn/cancel') ||
-                                      card.title.startsWith('turn/interrupt'));
-                              final trust =
-                                  isTurnEnd ? state.session.trustByTurn[card.turnIndex] : null;
-                              if (trust != null) {
-                                String? messageText;
-                                for (var j = index - 1; j >= 0; j--) {
-                                  final prev = grouped[j].first;
-                                  if (card.turnIndex != null &&
-                                      prev.turnIndex != null &&
-                                      prev.turnIndex != card.turnIndex) {
-                                    break;
-                                  }
-                                  if (prev.kind == TimelineCardKind.assistant &&
-                                      prev.body.trim().isNotEmpty) {
-                                    messageText = prev.body;
-                                    break;
-                                  }
-                                }
-                                cardWidget = TurnTrustBar(
-                                  stats: trust,
-                                  messageText: messageText,
-                                  onOpenDiffTab: widget.onOpenDiffTab,
-                                );
-                              } else {
-                                bool hasTurnFooter = false;
-                                if (card.kind == TimelineCardKind.assistant &&
-                                    index + 1 < grouped.length) {
-                                  final nextEntry = grouped[index + 1];
-                                  if (nextEntry.length == 1) {
-                                    final nextCard = nextEntry.first;
-                                    final nextIsTurnEnd =
-                                        nextCard.kind == TimelineCardKind.system &&
-                                            (nextCard.title == 'turn/end' ||
-                                                nextCard.title.startsWith('turn/abort') ||
-                                                nextCard.title.startsWith('turn/cancel') ||
-                                                nextCard.title.startsWith('turn/interrupt'));
-                                    if (nextIsTurnEnd &&
-                                        nextCard.turnIndex == card.turnIndex &&
-                                        state.session.trustByTurn[nextCard.turnIndex] != null) {
-                                      hasTurnFooter = true;
-                                    }
-                                  }
-                                }
-                                cardWidget = _CardItem(
-                                  key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
-                                  card: card,
-                                  hideAssistantFooter: hasTurnFooter,
-                                );
-                              }
-                            }
-                          } else {
-                            var tailIndex = index - grouped.length;
-                            if (showOptimistic && tailIndex == 0) {
-                              cardWidget = _OptimisticUserBubble(text: optimistic);
-                            } else {
-                              if (showOptimistic) tailIndex -= 1;
-                              if (hasStreaming && tailIndex == 0) {
-                                cardWidget = _StreamingCard(
-                                  reasoning: state.session.streamingReasoning,
-                                  text: state.session.streamingText,
-                                );
-                              } else {
-                                cardWidget = const _WaitingIndicator();
-                              }
-                            }
-                          }
+          child: Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  children: [
+                    Builder(
+                      builder: (context) {
+                        if (filtering && dedupedCards.isEmpty) {
                           return Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 820),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: SelectionArea(
-                                  child: RepaintBoundary(child: cardWidget),
-                                ),
+                            child: Text(
+                              tr(
+                                context,
+                                en: 'No messages match "$_searchQuery"',
+                                zh: '没有匹配“$_searchQuery”的消息',
                               ),
+                              style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                             ),
                           );
-                        },
-                      );
-                    },
-                  ),
-              if (widget.searchOpen)
-                Positioned(
-                  top: 10,
-                  right: 20,
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.escape): () {
-                        widget.onCloseSearch?.call();
+                        }
+                        final grouped = _groupTimelineCards(dedupedCards);
+                        final optimistic =
+                            filtering ? '' : (state.session.optimisticPrompt ?? '').trim();
+                        final showOptimistic = optimistic.isNotEmpty;
+                        final hasRunningTool = dedupedCards.any(
+                          (c) => c.kind == TimelineCardKind.tool && c.toolStatus == 'running',
+                        );
+                        final showWaiting =
+                            !filtering &&
+                            state.session.turnRunning &&
+                            !hasStreaming &&
+                            !hasRunningTool;
+                        final tailCount = (showOptimistic ? 1 : 0) +
+                            (hasStreaming ? 1 : 0) +
+                            (showWaiting ? 1 : 0);
+                        return ListView.builder(
+                          controller: widget.scrollController,
+                          physics: const ClampingScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(24, widget.searchOpen ? 56 : 16, 24, 16),
+                          itemCount: grouped.length + tailCount,
+                          itemBuilder: (context, index) {
+                            Widget cardWidget;
+                            if (index < grouped.length) {
+                              final entry = grouped[index];
+                              if (entry.length > 1) {
+                                cardWidget = _ToolGroupCard(
+                                  key: ValueKey('${state.activeSessionId ?? ''}:grp:${entry.first.seq}:$index'),
+                                  cards: entry,
+                                  approvalOutcomeByToolSeq: approvalOutcomeByToolSeq,
+                                );
+                              } else {
+                                final card = entry.first;
+                                final isTurnEnd = card.kind == TimelineCardKind.system &&
+                                    (card.title == 'turn/end' ||
+                                        card.title.startsWith('turn/abort') ||
+                                        card.title.startsWith('turn/cancel') ||
+                                        card.title.startsWith('turn/interrupt'));
+                                final trust =
+                                    isTurnEnd ? state.session.trustByTurn[card.turnIndex] : null;
+                                if (trust != null) {
+                                  String? messageText;
+                                  for (var j = index - 1; j >= 0; j--) {
+                                    final prev = grouped[j].first;
+                                    if (card.turnIndex != null &&
+                                        prev.turnIndex != null &&
+                                        prev.turnIndex != card.turnIndex) {
+                                      break;
+                                    }
+                                    if (prev.kind == TimelineCardKind.assistant &&
+                                        prev.body.trim().isNotEmpty) {
+                                      messageText = prev.body;
+                                      break;
+                                    }
+                                  }
+                                  cardWidget = TurnTrustBar(
+                                    stats: trust,
+                                    messageText: messageText,
+                                    onOpenDiffTab: widget.onOpenDiffTab,
+                                  );
+                                } else {
+                                  bool hasTurnFooter = false;
+                                  if (card.kind == TimelineCardKind.assistant &&
+                                      index + 1 < grouped.length) {
+                                    final nextEntry = grouped[index + 1];
+                                    if (nextEntry.length == 1) {
+                                      final nextCard = nextEntry.first;
+                                      final nextIsTurnEnd =
+                                          nextCard.kind == TimelineCardKind.system &&
+                                              (nextCard.title == 'turn/end' ||
+                                                  nextCard.title.startsWith('turn/abort') ||
+                                                  nextCard.title.startsWith('turn/cancel') ||
+                                                  nextCard.title.startsWith('turn/interrupt'));
+                                      if (nextIsTurnEnd &&
+                                          nextCard.turnIndex == card.turnIndex &&
+                                          state.session.trustByTurn[nextCard.turnIndex] != null) {
+                                        hasTurnFooter = true;
+                                      }
+                                    }
+                                  }
+                                  cardWidget = _CardItem(
+                                    key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
+                                    card: card,
+                                    hideAssistantFooter: hasTurnFooter,
+                                    approvalOutcome: approvalOutcomeByToolSeq[card.seq],
+                                    alwaysShowActions: card.kind == TimelineCardKind.assistant &&
+                                        card.seq == lastAssistantSeq,
+                                  );
+                                }
+                              }
+                            } else {
+                              var tailIndex = index - grouped.length;
+                              if (showOptimistic && tailIndex == 0) {
+                                cardWidget = _OptimisticUserBubble(text: optimistic);
+                              } else {
+                                if (showOptimistic) tailIndex -= 1;
+                                if (hasStreaming && tailIndex == 0) {
+                                  cardWidget = _StreamingCard(
+                                    reasoning: state.session.streamingReasoning,
+                                    text: state.session.streamingText,
+                                  );
+                                } else {
+                                  cardWidget = const _WaitingIndicator();
+                                }
+                              }
+                            }
+                            return Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 820),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  child: SelectionArea(
+                                    child: RepaintBoundary(child: cardWidget),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        );
                       },
-                    },
-                    child: Material(
-                      color: palette.bgCanvas,
-                      elevation: 4,
-                      shadowColor: context.tokens.overlayColor.withValues(alpha: 0.14),
-                      borderRadius: RuyiRadius.radiusMd,
-                      child: Container(
-                        width: 300,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          borderRadius: RuyiRadius.radiusMd,
-                          border: Border.all(color: palette.borderHairline),
-                        ),
-                        child: Row(
-                          children: [
-                            HugeIcon(
-                              icon: RuyiIcons.search,
-                              size: 14,
-                              color: palette.textMuted,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                controller: _searchCtrl,
-                                focusNode: _searchFocus,
-                                style: RuyiTextStyles.caption.copyWith(color: palette.textPrimary),
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  border: InputBorder.none,
-                                  hintText: tr(
-                                    context,
-                                    en: 'Search in conversation…',
-                                    zh: '搜索当前会话…',
-                                  ),
-                                  hintStyle: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                                ),
-                                onChanged: (v) => setState(() => _searchQuery = v),
-                              ),
-                            ),
-                            if (filtering)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 4),
-                                child: Text(
-                                  '${visibleCards.length}',
-                                  style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                                ),
-                              ),
-                            if (_searchQuery.isNotEmpty)
-                              InkWell(
-                                borderRadius: RuyiRadius.radiusSm,
-                                onTap: () => setState(() {
-                                  _searchCtrl.clear();
-                                  _searchQuery = '';
-                                }),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: HugeIcon(
-                                    icon: RuyiIcons.close,
-                                    size: 13,
-                                    color: palette.textMuted,
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(width: 2),
-                            InkWell(
-                              borderRadius: RuyiRadius.radiusSm,
-                              onTap: () => widget.onCloseSearch?.call(),
-                              child: Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: Text(
-                                  'Esc',
-                                  style: RuyiTextStyles.caption.copyWith(
-                                    color: palette.textMuted,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                     ),
-                  ),
-                ),
-              if (hasDiffSummary || showJump)
-                Positioned(
-                  right: 20,
-                  bottom: 10,
-                  left: hasDiffSummary && _diffSummaryExpanded ? 20 : null,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: AnimatedContainer(
-                      duration: RuyiMotion.effective(context, RuyiMotion.micro),
-                      // AnimatedContainer tweens constraints, and BoxConstraintsTween
-                      // cannot interpolate between finite and unbounded constraints.
-                      constraints: const BoxConstraints(maxWidth: 540),
-                      decoration: BoxDecoration(
-                        color: palette.bgCanvas,
-                        borderRadius: BorderRadius.circular(
-                          _diffSummaryExpanded ? 12 : 20,
-                        ),
-                        border: Border.all(color: palette.borderHairline),
-                        boxShadow: context.tokens.elevationHigh,
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: _diffSummaryExpanded
-                            ? CrossAxisAlignment.stretch
-                            : CrossAxisAlignment.end,
-                        children: [
-                          Row(
-                            mainAxisSize: _diffSummaryExpanded
-                                ? MainAxisSize.max
-                                : MainAxisSize.min,
-                            children: [
-                              if (hasDiffSummary)
-                                Flexible(
-                                  fit: _diffSummaryExpanded
-                                      ? FlexFit.tight
-                                      : FlexFit.loose,
-                                  child: InkWell(
-                                    onTap: () => setState(
-                                      () => _diffSummaryExpanded =
-                                          !_diffSummaryExpanded,
-                                    ),
-                                    borderRadius: BorderRadius.circular(
-                                      _diffSummaryExpanded ? 0 : 20,
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 11,
-                                        vertical: 5,
+                    if (widget.searchOpen)
+                      Positioned(
+                        top: 10,
+                        right: 20,
+                        child: CallbackShortcuts(
+                          bindings: {
+                            const SingleActivator(LogicalKeyboardKey.escape): () {
+                              widget.onCloseSearch?.call();
+                            },
+                          },
+                          child: Material(
+                            color: palette.bgCanvas,
+                            elevation: 4,
+                            shadowColor: context.tokens.overlayColor.withValues(alpha: 0.14),
+                            borderRadius: RuyiRadius.radiusMd,
+                            child: Container(
+                              width: 300,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                borderRadius: RuyiRadius.radiusMd,
+                                border: Border.all(color: palette.borderHairline),
+                              ),
+                              child: Row(
+                                children: [
+                                  HugeIcon(
+                                    icon: RuyiIcons.search,
+                                    size: 14,
+                                    color: palette.textMuted,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _searchCtrl,
+                                      focusNode: _searchFocus,
+                                      style: RuyiTextStyles.caption.copyWith(color: palette.textPrimary),
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        border: InputBorder.none,
+                                        hintText: tr(
+                                          context,
+                                          en: 'Search in conversation…',
+                                          zh: '搜索当前会话…',
+                                        ),
+                                        hintStyle: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          HugeIcon(
-                                            icon: RuyiIcons.fileDiff,
-                                            size: 13,
-                                            color: palette.textSecondary,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Flexible(
-                                            child: Text(
-                                              l10n.filesChangedCount(diff.paths.length),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: RuyiTextStyles.caption.copyWith(
-                                                color: palette.textPrimary,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                          if (totalAdded > 0 || totalRemoved > 0) ...[
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              '+$totalAdded',
-                                              style: RuyiTextStyles.caption.copyWith(
-                                                fontWeight: FontWeight.w600,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                                color: palette.diffAddedText,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              '-$totalRemoved',
-                                              style: RuyiTextStyles.caption.copyWith(
-                                                fontWeight: FontWeight.w600,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                                color: palette.diffRemovedText,
-                                              ),
-                                            ),
-                                          ],
-                                          const SizedBox(width: 4),
-                                          HugeIcon(
-                                            icon: _diffSummaryExpanded
-                                                ? RuyiIcons.chevronDown
-                                                : RuyiIcons.chevronRight,
-                                            size: 12,
-                                            color: palette.textMuted,
-                                          ),
-                                        ],
-                                      ),
+                                      onChanged: (v) => setState(() => _searchQuery = v),
                                     ),
                                   ),
-                                ),
-                              if (hasDiffSummary) ...[
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 5),
-                                  child: InkWell(
-                                    onTap: widget.onOpenDiffTab,
-                                    borderRadius: RuyiRadius.radiusSm,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
+                                  if (filtering)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 4),
+                                      child: Text(
+                                        '${dedupedCards.length}',
+                                        style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                                       ),
-                                      decoration: BoxDecoration(
-                                        color: palette.bgSubtle,
-                                        borderRadius: RuyiRadius.radiusSm,
-                                        border: Border.all(
-                                          color: palette.borderHairline,
+                                    ),
+                                  if (_searchQuery.isNotEmpty)
+                                    InkWell(
+                                      borderRadius: RuyiRadius.radiusSm,
+                                      onTap: () => setState(() {
+                                        _searchCtrl.clear();
+                                        _searchQuery = '';
+                                      }),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(2),
+                                        child: HugeIcon(
+                                          icon: RuyiIcons.close,
+                                          size: 13,
+                                          color: palette.textMuted,
                                         ),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          HugeIcon(
-                                            icon: RuyiIcons.fileDiff,
-                                            size: 11.5,
-                                            color: palette.textSecondary,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            tr(context, en: 'Review', zh: '审查'),
-                                            style: RuyiTextStyles.caption.copyWith(
-                                              color: palette.textPrimary,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
+                                    ),
+                                  const SizedBox(width: 2),
+                                  InkWell(
+                                    borderRadius: RuyiRadius.radiusSm,
+                                    onTap: () => widget.onCloseSearch?.call(),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Text(
+                                        'Esc',
+                                        style: RuyiTextStyles.caption.copyWith(
+                                          color: palette.textMuted,
+                                          fontSize: 10,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
-                              if (hasDiffSummary && showJump)
-                                Container(
-                                  width: 1,
-                                  height: 15,
-                                  color: palette.borderHairline,
-                                ),
-                              if (showJump)
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (hasDiffSummary || showJump)
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: palette.bgCanvas,
+                    border: Border(
+                      top: BorderSide(color: palette.borderHairline),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (hasDiffSummary && _diffSummaryExpanded) ...[
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 190),
+                          child: ListView(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 4,
+                            ),
+                            children: [
+                              for (final sec in sections)
                                 InkWell(
-                                  onTap: _scrollToBottom,
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: RuyiRadius.radiusSm,
+                                  onTap: widget.onOpenDiffTab,
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
+                                      horizontal: 8,
                                       vertical: 5,
                                     ),
                                     child: Row(
-                                      mainAxisSize: MainAxisSize.min,
                                       children: [
                                         HugeIcon(
-                                          icon: RuyiIcons.arrowDown,
+                                          icon: RuyiIcons.file,
                                           size: 13,
-                                          color: palette.textSecondary,
+                                          color: palette.textMuted,
                                         ),
-                                        if (!hasDiffSummary) ...[
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            l10n.jumpToLatest,
+                                        const SizedBox(width: 7),
+                                        Text(
+                                          p.basename(sec.path),
+                                          style: RuyiTextStyles.mono.copyWith(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: palette.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            p.dirname(sec.path) == '.'
+                                                ? ''
+                                                : p.dirname(sec.path),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: RuyiTextStyles.caption.copyWith(
-                                              color: palette.textPrimary,
+                                              color: palette.textMuted,
                                             ),
                                           ),
-                                        ],
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '+${sec.addedCount}',
+                                          style: RuyiTextStyles.mono.copyWith(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: palette.diffAddedText,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '-${sec.removedCount}',
+                                          style: RuyiTextStyles.mono.copyWith(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: palette.diffRemovedText,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
                                 ),
                             ],
                           ),
-                          if (hasDiffSummary && _diffSummaryExpanded) ...[
-                            Divider(
-                              height: 1,
-                              color: palette.borderHairline.withValues(alpha: 0.7),
-                            ),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 190),
-                              child: ListView(
-                                shrinkWrap: true,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 4,
-                                ),
-                                children: [
-                                  for (final sec in sections)
-                                    InkWell(
-                                      borderRadius: RuyiRadius.radiusSm,
-                                      onTap: widget.onOpenDiffTab,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 5,
+                        ),
+                        Divider(
+                          height: 1,
+                          color: palette.borderHairline.withValues(alpha: 0.7),
+                        ),
+                      ],
+                      Container(
+                        key: const ValueKey('timeline_docked_footer'),
+                        constraints: const BoxConstraints(minHeight: 38),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                        child: Row(
+                          children: [
+                            if (hasDiffSummary) ...[
+                              Flexible(
+                                child: InkWell(
+                                  onTap: () => setState(
+                                    () => _diffSummaryExpanded = !_diffSummaryExpanded,
+                                  ),
+                                  borderRadius: RuyiRadius.radiusSm,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        HugeIcon(
+                                          icon: RuyiIcons.fileDiff,
+                                          size: 13.5,
+                                          color: palette.textSecondary,
                                         ),
-                                        child: Row(
-                                          children: [
-                                            HugeIcon(
-                                              icon: RuyiIcons.file,
-                                              size: 13,
-                                              color: palette.textMuted,
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            l10n.filesChangedCount(diff.paths.length),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: RuyiTextStyles.caption.copyWith(
+                                              color: palette.textPrimary,
+                                              fontWeight: FontWeight.w500,
                                             ),
-                                            const SizedBox(width: 7),
-                                            Text(
-                                              p.basename(sec.path),
-                                              style: RuyiTextStyles.mono.copyWith(
-                                                fontSize: 11.5,
-                                                fontWeight: FontWeight.w500,
-                                                color: palette.textPrimary,
-                                              ),
+                                          ),
+                                        ),
+                                        if (totalAdded > 0 || totalRemoved > 0) ...[
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            '+$totalAdded',
+                                            style: RuyiTextStyles.caption.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                              color: palette.diffAddedText,
                                             ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                p.dirname(sec.path) == '.'
-                                                    ? ''
-                                                    : p.dirname(sec.path),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: RuyiTextStyles.caption.copyWith(
-                                                  color: palette.textMuted,
-                                                ),
-                                              ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '-$totalRemoved',
+                                            style: RuyiTextStyles.caption.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                              color: palette.diffRemovedText,
                                             ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              '+${sec.addedCount}',
-                                              style: RuyiTextStyles.mono.copyWith(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: palette.diffAddedText,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              '-${sec.removedCount}',
-                                              style: RuyiTextStyles.mono.copyWith(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: palette.diffRemovedText,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
+                                          ),
+                                        ],
+                                        const SizedBox(width: 4),
+                                        HugeIcon(
+                                          icon: _diffSummaryExpanded
+                                              ? RuyiIcons.chevronDown
+                                              : RuyiIcons.chevronRight,
+                                          size: 12.5,
+                                          color: palette.textMuted,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              InkWell(
+                                onTap: widget.onOpenDiffTab,
+                                borderRadius: RuyiRadius.radiusSm,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.bgSubtle,
+                                    borderRadius: RuyiRadius.radiusSm,
+                                    border: Border.all(
+                                      color: palette.borderHairline,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      HugeIcon(
+                                        icon: RuyiIcons.fileDiff,
+                                        size: 12,
+                                        color: palette.textSecondary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        tr(context, en: 'Review', zh: '审查'),
+                                        style: RuyiTextStyles.caption.copyWith(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.w500,
                                         ),
                                       ),
-                                    ),
-                                ],
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
+                            const Spacer(),
+                            if (showJump)
+                              InkWell(
+                                onTap: _scrollToBottom,
+                                borderRadius: RuyiRadius.radiusSm,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      HugeIcon(
+                                        icon: RuyiIcons.arrowDown,
+                                        size: 13.5,
+                                        color: palette.textSecondary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        l10n.jumpToLatest,
+                                        style: RuyiTextStyles.caption.copyWith(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
-            );
-          },
-        ),
-      );
-    },
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -886,10 +873,14 @@ class _CardItem extends StatefulWidget {
     super.key,
     required this.card,
     this.hideAssistantFooter = false,
+    this.approvalOutcome,
+    this.alwaysShowActions = false,
   });
 
   final TimelineCard card;
   final bool hideAssistantFooter;
+  final String? approvalOutcome;
+  final bool alwaysShowActions;
 
   @override
   State<_CardItem> createState() => _CardItemState();
@@ -898,6 +889,8 @@ class _CardItem extends StatefulWidget {
 class _CardItemState extends State<_CardItem> {
   late bool _expanded;
   bool _hovered = false;
+  bool _argsExpanded = false;
+  bool _errorDetailsExpanded = false;
 
   bool _isBenignToolMiss(TimelineCard card) {
     if (card.kind != TimelineCardKind.tool || card.toolStatus != 'error') {
@@ -991,27 +984,20 @@ class _CardItemState extends State<_CardItem> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _MiniAction(
-                          icon: RuyiIcons.copy,
+                        _CopyMiniAction(
                           label: l10n.copy,
-                          onTap: () => _copyWithToast(context, card.rawPrompt ?? card.body),
+                          text: card.rawPrompt ?? card.body,
                         ),
-                        const SizedBox(width: 4),
-                        if (card.seq > 0)
-                          _MiniAction(
-                            icon: RuyiIcons.gitBranch,
-                            label: tr(context, en: 'Fork here', zh: '从此分叉'),
-                            onTap: () => context
-                                .read<WorkbenchBloc>()
-                                .add(WorkbenchForkAtSeq(card.seq - 1)),
-                          ),
-                        const SizedBox(width: 4),
-                        _MiniAction(
-                          icon: RuyiIcons.undo,
-                          label: tr(context, en: 'Retry', zh: '重试'),
-                          onTap: () => context.read<WorkbenchBloc>().add(
+                        const SizedBox(width: 2),
+                        _OverflowMiniMenu(
+                          onRetry: () => context.read<WorkbenchBloc>().add(
                                 WorkbenchRetryPrompt(card.rawPrompt ?? card.body),
                               ),
+                          onFork: card.seq > 0
+                              ? () => context
+                                  .read<WorkbenchBloc>()
+                                  .add(WorkbenchForkAtSeq(card.seq - 1))
+                              : null,
                         ),
                       ],
                     ),
@@ -1121,6 +1107,281 @@ class _CardItemState extends State<_CardItem> {
       final isCompact = isReasoning || isToolResult;
       final hasMergedSections =
           !isReasoning && card.toolArgs != null && card.toolOutput != null;
+      final approvalOutcome = widget.approvalOutcome;
+      final isApprovalDenied = !isReasoning && approvalOutcome == 'error';
+      final approvalBadge = approvalOutcome == 'error'
+          ? (label: tr(context, en: 'Denied', zh: '已拒绝'), color: palette.error)
+          : approvalOutcome == 'ok'
+              ? (label: tr(context, en: 'Allowed', zh: '已允许'), color: palette.success)
+              : approvalOutcome == 'interrupted'
+                  ? (label: tr(context, en: 'Cancelled', zh: '已取消'), color: palette.textMuted)
+                  : null;
+      final rawOutputText = card.toolOutput ?? card.body;
+      final errorContent = hasMergedSections
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: () => setState(() => _argsExpanded = !_argsExpanded),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        HugeIcon(
+                          icon: _argsExpanded ? RuyiIcons.chevronDown : RuyiIcons.chevronRight,
+                          size: 12.5,
+                          color: palette.textMuted,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          tr(context, en: 'ARGS', zh: '参数'),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: palette.textMuted,
+                          ),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                          tooltip: l10n.copy,
+                          icon: HugeIcon(
+                            icon: RuyiIcons.copy,
+                            size: 12.5,
+                            color: palette.textMuted,
+                          ),
+                          onPressed: () => _copyWithToast(context, card.toolArgs!),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_argsExpanded) ...[
+                  const SizedBox(height: 3),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Text(
+                      card.toolArgs!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        fontFamily: 'Menlo',
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                if (isApprovalDenied) ...[
+                  Text(
+                    tr(
+                      context,
+                      en: 'Denied by approval policy; the command was not run.',
+                      zh: '已被审批策略拒绝，未执行该命令。',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => setState(
+                      () => _errorDetailsExpanded = !_errorDetailsExpanded,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          HugeIcon(
+                            icon: _errorDetailsExpanded
+                                ? RuyiIcons.chevronDown
+                                : RuyiIcons.chevronRight,
+                            size: 12.5,
+                            color: palette.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            tr(context, en: 'Details', zh: '详情'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                            tooltip: l10n.copy,
+                            icon: HugeIcon(
+                              icon: RuyiIcons.copy,
+                              size: 12.5,
+                              color: palette.textMuted,
+                            ),
+                            onPressed: () => _copyWithToast(context, rawOutputText),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_errorDetailsExpanded) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      rawOutputText,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        fontFamily: 'Menlo',
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ] else ...[
+                  Row(
+                    children: [
+                      Text(
+                        isErrorResult
+                            ? tr(context, en: 'ERROR', zh: '错误')
+                            : tr(context, en: 'OUTPUT', zh: '输出'),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                          color: isErrorResult ? palette.error : palette.textMuted,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                        tooltip: l10n.copy,
+                        icon: HugeIcon(
+                          icon: RuyiIcons.copy,
+                          size: 12.5,
+                          color: palette.textMuted,
+                        ),
+                        onPressed: () => _copyWithToast(context, card.toolOutput!),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    card.toolOutput!,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.45,
+                      fontFamily: 'Menlo',
+                      color: isErrorResult ? palette.error : palette.textPrimary,
+                    ),
+                  ),
+                ],
+              ],
+            )
+          : (isApprovalDenied
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr(
+                        context,
+                        en: 'Denied by approval policy; the command was not run.',
+                        zh: '已被审批策略拒绝，未执行该命令。',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => setState(
+                        () => _errorDetailsExpanded = !_errorDetailsExpanded,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            HugeIcon(
+                              icon: _errorDetailsExpanded
+                                  ? RuyiIcons.chevronDown
+                                  : RuyiIcons.chevronRight,
+                              size: 12.5,
+                              color: palette.textMuted,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              tr(context, en: 'Details', zh: '详情'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                              tooltip: l10n.copy,
+                              icon: HugeIcon(
+                                icon: RuyiIcons.copy,
+                                size: 12.5,
+                                color: palette.textMuted,
+                              ),
+                              onPressed: () => _copyWithToast(context, card.body),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_errorDetailsExpanded) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        card.body,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.4,
+                          fontFamily: 'Menlo',
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        card.body,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.45,
+                          fontFamily: 'Menlo',
+                          color: isErrorResult ? palette.error : palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                      tooltip: l10n.copy,
+                      icon: HugeIcon(
+                        icon: RuyiIcons.copy,
+                        size: 13,
+                        color: palette.textMuted,
+                      ),
+                      onPressed: () => _copyWithToast(context, card.body),
+                    ),
+                  ],
+                ));
       return Padding(
         padding: EdgeInsets.only(
           left: isToolResult ? 16 : 0,
@@ -1138,6 +1399,7 @@ class _CardItemState extends State<_CardItem> {
                 hoverColor: palette.bgHover,
                 child: Container(
                   width: isCompact ? null : double.infinity,
+                  constraints: isCompact ? null : const BoxConstraints(maxHeight: 36),
                   padding: EdgeInsets.symmetric(
                     horizontal: isCompact ? 6 : 10,
                     vertical: isCompact ? 3 : 6,
@@ -1148,7 +1410,7 @@ class _CardItemState extends State<_CardItem> {
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: isErrorResult
-                                ? palette.errorBorder.withValues(alpha: 0.7)
+                                ? palette.error.withValues(alpha: 0.35)
                                 : palette.borderHairline,
                           ),
                         ),
@@ -1254,6 +1516,27 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         ] else
                           const Spacer(),
+                        if (approvalBadge != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: approvalBadge.color.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              approvalBadge.label,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: approvalBadge.color,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                       const SizedBox(width: 6),
                       HugeIcon(
@@ -1276,118 +1559,34 @@ class _CardItemState extends State<_CardItem> {
               alignment: Alignment.topCenter,
               child: (_expanded && (card.body.isNotEmpty || hasMergedSections))
                   ? Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(left: 10, top: 4, bottom: 2),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: isErrorResult ? palette.errorBg : palette.bgCode,
-                  border: Border.all(
-                    color: isErrorResult
-                        ? palette.errorBorder.withValues(alpha: 0.7)
-                        : palette.borderHairline,
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: hasMergedSections
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tr(context, en: 'ARGS', zh: '参数'),
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            card.toolArgs!,
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.4,
-                              fontFamily: 'Menlo',
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Text(
-                                isErrorResult
-                                    ? tr(context, en: 'ERROR', zh: '错误')
-                                    : tr(context, en: 'OUTPUT', zh: '输出'),
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.5,
-                                  color: isErrorResult
-                                      ? palette.error
-                                      : palette.textMuted,
-                                ),
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 20,
-                                  minHeight: 20,
-                                ),
-                                tooltip: l10n.copy,
-                                icon: HugeIcon(
-                                  icon: RuyiIcons.copy,
-                                  size: 12.5,
-                                  color: palette.textMuted,
-                                ),
-                                onPressed: () => _copyWithToast(context, card.toolOutput!),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            card.toolOutput!,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.45,
-                              fontFamily: 'Menlo',
-                              color: isErrorResult
-                                  ? palette.error
-                                  : palette.textPrimary,
-                            ),
-                          ),
-                        ],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              card.body,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                height: 1.45,
-                                fontFamily: 'Menlo',
-                                color: isErrorResult
-                                    ? palette.error
-                                    : palette.textSecondary,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                            tooltip: l10n.copy,
-                            icon: HugeIcon(
-                              icon: RuyiIcons.copy,
-                              size: 13,
-                              color: palette.textMuted,
-                            ),
-                            onPressed: () => _copyWithToast(context, card.body),
-                          ),
-                        ],
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(left: 10, top: 4, bottom: 2),
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: palette.bgCode,
+                        border: Border.all(color: palette.borderHairline),
+                        borderRadius: BorderRadius.circular(8),
                       ),
-              )
+                      child: isErrorResult
+                          ? IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Container(width: 3, color: palette.error),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: errorContent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: errorContent,
+                            ),
+                    )
                   : const SizedBox.shrink(),
             ),
           ],
@@ -1752,35 +1951,27 @@ class _CardItemState extends State<_CardItem> {
             const SizedBox(height: 4),
             AnimatedOpacity(
               duration: RuyiMotion.effective(context, RuyiMotion.instant),
-              opacity: _hovered ? 1.0 : 0.0,
+              opacity: (widget.alwaysShowActions || _hovered) ? 1.0 : 0.0,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _MiniAction(
-                    icon: RuyiIcons.copy,
+                  _CopyMiniAction(
                     label: l10n.copy,
-                    onTap: () => _copyWithToast(context, card.body),
+                    text: card.body,
                   ),
-                  if ((card.rawPrompt ?? '').trim().isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    _MiniAction(
-                      icon: RuyiIcons.undo,
-                      label: tr(context, en: 'Retry', zh: '重试'),
-                      onTap: () => context
-                          .read<WorkbenchBloc>()
-                          .add(WorkbenchRetryPrompt(card.rawPrompt!)),
-                    ),
-                  ],
-                  if (card.endSeq != null && card.endSeq! >= 0) ...[
-                    const SizedBox(width: 6),
-                    _MiniAction(
-                      icon: RuyiIcons.gitBranch,
-                      label: tr(context, en: 'Fork here', zh: '从此分叉'),
-                      onTap: () => context
-                          .read<WorkbenchBloc>()
-                          .add(WorkbenchForkAtSeq(card.endSeq!)),
-                    ),
-                  ],
+                  const SizedBox(width: 2),
+                  _OverflowMiniMenu(
+                    onRetry: (card.rawPrompt ?? '').trim().isNotEmpty
+                        ? () => context
+                            .read<WorkbenchBloc>()
+                            .add(WorkbenchRetryPrompt(card.rawPrompt!))
+                        : null,
+                    onFork: (card.endSeq != null && card.endSeq! >= 0)
+                        ? () => context
+                            .read<WorkbenchBloc>()
+                            .add(WorkbenchForkAtSeq(card.endSeq!))
+                        : null,
+                  ),
                 ],
               ),
             ),
@@ -1931,42 +2122,185 @@ void _copyWithToast(BuildContext context, String text) {
   );
 }
 
-class _MiniAction extends StatelessWidget {
+class _MiniAction extends StatefulWidget {
   const _MiniAction({
     required this.icon,
     required this.label,
     required this.onTap,
+    this.color,
   });
 
   final List<List<dynamic>> icon;
   final String label;
   final VoidCallback onTap;
+  final Color? color;
+
+  @override
+  State<_MiniAction> createState() => _MiniActionState();
+}
+
+class _MiniActionState extends State<_MiniAction> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(4),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        hoverColor: palette.bgHover,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              HugeIcon(icon: icon, size: 12, color: palette.textMuted),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: TextStyle(fontSize: 11, color: palette.textMuted),
+    final fg = widget.color ?? (_hovered ? palette.textPrimary : palette.textMuted);
+    return Tooltip(
+      message: widget.label,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(6),
+            hoverColor: palette.bgHover,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 26),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HugeIcon(icon: widget.icon, size: 14, color: fg),
+                    const SizedBox(width: 4),
+                    Text(
+                      widget.label,
+                      style: TextStyle(fontSize: 11.5, color: fg),
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CopyMiniAction extends StatefulWidget {
+  const _CopyMiniAction({
+    required this.label,
+    required this.text,
+  });
+
+  final String label;
+  final String text;
+
+  @override
+  State<_CopyMiniAction> createState() => _CopyMiniActionState();
+}
+
+class _CopyMiniActionState extends State<_CopyMiniAction> {
+  bool _copied = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _onTap() {
+    _copyWithToast(context, widget.text);
+    setState(() => _copied = true);
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return _MiniAction(
+      icon: _copied ? RuyiIcons.check : RuyiIcons.copy,
+      label: _copied ? tr(context, en: 'Copied', zh: '已复制') : widget.label,
+      color: _copied ? palette.success : null,
+      onTap: _onTap,
+    );
+  }
+}
+
+class _OverflowMiniMenu extends StatelessWidget {
+  const _OverflowMiniMenu({
+    this.onRetry,
+    this.onFork,
+  });
+
+  final VoidCallback? onRetry;
+  final VoidCallback? onFork;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onRetry == null && onFork == null) {
+      return const SizedBox.shrink();
+    }
+    final palette = context.palette;
+    return PopupMenuButton<String>(
+      tooltip: tr(context, en: 'More actions', zh: '更多操作'),
+      padding: EdgeInsets.zero,
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: palette.borderHairline),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          child: HugeIcon(
+            icon: RuyiIcons.more,
+            size: 14,
+            color: palette.textMuted,
+          ),
+        ),
+      ),
+      itemBuilder: (context) => [
+        if (onRetry != null)
+          PopupMenuItem<String>(
+            value: 'retry',
+            height: 32,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HugeIcon(icon: RuyiIcons.undo, size: 14, color: palette.textSecondary),
+                const SizedBox(width: 8),
+                Text(
+                  tr(context, en: 'Retry', zh: '重试'),
+                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                ),
+              ],
+            ),
+          ),
+        if (onFork != null)
+          PopupMenuItem<String>(
+            value: 'fork',
+            height: 32,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HugeIcon(icon: RuyiIcons.gitBranch, size: 14, color: palette.textSecondary),
+                const SizedBox(width: 8),
+                Text(
+                  tr(context, en: 'Fork here', zh: '从此分叉'),
+                  style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                ),
+              ],
+            ),
+          ),
+      ],
+      onSelected: (value) {
+        if (value == 'retry') {
+          onRetry?.call();
+        } else if (value == 'fork') {
+          onFork?.call();
+        }
+      },
     );
   }
 }
@@ -2017,6 +2351,41 @@ class _OnboardHint extends StatelessWidget {
   }
 }
 
+({List<TimelineCard> cards, Map<int, String> approvalOutcomeByToolSeq})
+    _collapseResolvedApprovals(List<TimelineCard> cards) {
+  final out = <TimelineCard>[];
+  final outcomes = <int, String>{};
+  for (final card in cards) {
+    final isResolvedApproval = card.kind == TimelineCardKind.approval &&
+        (card.toolStatus == 'ok' ||
+            card.toolStatus == 'error' ||
+            card.toolStatus == 'interrupted');
+    if (isResolvedApproval) {
+      TimelineCard? matchedTool;
+      final lower = (out.length - 4).clamp(0, out.length);
+      for (var i = out.length - 1; i >= lower; i--) {
+        final prev = out[i];
+        final name = prev.toolName;
+        if (prev.kind == TimelineCardKind.tool &&
+            name != null &&
+            name.isNotEmpty &&
+            (card.body == name ||
+                card.body.startsWith('$name ') ||
+                card.body.startsWith('$name ·'))) {
+          matchedTool = prev;
+          break;
+        }
+      }
+      if (matchedTool != null) {
+        outcomes[matchedTool.seq] = card.toolStatus!;
+        continue;
+      }
+    }
+    out.add(card);
+  }
+  return (cards: out, approvalOutcomeByToolSeq: outcomes);
+}
+
 List<List<TimelineCard>> _groupTimelineCards(List<TimelineCard> cards) {
   final result = <List<TimelineCard>>[];
   for (final card in cards) {
@@ -2035,9 +2404,14 @@ List<List<TimelineCard>> _groupTimelineCards(List<TimelineCard> cards) {
 }
 
 class _ToolGroupCard extends StatefulWidget {
-  const _ToolGroupCard({super.key, required this.cards});
+  const _ToolGroupCard({
+    super.key,
+    required this.cards,
+    this.approvalOutcomeByToolSeq = const <int, String>{},
+  });
 
   final List<TimelineCard> cards;
+  final Map<int, String> approvalOutcomeByToolSeq;
 
   @override
   State<_ToolGroupCard> createState() => _ToolGroupCardState();
@@ -2190,6 +2564,7 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
                     _CardItem(
                       key: ValueKey('grp:${card.seq}:${card.kind.name}'),
                       card: card,
+                      approvalOutcome: widget.approvalOutcomeByToolSeq[card.seq],
                     ),
                 ],
               ),

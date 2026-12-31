@@ -23,11 +23,14 @@ import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 import 'file_preview_dialog.dart';
+import 'inspector_empty_state.dart';
 import 'inspector_file_viewer.dart';
 import 'inspector_preview_tab.dart';
 import 'inspector_tab_spec.dart';
 import 'inspector_terminal_tab.dart';
 import 'session_overview_panel.dart';
+
+export 'inspector_empty_state.dart';
 
 part 'inspector/review_tab.dart';
 part 'inspector/files_tab.dart';

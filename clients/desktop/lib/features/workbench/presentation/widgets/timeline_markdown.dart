@@ -8,8 +8,6 @@ class FormattedMarkdownBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final l10n = context.l10n;
     final segments = parseFences
         ? _splitCodeFences(body)
         : [(isCode: false, lang: '', text: body)];
@@ -18,66 +16,7 @@ class FormattedMarkdownBody extends StatelessWidget {
       children: [
         for (final seg in segments)
           if (seg.isCode)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: palette.bgCode,
-                border: Border.all(color: palette.borderHairline),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: palette.bgSubtle.withValues(alpha: 0.55),
-                      border: Border(
-                        bottom: BorderSide(color: palette.borderHairline),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          seg.lang.isEmpty ? 'code' : seg.lang,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            fontFamily: 'Menlo',
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                        const Spacer(),
-                        _CopyCodeButton(text: seg.text, label: l10n.copy),
-                      ],
-                    ),
-                  ),
-                  if (seg.lang.toLowerCase() == 'mermaid')
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-                      child: MermaidPreview(source: seg.text),
-                    ),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.all(12),
-                    child: Text.rich(
-                      highlightCode(
-                        seg.text,
-                        palette: palette,
-                        baseStyle: TextStyle(
-                          fontSize: 12,
-                          height: 1.55,
-                          fontFamily: 'Menlo',
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
+            _CodeBlockCard(lang: seg.lang, text: seg.text)
           else if (seg.text.trim().isNotEmpty)
             _MarkdownProse(text: seg.text),
       ],
@@ -128,6 +67,246 @@ class FormattedMarkdownBody extends StatelessWidget {
   }
 }
 
+class _CodeBlockCard extends StatefulWidget {
+  const _CodeBlockCard({required this.lang, required this.text});
+
+  final String lang;
+  final String text;
+
+  @override
+  State<_CodeBlockCard> createState() => _CodeBlockCardState();
+}
+
+class _CodeBlockCardState extends State<_CodeBlockCard> {
+  final ScrollController _scrollCtrl = ScrollController();
+  bool _wrap = false;
+  bool _hovered = false;
+  bool _scrolling = false;
+  bool _showLeftFade = false;
+  bool _showRightFade = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollCtrl.addListener(_updateFades);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+  }
+
+  @override
+  void didUpdateWidget(covariant _CodeBlockCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.removeListener(_updateFades);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _updateFades() {
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final left = pos.pixels > 2;
+    final right = pos.maxScrollExtent > 2 && pos.pixels < pos.maxScrollExtent - 2;
+    if (left != _showLeftFade || right != _showRightFade) {
+      setState(() {
+        _showLeftFade = left;
+        _showRightFade = right;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final codeSpan = highlightCode(
+      widget.text,
+      palette: palette,
+      baseStyle: TextStyle(
+        fontSize: 12,
+        height: 1.55,
+        fontFamily: 'Menlo',
+        color: palette.textPrimary,
+      ),
+    );
+    final showThumb = _hovered || _scrolling;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: palette.bgCode,
+        border: Border.all(color: palette.borderHairline),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: palette.bgSubtle.withValues(alpha: 0.55),
+              border: Border(
+                bottom: BorderSide(color: palette.borderHairline),
+              ),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  widget.lang.isEmpty ? 'code' : widget.lang,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: 'Menlo',
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const Spacer(),
+                Tooltip(
+                  message: _wrap
+                      ? tr(context, en: 'Disable line wrap', zh: '关闭自动换行')
+                      : tr(context, en: 'Wrap long lines', zh: '自动换行'),
+                  child: Material(
+                    color: _wrap ? palette.accentSoft : Colors.transparent,
+                    borderRadius: BorderRadius.circular(5),
+                    child: InkWell(
+                      onTap: () {
+                        setState(() => _wrap = !_wrap);
+                        if (!_wrap) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(5),
+                      hoverColor: palette.bgHover,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: Text(
+                          tr(context, en: 'Wrap', zh: '换行'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: _wrap ? palette.accent : palette.textSecondary,
+                            fontWeight: _wrap ? FontWeight.w600 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                _CopyCodeButton(text: widget.text, label: l10n.copy),
+              ],
+            ),
+          ),
+          if (widget.lang.toLowerCase() == 'mermaid')
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+              child: MermaidPreview(source: widget.text),
+            ),
+          if (_wrap)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text.rich(codeSpan, softWrap: true),
+            )
+          else
+            MouseRegion(
+              onEnter: (_) {
+                setState(() => _hovered = true);
+                _updateFades();
+              },
+              onExit: (_) => setState(() => _hovered = false),
+              child: Tooltip(
+                message: tr(
+                  context,
+                  en: 'Shift+scroll or drag the scrollbar to pan',
+                  zh: 'Shift+滚轮或拖动滚动条可横向滚动',
+                ),
+                waitDuration: const Duration(milliseconds: 500),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    if (n is ScrollStartNotification || n is ScrollUpdateNotification) {
+                      if (!_scrolling) setState(() => _scrolling = true);
+                      _updateFades();
+                    } else if (n is ScrollEndNotification) {
+                      if (_scrolling) setState(() => _scrolling = false);
+                      _updateFades();
+                    } else if (n is ScrollMetricsNotification) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+                    }
+                    return false;
+                  },
+                  child: Stack(
+                    children: [
+                      Scrollbar(
+                        controller: _scrollCtrl,
+                        thumbVisibility: showThumb,
+                        interactive: true,
+                        scrollbarOrientation: ScrollbarOrientation.bottom,
+                        child: SingleChildScrollView(
+                          controller: _scrollCtrl,
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                          child: Text.rich(codeSpan),
+                        ),
+                      ),
+                      if (_showLeftFade)
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          child: IgnorePointer(
+                            child: Container(
+                              width: 24,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: [
+                                    palette.bgCode,
+                                    palette.bgCode.withValues(alpha: 0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_showRightFade)
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          bottom: 0,
+                          child: IgnorePointer(
+                            child: Container(
+                              width: 24,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerRight,
+                                  end: Alignment.centerLeft,
+                                  colors: [
+                                    palette.bgCode,
+                                    palette.bgCode.withValues(alpha: 0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MarkdownProse extends StatelessWidget {
   const _MarkdownProse({required this.text});
 
@@ -160,7 +339,7 @@ class _MarkdownProse extends StatelessWidget {
           tableLines.add(lines[i].trimRight());
           i++;
         }
-        widgets.add(_buildTable(palette, tableLines));
+        widgets.add(_MarkdownTableCard(rows: tableLines));
         continue;
       }
       widgets.add(_buildLine(palette, line));
@@ -169,67 +348,6 @@ class _MarkdownProse extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: widgets,
-    );
-  }
-
-  Widget _buildTable(RuyiPalette palette, List<String> rows) {
-    List<String> splitRow(String raw) {
-      var trimmed = raw.trim();
-      if (trimmed.startsWith('|')) trimmed = trimmed.substring(1);
-      if (trimmed.endsWith('|')) {
-        trimmed = trimmed.substring(0, trimmed.length - 1);
-      }
-      return trimmed.split('|').map((c) => c.trim()).toList(growable: false);
-    }
-
-    final header = splitRow(rows.first);
-    final bodyRows = rows.skip(1).map(splitRow).toList(growable: false);
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        border: Border.all(color: palette.borderHairline),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          headingRowHeight: 34,
-          dataRowMinHeight: 30,
-          dataRowMaxHeight: 52,
-          horizontalMargin: 12,
-          columnSpacing: 18,
-          headingRowColor: WidgetStatePropertyAll(palette.bgSidebar),
-          columns: [
-            for (final h in header)
-              DataColumn(
-                label: Text(
-                  h,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textPrimary,
-                  ),
-                ),
-              ),
-          ],
-          rows: [
-            for (final r in bodyRows)
-              DataRow(
-                cells: [
-                  for (var c = 0; c < header.length; c++)
-                    DataCell(
-                      _richLine(
-                        palette,
-                        c < r.length ? r[c] : '',
-                        TextStyle(fontSize: 12, color: palette.textPrimary),
-                      ),
-                    ),
-                ],
-              ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -420,12 +538,17 @@ class _MarkdownProse extends StatelessWidget {
     );
   }
 
-  Widget _richLine(RuyiPalette palette, String raw, TextStyle base) {
+  static Widget _richLine(
+    RuyiPalette palette,
+    String raw,
+    TextStyle base, {
+    bool softWrap = true,
+  }) {
     if (!raw.contains('`') &&
         !raw.contains('*') &&
         !raw.contains('~') &&
         !raw.contains('[')) {
-      return Text(raw, style: base);
+      return Text(raw, style: base, softWrap: softWrap);
     }
     final spans = <InlineSpan>[];
     var cursor = 0;
@@ -490,7 +613,201 @@ class _MarkdownProse extends StatelessWidget {
     if (cursor < raw.length) {
       spans.add(TextSpan(text: raw.substring(cursor)));
     }
-    return Text.rich(TextSpan(style: base, children: spans));
+    return Text.rich(TextSpan(style: base, children: spans), softWrap: softWrap);
+  }
+}
+
+class _MarkdownTableCard extends StatefulWidget {
+  const _MarkdownTableCard({required this.rows});
+
+  final List<String> rows;
+
+  @override
+  State<_MarkdownTableCard> createState() => _MarkdownTableCardState();
+}
+
+class _MarkdownTableCardState extends State<_MarkdownTableCard> {
+  final ScrollController _scrollCtrl = ScrollController();
+  bool _hovered = false;
+  bool _scrolling = false;
+  bool _showLeftFade = false;
+  bool _showRightFade = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollCtrl.addListener(_updateFades);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.removeListener(_updateFades);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _updateFades() {
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final left = pos.pixels > 2;
+    final right = pos.maxScrollExtent > 2 && pos.pixels < pos.maxScrollExtent - 2;
+    if (left != _showLeftFade || right != _showRightFade) {
+      setState(() {
+        _showLeftFade = left;
+        _showRightFade = right;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    List<String> splitRow(String raw) {
+      var trimmed = raw.trim();
+      if (trimmed.startsWith('|')) trimmed = trimmed.substring(1);
+      if (trimmed.endsWith('|')) {
+        trimmed = trimmed.substring(0, trimmed.length - 1);
+      }
+      return trimmed.split('|').map((c) => c.trim()).toList(growable: false);
+    }
+
+    final header = splitRow(widget.rows.first);
+    final bodyRows = widget.rows.skip(1).map(splitRow).toList(growable: false);
+    final showThumb = _hovered || _scrolling;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.borderHairline),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: MouseRegion(
+        onEnter: (_) {
+          setState(() => _hovered = true);
+          _updateFades();
+        },
+        onExit: (_) => setState(() => _hovered = false),
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n is ScrollStartNotification || n is ScrollUpdateNotification) {
+              if (!_scrolling) setState(() => _scrolling = true);
+              _updateFades();
+            } else if (n is ScrollEndNotification) {
+              if (_scrolling) setState(() => _scrolling = false);
+              _updateFades();
+            } else if (n is ScrollMetricsNotification) {
+              WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+            }
+            return false;
+          },
+          child: Stack(
+            children: [
+              Scrollbar(
+                controller: _scrollCtrl,
+                thumbVisibility: showThumb,
+                interactive: true,
+                scrollbarOrientation: ScrollbarOrientation.bottom,
+                child: SingleChildScrollView(
+                  controller: _scrollCtrl,
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    headingRowHeight: 34,
+                    dataRowMinHeight: 30,
+                    dataRowMaxHeight: 72,
+                    horizontalMargin: 12,
+                    columnSpacing: 18,
+                    headingRowColor: WidgetStatePropertyAll(palette.bgSidebar),
+                    columns: [
+                      for (final h in header)
+                        DataColumn(
+                          label: Text(
+                            h,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                    ],
+                    rows: [
+                      for (final r in bodyRows)
+                        DataRow(
+                          cells: [
+                            for (var c = 0; c < header.length; c++)
+                              DataCell(
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 320),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                    child: _MarkdownProse._richLine(
+                                      palette,
+                                      c < r.length ? r[c] : '',
+                                      TextStyle(
+                                        fontSize: 12,
+                                        height: 1.35,
+                                        color: palette.textPrimary,
+                                      ),
+                                      softWrap: true,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_showLeftFade)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 24,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            palette.bgCanvas,
+                            palette.bgCanvas.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_showRightFade)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 24,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerRight,
+                          end: Alignment.centerLeft,
+                          colors: [
+                            palette.bgCanvas,
+                            palette.bgCanvas.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

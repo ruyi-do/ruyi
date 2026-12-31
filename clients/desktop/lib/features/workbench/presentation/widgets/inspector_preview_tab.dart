@@ -7,6 +7,7 @@ import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../bloc/workbench_bloc.dart';
+import 'inspector_empty_state.dart';
 
 class InspectorPreviewTab extends StatefulWidget {
   const InspectorPreviewTab({super.key});
@@ -265,119 +266,43 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
         Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
         Expanded(
           child: !_platformSupported
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(RuyiSpace.xl),
-                    child: Container(
-                      constraints: const BoxConstraints(maxWidth: 260),
-                      padding: const EdgeInsets.all(RuyiSpace.lg),
-                      decoration: BoxDecoration(
-                        color: palette.bgSubtle.withValues(alpha: 0.45),
-                        borderRadius: RuyiRadius.radiusLg,
-                        border: Border.all(
-                          color: palette.borderHairline.withValues(alpha: 0.8),
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: RuyiIcons.browser,
-                            size: 22,
-                            color: palette.textMuted,
-                          ),
-                          const SizedBox(height: RuyiSpace.sm),
-                          Text(
-                            tr(
-                              context,
-                              en: 'Embedded WebView is available in the macOS desktop app.',
-                              zh: '内嵌 WebView 预览在 macOS 桌面端可用。',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
+              ? InspectorEmptyState(
+                  icon: RuyiIcons.browser,
+                  title: tr(
+                    context,
+                    en: 'Preview unavailable',
+                    zh: '预览不可用',
+                  ),
+                  description: tr(
+                    context,
+                    en: 'Embedded WebView is available in the macOS desktop app.',
+                    zh: '内嵌 WebView 预览在 macOS 桌面端可用。',
                   ),
                 )
               : !hasUrl
-                  ? Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(RuyiSpace.lg),
-                        child: Container(
-                          constraints: const BoxConstraints(maxWidth: 276),
-                          padding: const EdgeInsets.all(RuyiSpace.lg),
-                          decoration: BoxDecoration(
-                            color: palette.bgSubtle.withValues(alpha: 0.45),
-                            borderRadius: RuyiRadius.radiusLg,
-                            border: Border.all(
-                              color: palette.borderHairline.withValues(alpha: 0.85),
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: palette.accentSoft,
-                                  borderRadius: RuyiRadius.radiusMd,
-                                  border: Border.all(
-                                    color: palette.accent.withValues(alpha: 0.18),
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: HugeIcon(
-                                  icon: RuyiIcons.browser,
-                                  size: 20,
-                                  color: palette.accent,
-                                ),
-                              ),
-                              const SizedBox(height: RuyiSpace.md),
-                              Text(
-                                tr(
-                                  context,
-                                  en: 'Preview a live app or URL',
-                                  zh: '实时预览本地服务或网页',
-                                ),
-                                textAlign: TextAlign.center,
-                                style: RuyiTextStyles.title.copyWith(
-                                  color: palette.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: RuyiSpace.xs),
-                              Text(
-                                tr(
-                                  context,
-                                  en: 'Enter a URL above or start a dev server in the Terminal tab.',
-                                  zh: '在上方输入地址，或在「终端」中启动开发服务。',
-                                ),
-                                textAlign: TextAlign.center,
-                                style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                              ),
-                              const SizedBox(height: RuyiSpace.md),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  for (final preset in const [
-                                    'http://localhost:3000',
-                                    'http://localhost:5173',
-                                    'http://localhost:8080',
-                                  ])
-                                    _UrlPill(
-                                      label: preset.replaceFirst('http://', ''),
-                                      onTap: () => _navigate(preset),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                  ? InspectorEmptyState(
+                      icon: RuyiIcons.browser,
+                      title: tr(
+                        context,
+                        en: 'Preview a live app or URL',
+                        zh: '实时预览本地服务或网页',
                       ),
+                      description: tr(
+                        context,
+                        en: 'Enter a URL above or start a dev server in the Terminal tab.',
+                        zh: '在上方输入地址，或在「终端」中启动开发服务。',
+                      ),
+                      actions: [
+                        for (final preset in const [
+                          'http://localhost:3000',
+                          'http://localhost:5173',
+                          'http://localhost:8080',
+                        ])
+                          _UrlPill(
+                            label: preset.replaceFirst('http://', ''),
+                            onTap: () => _navigate(preset),
+                          ),
+                      ],
                     )
                   : WebViewWidget(controller: _webViewCtrl!),
         ),
