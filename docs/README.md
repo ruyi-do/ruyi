@@ -11,8 +11,8 @@ docs/
 ├── user/                              # 分模块用户文档（guide / features / providers / settings）
 ├── user-guide.md                      # 汇总版中文用户指南（Markdown）
 ├── desktop-roadmap.md                 # Desktop 端产品与技术路线图
-├── governance/                        # 目标度量、设计原则、实证调研
-├── adr/                               # 架构决策记录（ADR 0001–0007）
+├── governance/                        # 目标度量、设计原则、实证调研、自我演进闭环
+├── adr/                               # 架构决策记录（ADR 0001–0008）
 ├── gates/                             # 闸门与性能实测证据
 └── audit/                             # 里程碑交付审计清单
 ```
@@ -51,6 +51,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | [实证调研与持续细化](./governance/empirical-research.md) | 新需求/想法的源码实证评估流程、路线图核查基线与原则/目标演进记录 | 持续更新 |
 | [能力对标与 90% 覆盖计分卡](./governance/capability-parity.md) | 对标 Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness 的加权能力清单与覆盖得分 | 持续更新 |
 | [未完成项与待修复清单](./governance/remaining-work.md) | 未满权重的能力缺口、已实现能力的已知限制、待补测试与建议路线图 | 持续更新 |
+| [自主自我演进闭环](./governance/self-evolution.md) | 5 条工程硬律、控制面架构、3 类角色路由、不可伪造外部信号、macOS 常驻部署与可观测排障手册 | 生效中 |
 
 ---
 
@@ -65,6 +66,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 | [ADR 0005](./adr/0005-desktop-only-client-consolidation.md) | 桌面单端化：移除 TUI/CLI/Web-IDE 与 CLI/npm 分发 | 生效中 |
 | [ADR 0006](./adr/0006-retire-typescript-contract-layer.md) | 退役 TypeScript 契约与 Node/pnpm 测试层，契约测试迁至 Go + 语言无关 JSON | 生效中（canonical 部分被 0007 替代） |
 | [ADR 0007](./adr/0007-single-writer-identities.md) | 单写者身份：宿主策略 revision、内核请求字节哈希；删除跨语言 canonical JSON 契约 | 生效中 |
+| [ADR 0008](./adr/0008-unified-routing-and-subagent-audit.md) | 统一推理路由助手与 Subagent 独立审计事件落盘（拆解 RFC-103 为 EV-237–EV-239） | 生效中 |
 
 ---
 
@@ -82,5 +84,5 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 
 ## 六、仓库根层与模块文档
 
-- 根层说明：[README.md](../README.md) · [README.zh-CN.md](../README.zh-CN.md) · [设计规范 v3.1](../deepseek_native_effect_driven_harness.md) · [EVOLUTION.md](../EVOLUTION.md) · [code-self.md](../code-self.md)
+- 根层说明：[README.md](../README.md) · [README.zh-CN.md](../README.zh-CN.md) · [设计规范 v3.1](../deepseek_native_effect_driven_harness.md) · [EVOLUTION.md](../EVOLUTION.md) · [EVOLVE_TODO.md](../EVOLVE_TODO.md) · [code-self.md](../code-self.md) · [discover-self.md](../discover-self.md) · [shrink-self.md](../shrink-self.md)
 - 模块说明：[host-go/](../host-go/README.md) · [kernel/](../kernel/README.md) · [clients/desktop/](../clients/desktop/README.md) · [tests/](../tests/README.md)
