@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：88.6%**（97.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：90.0%**（99.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -11,11 +11,11 @@
 | :--- | ---: | ---: | ---: |
 | 任务循环与规划 | 15 | 14.0 | 93.3% |
 | 委派、并行与后台作业 | 12 | 9.0 | 75.0% |
-| 工具面与执行 | 15 | 11.0 | 73.3% |
+| 工具面与执行 | 15 | 12.0 | 80.0% |
 | 扩展与自动化 | 10 | 9.0 | 90.0% |
 | 上下文与记忆 | 10 | 10.0 | 100.0% |
 | 模型与 provider | 10 | 9.0 | 90.0% |
-| 权限与安全 | 10 | 9.5 | 95.0% |
+| 权限与安全 | 10 | 10.0 | 100.0% |
 | 工作区与会话 | 8 | 7.5 | 93.8% |
 | 桌面体验与集成 | 10 | 8.5 | 85.0% |
 | 评测与可观测 | 10 | 10.0 | 100.0% |
@@ -39,8 +39,8 @@
 | `tools.fs` | 文件读取、写入、编辑、patch 与新鲜度校验 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/ehabi/patch.go STALE_READ |
 | `tools.search` | 目录列举、glob 与 grep 检索 | 1 | 已实现 | host-go/ehabi/search.go |
 | `tools.shell` | 沙箱 shell、PTY 与后台作业 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/jobs; host-go/executil |
-| `tools.lsp` | LSP 定义、引用、悬停、符号与诊断 | 1 | 部分 | host-go/lsp 已接入 lsp.query；默认关闭需 ruyi.json 配置 |
-| `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 部分 | host-go/mcpclient; MCP 保存规则已可用；无 resources/prompts |
+| `tools.lsp` | LSP 定义、引用、悬停、符号与诊断 | 1 | 已实现 | host-go/lsp diagnostics op（pull + publishDiagnostics 回退）；kernel lsp 工具 enum 含 diagnostics；methods.json 契约同步；fake LSP 测试 |
+| `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 已实现 | host-go/mcpclient/synthetic.go 四个合成工具：list/read resources、list/get prompts，分页、命名冲突处理与错误映射；测试覆盖 |
 | `tools.skills` | 模型自动发现并调用 Skill | 2 | 已实现 | kernel/runtime.blood skill tool; host-go/ehabi/skill.go fs.read op=skill; host-go/skills ReadBody |
 | `tools.websearch` | 内置 Web 搜索 | 1 | 已实现 | host-go/ehabi/websearch.go fs.read op=websearch; kernel websearch tool + approval saved rule; live_kernel_websearch_test.go |
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
@@ -71,7 +71,7 @@
 | `sec.approval` | 审批 fail-closed 与一次性 Capability Token | 2 | 已实现 | host-go/capability; kernel/policy.blood |
 | `sec.sandbox` | 路径、凭据文件与断网沙箱 | 2 | 已实现 | host-go/executil/exec.go |
 | `sec.rules` | 可保存审批规则（shell/webfetch/MCP） | 2 | 已实现 | kernel permission_ask savedRule; host validateSavedRule |
-| `sec.write` | 写操作审批语义与规则编辑体验 | 1 | 部分 | build 下写入自动放行；已文档化，无独立写审批开关 |
+| `sec.write` | 写操作审批语义与规则编辑体验 | 1 | 已实现 | ruyi.json requireWriteApproval 开关；write/edit/patch 可选审批与 savedRule（路径通配）；plan preset 跳过弹窗仍拒绝写；live_kernel_write_approval_test.go |
 | `sec.injection` | Prompt injection 标注与不可信内容处理 | 1 | 已实现 | kernel webfetch/websearch 结果统一 <untrusted_external_content> 包裹+警示；基础提示要求将外部内容视为数据 |
 | `sec.secrets` | 密钥存储 0600、敏感目录与导出脱敏 | 2 | 已实现 | host-go/httpapi/export_redact.go; README 安全约束 |
 | `ws.session` | 会话创建、归档、删除与导出 | 1 | 已实现 | host-go/httpapi/server.go |
