@@ -160,3 +160,60 @@ func TestServerSessionMetricsAggregatesCompactionSummary(t *testing.T) {
 		t.Fatalf("expected compaction cost %.10f, got %.10f", wantCost, body.Cost.TotalUSD)
 	}
 }
+
+func TestServerSessionMetricsAggregatesSubagentCompleted(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		Env:          map[string]string{"DEEPSEEK_API_KEY": "k"},
+		AuthFilePath: "/nonexistent/auth.json",
+		DefaultModel: "deepseek/deepseek-flash",
+	})
+	srv := New(Options{Store: store, Providers: reg, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_sub_m"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	_, err = store.Append("ses_sub_m", []eventstore.EventInput{
+		{Type: "subagent/completed", Data: map[string]any{
+			"taskId":     "t1",
+			"ok":         true,
+			"durationMs": 1500,
+			"usedModel":  "deepseek/deepseek-v4-pro",
+			"usage":      map[string]any{"inputTokens": 2000, "outputTokens": 400, "cacheReadTokens": 500},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append subagent/completed: %v", err)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/ses_sub_m/metrics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("metrics failed: %d %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		LLMDurationMs int64 `json:"llmDurationMs"`
+		Tokens        struct {
+			Input     int64 `json:"input"`
+			Output    int64 `json:"output"`
+			CacheRead int64 `json:"cacheRead"`
+		} `json:"tokens"`
+		Cost struct {
+			TotalUSD float64 `json:"totalUsd"`
+		} `json:"cost"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode metrics: %v", err)
+	}
+	if body.LLMDurationMs != 1500 || body.Tokens.Input != 2000 || body.Tokens.Output != 400 || body.Tokens.CacheRead != 500 {
+		t.Fatalf("unexpected subagent metrics: %+v", body)
+	}
+	wantCost := (1500*0.55 + 500*0.14 + 400*2.19) / 1_000_000
+	if body.Cost.TotalUSD < wantCost-1e-9 || body.Cost.TotalUSD > wantCost+1e-9 {
+		t.Fatalf("expected subagent cost %.10f, got %.10f", wantCost, body.Cost.TotalUSD)
+	}
+}

@@ -61,13 +61,14 @@ type SubagentTaskResult struct {
 	Branch       string        `json:"branch,omitempty"`
 	Merged       bool          `json:"merged,omitempty"`
 	MergeCommit  string        `json:"mergeCommit,omitempty"`
-	CleanedUp    bool          `json:"cleanedUp,omitempty"`
-	Error        string        `json:"error,omitempty"`
-	Steps        int           `json:"steps,omitempty"`
-	DurationMs   int64         `json:"durationMs,omitempty"`
-	UsedModel    string        `json:"usedModel,omitempty"`
-	FallbackFrom string        `json:"fallbackFrom,omitempty"`
-	Usage        SubagentUsage `json:"usage,omitempty"`
+	CleanedUp         bool          `json:"cleanedUp,omitempty"`
+	Error             string        `json:"error,omitempty"`
+	Steps             int           `json:"steps,omitempty"`
+	DurationMs        int64         `json:"durationMs,omitempty"`
+	UsedModel         string        `json:"usedModel,omitempty"`
+	FallbackFrom      string        `json:"fallbackFrom,omitempty"`
+	Usage             SubagentUsage `json:"usage,omitempty"`
+	TranscriptBlobRef string        `json:"transcriptBlobRef,omitempty"`
 }
 
 type subagentLoopTelemetry struct {
@@ -76,6 +77,7 @@ type subagentLoopTelemetry struct {
 	usedModel    string
 	fallbackFrom string
 	usage        SubagentUsage
+	transcript   []adapter.Message
 }
 
 // ParallelSubagentsRequest configures a parallel batch of subagent tasks.
@@ -237,6 +239,7 @@ func (s *Server) runOneIsolatedSubagent(
 		if !res.OK {
 			cleanupWorktree()
 		}
+		s.recordSubagentCompletedEvent(sessionID, &res)
 	}()
 
 	// Run child LLM loop scoped to childRoot.
@@ -253,9 +256,11 @@ func (s *Server) runOneIsolatedSubagent(
 			res.Code = "SUBAGENT_FAILED"
 		}
 		res.Error = err.Error()
+		s.spillSubagentTranscript(&res, tel.transcript)
 		return res
 	}
 	res.Text = summary
+	s.spillSubagentTranscript(&res, tel.transcript)
 
 	if mode == "write" && hasWorktree && merge {
 		if wrote {
@@ -338,6 +343,7 @@ func (s *Server) execSubagentLoop(
 			return "", wrote, tel, code, errors.New(msg)
 		}
 		if len(rr.ToolCalls) == 0 {
+			tel.transcript = messages
 			if rr.FinishReason == "stop" {
 				return strings.TrimSpace(rr.Text), wrote, tel, "", nil
 			}
@@ -373,7 +379,70 @@ func (s *Server) execSubagentLoop(
 			})
 		}
 	}
+	tel.transcript = messages
 	return "", wrote, tel, "SUBAGENT_STEP_LIMIT", fmt.Errorf("subagent reached maxSteps (%d)", maxSteps)
+}
+
+func (s *Server) spillSubagentTranscript(res *SubagentTaskResult, transcript []adapter.Message) {
+	if s.blobs == nil || len(transcript) == 0 || res.TranscriptBlobRef != "" {
+		return
+	}
+	raw, err := json.Marshal(transcript)
+	if err != nil {
+		return
+	}
+	rec, err := s.blobs.Put(raw, "subagent-transcript")
+	if err != nil {
+		return
+	}
+	res.TranscriptBlobRef = rec.Hash
+}
+
+func (s *Server) recordSubagentCompletedEvent(sessionID string, res *SubagentTaskResult) {
+	if s.store == nil || sessionID == "" || res == nil {
+		return
+	}
+	data := map[string]any{
+		"taskId":     res.ID,
+		"mode":       res.Mode,
+		"ok":         res.OK,
+		"code":       res.Code,
+		"steps":      res.Steps,
+		"wrote":      res.Wrote,
+		"merged":     res.Merged,
+		"durationMs": res.DurationMs,
+	}
+	if res.MergeCommit != "" {
+		data["mergeCommit"] = res.MergeCommit
+	}
+	if res.UsedModel != "" {
+		data["usedModel"] = res.UsedModel
+	}
+	if res.FallbackFrom != "" {
+		data["fallbackFrom"] = res.FallbackFrom
+	}
+	if res.Usage.InputTokens > 0 || res.Usage.OutputTokens > 0 || res.Usage.CacheReadTokens > 0 || res.Usage.CacheWriteTokens > 0 {
+		data["usage"] = map[string]any{
+			"inputTokens":      res.Usage.InputTokens,
+			"outputTokens":     res.Usage.OutputTokens,
+			"cacheReadTokens":  res.Usage.CacheReadTokens,
+			"cacheWriteTokens": res.Usage.CacheWriteTokens,
+		}
+	}
+	if res.TranscriptBlobRef != "" {
+		data["transcriptBlobRef"] = res.TranscriptBlobRef
+	}
+	appended, err := s.store.Append(sessionID, []eventstore.EventInput{{
+		Type: "subagent/completed",
+		Data: data,
+	}})
+	if err == nil && len(appended) > 0 && res.TranscriptBlobRef != "" && s.blobs != nil {
+		var sz int64
+		if info, statErr := os.Stat(s.blobs.PathFor(res.TranscriptBlobRef)); statErr == nil {
+			sz = info.Size()
+		}
+		_ = s.store.RecordBlobRef(sessionID, appended[0].Seq, res.TranscriptBlobRef, sz, "subagent-transcript")
+	}
 }
 
 func execSubagentChildTool(

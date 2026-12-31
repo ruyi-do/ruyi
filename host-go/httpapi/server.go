@@ -1151,6 +1151,14 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 					llmDurationMs += int64(d)
 				}
 			}
+		case "subagent/completed":
+			usedModel, _ := data["usedModel"].(string)
+			if u, ok := data["usage"].(map[string]any); ok {
+				recordUsage(u, usedModel)
+			}
+			if d, ok := data["durationMs"].(float64); ok && d > 0 {
+				llmDurationMs += int64(d)
+			}
 		}
 	}
 	hitRate := 0.0

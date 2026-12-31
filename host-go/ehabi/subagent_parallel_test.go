@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"ruyi.local/host/blob"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
@@ -381,5 +382,51 @@ func TestHandleSubagentParallelDryRunAndReplay(t *testing.T) {
 	missRes := miss.Result.(map[string]any)
 	if missRes["ok"] != false || missRes["error"].(map[string]string)["code"] != "REPLAY_MISMATCH" {
 		t.Fatalf("expected REPLAY_MISMATCH, got %+v", missRes)
+	}
+}
+
+func TestRunParallelSubagentsPersistsAuditEventAndBlobRef(t *testing.T) {
+	repo := initParallelSubagentRepo(t)
+	srv, store, _, sess := newParallelSubagentTestServer(t, repo, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"audited\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":10}}\n\ndata: [DONE]\n\n")
+	})
+	blobs := &blob.Store{RootDir: filepath.Join(t.TempDir(), "blobs")}
+	srv.blobs = blobs
+
+	res, err := srv.RunParallelSubagents(context.Background(), sess, ParallelSubagentsRequest{
+		Model: "mock/m1",
+		Tasks: []SubagentTask{{ID: "a1", Task: "audit me", Mode: "read"}},
+	})
+	if err != nil {
+		t.Fatalf("RunParallelSubagents failed: %v", err)
+	}
+	if len(res.Results) != 1 || !res.Results[0].OK {
+		t.Fatalf("unexpected results: %+v", res.Results)
+	}
+	ref := res.Results[0].TranscriptBlobRef
+	if ref == "" || !blobs.Has(ref) {
+		t.Fatalf("expected transcript blob stored, got ref=%q", ref)
+	}
+	events, err := store.ReadAfter(sess, -1)
+	if err != nil {
+		t.Fatalf("ReadAfter failed: %v", err)
+	}
+	var found bool
+	for _, ev := range events {
+		if ev.Type != "subagent/completed" {
+			continue
+		}
+		found = true
+		var data map[string]any
+		if err := json.Unmarshal(ev.Data, &data); err != nil {
+			t.Fatalf("decode audit event: %v", err)
+		}
+		if data["taskId"] != "a1" || data["ok"] != true || data["transcriptBlobRef"] != ref || data["usedModel"] != "mock/m1" {
+			t.Fatalf("unexpected audit event data: %+v", data)
+		}
+	}
+	if !found {
+		t.Fatalf("expected subagent/completed audit event in eventstore, got %d events", len(events))
 	}
 }
