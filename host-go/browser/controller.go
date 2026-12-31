@@ -110,7 +110,7 @@ func ValidateURL(raw string, allowLoopback bool) (*url.URL, error) {
 	if scheme != "http" && scheme != "https" {
 		return nil, fmt.Errorf("%w: scheme %q is not allowed", ErrURLBlocked, scheme)
 	}
-	host := strings.ToLower(u.Hostname())
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if host == "" {
 		return nil, fmt.Errorf("%w: missing host", ErrURLBlocked)
 	}
@@ -118,6 +118,9 @@ func ValidateURL(raw string, allowLoopback bool) (*url.URL, error) {
 		return nil, fmt.Errorf("%w: cloud metadata host blocked", ErrURLBlocked)
 	}
 	if ip := net.ParseIP(host); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			ip = v4
+		}
 		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
 			return nil, fmt.Errorf("%w: link-local or unspecified IP blocked", ErrURLBlocked)
 		}

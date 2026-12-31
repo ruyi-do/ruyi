@@ -33,7 +33,6 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-243]` `[L2]` `host-go/browser/controller.go` | `ValidateURL` must unmap IPv4-mapped IPv6 (`::ffff:127.0.0.1`, `::ffff:169.254.169.254`) before loopback/private/link-local checks | Red→Green tests blocking mapped IPv6 SSRF/metadata addresses (and check `ehabi/webfetch.go`) | 高
 - `[EV-244]` `[L2]` `host-go/teams/teams.go` | `CreateTeam`/`SendMessage`/`CreateTask` generate IDs with `time.Now().UnixNano()` (can collide in tight loops and ignore injected `m.now`) | Red→Green collision-safety test + expand `teams` lifecycle/validation tests | 高
 - `[EV-245]` `[L2]` `host-go/ehabi/webfetch.go` | Audit SSRF IP check for IPv4-mapped IPv6 & non-canonical host literals | Red→Green test proving `webfetch` blocks `::ffff:*` loopback/private/link-local targets | 高
 - `[EV-246]` `[L2]` `host-go/scheduler/store.go` | Audit atomic temp cleanup, corruption handling, and concurrent save/update edge cases | Deterministic tests covering invalid JSON, temp cleanup, and concurrent updates | 中
@@ -42,6 +41,7 @@
 - `[EV-249]` `[L3]` `clients/desktop/lib/features/workbench/data/services/review_comments_store.dart` | Verify corruption fallback & temp cleanup on write errors | Add deterministic unit tests for corrupt file recovery and persistence round-trip | 中
 
 ## Done
+- `[EV-243]` `host-go/browser/controller.go`, `host-go/browser/controller_test.go` | strip trailing FQDN dot before metadata/localhost SSRF checks (blocking `metadata.google.internal.` & `localhost.`) and unmap IPv4-mapped IPv6; `go vet ./browser && go test -race -count=1 ./browser` PASS | evolve(browser)
 - `[EV-242]` `host-go/blob/blob.go`, `host-go/blob/blob_test.go` | check `rand.Read` error, remove partial temp file on `WriteFile` failure, add `ReadRange` edge tests; `go vet ./blob && go test -race -count=1 ./blob` PASS | evolve(blob)
 - `[EV-241]` `host-go/framing/framing.go`, `host-go/framing/framing_test.go` | release/shrink `NdjsonDecoder.buf` on `ErrFrameDecode` instead of retaining oversized backing slice; `go vet ./framing && go test -race -count=1 ./framing` PASS | evolve(framing)
 - `[EV-240]` `host-go/httpapi/providers_probe.go`, `host-go/httpapi/providers_probe_test.go` | count Gemini `models`, redact URL-encoded+raw `apiKey`, check `io.ReadAll` error, and truncate UTF-8 safely; `go vet ./httpapi && go test -race -count=1 ./httpapi` PASS | evolve(httpapi)

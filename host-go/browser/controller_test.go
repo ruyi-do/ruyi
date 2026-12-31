@@ -44,11 +44,21 @@ func TestBrowserValidateURLSecurityBoundaries(t *testing.T) {
 		"http://169.254.169.254/latest/meta-data/",
 		"http://10.0.0.1/",
 		"http://metadata.google.internal/",
+		"http://metadata.google.internal./",
+		"http://localhost./",
+		"http://[::ffff:127.0.0.1]/",
+		"http://[::ffff:169.254.169.254]/latest/meta-data/",
+		"http://[::ffff:10.0.0.1]/",
+		"http://[::ffff:0.0.0.0]/",
 	}
 	for _, raw := range blocked {
 		if _, err := ValidateURL(raw, false); !errors.Is(err, ErrURLBlocked) {
 			t.Errorf("ValidateURL(%q, false) = %v, want ErrURLBlocked", raw, err)
 		}
+	}
+	// Mapped metadata remains blocked even when allowLoopback=true.
+	if _, err := ValidateURL("http://[::ffff:169.254.169.254]/", true); !errors.Is(err, ErrURLBlocked) {
+		t.Fatalf("expected mapped link-local metadata blocked even with allowLoopback=true, got %v", err)
 	}
 	if _, err := ValidateURL("https://example.com/docs", false); err != nil {
 		t.Fatalf("expected public https URL allowed, got %v", err)
