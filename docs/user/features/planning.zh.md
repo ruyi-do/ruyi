@@ -26,10 +26,12 @@
 
 模型在工具结果中收到简洁的勾选清单，例如 `Plan updated (1/3 completed):` 后跟 `- [x] ...`、`- [>] ...`、`- [ ] ...`；清空计划时返回 `Plan cleared (0 steps).`。
 
-桌面端 `EventProjector` 监听 `plan/updated`（与 `todo/updated` 共用 Plan 卡片），按 `steps` 中的 `content` 与 `status` 渲染标题为 `Plan (已完成/总数)` 的列表，并随最新事件就地更新卡片。
+桌面端 `EventProjector` 监听 `plan/updated`（与 `todo/updated` 共用 Plan 卡片），按 `steps` 中的 `content` 与 `status` 渲染标题为 `Plan (已完成/总数)` 的列表，并随最新事件就地更新卡片。步骤状态会显示为已完成、进行中或待处理图标，`explanation` 作为方案说明展示在步骤上方。
 
 ## 在计划模式（`plan` 模式）中使用
 
 `plan` 模式是只读预设：禁止写类工具与 `shell.exec`，用于调研和方案制定，细节见 [审批、模式与沙箱](./approvals-sandbox.zh.md)。在该模式下模型仍可调用 `plan` 工具发布或修订计划，把结构化步骤写入会话时间线供审阅。
 
-推荐流程：切换到 `plan` 模式 → 调研并用 `plan` 发布步骤与 `explanation` → 用户审阅后切回 `build` 模式 → 执行时用 `todo` 跟踪进度，并按实际进展更新 `plan` 的步骤状态。
+推荐流程：切换到 `plan` 模式 → 调研并用 `plan` 发布步骤与 `explanation` → 用户在 Plan 卡片上点击 **批准并构建 / Approve & build** → 桌面端先调用 `/sessions/{id}/mode` 写入 `policy/set` 并切换到 `build`，再自动发送继续执行的消息 → 执行时用 `todo` 跟踪进度，并按实际进展更新 `plan` 的步骤状态。
+
+仍可手动通过模式菜单或 `/build` 切换到 `build` 后再输入消息。若自动续跑消息提交失败，错误会保留在输入区以便重试，不会在 `plan` 模式下执行写入。

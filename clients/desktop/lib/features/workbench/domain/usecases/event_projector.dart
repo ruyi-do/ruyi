@@ -1188,6 +1188,7 @@ class EventProjector {
                 .map((m) => PlanStep.fromMap(Map<String, dynamic>.from(m)))
                 .where((s) => s.title.isNotEmpty)
                 .toList(growable: false);
+            final explanation = ((data['explanation'] as String?) ?? '').trim();
             final done =
                 nextPlanSteps.where((s) => s.isDone).length;
             final total = nextPlanSteps.length;
@@ -1202,6 +1203,7 @@ class EventProjector {
               kind: TimelineCardKind.plan,
               title: 'Plan ($done/$total)',
               body: bodyLines,
+              meta: explanation.isEmpty ? null : explanation,
             );
             if (planCardIdx >= 0) {
               merged[planCardIdx] = planCard.copyWith(seq: merged[planCardIdx].seq);

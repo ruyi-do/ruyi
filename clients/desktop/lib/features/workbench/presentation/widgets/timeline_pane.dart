@@ -141,6 +141,8 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.session.trustByTurn != n.session.trustByTurn ||
           p.session.planSteps != n.session.planSteps ||
           p.session.goal != n.session.goal ||
+          p.session.preset != n.session.preset ||
+          p.session.planApprovalPending != n.session.planApprovalPending ||
           p.showAuditCards != n.showAuditCards ||
           p.session.activeDiff != n.session.activeDiff ||
           p.session.turnRunning != n.session.turnRunning ||
@@ -506,6 +508,9 @@ class _TimelinePaneState extends State<TimelinePane> {
                                     card: card,
                                     hideAssistantFooter: hasTurnFooter,
                                     approvalOutcome: approvalOutcomeByToolSeq[card.seq],
+                                    canApprovePlan: state.session.preset == 'plan',
+                                    planApprovalPending:
+                                        state.session.planApprovalPending,
                                     alwaysShowActions: card.kind == TimelineCardKind.assistant &&
                                         card.seq == lastAssistantSeq,
                                   );
@@ -1079,12 +1084,16 @@ class _CardItem extends StatefulWidget {
     required this.card,
     this.hideAssistantFooter = false,
     this.approvalOutcome,
+    this.canApprovePlan = false,
+    this.planApprovalPending = false,
     this.alwaysShowActions = false,
   });
 
   final TimelineCard card;
   final bool hideAssistantFooter;
   final String? approvalOutcome;
+  final bool canApprovePlan;
+  final bool planApprovalPending;
   final bool alwaysShowActions;
 
   @override
@@ -1199,6 +1208,54 @@ class _CardItemState extends State<_CardItem> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlanStep(BuildContext context, String rawLine) {
+    final palette = context.palette;
+    var text = rawLine.replaceFirst(RegExp(r'^[-*]\s+'), '').trim();
+    var status = 'pending';
+    final marker = RegExp(r'^\[(x|X|>| )\]\s*').firstMatch(text);
+    if (marker != null) {
+      final value = marker.group(1)!;
+      status = value == '>'
+          ? 'in_progress'
+          : (value.toLowerCase() == 'x' ? 'completed' : 'pending');
+      text = text.substring(marker.end).trim();
+    }
+    final completed = status == 'completed';
+    final inProgress = status == 'in_progress';
+    final color = completed
+        ? palette.success
+        : inProgress
+            ? palette.accent
+            : palette.textMuted;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: HugeIcon(
+              icon: completed ? RuyiIcons.checkSquare : RuyiIcons.dotOutline,
+              size: 12,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text.isEmpty ? rawLine : text,
+              style: RuyiTextStyles.label.copyWith(
+                height: 1.4,
+                fontWeight: inProgress ? FontWeight.w600 : FontWeight.w400,
+                color: completed ? palette.textSecondary : palette.textPrimary,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -2388,11 +2445,13 @@ class _CardItemState extends State<_CardItem> {
           .map((l) => l.trim())
           .where((l) => l.isNotEmpty)
           .toList(growable: false);
+      final explanation = (card.meta ?? '').trim();
+      final showApprove = widget.canApprovePlan && lines.isNotEmpty;
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: palette.bgSidebar,
             borderRadius: BorderRadius.circular(RuyiRadius.md),
@@ -2417,35 +2476,81 @@ class _CardItemState extends State<_CardItem> {
                   ),
                 ],
               ),
-              if (lines.isNotEmpty) const SizedBox(height: 6),
-              for (final line in lines)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: HugeIcon(
-                          icon: RuyiIcons.dotOutline,
-                          size: 11,
-                          color: palette.textMuted,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          line.replaceFirst(RegExp(r'^[-*]\s+'), ''),
-                          style: RuyiTextStyles.label.copyWith(
-                            
-                            height: 1.4,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
+              if (explanation.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: palette.bgCanvas,
+                    borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                    border: Border.all(color: palette.borderHairline),
+                  ),
+                  child: Text(
+                    explanation,
+                    style: RuyiTextStyles.caption.copyWith(
+                      height: 1.45,
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ),
+              ],
+              if (lines.isNotEmpty) const SizedBox(height: 6),
+              for (final line in lines) _buildPlanStep(context, line),
+              if (showApprove) ...[
+                const SizedBox(height: 8),
+                Container(height: 1, color: palette.borderHairline),
+                const SizedBox(height: 8),
+                Text(
+                  tr(
+                    context,
+                    en: 'Approve to switch to Build and continue automatically.',
+                    zh: '批准后切换到构建模式并自动继续执行。',
+                  ),
+                  style: RuyiTextStyles.caption.copyWith(
+                    height: 1.4,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    key: const ValueKey('plan_approve_btn'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    onPressed: widget.planApprovalPending
+                        ? null
+                        : () => context
+                            .read<WorkbenchBloc>()
+                            .add(const WorkbenchPlanApproved()),
+                    icon: widget.planApprovalPending
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.7,
+                              color: palette.textMuted,
+                            ),
+                          )
+                        : HugeIcon(
+                            icon: RuyiIcons.arrowRight,
+                            size: 14,
+                            color: Theme.of(context).colorScheme.onPrimary,
+                          ),
+                    label: Text(
+                      widget.planApprovalPending
+                          ? tr(context, en: 'Approving…', zh: '正在进入构建…')
+                          : tr(context, en: 'Approve & build', zh: '批准并构建'),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

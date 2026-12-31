@@ -66,6 +66,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchSelectSessionRequested>(_onSelectSession);
     on<WorkbenchPromptSubmitted>(_onPromptSubmitted);
     on<WorkbenchPresetChanged>(_onPresetChanged);
+    on<WorkbenchPlanApproved>(_onPlanApproved);
     on<WorkbenchModelChanged>(_onModelChanged);
     on<WorkbenchInterruptRequested>(_onInterrupt);
     on<WorkbenchCompactRequested>(_onCompact);
@@ -489,6 +490,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       clearActiveJobOutput: true,
       clearStreaming: true,
       clearOptimisticPrompt: true,
+      planApprovalPending: false,
     );
     emit(state.copyWith(
       activeSessionId: sid,
@@ -864,6 +866,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit, {
     String delivery = 'steer',
     List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[],
+    bool recordHistory = true,
   }) async {
     final sid = state.activeSessionId;
     final trimmed = rawText.trim();
@@ -882,14 +885,16 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       if (isClosed) return;
       final prev = state.inputHistory[sid] ?? const <String>[];
       final nextHist = <String>[...prev];
-      if (nextHist.isEmpty || nextHist.last != trimmed) {
+      if (recordHistory && (nextHist.isEmpty || nextHist.last != trimmed)) {
         nextHist.add(trimmed);
         if (nextHist.length > 50) {
           nextHist.removeRange(0, nextHist.length - 50);
         }
       }
       emit(state.copyWith(
-        inputHistory: {...state.inputHistory, sid: nextHist},
+        inputHistory: recordHistory
+            ? {...state.inputHistory, sid: nextHist}
+            : state.inputHistory,
         clearError: true,
         clearLastFailedPrompt: true,
       ));
@@ -944,7 +949,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     final sid = state.activeSessionId;
-    if (sid == null) return;
+    if (sid == null || state.session.planApprovalPending) return;
     try {
       await _repo.setMode(sid, preset: event.preset);
       if (state.activeSessionId == sid) {
@@ -956,6 +961,57 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       if (state.activeSessionId == sid) {
         emit(state.copyWith(errorMessage: e.toString()));
       }
+    }
+  }
+
+  Future<void> _onPlanApproved(
+    WorkbenchPlanApproved event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    if (sid == null ||
+        state.session.preset != 'plan' ||
+        state.session.planApprovalPending) {
+      return;
+    }
+    emit(state.copyWith(
+      clearError: true,
+      session: state.session.copyWith(planApprovalPending: true),
+    ));
+    try {
+      await _repo.setMode(sid, preset: 'build');
+      if (isClosed) return;
+      if (state.activeSessionId != sid) {
+        final cached = _sessionCache[sid];
+        if (cached != null) {
+          _sessionCache[sid] = cached.copyWith(
+            preset: 'build',
+            planApprovalPending: false,
+          );
+        }
+        return;
+      }
+      emit(state.copyWith(
+        clearError: true,
+        session: state.session.copyWith(
+          preset: 'build',
+          planApprovalPending: false,
+        ),
+      ));
+      await _submitPrompt(
+        'Plan approved. Implement the plan above now, keep plan and todo '
+        'progress updated as you go, and verify the result before finishing. '
+        'If you hit a blocker, report the exact blocker instead of stopping '
+        'silently.',
+        emit,
+        recordHistory: false,
+      );
+    } catch (e) {
+      if (isClosed || state.activeSessionId != sid) return;
+      emit(state.copyWith(
+        errorMessage: e.toString(),
+        session: state.session.copyWith(planApprovalPending: false),
+      ));
     }
   }
 

@@ -95,6 +95,10 @@ final class WorkbenchPresetChanged extends WorkbenchEvent {
   List<Object?> get props => [preset];
 }
 
+final class WorkbenchPlanApproved extends WorkbenchEvent {
+  const WorkbenchPlanApproved();
+}
+
 final class WorkbenchModelChanged extends WorkbenchEvent {
   const WorkbenchModelChanged(this.route);
 

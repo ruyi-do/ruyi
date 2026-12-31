@@ -200,6 +200,52 @@ void main() {
     await _close(tester, h);
   });
 
+  testWidgets('plan card renders statuses and approves into build with continuation',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(
+      sessions: const [_session],
+      policyPreset: 'plan',
+    );
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'plan/updated', data: {
+        'steps': [
+          {'content': 'Inspect the code', 'status': 'completed'},
+          {'content': 'Implement the fix', 'status': 'in_progress'},
+          {'content': 'Verify the result', 'status': 'pending'},
+        ],
+        'explanation': 'Keep the change narrow and verifiable.',
+        'turn': 1,
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Plan (1/3)'), findsOneWidget);
+    expect(find.text('Keep the change narrow and verifiable.'), findsOneWidget);
+    expect(find.text('Inspect the code'), findsOneWidget);
+    expect(find.textContaining('[x]'), findsNothing);
+    final approve = find.byKey(const ValueKey('plan_approve_btn'));
+    expect(approve, findsOneWidget);
+    expect(find.text('Approve & build'), findsOneWidget);
+
+    repo.modeDelay = const Duration(milliseconds: 100);
+    await tester.tap(approve);
+    await tester.pump();
+    expect(find.text('Approving…'), findsOneWidget);
+    expect(tester.widget<FilledButton>(approve).onPressed, isNull);
+
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(repo.modeCalls.last.preset, 'build');
+    expect(repo.promptCalls, hasLength(1));
+    expect(repo.promptCalls.single.text, contains('Plan approved.'));
+    expect(h.wb.state.session.preset, 'build');
+    expect(approve, findsNothing);
+    await _close(tester, h);
+  });
+
   testWidgets('optimistic user bubble appears while sending and clears on user/message',
       (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);

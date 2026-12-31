@@ -26,7 +26,7 @@
 | `loop.batch` | 基础工具循环、只读批处理与多工具结算 | 3 | 已实现 | kernel/runtime.blood; kernel/effects.blood |
 | `loop.recovery` | LLM 错误分类、重试、reasoning 修复与上下文超限自动压缩 | 3 | 已实现 | host-go/adapter/adapter.go; host-go/ehabi/llm.go; kernel/effects.blood |
 | `loop.compact` | 上下文压缩与关键状态保留 | 2 | 已实现 | host-go/ehabi/compact.go 按模型窗口分配摘要输入预算（头尾保留）+ 当前路由模型结构化提示 + 可观测机械兜底；kernel 按真实窗口 token 尾部压缩；runtime/projection 摘要统一 role=user；回归与 live kernel 测试覆盖 |
-| `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 已实现 | kernel plan 工具 + plan/updated 事件（desktop Plan 卡）；plan preset 只读调研；live_kernel_plan_test.go；计划审批依赖用户切换模式 |
+| `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 已实现 | kernel plan 工具 + plan/updated 事件（desktop Plan 卡展示步骤状态、explanation 与批准按钮）；plan preset 只读调研；live_kernel_plan_test.go；批准后先写 policy/set=build 再自动续跑 |
 | `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试; live_kernel_verify_test.go |

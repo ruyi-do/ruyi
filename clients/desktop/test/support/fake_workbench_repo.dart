@@ -12,6 +12,7 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
     this.savedRules = const <RuleEntity>[],
     this.approvals = const <ApprovalEntity>[],
     this.promptError,
+    this.policyPreset = 'build',
   }) : sessions = List<SessionEntity>.from(sessions ?? const <SessionEntity>[]);
 
   final List<SessionEntity> sessions;
@@ -25,7 +26,12 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
   final List<ApprovalEntity> approvals;
   Object? promptError;
   Object? createError;
+  String policyPreset;
+  Duration modeDelay = Duration.zero;
+  Object? modeError;
   Duration promptDelay = Duration.zero;
+  final List<({String sessionId, String? preset, String? approval, String? route, String? thinking})>
+      modeCalls = [];
   final List<({String mode, List<String> roots, bool worktree, String? base})> createCalls = [];
   final List<({String sessionId, String text, String delivery, List<WorkbenchAttachment> attachments})>
       promptCalls = [];
@@ -91,11 +97,33 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
   @override
   Future<PolicyEntity> getPolicy(String sessionId) async => PolicyEntity(
         policyDigest: 'd',
-        preset: 'build',
+        preset: policyPreset,
         approval: 'ask',
         route: '',
         savedRules: savedRules,
       );
+
+  @override
+  Future<void> setMode(
+    String sessionId, {
+    String? preset,
+    String? approval,
+    String? route,
+    String? thinking,
+  }) async {
+    modeCalls.add((
+      sessionId: sessionId,
+      preset: preset,
+      approval: approval,
+      route: route,
+      thinking: thinking,
+    ));
+    if (modeDelay > Duration.zero) {
+      await Future<void>.delayed(modeDelay);
+    }
+    if (modeError != null) throw modeError!;
+    if (preset != null) policyPreset = preset;
+  }
 
   @override
   Future<void> removeRule(String sessionId, String ruleId) async {

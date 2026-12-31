@@ -392,6 +392,86 @@ void main() {
     expect(cleared.goal, isNull);
   });
 
+  test('EventProjector folds plan/updated statuses and explanation', () {
+    const projector = EventProjector();
+    final first = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 1,
+          time: 1,
+          type: 'plan/updated',
+          data: {
+            'steps': [
+              {'content': 'Inspect the code', 'status': 'completed'},
+              {'content': 'Implement the fix', 'status': 'in_progress'},
+              {'content': 'Verify the result', 'status': 'pending'},
+            ],
+            'explanation': 'Keep the change narrow and verifiable.',
+            'turn': 1,
+          },
+        ),
+      ],
+      lastSeq: 0,
+      turnRunning: true,
+      turn: 1,
+      step: 1,
+      preset: 'plan',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+    final card = first.updatedCards.singleWhere(
+      (item) => item.kind == TimelineCardKind.plan,
+    );
+    expect(first.planSteps.map((step) => step.title), [
+      'Inspect the code',
+      'Implement the fix',
+      'Verify the result',
+    ]);
+    expect(card.title, 'Plan (1/3)');
+    expect(card.meta, 'Keep the change narrow and verifiable.');
+    expect(card.body, contains('- [x] Inspect the code'));
+    expect(card.body, contains('- [>] Implement the fix'));
+    expect(card.body, contains('- [ ] Verify the result'));
+
+    final revised = projector.applyBatch(
+      events: const [
+        EventEntity(
+          seq: 2,
+          time: 2,
+          type: 'plan/updated',
+          data: {
+            'steps': [
+              {'content': 'Inspect the code', 'status': 'completed'},
+              {'content': 'Ship a smaller fix', 'status': 'pending'},
+            ],
+            'turn': 2,
+          },
+        ),
+      ],
+      lastSeq: 1,
+      turnRunning: true,
+      turn: 2,
+      step: 1,
+      preset: 'plan',
+      approvalPolicy: 'ask',
+      activeModel: 'local/mock-1',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+      existingCards: first.updatedCards,
+      existingPlanSteps: first.planSteps,
+    );
+    final revisedCard = revised.updatedCards.singleWhere(
+      (item) => item.kind == TimelineCardKind.plan,
+    );
+    expect(revisedCard.title, 'Plan (1/2)');
+    expect(revisedCard.meta, isNull);
+    expect(revisedCard.body, contains('- [ ] Ship a smaller fix'));
+  });
+
   test('AnsiParser converts SGR colors and strips cursor escape codes', () {
     final span = AnsiParser.toTextSpan(
       '\x1B[2J\x1B[1;32mPASS\x1B[0m done',

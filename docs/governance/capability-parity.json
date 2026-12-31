@@ -96,7 +96,7 @@
       "name": "Plan 模式、计划审批与只读调研",
       "weight": 2,
       "status": "implemented",
-      "evidence": "kernel plan 工具 + plan/updated 事件（desktop Plan 卡）；plan preset 只读调研；live_kernel_plan_test.go；计划审批依赖用户切换模式"
+      "evidence": "kernel plan 工具 + plan/updated 事件（desktop Plan 卡展示步骤状态、explanation 与批准按钮）；plan preset 只读调研；live_kernel_plan_test.go；批准后先写 policy/set=build 再自动续跑"
     },
     {
       "id": "loop.todo",
