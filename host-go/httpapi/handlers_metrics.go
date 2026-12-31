@@ -68,12 +68,15 @@ func (s *Server) invalidateMetricsCache(sessionID string) {
 	s.metricsMu.Lock()
 	delete(s.metricsCache, sessionID)
 	s.metricsMu.Unlock()
+	s.summaryCacheMu.Lock()
+	delete(s.summaryCache, sessionID)
+	s.summaryCacheMu.Unlock()
 }
 
 func (s *Server) collectSessionMetrics(sessionID string) (*metricsAccumulator, int, error) {
 	s.metricsMu.Lock()
 	defer s.metricsMu.Unlock()
-	if s.metricsCache == nil {
+	if s.metricsCache == nil || len(s.metricsCache) > 512 {
 		s.metricsCache = map[string]*sessionMetricsState{}
 	}
 	st := s.metricsCache[sessionID]
