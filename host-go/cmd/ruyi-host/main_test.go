@@ -97,6 +97,7 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 	cfgPath := filepath.Join(dir, "ruyi.json")
 	content := `{
 		"enablePatch": true,
+		"requireWriteApproval": true,
 		"webSearchEndpoint": "https://search.example/find?q={query}",
 		"verifyCommand": "go test ./...",
 		"otelEndpoint": "https://collector.example/v1/traces",
@@ -113,6 +114,9 @@ func TestLoadHostRuntimeConfig(t *testing.T) {
 	cfg := loadHostRuntimeConfig([]string{filepath.Join(dir, "missing.json"), cfgPath})
 	if !cfg.EnablePatch {
 		t.Fatal("expected EnablePatch=true")
+	}
+	if !cfg.RequireWriteApproval {
+		t.Fatal("expected RequireWriteApproval=true")
 	}
 	if cfg.WebSearchEndpoint != "https://search.example/find?q={query}" {
 		t.Fatalf("expected WebSearchEndpoint loaded, got %q", cfg.WebSearchEndpoint)
@@ -141,6 +145,9 @@ func TestLoadHostRuntimeConfigOTelDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := loadHostRuntimeConfig([]string{cfgPath})
+	if cfg.RequireWriteApproval {
+		t.Fatal("expected RequireWriteApproval=false by default")
+	}
 	if cfg.OtelEndpoint != "" {
 		t.Fatalf("expected empty OtelEndpoint by default, got %q", cfg.OtelEndpoint)
 	}

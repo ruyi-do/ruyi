@@ -20,7 +20,7 @@
   "methods": {
     "ehabi.initialize": {
       "params": { "protocolVersion": "string", "kernelVersion": "string", "sessionId": "SessionId", "capabilities": "string[]" },
-      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "webfetchEnabled": "boolean?", "verifyEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?", "lspEnabled": "boolean?", "systemContext": "string?" }
+      "result": { "ok": true, "protocolVersion": "1", "hostVersion": "string", "sessionGrantId": "string", "workspaceRoots": "string[]", "policyDigest": "string", "savedRules": "SavedRule[]", "contextWindow": "number?", "patchEnabled": "boolean?", "webfetchEnabled": "boolean?", "verifyEnabled": "boolean?", "writeApprovalEnabled": "boolean?", "mcpTools": "EhabiMcpToolSchema[]?", "lspEnabled": "boolean?", "systemContext": "string?" }
     },
     "log.append": {
       "params": { "sessionId": "SessionId", "events": "EventInput[]" },

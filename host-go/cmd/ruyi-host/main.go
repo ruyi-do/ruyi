@@ -39,14 +39,15 @@ func defaultStatePath(explicit, fallback string, rel ...string) string {
 }
 
 type hostRuntimeConfig struct {
-	EnablePatch         bool
-	EnableWebfetch      bool
-	WebSearchEndpoint   string
-	VerifyCommand       string
-	LSPServers          []lsp.ServerConfig
-	OtelEndpoint        string
-	OtelIntervalSeconds int
-	OtelHeaders         map[string]string
+	EnablePatch          bool
+	EnableWebfetch       bool
+	RequireWriteApproval bool
+	WebSearchEndpoint    string
+	VerifyCommand        string
+	LSPServers           []lsp.ServerConfig
+	OtelEndpoint         string
+	OtelIntervalSeconds  int
+	OtelHeaders          map[string]string
 }
 
 func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
@@ -57,14 +58,15 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 			continue
 		}
 		var doc struct {
-			EnablePatch         *bool             `json:"enablePatch"`
-			EnableWebfetch      *bool             `json:"enableWebfetch"`
-			WebSearchEndpoint   string            `json:"webSearchEndpoint"`
-			VerifyCommand       string            `json:"verifyCommand"`
-			OtelEndpoint        string            `json:"otelEndpoint"`
-			OtelIntervalSeconds *int              `json:"otelIntervalSeconds"`
-			OtelHeaders         map[string]string `json:"otelHeaders"`
-			LSP                 []struct {
+			EnablePatch          *bool             `json:"enablePatch"`
+			EnableWebfetch       *bool             `json:"enableWebfetch"`
+			RequireWriteApproval *bool             `json:"requireWriteApproval"`
+			WebSearchEndpoint    string            `json:"webSearchEndpoint"`
+			VerifyCommand        string            `json:"verifyCommand"`
+			OtelEndpoint         string            `json:"otelEndpoint"`
+			OtelIntervalSeconds  *int              `json:"otelIntervalSeconds"`
+			OtelHeaders          map[string]string `json:"otelHeaders"`
+			LSP                  []struct {
 				Command    []string `json:"command"`
 				Extensions []string `json:"extensions"`
 			} `json:"lsp"`
@@ -77,6 +79,9 @@ func loadHostRuntimeConfig(paths []string) hostRuntimeConfig {
 		}
 		if doc.EnableWebfetch != nil {
 			cfg.EnableWebfetch = *doc.EnableWebfetch
+		}
+		if doc.RequireWriteApproval != nil {
+			cfg.RequireWriteApproval = *doc.RequireWriteApproval
 		}
 		if strings.TrimSpace(doc.WebSearchEndpoint) != "" {
 			cfg.WebSearchEndpoint = strings.TrimSpace(doc.WebSearchEndpoint)
@@ -203,6 +208,7 @@ func main() {
 		sessions.LSP = lspMgr
 		sessions.PatchEnabled = patchEnabled
 		sessions.WebfetchEnabled = webfetchEnabled
+		sessions.RequireWriteApproval = rtCfg.RequireWriteApproval
 		sessions.WebSearchEndpoint = rtCfg.WebSearchEndpoint
 		sessions.VerifyCommand = rtCfg.VerifyCommand
 		sessions.AutoRestoreSnapshots = *autoRestoreRecovery

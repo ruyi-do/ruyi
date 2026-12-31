@@ -46,6 +46,7 @@ type Options struct {
 	Fixtures             *FixtureStore
 	PatchEnabled         bool
 	WebfetchEnabled      bool
+	WriteApprovalEnabled bool
 	WebSearchEndpoint    string
 	VerifyCommand        string
 	AutoRestoreSnapshots bool
@@ -67,6 +68,7 @@ type Server struct {
 	fixtures             *FixtureStore
 	patchEnabled         bool
 	webfetchEnabled      bool
+	writeApprovalEnabled bool
 	webSearchEndpoint    string
 	verifyCommand        string
 	verifyTimeout        time.Duration
@@ -180,6 +182,7 @@ func NewServer(opts Options) *Server {
 		fixtures:             opts.Fixtures,
 		patchEnabled:         opts.PatchEnabled,
 		webfetchEnabled:      opts.WebfetchEnabled,
+		writeApprovalEnabled: opts.WriteApprovalEnabled,
 		webSearchEndpoint:    opts.WebSearchEndpoint,
 		verifyCommand:        strings.TrimSpace(opts.VerifyCommand),
 		verifyTimeout:        verifyDefaultTimeout,
@@ -472,21 +475,22 @@ func (s *Server) handleInitialize(id, rawParams json.RawMessage) *rpcResponse {
 		saved = append(saved, map[string]string{"action": r.Action, "resource": r.Resource})
 	}
 	res := map[string]any{
-		"ok":              true,
-		"protocolVersion": ProtocolVersion,
-		"hostVersion":     HostVersion,
-		"sessionGrantId":  grant,
-		"workspaceRoots":  s.roots,
-		"policyDigest":    digest,
-		"savedRules":      saved,
-		"preset":          preset,
-		"route":           s.policyRoute(p.SessionID),
-		"contextWindow":   s.contextWindow,
-		"patchEnabled":    s.patchEnabled,
-		"webfetchEnabled": s.webfetchEnabled,
-		"verifyEnabled":   s.verifyCommand != "",
-		"lspEnabled":      s.lsp.HasServers(),
-		"systemContext":   BuildSystemContext(firstRoot(s.roots)),
+		"ok":                   true,
+		"protocolVersion":      ProtocolVersion,
+		"hostVersion":          HostVersion,
+		"sessionGrantId":       grant,
+		"workspaceRoots":       s.roots,
+		"policyDigest":         digest,
+		"savedRules":           saved,
+		"preset":               preset,
+		"route":                s.policyRoute(p.SessionID),
+		"contextWindow":        s.contextWindow,
+		"patchEnabled":         s.patchEnabled,
+		"webfetchEnabled":      s.webfetchEnabled,
+		"verifyEnabled":        s.verifyCommand != "",
+		"writeApprovalEnabled": s.writeApprovalEnabled,
+		"lspEnabled":           s.lsp.HasServers(),
+		"systemContext":        BuildSystemContext(firstRoot(s.roots)),
 	}
 	if mcpTools := s.listMcpTools(); len(mcpTools) > 0 {
 		res["mcpTools"] = mcpTools

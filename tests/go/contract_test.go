@@ -185,6 +185,9 @@ func TestContractsCatalogs(t *testing.T) {
 		if _, ok := result["verifyEnabled"]; !ok {
 			t.Fatal("methods.json ehabi.initialize result missing verifyEnabled")
 		}
+		if _, ok := result["writeApprovalEnabled"]; !ok {
+			t.Fatal("methods.json ehabi.initialize result missing writeApprovalEnabled")
+		}
 	} else {
 		t.Fatal("methods.json ehabi.initialize entry missing")
 	}
