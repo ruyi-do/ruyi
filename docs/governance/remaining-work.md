@@ -25,7 +25,7 @@
 
 - **子代理覆盖不均**：写模式 `patch` 路径、plan preset 的 `CAPABILITY_DENIED`、读模式拒绝写入仅有纯函数或单测；`list_dir`/`glob`/`grep`/`skill` 子派发未逐一直跑；`maxSteps` 耗尽与子错误续跑仅部分覆盖。
 - **plan 模式审批仍非内核原语**：桌面 Plan 卡已展示步骤状态、`explanation` 与 **批准并构建** 入口，点击后先写入 `policy/set=build` 再自动发送继续执行的 `user/message`；但审批不是独立的 `ExitPlanMode` 工具或事件，模型收到续跑消息后仍可能停止，且 plan preset 禁止全部 shell（包括只读查询命令），如需只读 shell 需命令白名单与安全评审。
-- **goal 与验证门**：`goal` 的 `maxRounds` 耗尽收尾、跨进程恢复状态仅由纯函数/投影测试覆盖；桌面端已提供停止目标入口，并有 mid-turn 取消 live 测试，但暂停/恢复语义仍只有 complete/clear；`verifyCommand` 最多 2 次失败后收尾也只有纯函数测试，验证门仅在 macOS Seatbelt 验证过，Linux `bwrap` 未跑；`verifyCommand` 已支持配置热更新（`policy.get` 暴露 `verifyEnabled`，内核步边界刷新，live 测试覆盖会话中途开启）。
+- **goal 与验证门**：`goal` 的 `maxRounds` 耗尽收尾、跨进程恢复状态仅由纯函数/投影测试覆盖；桌面端已提供停止、暂停与恢复目标入口（`goal.clear` / `goal.pause` / `goal.resume`，`paused` 参与续跑判断），并有 mid-turn 取消与暂停后恢复的 live 测试；`verifyCommand` 最多 2 次失败后收尾也只有纯函数测试，验证门仅在 macOS Seatbelt 验证过，Linux `bwrap` 未跑；`verifyCommand` 已支持配置热更新（`policy.get` 暴露 `verifyEnabled`，内核步边界刷新，live 测试覆盖会话中途开启）。
 
 ### 上下文、扩展与 hooks
 

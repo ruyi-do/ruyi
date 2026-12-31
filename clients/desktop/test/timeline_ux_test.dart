@@ -234,6 +234,55 @@ void main() {
     await _close(tester, h);
   });
 
+  testWidgets('goal pause and resume controls round-trip', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'goal/updated', data: {
+        'goal': 'pause me while I think',
+        'active': true,
+        'paused': false,
+        'rounds': 1,
+        'maxRounds': 5,
+        'turn': 1,
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final pause = find.byKey(const ValueKey('goal_pause_btn'));
+    expect(pause, findsOneWidget);
+    expect(find.text('Pause goal'), findsOneWidget);
+
+    repo.goalClearDelay = const Duration(milliseconds: 100);
+    await tester.tap(pause);
+    await tester.pump();
+    expect(find.text('Pausing…'), findsOneWidget);
+    expect(
+      tester.widget<TextButton>(find.byKey(const ValueKey('goal_stop_btn'))).onPressed,
+      isNull,
+    );
+
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(repo.pauseGoalCalls, ['ses_tl']);
+    expect(find.text('Goal paused'), findsOneWidget);
+    expect(find.byKey(const ValueKey('goal_pause_btn')), findsNothing);
+
+    final resume = find.byKey(const ValueKey('goal_resume_btn'));
+    expect(resume, findsOneWidget);
+    await tester.tap(resume);
+    await tester.pump();
+    expect(find.text('Resuming…'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(repo.resumeGoalCalls, ['ses_tl']);
+    expect(find.text('Goal in progress'), findsOneWidget);
+    expect(find.byKey(const ValueKey('goal_pause_btn')), findsOneWidget);
+    await _close(tester, h);
+  });
+
   testWidgets('plan card renders statuses and approves into build with continuation',
       (tester) async {
     final repo = FakeWorkbenchRepo(

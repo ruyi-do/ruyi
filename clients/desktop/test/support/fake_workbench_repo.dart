@@ -32,6 +32,8 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
   Duration goalClearDelay = Duration.zero;
   Object? goalClearError;
   final List<String> clearGoalCalls = [];
+  final List<String> pauseGoalCalls = [];
+  final List<String> resumeGoalCalls = [];
   Duration promptDelay = Duration.zero;
   final List<({String sessionId, String? preset, String? approval, String? route, String? thinking})>
       modeCalls = [];
@@ -131,6 +133,24 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
   @override
   Future<void> clearGoal(String sessionId) async {
     clearGoalCalls.add(sessionId);
+    if (goalClearDelay > Duration.zero) {
+      await Future<void>.delayed(goalClearDelay);
+    }
+    if (goalClearError != null) throw goalClearError!;
+  }
+
+  @override
+  Future<void> pauseGoal(String sessionId) async {
+    pauseGoalCalls.add(sessionId);
+    if (goalClearDelay > Duration.zero) {
+      await Future<void>.delayed(goalClearDelay);
+    }
+    if (goalClearError != null) throw goalClearError!;
+  }
+
+  @override
+  Future<void> resumeGoal(String sessionId) async {
+    resumeGoalCalls.add(sessionId);
     if (goalClearDelay > Duration.zero) {
       await Future<void>.delayed(goalClearDelay);
     }

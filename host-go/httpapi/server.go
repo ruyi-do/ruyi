@@ -421,7 +421,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/revert/commit":                  map[string]any{"post": map[string]string{"summary": "Commit a staged revert"}},
 			"/sessions/{id}/revert/cancel":                  map[string]any{"post": map[string]string{"summary": "Cancel a staged revert"}},
 			"/sessions/{id}/diff/revert-hunk":               map[string]any{"post": map[string]string{"summary": "Revert a single diff hunk through the host"}},
-			"/sessions/{id}/control":                        map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert, goal.clear)"}},
+			"/sessions/{id}/control":                        map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert, goal.clear, goal.pause, goal.resume)"}},
 			"/sessions/{id}/controls/drain":                 map[string]any{"post": map[string]string{"summary": "Drain pending control inputs"}},
 			"/sessions/{id}/jobs":                           map[string]any{"get": map[string]string{"summary": "List session background jobs"}},
 			"/sessions/{id}/jobs/{jobId}/output":            map[string]any{"get": map[string]string{"summary": "Read background job output slice"}},

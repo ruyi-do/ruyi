@@ -700,8 +700,9 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires control field")
 		return
 	}
-	if body.Control != "mode.set" && body.Control != "compact" && body.Control != "revert" && body.Control != "goal.clear" {
-		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert, goal.clear")
+	if body.Control != "mode.set" && body.Control != "compact" && body.Control != "revert" &&
+		body.Control != "goal.clear" && body.Control != "goal.pause" && body.Control != "goal.resume" {
+		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert, goal.clear, goal.pause, goal.resume")
 		return
 	}
 	if body.Control == "mode.set" {
@@ -719,23 +720,66 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cleared := false
-	if body.Control == "goal.clear" {
+	paused := false
+	if body.Control == "goal.clear" || body.Control == "goal.pause" || body.Control == "goal.resume" {
 		goal := ehabi.FoldGoal(s.store, ses.SessionID)
-		if goal.Active {
-			if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{
-				Type: "goal/updated",
-				Data: map[string]any{
-					"goal":      "",
-					"active":    false,
-					"rounds":    goal.Rounds,
-					"maxRounds": goal.MaxRounds,
-					"turn":      goal.Turn,
-				},
-			}}); err != nil {
-				writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
-				return
+		paused = goal.Paused
+		switch body.Control {
+		case "goal.clear":
+			if goal.Active {
+				if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{
+					Type: "goal/updated",
+					Data: map[string]any{
+						"goal":      "",
+						"active":    false,
+						"paused":    false,
+						"rounds":    goal.Rounds,
+						"maxRounds": goal.MaxRounds,
+						"turn":      goal.Turn,
+					},
+				}}); err != nil {
+					writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+					return
+				}
+				cleared = true
+				paused = false
 			}
-			cleared = true
+		case "goal.pause":
+			if goal.Active && !goal.Paused {
+				if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{
+					Type: "goal/updated",
+					Data: map[string]any{
+						"goal":      goal.Text,
+						"active":    true,
+						"paused":    true,
+						"rounds":    goal.Rounds,
+						"maxRounds": goal.MaxRounds,
+						"turn":      goal.Turn,
+					},
+				}}); err != nil {
+					writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+					return
+				}
+				paused = true
+			}
+		case "goal.resume":
+			if goal.Active && goal.Paused {
+				if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{
+					Type: "goal/updated",
+					Data: map[string]any{
+						"goal":      goal.Text,
+						"active":    true,
+						"paused":    false,
+						"rounds":    goal.Rounds,
+						"maxRounds": goal.MaxRounds,
+						"turn":      goal.Turn,
+					},
+				}}); err != nil {
+					writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+					return
+				}
+				paused = false
+			}
 		}
 	}
 	in, dup, err := s.store.AdmitInput(ses.SessionID, "queue", "control", "", body)
@@ -762,5 +806,6 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		"duplicate": dup,
 		"control":   body.Control,
 		"cleared":   cleared,
+		"paused":    paused,
 	})
 }

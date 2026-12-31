@@ -9,6 +9,7 @@ import (
 type GoalState struct {
 	Text      string
 	Active    bool
+	Paused    bool
 	Rounds    int
 	MaxRounds int
 	Turn      int
@@ -37,6 +38,7 @@ func FoldGoal(store *eventstore.Store, sessionID string) GoalState {
 			var data struct {
 				Goal      string `json:"goal"`
 				Active    bool   `json:"active"`
+				Paused    bool   `json:"paused"`
 				Rounds    int    `json:"rounds"`
 				MaxRounds int    `json:"maxRounds"`
 				Turn      int    `json:"turn"`
@@ -47,6 +49,7 @@ func FoldGoal(store *eventstore.Store, sessionID string) GoalState {
 			state.Found = true
 			state.Text = data.Goal
 			state.Active = data.Active
+			state.Paused = data.Paused
 			state.Rounds = data.Rounds
 			state.MaxRounds = data.MaxRounds
 			if data.Turn > state.Turn {

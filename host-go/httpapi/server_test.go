@@ -875,6 +875,68 @@ func TestServerControlGoalClearAppendsEvent(t *testing.T) {
 	}
 }
 
+func TestServerControlGoalPauseResumeAppendsEvents(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_goalpause"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := store.Append("ses_goalpause", []eventstore.EventInput{{
+		Type: "goal/updated",
+		Data: map[string]any{
+			"goal": "ship the feature", "active": true, "paused": false, "rounds": 1, "maxRounds": 5, "turn": 1,
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(control string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/sessions/ses_goalpause/control", strings.NewReader(`{"control":"`+control+`"}`)))
+		return rec
+	}
+
+	if rec := post("goal.pause"); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"paused":true`) {
+		t.Fatalf("goal.pause failed: %d %s", rec.Code, rec.Body.String())
+	}
+	goal := ehabi.FoldGoal(store, "ses_goalpause")
+	if !goal.Active || !goal.Paused || goal.Text != "ship the feature" || goal.Rounds != 1 {
+		t.Fatalf("goal after pause = %+v", goal)
+	}
+	// Idempotent repeat must not append a duplicate event.
+	if rec := post("goal.pause"); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"paused":true`) {
+		t.Fatalf("second goal.pause failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post("goal.resume"); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"paused":false`) {
+		t.Fatalf("goal.resume failed: %d %s", rec.Code, rec.Body.String())
+	}
+	goal = ehabi.FoldGoal(store, "ses_goalpause")
+	if !goal.Active || goal.Paused || goal.Text != "ship the feature" {
+		t.Fatalf("goal after resume = %+v", goal)
+	}
+	if rec := post("goal.resume"); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"paused":false`) {
+		t.Fatalf("second goal.resume failed: %d %s", rec.Code, rec.Body.String())
+	}
+	events, err := store.ReadAfter("ses_goalpause", -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goalEvents := 0
+	for _, ev := range events {
+		if ev.Type == "goal/updated" {
+			goalEvents++
+		}
+	}
+	if goalEvents != 3 {
+		t.Fatalf("goal/updated events = %d, want 3 (set + pause + resume, no duplicates)", goalEvents)
+	}
+}
+
 func TestServerSessionMetricsNestedContract(t *testing.T) {
 	store, err := eventstore.Open(":memory:")
 	if err != nil {

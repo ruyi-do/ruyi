@@ -30,6 +30,8 @@ abstract interface class WorkbenchRepository {
   Future<void> interruptSession(String sessionId);
   Future<void> compactSession(String sessionId);
   Future<void> clearGoal(String sessionId);
+  Future<void> pauseGoal(String sessionId);
+  Future<void> resumeGoal(String sessionId);
   Future<void> prompt(
     String sessionId, {
     required String text,

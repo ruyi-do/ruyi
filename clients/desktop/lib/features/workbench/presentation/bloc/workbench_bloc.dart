@@ -71,6 +71,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchInterruptRequested>(_onInterrupt);
     on<WorkbenchCompactRequested>(_onCompact);
     on<WorkbenchGoalCleared>(_onGoalCleared);
+    on<WorkbenchGoalPaused>(_onGoalPaused);
+    on<WorkbenchGoalResumed>(_onGoalResumed);
     on<WorkbenchResumeRequested>(_onResume);
     on<WorkbenchForkRequested>(_onFork);
     on<WorkbenchArchiveSessionRequested>(_onArchiveSession);
@@ -492,7 +494,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       clearStreaming: true,
       clearOptimisticPrompt: true,
       planApprovalPending: false,
-      goalClearPending: false,
+      clearGoalPendingAction: true,
     );
     emit(state.copyWith(
       activeSessionId: sid,
@@ -1072,28 +1074,71 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   Future<void> _onGoalCleared(
     WorkbenchGoalCleared event,
     Emitter<WorkbenchState> emit,
+  ) =>
+      _setGoalControl('clear', emit);
+
+  Future<void> _onGoalPaused(
+    WorkbenchGoalPaused event,
+    Emitter<WorkbenchState> emit,
+  ) =>
+      _setGoalControl('pause', emit);
+
+  Future<void> _onGoalResumed(
+    WorkbenchGoalResumed event,
+    Emitter<WorkbenchState> emit,
+  ) =>
+      _setGoalControl('resume', emit);
+
+  Future<void> _setGoalControl(
+    String action,
+    Emitter<WorkbenchState> emit,
   ) async {
     final sid = state.activeSessionId;
     final goal = state.session.goal;
     if (sid == null ||
         goal == null ||
         !goal.active ||
-        state.session.goalClearPending) {
+        state.session.goalPendingAction != null) {
+      return;
+    }
+    if ((action == 'pause' && goal.paused) ||
+        (action == 'resume' && !goal.paused)) {
       return;
     }
     emit(state.copyWith(
       clearError: true,
-      session: state.session.copyWith(goalClearPending: true),
+      session: state.session.copyWith(goalPendingAction: action),
     ));
     try {
-      await _repo.clearGoal(sid);
+      switch (action) {
+        case 'pause':
+          await _repo.pauseGoal(sid);
+          break;
+        case 'resume':
+          await _repo.resumeGoal(sid);
+          break;
+        default:
+          await _repo.clearGoal(sid);
+          break;
+      }
+      final nextGoal = action == 'clear'
+          ? null
+          : GoalEntity(
+              text: goal.text,
+              active: goal.active,
+              paused: action == 'pause',
+              rounds: goal.rounds,
+              maxRounds: goal.maxRounds,
+              turn: goal.turn,
+            );
       if (isClosed) return;
       if (state.activeSessionId != sid) {
         final cached = _sessionCache[sid];
         if (cached != null) {
           _sessionCache[sid] = cached.copyWith(
-            clearGoal: true,
-            goalClearPending: false,
+            clearGoal: action == 'clear',
+            goal: nextGoal,
+            clearGoalPendingAction: true,
           );
         }
         return;
@@ -1101,15 +1146,16 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       emit(state.copyWith(
         clearError: true,
         session: state.session.copyWith(
-          clearGoal: true,
-          goalClearPending: false,
+          clearGoal: action == 'clear',
+          goal: nextGoal,
+          clearGoalPendingAction: true,
         ),
       ));
     } catch (e) {
       if (isClosed || state.activeSessionId != sid) return;
       emit(state.copyWith(
         errorMessage: e.toString(),
-        session: state.session.copyWith(goalClearPending: false),
+        session: state.session.copyWith(clearGoalPendingAction: true),
       ));
     }
   }

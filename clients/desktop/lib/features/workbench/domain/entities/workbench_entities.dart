@@ -161,17 +161,19 @@ class GoalEntity extends Equatable {
     required this.active,
     required this.rounds,
     required this.maxRounds,
+    this.paused = false,
     this.turn,
   });
 
   final String text;
   final bool active;
+  final bool paused;
   final int rounds;
   final int maxRounds;
   final int? turn;
 
   @override
-  List<Object?> get props => [text, active, rounds, maxRounds, turn];
+  List<Object?> get props => [text, active, paused, rounds, maxRounds, turn];
 }
 
 class ApprovalEntity extends Equatable {

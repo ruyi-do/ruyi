@@ -376,3 +376,161 @@ func TestRealBloodKernelGoalStopMidTurn(t *testing.T) {
 		t.Fatalf("goal after mid-turn clear = %+v", goal)
 	}
 }
+
+// TestRealBloodKernelGoalPauseThenResume verifies the paused flag end to end:
+// a paused active goal does not auto-continue when the model stops, and after
+// resume the next stop continues the goal until the model completes it.
+func TestRealBloodKernelGoalPauseThenResume(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping live goal pause test", kernelBin)
+	}
+	isolateSkillEnv(t)
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const sid = "ses_goal_pause_live"
+	if _, err := store.OpenSession(sid, []string{root}, ModeReal); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	round := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		mu.Lock()
+		n := round
+		round++
+		mu.Unlock()
+		if n == 1 {
+			// Pause the goal while the first turn is still running.
+			_, _ = store.Append(sid, []eventstore.EventInput{{
+				Type: "goal/updated",
+				Data: map[string]any{
+					"goal": "ship the feature", "active": true, "paused": true,
+					"rounds": 0, "maxRounds": 5, "turn": 1,
+				},
+			}})
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		var chunks []string
+		switch n {
+		case 0:
+			args, _ := json.Marshal(map[string]any{"action": "set", "text": "ship the feature", "maxRounds": 5})
+			chunks = sseToolCallChunks([][3]string{{"c1", "goal", string(args)}})
+		case 3:
+			args, _ := json.Marshal(map[string]any{"action": "complete"})
+			chunks = sseToolCallChunks([][3]string{{"c2", "goal", string(args)}})
+		default:
+			chunks = []string{
+				"data: {\"choices\":[{\"delta\":{\"content\":\"working\"}}]}\n\n",
+				"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\n",
+				"data: [DONE]\n\n",
+			}
+		}
+		for _, c := range chunks {
+			fmt.Fprint(w, c)
+			flusher.Flush()
+		}
+	}))
+	defer ts.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"local": map[string]any{
+				"name":         "Local Mock",
+				"baseUrl":      ts.URL,
+				"authOptional": true,
+				"models":       map[string]any{"mock-1": map[string]any{"name": "Mock 1"}},
+			},
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		AuthFilePath: "/nonexistent/auth.json",
+		ConfigPaths:  []string{cfgPath},
+		DefaultModel: "local/mock-1",
+	})
+	sm := NewSessionManager(store, reg, snapshot.New(t.TempDir()), kernelBin, "local/mock-1")
+	if err := sm.StartSession(context.Background(), sid, []string{root}, "local/mock-1"); err != nil {
+		t.Fatal(err)
+	}
+	defer sm.StopAll()
+	if _, _, err := store.AdmitInput(sid, "steer", "prompt", "goal-pause-1", map[string]string{"text": "set a goal and keep working"}); err != nil {
+		t.Fatal(err)
+	}
+
+	waitTurns := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			evs, _ := store.ReadAfter(sid, -1)
+			ended := 0
+			for _, ev := range evs {
+				if ev.Type == "turn/end" {
+					ended++
+				}
+			}
+			if ended >= want {
+				return
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %d turn/end events", want)
+	}
+	waitTurns(1)
+	mu.Lock()
+	pausedRounds := round
+	mu.Unlock()
+	if pausedRounds != 2 {
+		t.Fatalf("LLM rounds after paused turn = %d, want 2 (set goal + stop, no continuation)", pausedRounds)
+	}
+	goal := FoldGoal(store, sid)
+	if !goal.Active || !goal.Paused || goal.Rounds != 0 {
+		t.Fatalf("goal after paused turn = %+v, want active+paused at round 0", goal)
+	}
+
+	// Resume the goal, then a new prompt should reach the normal continuation path.
+	if _, err := store.Append(sid, []eventstore.EventInput{{
+		Type: "goal/updated",
+		Data: map[string]any{
+			"goal": "ship the feature", "active": true, "paused": false,
+			"rounds": 0, "maxRounds": 5, "turn": 1,
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AdmitInput(sid, "steer", "prompt", "goal-pause-2", map[string]string{"text": "continue the goal"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurns(2)
+	mu.Lock()
+	totalRounds := round
+	mu.Unlock()
+	if totalRounds != 5 {
+		t.Fatalf("total LLM rounds = %d, want 5 (first turn 2 + resumed turn 3 with one continuation)", totalRounds)
+	}
+	goal = FoldGoal(store, sid)
+	if goal.Active || goal.Paused || goal.Rounds != 1 {
+		t.Fatalf("goal after completion = %+v, want inactive, not paused, rounds 1", goal)
+	}
+	evs, _ := store.ReadAfter(sid, -1)
+	notices := 0
+	for _, ev := range evs {
+		if strings.Contains(string(ev.Data), "[goal] Continue working") {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("goal continuation notices = %d, want 1 (only after resume)", notices)
+	}
+}

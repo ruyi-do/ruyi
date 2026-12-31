@@ -143,7 +143,7 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.session.goal != n.session.goal ||
           p.session.preset != n.session.preset ||
           p.session.planApprovalPending != n.session.planApprovalPending ||
-          p.session.goalClearPending != n.session.goalClearPending ||
+          p.session.goalPendingAction != n.session.goalPendingAction ||
           p.showAuditCards != n.showAuditCards ||
           p.session.activeDiff != n.session.activeDiff ||
           p.session.turnRunning != n.session.turnRunning ||
@@ -394,7 +394,7 @@ class _TimelinePaneState extends State<TimelinePane> {
               if (state.session.goal != null)
                 _GoalBanner(
                   goal: state.session.goal!,
-                  stopping: state.session.goalClearPending,
+                  pendingAction: state.session.goalPendingAction,
                 ),
               Expanded(
                 child: Stack(
@@ -977,27 +977,40 @@ class _TimelinePaneState extends State<TimelinePane> {
 }
 
 class _GoalBanner extends StatelessWidget {
-  const _GoalBanner({required this.goal, this.stopping = false});
+  const _GoalBanner({required this.goal, this.pendingAction});
 
   final GoalEntity goal;
-  final bool stopping;
+  final String? pendingAction;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final active = goal.active;
+    final paused = active && goal.paused;
     final rounds = goal.maxRounds > 0
         ? '${goal.rounds}/${goal.maxRounds}'
         : '${goal.rounds}';
-    final label = active
-        ? tr(context, en: 'Goal in progress', zh: '目标进行中')
-        : tr(context, en: 'Goal completed', zh: '目标已完成');
-    final accent = active ? palette.accent : palette.success;
+    final label = !active
+        ? tr(context, en: 'Goal completed', zh: '目标已完成')
+        : paused
+            ? tr(context, en: 'Goal paused', zh: '目标已暂停')
+            : tr(context, en: 'Goal in progress', zh: '目标进行中');
+    final accent = !active
+        ? palette.success
+        : paused
+            ? palette.warning
+            : palette.accent;
+    final background = !active
+        ? palette.bgSidebar
+        : paused
+            ? palette.warningBg
+            : palette.accentSoft;
+    final busy = pendingAction != null;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: active ? palette.accentSoft : palette.bgSidebar,
+        color: background,
         border: Border(
           bottom: BorderSide(color: palette.borderHairline),
         ),
@@ -1011,7 +1024,11 @@ class _GoalBanner extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: HugeIcon(
-                  icon: active ? RuyiIcons.speed : RuyiIcons.statusSuccess,
+                  icon: !active
+                      ? RuyiIcons.statusSuccess
+                      : paused
+                          ? RuyiIcons.pause
+                          : RuyiIcons.speed,
                   size: 15,
                   color: accent,
                 ),
@@ -1077,44 +1094,84 @@ class _GoalBanner extends StatelessWidget {
               ),
               if (active) ...[
                 const SizedBox(width: 8),
-                TextButton.icon(
+                if (paused)
+                  _actionButton(
+                    context,
+                    key: const ValueKey('goal_resume_btn'),
+                    icon: RuyiIcons.play,
+                    label: pendingAction == 'resume'
+                        ? tr(context, en: 'Resuming…', zh: '正在恢复…')
+                        : tr(context, en: 'Resume goal', zh: '恢复目标'),
+                    busy: busy,
+                    color: palette.textSecondary,
+                    onPressed: () => context
+                        .read<WorkbenchBloc>()
+                        .add(const WorkbenchGoalResumed()),
+                  )
+                else
+                  _actionButton(
+                    context,
+                    key: const ValueKey('goal_pause_btn'),
+                    icon: RuyiIcons.pause,
+                    label: pendingAction == 'pause'
+                        ? tr(context, en: 'Pausing…', zh: '正在暂停…')
+                        : tr(context, en: 'Pause goal', zh: '暂停目标'),
+                    busy: busy,
+                    color: palette.textSecondary,
+                    onPressed: () => context
+                        .read<WorkbenchBloc>()
+                        .add(const WorkbenchGoalPaused()),
+                  ),
+                const SizedBox(width: 4),
+                _actionButton(
+                  context,
                   key: const ValueKey('goal_stop_btn'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                  ),
-                  onPressed: stopping
-                      ? null
-                      : () => context
-                          .read<WorkbenchBloc>()
-                          .add(const WorkbenchGoalCleared()),
-                  icon: stopping
-                      ? const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 1.6),
-                        )
-                      : HugeIcon(
-                          icon: RuyiIcons.stop,
-                          size: 13,
-                          color: palette.textSecondary,
-                        ),
-                  label: Text(
-                    stopping
-                        ? tr(context, en: 'Stopping…', zh: '正在停止…')
-                        : tr(context, en: 'Stop goal', zh: '停止目标'),
-                    style: RuyiTextStyles.caption.copyWith(
-                      color: palette.textSecondary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                  icon: RuyiIcons.stop,
+                  label: pendingAction == 'clear'
+                      ? tr(context, en: 'Stopping…', zh: '正在停止…')
+                      : tr(context, en: 'Stop goal', zh: '停止目标'),
+                  busy: busy,
+                  color: palette.textSecondary,
+                  onPressed: () => context
+                      .read<WorkbenchBloc>()
+                      .add(const WorkbenchGoalCleared()),
                 ),
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _actionButton(
+    BuildContext context, {
+    required Key key,
+    required List<List<dynamic>> icon,
+    required String label,
+    required bool busy,
+    required Color color,
+    required VoidCallback onPressed,
+  }) {
+    return TextButton.icon(
+      key: key,
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      ),
+      onPressed: busy ? null : onPressed,
+      icon: busy
+          ? const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(strokeWidth: 1.6),
+            )
+          : HugeIcon(icon: icon, size: 13, color: color),
+      label: Text(
+        label,
+        style: RuyiTextStyles.caption.copyWith(
+          color: color,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );

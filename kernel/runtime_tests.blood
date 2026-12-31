@@ -769,21 +769,24 @@ test "goal args validation accepts valid actions and bounds" {
 }
 
 test "goal event json escapes text and includes goal fields" {
-    let ev = goal_event_json("say \"hi\"\\now", true, 0, 5, 3)
+    let ev = goal_event_json("say \"hi\"\\now", true, false, 0, 5, 3)
     assert ev.contains("\"type\":\"goal/updated\"")
     assert ev.contains("\"goal\":\"say \\\"hi\\\"\\\\now\"")
     assert ev.contains("\"active\":true")
+    assert ev.contains("\"paused\":false")
     assert ev.contains("\"rounds\":0")
     assert ev.contains("\"maxRounds\":5")
     assert ev.contains("\"turn\":3")
     assert !ev.contains("surfaceOp")
-    let done = goal_event_json("ship it", false, 1, 5, 3)
+    let done = goal_event_json("ship it", false, false, 1, 5, 3)
     assert done.contains("\"active\":false")
     assert done.contains("\"rounds\":1")
     assert done.contains("\"goal\":\"ship it\"")
-    let cleared = goal_event_json("", false, 1, 5, 3)
+    let cleared = goal_event_json("", false, false, 1, 5, 3)
     assert cleared.contains("\"goal\":\"\"")
     assert cleared.contains("\"active\":false")
+    let paused = goal_event_json("ship it", true, true, 2, 5, 3)
+    assert paused.contains("\"paused\":true")
 }
 
 test "goal result text notice continuation helper and schema" {
@@ -791,10 +794,11 @@ test "goal result text notice continuation helper and schema" {
     assert goal_result_text("complete", "ship it", 5) == "Goal completed."
     assert goal_result_text("clear", "ship it", 5) == "Goal cleared."
     assert goal_continuation_notice("ship it") == "[goal] Continue working toward the goal: ship it. Call the goal tool with action complete when it is done, or action clear to abandon it."
-    assert goal_should_continue(true, 0, 5)
-    assert goal_should_continue(true, 4, 5)
-    assert !goal_should_continue(true, 5, 5)
-    assert !goal_should_continue(false, 0, 5)
+    assert goal_should_continue(true, false, 0, 5)
+    assert goal_should_continue(true, false, 4, 5)
+    assert !goal_should_continue(true, false, 5, 5)
+    assert !goal_should_continue(false, false, 0, 5)
+    assert !goal_should_continue(true, true, 0, 5)
     let schema = goal_tool_json()
     assert schema.contains("\"name\":\"goal\"")
     assert schema.contains("\"enum\":[\"set\",\"complete\",\"clear\"]")

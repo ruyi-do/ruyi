@@ -162,4 +162,17 @@ test "project_log clears goal text and defaults when no goal event exists" {
     assert !empty.goal_active
     assert empty.goal_rounds == 0
     assert empty.goal_max_rounds == 0
+    assert !empty.goal_paused
+}
+
+test "project_log folds goal pause and resume" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship it\",\"active\":true,\"paused\":false,\"rounds\":1,\"maxRounds\":5,\"turn\":1}},{\"seq\":1,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship it\",\"active\":true,\"paused\":true,\"rounds\":1,\"maxRounds\":5,\"turn\":1}},{\"seq\":2,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship it\",\"active\":true,\"paused\":false,\"rounds\":1,\"maxRounds\":5,\"turn\":1}}]}"
+    let events = decode_log_events(raw) ?? Vec.new<LogEventJson>()
+    assert !project_log(events).goal_paused
+    let raw_paused = "{\"events\":[{\"seq\":0,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship it\",\"active\":true,\"paused\":true,\"rounds\":2,\"maxRounds\":5,\"turn\":1}}]}"
+    let paused = project_log(decode_log_events(raw_paused) ?? Vec.new<LogEventJson>())
+    assert paused.goal_active
+    assert paused.goal_paused
+    assert paused.goal_text == "ship it"
+    assert paused.goal_rounds == 2
 }

@@ -19,6 +19,10 @@
 
 桌面端目标条在 active 目标旁提供 **停止目标 / Stop goal** 操作。点击后客户端调用 `POST /sessions/{id}/control` 并发送 `{"control":"goal.clear"}`，宿主立即追加一条 `goal/updated`（目标文本清空、`active: false`，保留当前轮次与上限）使界面和日志同步，同时把控制输入排入内核队列。内核在每次判断是否自动续跑前会重读事件日志中的目标状态，因此即使当前回合正在运行，也会在本次 `stop` 后结束，而不会继续跑满 `maxRounds`。重复停止请求是幂等的，不会追加重复的清除事件。
 
+## 暂停与恢复目标
+
+桌面端目标条对进行中的目标还提供 **暂停目标 / Pause goal**（`{"control":"goal.pause"}`）与 **恢复目标 / Resume goal**（`{"control":"goal.resume"}`）。暂停时宿主追加 `goal/updated`（`active: true`、`paused: true`，保留目标文本与轮次），事件日志与界面同步显示“目标已暂停”；`paused` 为真时内核在回合结束时不会自动插入续跑提示，当前回合正常收尾。恢复时写入 `paused: false`，下一次回合结束若轮次未达上限则恢复自动续跑。暂停/恢复同样在续跑判断前由内核重读日志生效，重复请求幂等；`complete`、`clear` 与新的 `set` 都会把 `paused` 复位为 false。
+
 ## 系统提示
 
 系统提示会引导模型：对长多步目标使用 `goal` 工具持久化目标，并在完成时标记完成。

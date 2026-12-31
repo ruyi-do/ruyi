@@ -120,6 +120,14 @@ final class WorkbenchGoalCleared extends WorkbenchEvent {
   const WorkbenchGoalCleared();
 }
 
+final class WorkbenchGoalPaused extends WorkbenchEvent {
+  const WorkbenchGoalPaused();
+}
+
+final class WorkbenchGoalResumed extends WorkbenchEvent {
+  const WorkbenchGoalResumed();
+}
+
 final class WorkbenchResumeRequested extends WorkbenchEvent {
   const WorkbenchResumeRequested();
 }

@@ -200,10 +200,11 @@ fn goal_args_valid(action: str, text: Option<str>, max_rounds: u64) -> bool {
     goal_action_valid(action)
 }
 
-fn goal_event_json(goal: str, active: bool, rounds: u64, max_rounds: u64, turn: u64) -> str {
+fn goal_event_json(goal: str, active: bool, paused: bool, rounds: u64, max_rounds: u64, turn: u64) -> str {
     let active_text = if active { "true" } else { "false" }
+    let paused_text = if paused { "true" } else { "false" }
     let goal_esc = json_escape(goal)
-    "{\"type\":\"goal/updated\",\"data\":{\"goal\":\"${goal_esc}\",\"active\":${active_text},\"rounds\":${rounds},\"maxRounds\":${max_rounds},\"turn\":${turn}}}"
+    "{\"type\":\"goal/updated\",\"data\":{\"goal\":\"${goal_esc}\",\"active\":${active_text},\"paused\":${paused_text},\"rounds\":${rounds},\"maxRounds\":${max_rounds},\"turn\":${turn}}}"
 }
 
 fn goal_result_text(action: str, goal: str, max_rounds: u64) -> str {
@@ -220,8 +221,8 @@ fn goal_continuation_notice(goal: str) -> str {
     "[goal] Continue working toward the goal: ${goal}. Call the goal tool with action complete when it is done, or action clear to abandon it."
 }
 
-fn goal_should_continue(active: bool, rounds: u64, max_rounds: u64) -> bool {
-    active && rounds < max_rounds
+fn goal_should_continue(active: bool, paused: bool, rounds: u64, max_rounds: u64) -> bool {
+    active && !paused && rounds < max_rounds
 }
 
 fn goal_tool_json() -> str {
@@ -316,6 +317,7 @@ fn exec_goal_tool(
     turn: u64,
     mut goal_text: str,
     mut goal_active: bool,
+    mut goal_paused: bool,
     mut goal_rounds: u64,
     mut goal_max_rounds: u64,
     mut pending: std.bytes.Bytes,
@@ -340,13 +342,15 @@ fn exec_goal_tool(
             }
             let next_goal = if action == "set" { trimmed_text.clone() } else if action == "complete" { goal_text.clone() } else { "".clone() }
             let next_active = action == "set"
+            let next_paused = false
             let next_rounds = if action == "set" { 0 } else { goal_rounds }
             let next_max = if action == "set" { requested_max } else { goal_max_rounds }
             let text = goal_result_text(action.clone(), trimmed_text.clone(), requested_max)
-            let _ = log_one(goal_event_json(next_goal.clone(), next_active, next_rounds, next_max, turn), next_id, mut pending)?
+            let _ = log_one(goal_event_json(next_goal.clone(), next_active, next_paused, next_rounds, next_max, turn), next_id, mut pending)?
             next_id = next_id + 1
             goal_text = next_goal
             goal_active = next_active
+            goal_paused = next_paused
             goal_rounds = next_rounds
             goal_max_rounds = next_max
             .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })

@@ -1215,6 +1215,7 @@ class EventProjector {
         case 'goal/updated':
           final goalText = ((data['goal'] as String?) ?? '').trim();
           final active = data['active'] == true;
+          final paused = data['paused'] == true;
           final rounds = (data['rounds'] as num?)?.toInt() ??
               nextGoal?.rounds ??
               0;
@@ -1228,6 +1229,7 @@ class EventProjector {
             nextGoal = GoalEntity(
               text: goalText,
               active: active,
+              paused: paused,
               rounds: rounds,
               maxRounds: maxRounds,
               turn: turnIdx,

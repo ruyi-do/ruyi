@@ -100,6 +100,7 @@ pub struct LogProjection {
     pub max_turn: u64
     pub goal_text: str
     pub goal_active: bool
+    pub goal_paused: bool
     pub goal_rounds: u64
     pub goal_max_rounds: u64
 }
@@ -259,6 +260,7 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
     let max_turn: u64 = 0
     let goal_text: str = ""
     let goal_active: bool = false
+    let goal_paused: bool = false
     let goal_rounds: u64 = 0
     let goal_max_rounds: u64 = 0
 
@@ -293,6 +295,7 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         } else if event_type == "goal/updated" {
             goal_text = json_field_str(ev.data.clone(), "goal") ?? goal_text
             goal_active = json_field_bool(ev.data.clone(), "active") ?? goal_active
+            goal_paused = json_field_bool(ev.data.clone(), "paused") ?? goal_paused
             goal_rounds = json_field_u64(ev.data.clone(), "rounds") ?? goal_rounds
             goal_max_rounds = json_field_u64(ev.data.clone(), "maxRounds") ?? goal_max_rounds
         }
@@ -403,6 +406,7 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         max_turn: max_turn,
         goal_text: goal_text,
         goal_active: goal_active,
+        goal_paused: goal_paused,
         goal_rounds: goal_rounds,
         goal_max_rounds: goal_max_rounds,
     }

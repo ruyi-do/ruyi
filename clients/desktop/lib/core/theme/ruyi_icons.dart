@@ -27,6 +27,8 @@ abstract final class RuyiIcons {
   static const visible = HugeIcons.strokeRoundedView;
   static const hidden = HugeIcons.strokeRoundedViewOff;
   static const stop = HugeIcons.strokeRoundedStop;
+  static const pause = HugeIcons.strokeRoundedPause;
+  static const play = HugeIcons.strokeRoundedPlay;
   static const chevronRight = HugeIcons.strokeRoundedArrowRight01;
   static const chevronLeft = HugeIcons.strokeRoundedArrowLeft01;
   static const chevronDown = HugeIcons.strokeRoundedArrowDown01;
