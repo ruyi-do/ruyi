@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -45,9 +47,11 @@ class TurnTrustBar extends StatelessWidget {
         children: [
           _FooterIconButton(
             icon: RuyiIcons.copy,
+            confirmedIcon: RuyiIcons.check,
             tooltip: hasMessage
                 ? tr(context, en: 'Copy response', zh: '复制回复')
                 : tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
+            confirmedTooltip: tr(context, en: 'Copied', zh: '已复制'),
             onTap: () {
               Clipboard.setData(
                 ClipboardData(text: hasMessage ? messageText! : summary),
@@ -64,7 +68,9 @@ class TurnTrustBar extends StatelessWidget {
           if (hasMessage)
             _FooterIconButton(
               icon: RuyiIcons.fileAlt,
+              confirmedIcon: RuyiIcons.check,
               tooltip: tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
+              confirmedTooltip: tr(context, en: 'Turn summary copied', zh: '已复制本轮摘要'),
               onTap: () {
                 Clipboard.setData(ClipboardData(text: summary));
                 RuyiToast.show(
@@ -103,7 +109,14 @@ class TurnTrustBar extends StatelessWidget {
               onTap: () => _confirmRollbackSeq(context, s.revertTargetSeq!),
             ),
           if (hasTokens || timeText != null) ...[
-            const SizedBox(width: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Container(
+                width: 1,
+                height: 11,
+                color: palette.borderHairline,
+              ),
+            ),
             Tooltip(
               message: tooltipDetails,
               waitDuration: const Duration(milliseconds: 250),
@@ -286,11 +299,15 @@ class _FooterIconButton extends StatefulWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.confirmedIcon,
+    this.confirmedTooltip,
     this.hoverColor,
   });
 
   final List<List<dynamic>> icon;
+  final List<List<dynamic>>? confirmedIcon;
   final String tooltip;
+  final String? confirmedTooltip;
   final VoidCallback? onTap;
   final Color? hoverColor;
 
@@ -300,19 +317,48 @@ class _FooterIconButton extends StatefulWidget {
 
 class _FooterIconButtonState extends State<_FooterIconButton> {
   bool _hovered = false;
+  bool _confirmed = false;
+  Timer? _confirmTimer;
+
+  @override
+  void dispose() {
+    _confirmTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleTap() {
+    final cb = widget.onTap;
+    if (cb == null) return;
+    cb();
+    if (widget.confirmedIcon != null) {
+      setState(() => _confirmed = true);
+      _confirmTimer?.cancel();
+      _confirmTimer = Timer(const Duration(milliseconds: 1400), () {
+        if (mounted) setState(() => _confirmed = false);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final fg = _hovered
-        ? (widget.hoverColor ?? palette.textPrimary)
-        : palette.textMuted;
+    final activeIcon = _confirmed && widget.confirmedIcon != null
+        ? widget.confirmedIcon!
+        : widget.icon;
+    final activeTooltip = _confirmed && widget.confirmedTooltip != null
+        ? widget.confirmedTooltip!
+        : widget.tooltip;
+    final fg = _confirmed
+        ? palette.success
+        : _hovered
+            ? (widget.hoverColor ?? palette.textPrimary)
+            : palette.textMuted;
     return Semantics(
       button: true,
       enabled: widget.onTap != null,
-      label: widget.tooltip,
+      label: activeTooltip,
       child: Tooltip(
-        message: widget.tooltip,
+        message: activeTooltip,
         waitDuration: const Duration(milliseconds: 350),
         child: MouseRegion(
           cursor: widget.onTap != null
@@ -321,7 +367,7 @@ class _FooterIconButtonState extends State<_FooterIconButton> {
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
           child: GestureDetector(
-            onTap: widget.onTap,
+            onTap: _handleTap,
             behavior: HitTestBehavior.opaque,
             child: AnimatedContainer(
               duration: RuyiMotion.effective(context, RuyiMotion.instant),
@@ -332,10 +378,14 @@ class _FooterIconButtonState extends State<_FooterIconButton> {
                 borderRadius: BorderRadius.circular(RuyiRadius.sm),
               ),
               alignment: Alignment.center,
-              child: HugeIcon(
-                icon: widget.icon,
-                size: 14.5,
-                color: fg,
+              child: AnimatedSwitcher(
+                duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                child: HugeIcon(
+                  key: ValueKey(_confirmed),
+                  icon: activeIcon,
+                  size: 14.5,
+                  color: fg,
+                ),
               ),
             ),
           ),
