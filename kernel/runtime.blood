@@ -484,7 +484,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
         // Compaction pressure (T4/T12): replace old assistant/tool nodes when >=75% of the window.
         if state.phase is .Assemble {
             let estimate_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
-            let threshold_tokens = compaction_threshold_tokens(context_window, default_compaction_threshold_pct())
+            let threshold_tokens = auto_compaction_threshold_tokens(context_window, default_compaction_policy())
             let entry_count = entry_jsons.len()
             let range = select_compaction_range(entry_jsons.view_of(), entry_kinds.view_of(), context_window, chars_per_token_x100)
             let compact_start = range.start
@@ -676,7 +676,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                             let summary = result.summary.clone()
                             let strategy = result.strategy.clone()
                             let recovery_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
-                            let recovery_threshold = compaction_threshold_tokens(context_window, default_compaction_threshold_pct())
+                            let recovery_threshold = auto_compaction_threshold_tokens(context_window, default_compaction_policy())
                             let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone(), result.fallbackReason.clone(), .Some(context_window), .Some(recovery_tokens), .Some(recovery_threshold)), next_id, mut pending)?
                             next_id = next_id + 1
                             let next_jsons = Vec.new<str>()

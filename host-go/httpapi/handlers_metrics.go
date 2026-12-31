@@ -19,7 +19,8 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var turns, steps, toolResults, approvalsAsked, approvalsDecided, errorsCount int
-	var inputTokens, outputTokens, cacheReadTokens, contextTokens, llmDurationMs int64
+	var compactions, seriesStartsTotal int
+	var inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, contextTokens, llmDurationMs int64
 	var totalCost float64
 	cacheReported := false
 	seriesStartsByReason := map[string]int{}
@@ -46,6 +47,10 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 			cv := int64(v)
 			cacheReadTokens += cv
 			recCache = cv
+		}
+		if v, ok := u["cacheWriteTokens"].(float64); ok {
+			cacheReported = true
+			cacheWriteTokens += int64(v)
 		}
 		if v, ok := u["durationMs"].(float64); ok && v > 0 {
 			llmDurationMs += int64(v)
@@ -105,8 +110,10 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 					reason = "unknown"
 				}
 				seriesStartsByReason[reason]++
+				seriesStartsTotal++
 			}
 		case "compaction/summary":
+			compactions++
 			usedModel, _ := data["usedModel"].(string)
 			usage, _ := data["usage"].(map[string]any)
 			if usage != nil {
@@ -134,6 +141,10 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 	if llmDurationMs > 0 && outputTokens > 0 {
 		tps = float64(outputTokens) / (float64(llmDurationMs) / 1000.0)
 	}
+	uncachedInputTokens := inputTokens - cacheReadTokens - cacheWriteTokens
+	if uncachedInputTokens < 0 {
+		uncachedInputTokens = 0
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sessionId":        ses.SessionID,
 		"eventCount":       len(events),
@@ -143,23 +154,28 @@ func (s *Server) handleSessionMetrics(w http.ResponseWriter, r *http.Request) {
 		"approvalsAsked":   approvalsAsked,
 		"approvalsDecided": approvalsDecided,
 		"errors":           errorsCount,
+		"compactions":      compactions,
 		"contextTokens":    contextTokens,
 		"llmDurationMs":    llmDurationMs,
 		"tps":              tps,
 		"tokens": map[string]int64{
-			"input":     inputTokens,
-			"output":    outputTokens,
-			"cacheRead": cacheReadTokens,
-			"context":   contextTokens,
-			"total":     inputTokens + outputTokens,
+			"input":      inputTokens,
+			"output":     outputTokens,
+			"cacheRead":  cacheReadTokens,
+			"cacheWrite": cacheWriteTokens,
+			"context":    contextTokens,
+			"total":      inputTokens + outputTokens,
 		},
 		"cache": map[string]any{
-			"inputTokens":     inputTokens,
-			"cacheReadTokens": cacheReadTokens,
-			"hitRate":         hitRate,
-			"cacheReported":   cacheReported,
+			"inputTokens":         inputTokens,
+			"cacheReadTokens":     cacheReadTokens,
+			"cacheWriteTokens":    cacheWriteTokens,
+			"uncachedInputTokens": uncachedInputTokens,
+			"hitRate":             hitRate,
+			"cacheReported":       cacheReported,
 		},
 		"seriesStartsByReason": seriesStartsByReason,
+		"seriesStartsTotal":    seriesStartsTotal,
 		"throughput": map[string]any{
 			"llmDurationMs": llmDurationMs,
 			"tps":           tps,

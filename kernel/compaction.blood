@@ -51,6 +51,42 @@ pub fn should_compact(used_tokens: u64, context_window: u64, ratio_pct: u64) -> 
     used_tokens >= compaction_threshold_tokens(context_window, ratio_pct)
 }
 
+/// Headroom kept before automatic compaction: max(16k tokens, 15% of window).
+pub fn compaction_headroom_tokens(context_window: u64) -> u64 {
+    let fifteen_pct = (context_window / 100) * 15 + ((context_window % 100) * 15) / 100;
+    if fifteen_pct < 16000 { 16000 } else { fifteen_pct }
+}
+
+/// Candidate adaptive threshold: compact when remaining headroom would drop
+/// below max(16k, 15% of window). Clamped to at least half of the window so
+/// small windows do not compact on nearly every step.
+pub fn adaptive_compaction_threshold_tokens(context_window: u64) -> u64 {
+    if context_window == 0 {
+        return 1
+    }
+    let headroom = compaction_headroom_tokens(context_window)
+    let raw = if context_window > headroom { context_window - headroom } else { 0 };
+    let half = context_window / 2;
+    let threshold = if raw < half { half } else { raw };
+    if threshold < 1 { 1 } else { threshold }
+}
+
+@derive(Copy, Eq, Show)
+pub enum AutoCompactionPolicy { Percentage, AdaptiveHeadroom }
+
+/// Default stays percentage-based until A/B evidence proves the adaptive
+/// policy improves cache hit rate, cost, and p95 latency together.
+pub fn default_compaction_policy() -> AutoCompactionPolicy {
+    AutoCompactionPolicy.Percentage
+}
+
+pub fn auto_compaction_threshold_tokens(context_window: u64, policy: AutoCompactionPolicy) -> u64 {
+    match policy {
+        AutoCompactionPolicy.Percentage => compaction_threshold_tokens(context_window, default_compaction_threshold_pct()),
+        AutoCompactionPolicy.AdaptiveHeadroom => adaptive_compaction_threshold_tokens(context_window),
+    }
+}
+
 /// Token budget preserved for the recent tail during automatic compaction.
 /// Keep up to 15k tokens, capped at 25% of small windows, with a 4k floor.
 pub fn compaction_tail_budget_tokens(context_window: u64) -> u64 {

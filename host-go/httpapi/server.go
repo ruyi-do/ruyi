@@ -318,6 +318,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"kernelAvailable": s.kernelAvailable(),
 		"mcpAttached":     s.mcp != nil,
 		"mcpToolCount":    mcpTools,
+		"capabilities":    s.healthCapabilities(),
 	})
 }
 

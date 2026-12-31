@@ -194,18 +194,23 @@ func extractBlockText(raw json.RawMessage) string {
 }
 
 // messageTextFromPayload extracts human-readable text from a user/message,
-// assistant/message or tool/result payload. Non-text blocks (for example
-// tool-call arguments) and all other JSON fields are ignored.
+// assistant/message, tool/result or tool/call payload. Embedded tool-call
+// blocks inside assistant messages stay ignored because the kernel records
+// executed calls as dedicated tool/call events, whose name and flattened
+// arguments are searchable.
 func messageTextFromPayload(eventType string, payload []byte) string {
 	var data struct {
-		Content json.RawMessage `json:"content"`
-		Text    string          `json:"text"`
-		Message json.RawMessage `json:"message"`
+		Content      json.RawMessage `json:"content"`
+		Text         string          `json:"text"`
+		Message      json.RawMessage `json:"message"`
+		Name         string          `json:"name"`
+		ArgumentsRaw json.RawMessage `json:"argumentsRaw"`
+		Arguments    json.RawMessage `json:"arguments"`
 	}
 	if err := json.Unmarshal(payload, &data); err != nil {
 		return ""
 	}
-	parts := make([]string, 0, 3)
+	parts := make([]string, 0, 4)
 	add := func(s string) {
 		if t := strings.TrimSpace(s); t != "" {
 			parts = append(parts, t)
@@ -232,8 +237,75 @@ func messageTextFromPayload(eventType string, payload []byte) string {
 		}
 		add(extractBlockText(data.Content))
 		add(data.Text)
+	case "tool/call":
+		add(data.Name)
+		add(flattenToolArguments(data.ArgumentsRaw))
+		add(flattenToolArguments(data.Arguments))
 	}
 	return strings.Join(parts, "\n")
+}
+
+func flattenJSONValue(value any, out *strings.Builder) {
+	write := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return
+		}
+		if out.Len() > 0 {
+			out.WriteByte(' ')
+		}
+		out.WriteString(v)
+	}
+	switch typed := value.(type) {
+	case string:
+		write(typed)
+	case float64:
+		write(strconv.FormatFloat(typed, 'f', -1, 64))
+	case bool:
+		write(strconv.FormatBool(typed))
+	case []any:
+		for _, item := range typed {
+			flattenJSONValue(item, out)
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			write(key)
+			flattenJSONValue(typed[key], out)
+		}
+	}
+}
+
+// flattenToolArguments turns a tool call's JSON arguments (or a JSON-encoded
+// argumentsRaw string) into plain, whitespace-collapsed text so snippets show
+// commands and paths without raw JSON braces or escaped quotes.
+func flattenToolArguments(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	if encoded, ok := rawJSONString(raw); ok {
+		trimmed := strings.TrimSpace(encoded)
+		if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+			var decoded any
+			if json.Unmarshal([]byte(trimmed), &decoded) == nil {
+				var out strings.Builder
+				flattenJSONValue(decoded, &out)
+				return out.String()
+			}
+		}
+		return trimmed
+	}
+	var decoded any
+	if json.Unmarshal(raw, &decoded) != nil {
+		return ""
+	}
+	var out strings.Builder
+	flattenJSONValue(decoded, &out)
+	return out.String()
 }
 
 func searchRoleForType(eventType string) string {
@@ -242,7 +314,7 @@ func searchRoleForType(eventType string) string {
 		return "user"
 	case "assistant/message":
 		return "assistant"
-	case "tool/result":
+	case "tool/result", "tool/call":
 		return "tool"
 	default:
 		return ""
@@ -317,7 +389,7 @@ func (s *Store) searchSessions() ([]searchSessionInfo, error) {
 // anchor session-title hits. ok is false when the session has no message events.
 func (s *Store) newestSearchableEvent(sessionID string) (seq int, eventType string, t int64, ok bool, err error) {
 	err = s.db.QueryRow(
-		`SELECT seq, type, time FROM event WHERE session_id = ? AND type IN ('user/message', 'assistant/message', 'tool/result') ORDER BY time DESC, seq DESC LIMIT 1`,
+		`SELECT seq, type, time FROM event WHERE session_id = ? AND type IN ('user/message', 'assistant/message', 'tool/result', 'tool/call') ORDER BY time DESC, seq DESC LIMIT 1`,
 		sessionID,
 	).Scan(&seq, &eventType, &t)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -353,8 +425,9 @@ type searchCandidate struct {
 	time int64
 }
 
-// SearchSessionMessages searches user/message, assistant/message and
-// tool/result text plus session titles for query (case-insensitive substring).
+// SearchSessionMessages searches user/message, assistant/message, tool/result
+// and tool/call (name plus flattened arguments) text plus session titles for
+// query (case-insensitive substring).
 // Hits are sorted newest first by event time desc, then seq desc, then session
 // id asc, and cut to limit (default 20, clamped to 50). Whitespace-only queries
 // return no hits; queries longer than 200 bytes return ErrQueryTooLong.
@@ -463,7 +536,7 @@ func (s *Store) collectTextHits(lowerQuery string, maxHits int, sessions map[str
 	}
 	query := `SELECT e.session_id, e.seq, e.type, e.time, e.payload_json
 		FROM event e
-		WHERE e.type IN ('user/message', 'assistant/message', 'tool/result')`
+		WHERE e.type IN ('user/message', 'assistant/message', 'tool/result', 'tool/call')`
 	var args []any
 	if payloadPrefilterable(lowerQuery) {
 		query += ` AND instr(lower(e.payload_json), ?) > 0`

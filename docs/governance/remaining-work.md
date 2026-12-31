@@ -32,7 +32,7 @@
 
 - **hooks 生命周期有限**：仅支持 `preTool`/`postTool` 作用于 `write`/`edit`/`patch`/`shell`，未接 UserPromptSubmit、Stop、LLM 调用前后或只读工具；多文件 patch 的 hook payload 只展示首个目标路径；无桌面 hook 配置页；hook 顺序为固定加载顺序，无优先级。
 - **extensions 仅 hook/skill 有运行时**：`tool` 与 `agent` 类型 manifest 仍只做校验预留；`/subagents` 仍是配置校验预览，`subagent` 工具不读取子代理 manifest；扩展安装/启停/删除只有 HTTP API，无桌面安装 UI、市场或签名分发；`skillPath` 仅允许 manifest 目录内。
-- **压缩摘要已改为 user 角色**（详见 [capability-parity.json](./capability-parity.json)）；压缩压力与尾部预算使用按 provider usage 校准的 token 估算（初始 4 chars/token），摘要请求携带当前路由模型并在降级时记录 `fallbackReason`；真实长会话的摘要保真度与压缩频率仍待在线 eval 校准。
+- **压缩摘要已改为 user 角色**（详见 [capability-parity.json](./capability-parity.json)）；压缩压力与尾部预算使用按 provider usage 校准的 token 估算（初始 4 chars/token），摘要请求携带当前路由模型并在降级时记录 `fallbackReason`。自适应阈值候选 `adaptive_compaction_threshold_tokens`（保留 `max(16k, 15%)` 余量，小窗口下限为窗口一半）已实现并通过纯函数测试，但默认策略仍为 75% 百分比阈值，待真实长会话 A/B 证明缓存命中率、成本与 p95 同时改善后再切换；摘要保真度与压缩频率仍待在线 eval 校准。
 
 ### 工具与协议
 
@@ -40,7 +40,7 @@
 - **MCP `isError` 修复**与**子代理写审批**已补 live kernel 测试（fake MCP/LLM），但未测真实外部服务器与桌面审批卡片；memory 等非 write/edit/patch 路径不纳入 `requireWriteApproval`。
 - **LSP diagnostics** 未对真实 gopls/pyright 等服务器验证；publishDiagnostics 回退为约 1.5 秒收集窗口，慢服务器可能返回空诊断；pull diagnostics 未做版本协商细节。
 - **Notebook** 不执行 cell、不生成 outputs（替换 code cell 时清空 outputs/execution_count），只做源码级读写；**PDF** 仅支持基础文本抽取，无 OCR（扫描件不可读）、无 CID/ToUnicode 字体映射、无 LZW 等滤镜、无版面重建；PDF 只读不可编辑。
-- **Session 搜索**：只搜用户消息、助手消息、工具结果与会话标题，不含 tool-call 参数/命令正文；桌面命令面板最多显示 8 条，无高亮、翻页或过滤器；SQL 预筛 + Go 解码扫描在大库上的性能未测，无独立全文索引。
+- **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；桌面命令面板最多显示 8 条，无高亮、翻页或过滤器；SQL 预筛 + Go 解码扫描在大库上的性能未测，无独立全文索引。
 
 ### 可观测性、评测与定时任务
 

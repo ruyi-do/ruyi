@@ -129,7 +129,8 @@ func TestSearchSessionMessagesMatchesTextTypesAndOrdersNewestFirst(t *testing.T)
 		t.Errorf("collapsed newline text should still match with a space: hits=%+v err=%v", toolLineHits, err)
 	}
 
-	// Matching text inside a tool-call block (not a human-readable text block) must not hit.
+	// Embedded tool-call blocks inside assistant messages stay ignored; executed
+	// calls are recorded as dedicated tool/call events and covered separately.
 	if argHits, err := s.SearchSessionMessages("needle", 20); err != nil || len(argHits) != 0 {
 		t.Errorf("tool-call argumentsRaw must not match message search: hits=%+v err=%v", argHits, err)
 	}
@@ -351,7 +352,7 @@ func TestSearchSessionMessagesTreatsWildcardsAndJSONSpecialCharsAsLiterals(t *te
 		EventInput{Type: "user/message", Time: 4, Data: map[string]any{"text": "fileName is report"}},
 		EventInput{Type: "user/message", Time: 5, Data: map[string]any{"text": `C:\Users\test\notes.txt`}},
 		EventInput{Type: "user/message", Time: 6, Data: map[string]any{"text": `quote: "hello" and <tag> & more`}},
-		EventInput{Type: "tool/call", Time: 7, Data: map[string]any{"argumentsRaw": "secretword in args"}},
+		EventInput{Type: "tool/call", Time: 7, Data: map[string]any{"name": "shell", "argumentsRaw": `{"command":"echo secretword in args"}`}},
 		EventInput{Type: "system/message", Time: 8, Data: map[string]any{"text": "secretword system"}},
 	)
 
@@ -367,7 +368,7 @@ func TestSearchSessionMessagesTreatsWildcardsAndJSONSpecialCharsAsLiterals(t *te
 		{"<tag>", 1},
 		{"& more", 1},
 		{`C:\Users`, 1},
-		{"secretword", 0},
+		{"secretword", 1},
 		{"  progress  ", 2},
 	} {
 		hits, err := s.SearchSessionMessages(tc.query, 20)
@@ -398,5 +399,61 @@ func TestSearchSessionMessagesTreatsWildcardsAndJSONSpecialCharsAsLiterals(t *te
 	}
 	if hits, err := s.SearchSessionMessages(strings.Repeat("a", 200), 20); err != nil || len(hits) != 0 {
 		t.Errorf("200-byte query: hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestSearchSessionMessagesMatchesToolCallsByNameAndArguments(t *testing.T) {
+	s := openSearchTestStore(t)
+	mustOpenSearchSession(t, s, "ses_tool", "Tool trace")
+	mustAppendSearchEvents(t, s, "ses_tool",
+		EventInput{Type: "tool/call", Time: 1000, Data: map[string]any{
+			"turn":         1,
+			"step":         2,
+			"callId":       "c1",
+			"name":         "shell",
+			"argumentsRaw": `{"command":"npm run test:e2e -- --grep checkout"}`,
+		}},
+		EventInput{Type: "tool/call", Time: 1100, Data: map[string]any{
+			"turn":         1,
+			"step":         3,
+			"callId":       "c2",
+			"name":         "read",
+			"argumentsRaw": `{"path":"src/cart/checkout.ts","limit":120}`,
+		}},
+		EventInput{Type: "tool/call", Time: 1200, Data: map[string]any{
+			"turn":      1,
+			"step":      4,
+			"callId":    "c3",
+			"name":      "edit",
+			"arguments": map[string]any{"path": "src/cart/checkout.ts", "newText": "retryIdempotent"},
+		}},
+	)
+
+	hits, err := s.SearchSessionMessages("checkout.ts", 20)
+	if err != nil {
+		t.Fatalf("search tool arguments: %v", err)
+	}
+	if len(hits) != 2 || hits[0].Type != "tool/call" || hits[0].Role != "tool" {
+		t.Fatalf("expected two tool/call hits, got %+v", hits)
+	}
+	for _, h := range hits {
+		if strings.Contains(h.Snippet, "{\"") || strings.Contains(h.Snippet, "argumentsRaw") {
+			t.Fatalf("tool/call snippet leaks raw JSON: %q", h.Snippet)
+		}
+		if !strings.Contains(h.Snippet, "checkout.ts") {
+			t.Fatalf("tool/call snippet missing path: %q", h.Snippet)
+		}
+	}
+	cmdHits, err := s.SearchSessionMessages("test:e2e", 20)
+	if err != nil || len(cmdHits) != 1 || !strings.Contains(cmdHits[0].Snippet, "npm run test:e2e") {
+		t.Fatalf("shell command search = %+v err=%v", cmdHits, err)
+	}
+	nameHits, err := s.SearchSessionMessages("shell", 20)
+	if err != nil || len(nameHits) != 1 || nameHits[0].Seq != 0 {
+		t.Fatalf("tool name search = %+v err=%v", nameHits, err)
+	}
+	editHits, err := s.SearchSessionMessages("retryIdempotent", 20)
+	if err != nil || len(editHits) != 1 || editHits[0].Seq != 2 {
+		t.Fatalf("structured arguments search = %+v err=%v", editHits, err)
 	}
 }

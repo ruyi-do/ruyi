@@ -85,20 +85,27 @@ func TestServerSessionMetricsPricesPerRecordModel(t *testing.T) {
 }
 
 type testMetricsResponse struct {
-	LLMDurationMs int64          `json:"llmDurationMs"`
-	TPS           float64        `json:"tps"`
-	SeriesStarts  map[string]int `json:"seriesStartsByReason"`
-	Tokens        struct {
-		Input     int64 `json:"input"`
-		Output    int64 `json:"output"`
-		CacheRead int64 `json:"cacheRead"`
+	LLMDurationMs     int64          `json:"llmDurationMs"`
+	TPS               float64        `json:"tps"`
+	Compactions       int            `json:"compactions"`
+	SeriesStartsTotal int            `json:"seriesStartsTotal"`
+	SeriesStarts      map[string]int `json:"seriesStartsByReason"`
+	Tokens            struct {
+		Input      int64 `json:"input"`
+		Output     int64 `json:"output"`
+		CacheRead  int64 `json:"cacheRead"`
+		CacheWrite int64 `json:"cacheWrite"`
 	} `json:"tokens"`
 	Cost struct {
 		TotalUSD float64 `json:"totalUsd"`
 	} `json:"cost"`
 	Cache struct {
-		HitRate       float64 `json:"hitRate"`
-		CacheReported bool    `json:"cacheReported"`
+		InputTokens         int64   `json:"inputTokens"`
+		CacheReadTokens     int64   `json:"cacheReadTokens"`
+		CacheWriteTokens    int64   `json:"cacheWriteTokens"`
+		UncachedInputTokens int64   `json:"uncachedInputTokens"`
+		HitRate             float64 `json:"hitRate"`
+		CacheReported       bool    `json:"cacheReported"`
 	} `json:"cache"`
 }
 
@@ -118,6 +125,9 @@ func TestServerSessionMetricsCountsSeriesStartsByChangeReason(t *testing.T) {
 	if body.SeriesStarts["initial"] != 1 || body.SeriesStarts["route"] != 2 ||
 		body.SeriesStarts["compaction"] != 1 || body.SeriesStarts["change"] != 1 {
 		t.Fatalf("unexpected seriesStartsByReason: %+v", body.SeriesStarts)
+	}
+	if body.SeriesStartsTotal != 5 {
+		t.Fatalf("seriesStartsTotal = %d, want 5", body.SeriesStartsTotal)
 	}
 }
 
@@ -146,6 +156,62 @@ func TestServerSessionMetricsDistinguishesUnreportedCacheFromZero(t *testing.T) 
 	body = fetchTestMetrics(t, srv, "ses_cache")
 	if !body.Cache.CacheReported || body.Cache.HitRate != 0 {
 		t.Fatalf("explicit zero cache should be reported as 0%%, got %+v", body.Cache)
+	}
+}
+
+func TestServerSessionMetricsAttributesCacheWritesUncachedAndCompactions(t *testing.T) {
+	srv, store := newTestMetricsServer(t, "ses_cache_attr")
+	_, err := store.Append("ses_cache_attr", []eventstore.EventInput{
+		{Type: "assistant/message", Data: map[string]any{
+			"usage": map[string]any{
+				"inputTokens": 1000, "outputTokens": 100,
+				"cacheReadTokens": 400, "cacheWriteTokens": 150,
+			},
+		}},
+		{Type: "compaction/summary", Data: map[string]any{
+			"summary": "s1",
+			"usage":   map[string]any{"inputTokens": 500, "outputTokens": 20, "cacheWriteTokens": 50},
+		}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "changeReason": "compaction"}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": true, "changeReason": "compaction"}},
+		{Type: "request/header", Data: map[string]any{"startsSeries": false, "changeReason": "ignored"}},
+	})
+	if err != nil {
+		t.Fatalf("append events: %v", err)
+	}
+	body := fetchTestMetrics(t, srv, "ses_cache_attr")
+	if body.Compactions != 1 {
+		t.Fatalf("compactions = %d, want 1", body.Compactions)
+	}
+	if body.SeriesStartsTotal != 2 || body.SeriesStarts["compaction"] != 2 {
+		t.Fatalf("series starts = total %d reasons %+v", body.SeriesStartsTotal, body.SeriesStarts)
+	}
+	if body.Tokens.Input != 1500 || body.Tokens.CacheRead != 400 || body.Tokens.CacheWrite != 200 {
+		t.Fatalf("unexpected tokens: %+v", body.Tokens)
+	}
+	if !body.Cache.CacheReported || body.Cache.CacheWriteTokens != 200 ||
+		body.Cache.UncachedInputTokens != 900 {
+		t.Fatalf("unexpected cache attribution: %+v", body.Cache)
+	}
+	wantHit := 400.0 / 1500.0
+	if body.Cache.HitRate < wantHit-1e-9 || body.Cache.HitRate > wantHit+1e-9 {
+		t.Fatalf("hitRate = %.9f, want %.9f", body.Cache.HitRate, wantHit)
+	}
+}
+
+func TestServerSessionMetricsTreatsCacheWriteAsCacheReported(t *testing.T) {
+	srv, store := newTestMetricsServer(t, "ses_cache_write_only")
+	_, err := store.Append("ses_cache_write_only", []eventstore.EventInput{
+		{Type: "assistant/message", Data: map[string]any{
+			"usage": map[string]any{"inputTokens": 800, "outputTokens": 10, "cacheWriteTokens": 300},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("append usage: %v", err)
+	}
+	body := fetchTestMetrics(t, srv, "ses_cache_write_only")
+	if !body.Cache.CacheReported || body.Cache.CacheWriteTokens != 300 || body.Cache.UncachedInputTokens != 500 {
+		t.Fatalf("cache write should count as reported cache data: %+v", body.Cache)
 	}
 }
 

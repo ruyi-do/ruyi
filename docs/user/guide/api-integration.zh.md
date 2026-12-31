@@ -11,7 +11,7 @@ ruyi-host --host 127.0.0.1 --port 8788 \
   --token "$RUYI_CLIENT_TOKEN" --workspace /path/to/project
 ```
 
-配置令牌后，除健康检查外所有请求都必须带 `Authorization: Bearer <token>`。浏览器场景如果发送 `Origin` 头，宿主会校验来源，不匹配返回 403；非浏览器客户端不要伪造 `Origin`。`GET /health` 返回宿主版本、存储与内核可用状态，适合作为探活。
+配置令牌后，除健康检查外所有请求都必须带 `Authorization: Bearer <token>`。浏览器场景如果发送 `Origin` 头，宿主会校验来源，不匹配返回 403；非浏览器客户端不要伪造 `Origin`。`GET /health` 返回宿主版本、内核可用状态与 `capabilities` 能力矩阵（`platform`、`sandbox`、`pty`、`browser`、`credentials`、`computerUse`、`updater`）。每项以 `available` 表示当前平台与宿主进程是否真正接线可用，未实现或缺少运行时依赖时返回 `false` 并附 `reason`；`browser` 只在挂载了可执行后端（如 CDP）时为 `true`，仅发现本机浏览器二进制不算可用。
 
 ## 会话与提示词
 
@@ -35,7 +35,7 @@ ruyi-host --host 127.0.0.1 --port 8788 \
 | `POST /sessions/{id}/interrupt` | 中断当前回合 |
 | `POST /sessions/{id}/mode` | 切换 `preset`、`approval`、模型 `route` 与 `thinking` |
 | `POST /sessions/{id}/control` | 应用 `compact`、`mode.set` 等控制输入 |
-| `GET /sessions/{id}/metrics` | Token、缓存命中、耗时与按实际模型计价的成本 |
+| `GET /sessions/{id}/metrics` | Token、缓存读/写与未缓存输入归因、压缩次数、系列冷启动总数与原因、耗时及按实际模型计价的成本 |
 | `GET /sessions/{id}/snapshots/diff` | Shadow-Git 快照差异 |
 | `POST /sessions/{id}/revert/stage`、`/revert/commit`、`/revert/cancel` | 两段式回滚 |
 | `POST /sessions/{id}/git/commit` | 提交会话工作树改动 |

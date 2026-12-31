@@ -60,6 +60,30 @@ test "compaction tail budget follows the real context window" {
     assert compaction_tail_budget_tokens(8000) == 4000
 }
 
+test "adaptive compaction threshold reserves max(16k, 15%) headroom" {
+    assert compaction_headroom_tokens(128000) == 19200
+    assert compaction_headroom_tokens(1000000) == 150000
+    assert compaction_headroom_tokens(64000) == 16000
+    assert compaction_headroom_tokens(32000) == 16000
+    assert compaction_headroom_tokens(0) == 16000
+
+    assert adaptive_compaction_threshold_tokens(128000) == 108800
+    assert adaptive_compaction_threshold_tokens(1000000) == 850000
+    assert adaptive_compaction_threshold_tokens(64000) == 48000
+    assert adaptive_compaction_threshold_tokens(40000) == 24000
+    // Below the 32k boundary headroom is clamped to half the window.
+    assert adaptive_compaction_threshold_tokens(32000) == 16000
+    assert adaptive_compaction_threshold_tokens(16000) == 8000
+    assert adaptive_compaction_threshold_tokens(8000) == 4000
+    assert adaptive_compaction_threshold_tokens(0) == 1
+}
+
+test "auto compaction policy defaults to percentage until A/B evidence" {
+    assert default_compaction_policy() == AutoCompactionPolicy.Percentage
+    assert auto_compaction_threshold_tokens(128000, AutoCompactionPolicy.Percentage) == 96000
+    assert auto_compaction_threshold_tokens(128000, AutoCompactionPolicy.AdaptiveHeadroom) == 108800
+}
+
 test "compaction tail start keeps recent tokens and at least two entries" {
     let entries = Vec.new<str>()
     let kinds = Vec.new<str>()

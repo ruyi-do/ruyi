@@ -89,6 +89,30 @@ func (c *Controller) Status() Status {
 	return st
 }
 
+// HasBackend reports whether a real execution backend is attached. A
+// discovered browser binary alone cannot execute actions until a backend
+// (for example CDP) is wired in.
+func (c *Controller) HasBackend() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.backend != nil
+}
+
+// BackendName identifies the attached backend when it reports a name.
+func (c *Controller) BackendName() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.backend == nil {
+		return ""
+	}
+	if named, ok := c.backend.(interface{ Name() string }); ok {
+		if name := strings.TrimSpace(named.Name()); name != "" {
+			return name
+		}
+	}
+	return "attached"
+}
+
 // IsMutatingAction reports whether an action can modify page state or execute JS.
 func IsMutatingAction(op string) bool {
 	switch strings.ToLower(strings.TrimSpace(op)) {
