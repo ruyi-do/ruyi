@@ -99,6 +99,10 @@
     "lsp.query": {
       "params": { "op": "definition|references|hover|documentSymbol|diagnostics", "path": "string", "line": "number?", "character": "number?", "includeDeclaration": "boolean?", "token": "CapabilityToken" },
       "result": { "ok": "boolean", "path": "string?", "content": "string?", "simulated": "boolean?", "error": "EhabiOpError?" }
+    },
+    "subagent.parallel": {
+      "params": { "model": "string?", "thinkingMode": "string?", "maxConcurrency": "number?", "merge": "boolean?", "tasks": "SubagentTask[]" },
+      "result": { "results": "SubagentTaskResult[]" }
     }
   }
 }

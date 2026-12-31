@@ -10,6 +10,9 @@ class WorkbenchDtos {
       authSource: (json['authSource'] as String?) ?? 'none',
       authOptional: (json['authOptional'] as bool?) ?? false,
       modelCount: (json['modelCount'] as num?)?.toInt() ?? 0,
+      protocol: (json['protocol'] as String?) ?? '',
+      thinkingFormat: (json['thinkingFormat'] as String?) ?? 'none',
+      source: (json['source'] as String?) ?? 'builtin',
     );
   }
 

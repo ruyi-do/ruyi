@@ -1149,6 +1149,10 @@ pub fn shell_verify_call(params_json: str, id: u64, mut pending: std.bytes.Bytes
 }
 
 /// Runs initialize + log.append [turn/start, turn/end] against the host.
+pub fn subagent_parallel(params_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } {
+    rpc_request("subagent.parallel", params_json, id, mut pending)
+}
+
 pub fn ehabi_selftest(session_id: str) -> u8 needs { std.sys.Stdio } {
     let pending = std.bytes.Bytes.new()
     let init = match initialize_handshake(session_id, mut pending) {

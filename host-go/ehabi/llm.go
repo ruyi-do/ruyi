@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"ruyi.local/host/adapter"
 	"ruyi.local/host/capability"
@@ -92,6 +93,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		})
 	}
 	parsed := provider.ParseModelRef(p.Request.Config.Model, "deepseek")
+	primaryRef := parsed.ProviderID + "/" + parsed.ModelID
 	def, ok := s.providers.GetProvider(parsed.ProviderID)
 	if !ok {
 		return okResp(id, map[string]any{
@@ -101,7 +103,6 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 			"toolCalls":    []any{},
 		})
 	}
-	apiKey, _, _ := s.providers.ResolveAuth(def.ID)
 	if p.Token != nil {
 		digest, _, _, _ := s.foldedPolicy(sessionID)
 		if err := s.verifier.VerifyAndConsume(capability.Expectation{
@@ -128,21 +129,6 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		tools = append(tools, schema)
 	}
 
-	client := &adapter.Client{
-		ProviderName:   def.Name,
-		BaseURL:        def.BaseURL,
-		APIKey:         apiKey,
-		AuthOptional:   def.AuthOptional,
-		Headers:        s.providers.ResolveHeaders(def.ID),
-		Protocol:       def.Protocol,
-		ThinkingFormat: def.ThinkingFormat,
-		PromptCacheKey: "ruyi-" + sessionID,
-		MaxTokens:      anthropicModelMaxTokens(def, parsed.ModelID),
-	}
-	var textBuf, reasonBuf strings.Builder
-	var assembledCalls []adapter.AssembledToolCall
-	var promptTok, outTok, cacheRead, cacheWrite int
-	finish := "stop"
 	emitDelta := func(deltaType, text string) {
 		s.mu.Lock()
 		notify := s.notify
@@ -155,101 +141,207 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		}
 		s.emitStreamDelta(sessionID, p.EffectID, deltaType, text)
 	}
-	vision := modelVision(def, parsed.ModelID)
-	messages := s.resolveAttachmentBlocks(p.Request.Messages, vision)
-	err := client.Stream(callCtx, parsed.ModelID, messages, p.Request.Config.ThinkingMode, func(ch adapter.StreamChunk) {
-		if ch.Reasoning != "" {
-			reasonBuf.WriteString(ch.Reasoning)
-			emitDelta("reasoning-delta", ch.Reasoning)
+
+	routing := s.providers.Routing()
+	health := s.providers.Health()
+	fullChain := s.providers.FallbackChain(primaryRef)
+	candidates := make([]string, 0, len(fullChain))
+	for _, ref := range fullChain {
+		if health.Allow(ref) {
+			candidates = append(candidates, ref)
 		}
-		if ch.Text != "" {
-			textBuf.WriteString(ch.Text)
-			emitDelta("text-delta", ch.Text)
-		}
-		if ch.FinishReason != "" {
-			finish = ch.FinishReason
-		}
-		if ch.PromptTokens > 0 {
-			promptTok = ch.PromptTokens
-		}
-		if ch.OutputTokens > 0 {
-			outTok = ch.OutputTokens
-		}
-		if ch.CacheRead > 0 {
-			cacheRead = ch.CacheRead
-		}
-		if ch.CacheWrite > 0 {
-			cacheWrite = ch.CacheWrite
-		}
-		if ch.Done && len(ch.ToolCalls) > 0 {
-			assembledCalls = ch.ToolCalls
-		}
-	}, tools...)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
-			return okResp(id, map[string]any{
-				"finishReason": "aborted",
-				"failure":      map[string]string{"code": "CANCELLED", "message": "request canceled"},
-				"blocksJson":   "[]",
-				"toolCalls":    []any{},
-			})
-		}
-		code := "TRANSPORT"
-		var streamErr *adapter.StreamError
-		if errors.As(err, &streamErr) && streamErr.Code != "" {
-			code = streamErr.Code
-		} else if errors.Is(err, context.DeadlineExceeded) || isTimeoutErr(err) {
-			code = "TIMEOUT"
-		}
-		return okResp(id, map[string]any{
-			"finishReason": "error",
-			"failure":      map[string]string{"code": code, "message": err.Error()},
-			"blocksJson":   "[]",
-			"toolCalls":    []any{},
-		})
 	}
-	if len(assembledCalls) > 0 && finish == "stop" {
-		finish = "tool_calls"
+	if len(candidates) == 0 {
+		// All candidates have open circuits; probe the primary so recovery can happen.
+		candidates = []string{primaryRef}
 	}
-	if finish == "stop" && textBuf.Len() == 0 && reasonBuf.Len() == 0 && len(assembledCalls) == 0 {
-		return okResp(id, map[string]any{
-			"finishReason": "error",
-			"failure":      map[string]string{"code": "EMPTY_RESPONSE", "message": "provider returned an empty completion"},
-			"blocksJson":   "[]",
-			"toolCalls":    []any{},
-		})
+
+	initialBackoff := time.Duration(routing.InitialBackoffMs) * time.Millisecond
+	maxBackoff := time.Duration(routing.MaxBackoffMs) * time.Millisecond
+	lastCode := "PROVIDER_UNAVAILABLE"
+	lastMsg := "no healthy provider candidate available"
+
+	for _, candRef := range candidates {
+		candParsed := provider.ParseModelRef(candRef, "deepseek")
+		candDef, exists := s.providers.GetProvider(candParsed.ProviderID)
+		if !exists {
+			continue
+		}
+		apiKey, _, _ := s.providers.ResolveAuth(candDef.ID)
+		client := &adapter.Client{
+			ProviderName:   candDef.Name,
+			BaseURL:        candDef.BaseURL,
+			APIKey:         apiKey,
+			AuthOptional:   candDef.AuthOptional,
+			Headers:        s.providers.ResolveHeaders(candDef.ID),
+			Protocol:       candDef.Protocol,
+			ThinkingFormat: candDef.ThinkingFormat,
+			PromptCacheKey: "ruyi-" + sessionID,
+			MaxTokens:      anthropicModelMaxTokens(candDef, candParsed.ModelID),
+		}
+		vision := modelVision(candDef, candParsed.ModelID)
+		messages := s.resolveAttachmentBlocks(p.Request.Messages, vision)
+
+		var candFailed bool
+		for attempt := 0; attempt <= routing.MaxRetries; attempt++ {
+			var textBuf, reasonBuf strings.Builder
+			var assembledCalls []adapter.AssembledToolCall
+			var promptTok, outTok, cacheRead, cacheWrite int
+			finish := "stop"
+			emittedAny := false
+
+			err := client.Stream(callCtx, candParsed.ModelID, messages, p.Request.Config.ThinkingMode, func(ch adapter.StreamChunk) {
+				if ch.Reasoning != "" {
+					emittedAny = true
+					reasonBuf.WriteString(ch.Reasoning)
+					emitDelta("reasoning-delta", ch.Reasoning)
+				}
+				if ch.Text != "" {
+					emittedAny = true
+					textBuf.WriteString(ch.Text)
+					emitDelta("text-delta", ch.Text)
+				}
+				if ch.FinishReason != "" {
+					finish = ch.FinishReason
+				}
+				if ch.PromptTokens > 0 {
+					promptTok = ch.PromptTokens
+				}
+				if ch.OutputTokens > 0 {
+					outTok = ch.OutputTokens
+				}
+				if ch.CacheRead > 0 {
+					cacheRead = ch.CacheRead
+				}
+				if ch.CacheWrite > 0 {
+					cacheWrite = ch.CacheWrite
+				}
+				if ch.Done && len(ch.ToolCalls) > 0 {
+					emittedAny = true
+					assembledCalls = ch.ToolCalls
+				}
+			}, tools...)
+			if err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+					return okResp(id, map[string]any{
+						"finishReason": "aborted",
+						"failure":      map[string]string{"code": "CANCELLED", "message": "request canceled"},
+						"blocksJson":   "[]",
+						"toolCalls":    []any{},
+					})
+				}
+				code := "TRANSPORT"
+				statusCode := 0
+				retryAfter := ""
+				var streamErr *adapter.StreamError
+				if errors.As(err, &streamErr) {
+					if streamErr.Code != "" {
+						code = streamErr.Code
+					}
+					statusCode = streamErr.StatusCode
+					retryAfter = streamErr.RetryAfter
+				} else if errors.Is(err, context.DeadlineExceeded) || isTimeoutErr(err) {
+					code = "TIMEOUT"
+				}
+				lastCode = code
+				lastMsg = err.Error()
+				health.RecordFailure(candRef, code, statusCode, lastMsg)
+
+				if emittedAny {
+					return okResp(id, map[string]any{
+						"finishReason": "error",
+						"failure":      map[string]string{"code": code, "message": lastMsg},
+						"blocksJson":   "[]",
+						"toolCalls":    []any{},
+					})
+				}
+				if attempt < routing.MaxRetries && provider.IsRetryableFailure(code, statusCode) {
+					delay := provider.BackoffDelay(attempt, initialBackoff, maxBackoff, retryAfter, time.Now())
+					if delay > 0 {
+						timer := time.NewTimer(delay)
+						select {
+						case <-callCtx.Done():
+							timer.Stop()
+							return okResp(id, map[string]any{
+								"finishReason": "aborted",
+								"failure":      map[string]string{"code": "CANCELLED", "message": "request canceled"},
+								"blocksJson":   "[]",
+								"toolCalls":    []any{},
+							})
+						case <-timer.C:
+						}
+					}
+					continue
+				}
+				if !provider.IsFallbackableFailure(code, statusCode) {
+					return okResp(id, map[string]any{
+						"finishReason": "error",
+						"failure":      map[string]string{"code": code, "message": lastMsg},
+						"blocksJson":   "[]",
+						"toolCalls":    []any{},
+					})
+				}
+				candFailed = true
+				break
+			}
+			if len(assembledCalls) > 0 && finish == "stop" {
+				finish = "tool_calls"
+			}
+			if finish == "stop" && textBuf.Len() == 0 && reasonBuf.Len() == 0 && len(assembledCalls) == 0 {
+				lastCode = "EMPTY_RESPONSE"
+				lastMsg = "provider returned an empty completion"
+				health.RecordFailure(candRef, lastCode, 0, lastMsg)
+				candFailed = true
+				break
+			}
+			health.RecordSuccess(candRef)
+			blocks := []map[string]any{}
+			if reasonBuf.Len() > 0 {
+				blocks = append(blocks, map[string]any{"type": "reasoning", "thinking": reasonBuf.String()})
+			}
+			if textBuf.Len() > 0 {
+				blocks = append(blocks, map[string]any{"type": "text", "text": textBuf.String()})
+			}
+			toolCalls := make([]adapter.AssembledToolCall, 0, len(assembledCalls))
+			for _, tc := range assembledCalls {
+				toolCalls = append(toolCalls, tc)
+				blocks = append(blocks, map[string]any{
+					"type":         "tool-call",
+					"id":           tc.ID,
+					"name":         tc.Name,
+					"argumentsRaw": tc.ArgumentsRaw,
+				})
+			}
+			blocksBytes, _ := marshalNoEscapeHTML(blocks)
+			res := map[string]any{
+				"finishReason": finish,
+				"blocksJson":   string(blocksBytes),
+				"toolCalls":    toolCalls,
+				"usage": map[string]any{
+					"inputTokens":      promptTok,
+					"cacheReadTokens":  cacheRead,
+					"cacheWriteTokens": cacheWrite,
+					"outputTokens":     outTok,
+				},
+			}
+			if candRef != primaryRef {
+				res["usedModel"] = candRef
+				res["fallbackFrom"] = primaryRef
+			}
+			s.fixtures.RecordEffect(key, res)
+			return okResp(id, res)
+		}
+		if !candFailed {
+			break
+		}
 	}
-	blocks := []map[string]any{}
-	if reasonBuf.Len() > 0 {
-		blocks = append(blocks, map[string]any{"type": "reasoning", "thinking": reasonBuf.String()})
-	}
-	if textBuf.Len() > 0 {
-		blocks = append(blocks, map[string]any{"type": "text", "text": textBuf.String()})
-	}
-	toolCalls := make([]adapter.AssembledToolCall, 0, len(assembledCalls))
-	for _, tc := range assembledCalls {
-		toolCalls = append(toolCalls, tc)
-		blocks = append(blocks, map[string]any{
-			"type":         "tool-call",
-			"id":           tc.ID,
-			"name":         tc.Name,
-			"argumentsRaw": tc.ArgumentsRaw,
-		})
-	}
-	blocksBytes, _ := marshalNoEscapeHTML(blocks)
-	res := map[string]any{
-		"finishReason": finish,
-		"blocksJson":   string(blocksBytes),
-		"toolCalls":    toolCalls,
-		"usage": map[string]any{
-			"inputTokens":      promptTok,
-			"cacheReadTokens":  cacheRead,
-			"cacheWriteTokens": cacheWrite,
-			"outputTokens":     outTok,
-		},
-	}
-	s.fixtures.RecordEffect(key, res)
-	return okResp(id, res)
+
+	return okResp(id, map[string]any{
+		"finishReason": "error",
+		"failure":      map[string]string{"code": lastCode, "message": lastMsg},
+		"blocksJson":   "[]",
+		"toolCalls":    []any{},
+	})
 }
 
 func isTimeoutErr(err error) bool {

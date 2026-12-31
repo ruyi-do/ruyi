@@ -174,6 +174,8 @@ type Registry struct {
 	configPaths  []string
 	providers    map[string]ProviderDefinition
 	authKeys     map[string]string
+	routing      RoutingConfig
+	health       *HealthTracker
 	getenv       func(string) string
 }
 
@@ -229,6 +231,8 @@ func NewRegistry(opts RegistryOptions) *Registry {
 		configPaths:  append([]string(nil), opts.ConfigPaths...),
 		providers:    builtinProviders(getenv),
 		authKeys:     loadAuthMap(authPath),
+		routing:      (RoutingConfig{}).normalized(),
+		health:       NewHealthTracker(DefaultCircuitThreshold, time.Duration(DefaultCircuitCooldownSec)*time.Second),
 		getenv:       getenv,
 	}
 	for _, cfgPath := range opts.ConfigPaths {
@@ -422,6 +426,7 @@ func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) 
 
 type configFilePayload struct {
 	Model     string                        `json:"model"`
+	Routing   *RoutingConfig                `json:"routing,omitempty"`
 	Providers map[string]ProviderDefinition `json:"providers"`
 }
 
@@ -438,6 +443,12 @@ func (r *Registry) ApplyConfigFile(path string) error {
 	defer r.mu.Unlock()
 	if strings.TrimSpace(cfg.Model) != "" {
 		r.defaultModel = strings.TrimSpace(cfg.Model)
+	}
+	if cfg.Routing != nil {
+		r.routing = cfg.Routing.normalized()
+		if r.health != nil {
+			r.health.Configure(r.routing.CircuitThreshold, time.Duration(r.routing.CircuitCooldownSec)*time.Second)
+		}
 	}
 	for id, patch := range cfg.Providers {
 		existing, ok := r.providers[id]
@@ -498,6 +509,53 @@ func (r *Registry) DefaultModel() string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.defaultModel
+}
+
+// Routing returns a copy of the normalized routing configuration.
+func (r *Registry) Routing() RoutingConfig {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.routing.normalized()
+}
+
+// Health returns the registry's per-model health tracker and circuit breaker.
+func (r *Registry) Health() *HealthTracker {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.health
+}
+
+// FallbackChain returns the ordered list of unique model refs to try for
+// primaryRef: the primary ref first, followed by any configured fallbacks for
+// the exact model ref or its provider ID.
+func (r *Registry) FallbackChain(primaryRef string) []string {
+	parsed := ParseModelRef(primaryRef, "deepseek")
+	canonical := parsed.ProviderID + "/" + parsed.ModelID
+	r.mu.RLock()
+	fallbacks := r.routing.Fallbacks
+	r.mu.RUnlock()
+	seen := map[string]bool{canonical: true}
+	out := []string{canonical}
+	appendList := func(list []string) {
+		for _, raw := range list {
+			p := ParseModelRef(raw, "deepseek")
+			if p.ProviderID == "" || p.ModelID == "" {
+				continue
+			}
+			ref := p.ProviderID + "/" + p.ModelID
+			if seen[ref] {
+				continue
+			}
+			seen[ref] = true
+			out = append(out, ref)
+		}
+	}
+	if len(fallbacks) > 0 {
+		appendList(fallbacks[canonical])
+		appendList(fallbacks[strings.TrimSpace(primaryRef)])
+		appendList(fallbacks[parsed.ProviderID])
+	}
+	return out
 }
 
 func (r *Registry) GetProvider(id string) (ProviderDefinition, bool) {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -351,5 +352,15 @@ func TestStartOTelExporterTicksAndStops(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 	if after := len(collector.snapshot()); after != before {
 		t.Fatalf("exporter kept posting after context cancel: before=%d after=%d", before, after)
+	}
+}
+
+func TestOTelWatermarkPersistsAcrossRestart(t *testing.T) {
+	wmPath := filepath.Join(t.TempDir(), "otel-watermarks.json")
+	in := map[string]int{"ses_a": 12, "ses_b": 4}
+	saveOTelWatermarks(wmPath, in)
+	loaded := loadOTelWatermarks(wmPath)
+	if loaded["ses_a"] != 12 || loaded["ses_b"] != 4 {
+		t.Fatalf("loaded watermarks = %+v, want %+v", loaded, in)
 	}
 }

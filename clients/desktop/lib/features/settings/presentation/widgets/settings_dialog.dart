@@ -15,9 +15,11 @@ import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../../../updater/presentation/cubit/update_state.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
 import '../../../workbench/presentation/bloc/workbench_bloc.dart';
+import '../../../workbench/presentation/bloc/workbench_event.dart';
 import '../../../workbench/presentation/bloc/workbench_state.dart';
 import '../cubit/settings_cubit.dart';
 import '../cubit/settings_state.dart';
+import 'custom_provider_dialog.dart';
 
 enum _SettingsSection {
   general,
@@ -127,6 +129,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                       palette: palette,
                                       providers: wbState.providers,
                                       onConfigure: widget.onOpenProviderKeys!,
+                                      onCatalogChanged: () => wbBloc.add(
+                                        const WorkbenchCatalogRefreshRequested(),
+                                      ),
                                     ),
                                   )
                                 : _KeysPane(
@@ -884,11 +889,13 @@ class _KeysPane extends StatelessWidget {
     required this.palette,
     required this.providers,
     required this.onConfigure,
+    this.onCatalogChanged,
   });
 
   final RuyiPalette palette;
   final List<ProviderEntity> providers;
   final VoidCallback onConfigure;
+  final VoidCallback? onCatalogChanged;
 
   ProviderEntity? _find(String id) {
     for (final p in providers) {
@@ -897,11 +904,25 @@ class _KeysPane extends StatelessWidget {
     return null;
   }
 
+  Future<void> _openCustomDialog(
+    BuildContext context, {
+    ProviderEntity? existing,
+  }) async {
+    final changed =
+        await CustomProviderDialog.show(context, existing: existing);
+    if (changed == true) {
+      onCatalogChanged?.call();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final deepseek = _find('deepseek');
     final magpie = _find('magpie');
+    final extraProviders = providers
+        .where((p) => p.id != 'deepseek' && p.id != 'magpie')
+        .toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -934,23 +955,53 @@ class _KeysPane extends StatelessWidget {
                   : l10n.providerStatusLocalOptional,
               ok: (magpie?.modelCount ?? 0) > 0,
             ),
+            for (final p in extraProviders)
+              _ProviderSummaryRow(
+                palette: palette,
+                icon: RuyiIcons.plugin,
+                color: p.isCustom ? palette.accent : palette.textSecondary,
+                title: p.name.isNotEmpty ? p.name : p.id,
+                subtitle: p.baseUrl,
+                statusText: p.configured
+                    ? '${l10n.providerStatusConfigured} · ${l10n.providerModelsCount(p.modelCount)}'
+                    : l10n.providerStatusUnconfigured,
+                ok: p.configured,
+                onEdit: p.isCustom
+                    ? () => _openCustomDialog(context, existing: p)
+                    : null,
+              ),
           ],
         ),
         const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.icon(
-            onPressed: onConfigure,
-            icon: const HugeIcon(
-              icon: RuyiIcons.apiKey,
-              size: 15,
-              color: Colors.white,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => _openCustomDialog(context),
+              icon: HugeIcon(
+                icon: RuyiIcons.add,
+                size: 15,
+                color: palette.textPrimary,
+              ),
+              label: Text(
+                tr(context, en: 'Add provider', zh: '添加供应商'),
+                style: const TextStyle(fontSize: 12),
+              ),
             ),
-            label: Text(
-              l10n.configureKey,
-              style: const TextStyle(fontSize: 12),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: onConfigure,
+              icon: const HugeIcon(
+                icon: RuyiIcons.apiKey,
+                size: 15,
+                color: Colors.white,
+              ),
+              label: Text(
+                l10n.configureKey,
+                style: const TextStyle(fontSize: 12),
+              ),
             ),
-          ),
+          ],
         ),
       ],
     );
@@ -966,6 +1017,7 @@ class _ProviderSummaryRow extends StatelessWidget {
     required this.subtitle,
     required this.statusText,
     required this.ok,
+    this.onEdit,
   });
 
   final RuyiPalette palette;
@@ -975,6 +1027,7 @@ class _ProviderSummaryRow extends StatelessWidget {
   final String subtitle;
   final String statusText;
   final bool ok;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -1041,6 +1094,18 @@ class _ProviderSummaryRow extends StatelessWidget {
               ),
             ],
           ),
+          if (onEdit != null) ...[
+            const SizedBox(width: 6),
+            IconButton(
+              onPressed: onEdit,
+              tooltip: tr(context, en: 'Edit provider', zh: '编辑供应商'),
+              icon: HugeIcon(
+                icon: RuyiIcons.edit,
+                size: 14,
+                color: palette.textSecondary,
+              ),
+            ),
+          ],
         ],
       ),
     );

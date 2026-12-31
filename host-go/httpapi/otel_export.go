@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -152,7 +153,54 @@ func (s *Server) ExportPendingOTel(ctx context.Context, endpoint string) int {
 		s.otelLastExported[ses.SessionID] = maxSeq
 		posted++
 	}
+	if posted > 0 && s.otelWatermarkPath != "" {
+		saveOTelWatermarks(s.otelWatermarkPath, s.otelLastExported)
+	}
 	return posted
+}
+
+func loadOTelWatermarks(path string) map[string]int {
+	out := map[string]int{}
+	if strings.TrimSpace(path) == "" {
+		return out
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+func saveOTelWatermarks(path string, wm map[string]int) {
+	if strings.TrimSpace(path) == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	raw, err := json.Marshal(wm)
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".otel-wm-*")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return
+	}
+	_ = tmp.Chmod(0o600)
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+	}
 }
 
 func (s *Server) postOTelTrace(ctx context.Context, endpoint string, body []byte) error {

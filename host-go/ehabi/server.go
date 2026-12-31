@@ -94,6 +94,7 @@ type Server struct {
 	policyCache       policyFoldCache
 	shellHome         string
 	snapState         stepSnapshotState
+	subagentMergeMu   sync.Mutex
 	hookTimeout       time.Duration
 }
 
@@ -421,6 +422,8 @@ func (s *Server) Handle(ctx context.Context, raw []byte) *rpcResponse {
 		resp = s.handleShellExec(ctx, req.ID, req.Params, sid)
 	case "llm.call":
 		resp = s.handleLlmCall(ctx, req.ID, req.Params, sid)
+	case "subagent.parallel":
+		resp = s.handleSubagentParallel(ctx, req.ID, req.Params, sid)
 	default:
 		resp = errResp(req.ID, -32601, "unknown method: "+req.Method, nil)
 	}

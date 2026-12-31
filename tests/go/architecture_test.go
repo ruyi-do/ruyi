@@ -280,8 +280,8 @@ func TestArchitectureGuards(t *testing.T) {
 		if len(goExtra) != 0 {
 			t.Fatalf("host-go handles undeclared EHABI methods/notifications: %v", goExtra)
 		}
-		if len(schemaMethods) != 20 || len(goMethods) != 21 {
-			t.Fatalf("expected 20 EHABI RPC methods (+ $/cancelRequest in host-go = 21), got schema=%d blood=%d go=%d", len(schemaMethods), len(bloodMethods), len(goMethods))
+		if len(schemaMethods) != 21 || len(goMethods) != 22 {
+			t.Fatalf("expected 21 EHABI RPC methods (+ $/cancelRequest in host-go = 22), got schema=%d blood=%d go=%d", len(schemaMethods), len(bloodMethods), len(goMethods))
 		}
 	})
 	t.Run("A4-SQLiteSchemaTablesAndTriggers", func(t *testing.T) {

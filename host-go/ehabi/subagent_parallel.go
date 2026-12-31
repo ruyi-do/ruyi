@@ -1,0 +1,672 @@
+package ehabi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"ruyi.local/host/adapter"
+	"ruyi.local/host/eventstore"
+	"ruyi.local/host/provider"
+	"ruyi.local/host/snapshot"
+)
+
+// SubagentWorktreeManager is the minimal subset of *snapshot.ShadowGit needed
+// for isolated parallel subagent worktrees. Using this interface lets httpapi
+// pass its SnapshotService without importing the snapshot package (guard A2).
+type SubagentWorktreeManager interface {
+	AddSubagentWorktree(sessionID, subID, repoRoot string) (snapshot.WorktreeStatus, error)
+	CommitAndMergeSubagentWorktree(sessionID, subID, message string, removeAfter bool) (snapshot.GitMergeResult, error)
+	RemoveSubagentWorktree(sessionID, subID string, force bool) error
+}
+
+const (
+	defaultSubagentMaxSteps    = 8
+	maxSubagentMaxSteps        = 16
+	defaultSubagentConcurrency = 4
+	maxSubagentConcurrency     = 8
+)
+
+// SubagentTask describes one child subagent task in a parallel batch.
+type SubagentTask struct {
+	ID       string `json:"id"`
+	Task     string `json:"task"`
+	Mode     string `json:"mode,omitempty"`     // "read" (default) | "write"
+	MaxSteps int    `json:"maxSteps,omitempty"` // 1..16, default 8
+}
+
+// SubagentTaskResult captures the outcome of one child task.
+type SubagentTaskResult struct {
+	ID           string `json:"id"`
+	Mode         string `json:"mode"`
+	OK           bool   `json:"ok"`
+	Code         string `json:"code,omitempty"`
+	Text         string `json:"text"`
+	Wrote        bool   `json:"wrote"`
+	WorktreePath string `json:"worktreePath,omitempty"`
+	Branch       string `json:"branch,omitempty"`
+	Merged       bool   `json:"merged,omitempty"`
+	MergeCommit  string `json:"mergeCommit,omitempty"`
+	CleanedUp    bool   `json:"cleanedUp,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
+// ParallelSubagentsRequest configures a parallel batch of subagent tasks.
+type ParallelSubagentsRequest struct {
+	Model          string         `json:"model,omitempty"`
+	ThinkingMode   string         `json:"thinkingMode,omitempty"`
+	MaxConcurrency int            `json:"maxConcurrency,omitempty"`
+	Merge          bool           `json:"merge,omitempty"`
+	Tasks          []SubagentTask `json:"tasks"`
+	// ApproveFunc optionally resolves write approval prompts when inherited
+	// policy requires ask. When nil, unapproved writes return APPROVAL_REQUIRED.
+	ApproveFunc func(ctx context.Context, taskID, action, relPath string) bool `json:"-"`
+}
+
+// ParallelSubagentsResponse aggregates the outcomes of all child tasks in order.
+type ParallelSubagentsResponse struct {
+	Results []SubagentTaskResult `json:"results"`
+}
+
+// RunParallelSubagents executes read and write subagent tasks concurrently.
+// Write-mode tasks receive isolated git worktrees (branches under the host
+// worktree root), inherit the parent session's preset, approval mode, and
+// saved rules, merge back sequentially on success when req.Merge is true, and
+// always clean up their worktrees on failure or cancellation.
+func (s *Server) RunParallelSubagents(ctx context.Context, sessionID string, req ParallelSubagentsRequest) (ParallelSubagentsResponse, error) {
+	if len(req.Tasks) == 0 {
+		return ParallelSubagentsResponse{Results: []SubagentTaskResult{}}, nil
+	}
+	if s.providers == nil {
+		return ParallelSubagentsResponse{}, errors.New("provider registry not configured")
+	}
+	if len(s.roots) == 0 {
+		return ParallelSubagentsResponse{}, errors.New("workspace root not configured")
+	}
+	repoRoot := s.roots[0]
+
+	modelRef := strings.TrimSpace(req.Model)
+	if modelRef == "" {
+		modelRef = s.providers.DefaultModel()
+	}
+	thinkingMode := strings.TrimSpace(req.ThinkingMode)
+	if thinkingMode == "" {
+		thinkingMode = "off"
+	}
+
+	_, preset, approval, savedRules := s.foldedPolicy(sessionID)
+
+	concurrency := req.MaxConcurrency
+	if concurrency <= 0 {
+		concurrency = defaultSubagentConcurrency
+	}
+	if concurrency > maxSubagentConcurrency {
+		concurrency = maxSubagentConcurrency
+	}
+	if concurrency > len(req.Tasks) {
+		concurrency = len(req.Tasks)
+	}
+
+	results := make([]SubagentTaskResult, len(req.Tasks))
+	sem := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+
+	for i, task := range req.Tasks {
+		i := i
+		task := task
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				results[i] = SubagentTaskResult{
+					ID:    task.ID,
+					Mode:  normalizeSubagentMode(task.Mode),
+					OK:    false,
+					Code:  "CANCELLED",
+					Error: "canceled before start",
+				}
+				return
+			}
+			results[i] = s.runOneIsolatedSubagent(ctx, sessionID, repoRoot, modelRef, thinkingMode, preset, approval, savedRules, req.Merge, req.ApproveFunc, task)
+		}()
+	}
+	wg.Wait()
+	return ParallelSubagentsResponse{Results: results}, nil
+}
+
+func normalizeSubagentMode(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "write") {
+		return "write"
+	}
+	return "read"
+}
+
+func (s *Server) runOneIsolatedSubagent(
+	ctx context.Context,
+	sessionID, repoRoot, modelRef, thinkingMode string,
+	preset, approval string,
+	savedRules []PolicyRule,
+	merge bool,
+	approveFn func(context.Context, string, string, string) bool,
+	task SubagentTask,
+) (res SubagentTaskResult) {
+	mode := normalizeSubagentMode(task.Mode)
+	res = SubagentTaskResult{
+		ID:   task.ID,
+		Mode: mode,
+	}
+	taskText := strings.TrimSpace(task.Task)
+	if taskText == "" {
+		res.Code = "INVALID_TASK"
+		res.Error = "task must not be empty"
+		return res
+	}
+	maxSteps := task.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = defaultSubagentMaxSteps
+	}
+	if maxSteps > maxSubagentMaxSteps {
+		maxSteps = maxSubagentMaxSteps
+	}
+
+	// Enforce parent plan preset: write-mode subagents are denied immediately.
+	if mode == "write" && strings.EqualFold(strings.TrimSpace(preset), "plan") {
+		res.Code = "CAPABILITY_DENIED"
+		res.Error = "write-mode subagent is denied while session preset is plan"
+		return res
+	}
+
+	childRoot := repoRoot
+	hasWorktree := false
+	if mode == "write" {
+		if s.snapshots == nil {
+			res.Code = "WORKTREE_UNAVAILABLE"
+			res.Error = "snapshot/worktree manager is not configured"
+			return res
+		}
+		wt, err := s.snapshots.AddSubagentWorktree(sessionID, task.ID, repoRoot)
+		if err != nil {
+			res.Code = "WORKTREE_CREATE_FAILED"
+			res.Error = err.Error()
+			return res
+		}
+		hasWorktree = true
+		childRoot = wt.Path
+		res.WorktreePath = wt.Path
+		res.Branch = wt.Branch
+	}
+
+	cleanupWorktree := func() {
+		if hasWorktree && !res.CleanedUp {
+			if err := s.snapshots.RemoveSubagentWorktree(sessionID, task.ID, true); err == nil {
+				res.CleanedUp = true
+			}
+		}
+	}
+	defer func() {
+		if !res.OK {
+			cleanupWorktree()
+		}
+	}()
+
+	// Run child LLM loop scoped to childRoot.
+	summary, wrote, errCode, err := s.execSubagentLoop(ctx, sessionID, childRoot, modelRef, thinkingMode, mode, task.ID, taskText, maxSteps, approval, savedRules, approveFn)
+	res.Wrote = wrote
+	if err != nil {
+		res.Code = errCode
+		if res.Code == "" {
+			res.Code = "SUBAGENT_FAILED"
+		}
+		res.Error = err.Error()
+		return res
+	}
+	res.Text = summary
+
+	if mode == "write" && hasWorktree && merge {
+		if wrote {
+			s.subagentMergeMu.Lock()
+			mergeRes, mErr := s.snapshots.CommitAndMergeSubagentWorktree(sessionID, task.ID, fmt.Sprintf("subagent(%s): %s", task.ID, truncateLine(taskText, 64)), true)
+			s.subagentMergeMu.Unlock()
+			if mErr != nil {
+				res.Code = "WORKTREE_MERGE_FAILED"
+				res.Error = mErr.Error()
+				return res
+			}
+			res.Merged = mergeRes.Merged
+			res.MergeCommit = mergeRes.Commit
+			res.CleanedUp = true
+		} else {
+			cleanupWorktree()
+		}
+	}
+
+	res.OK = true
+	return res
+}
+
+func (s *Server) execSubagentLoop(
+	ctx context.Context,
+	sessionID, childRoot, modelRef, thinkingMode, mode, taskID, taskText string,
+	maxSteps int,
+	approval string,
+	savedRules []PolicyRule,
+	approveFn func(context.Context, string, string, string) bool,
+) (summary string, wrote bool, errCode string, err error) {
+	parsed := provider.ParseModelRef(modelRef, "deepseek")
+	def, ok := s.providers.GetProvider(parsed.ProviderID)
+	if !ok {
+		return "", false, "INVALID_REQUEST", fmt.Errorf("unknown provider: %s", parsed.ProviderID)
+	}
+	apiKey, _, _ := s.providers.ResolveAuth(def.ID)
+	client := &adapter.Client{
+		ProviderName:   def.Name,
+		BaseURL:        def.BaseURL,
+		APIKey:         apiKey,
+		AuthOptional:   def.AuthOptional,
+		Headers:        s.providers.ResolveHeaders(def.ID),
+		Protocol:       def.Protocol,
+		ThinkingFormat: def.ThinkingFormat,
+		PromptCacheKey: "ruyi-" + sessionID + "-sub-" + taskID,
+		MaxTokens:      anthropicModelMaxTokens(def, parsed.ModelID),
+	}
+
+	sysPrompt := "You are a read-only research subagent. Use read and list_dir to investigate the workspace and finish with a concise summary."
+	if mode == "write" {
+		sysPrompt = "You are an isolated workspace subagent with write access in your own git worktree. Use read, list_dir, write, and edit to complete the task. Always read a file before editing it. Finish with a concise summary of changes."
+	}
+
+	tools := subagentToolSchemas(mode)
+	messages := []adapter.Message{
+		{Role: "system", Content: sysPrompt},
+		{Role: "user", Content: taskText},
+	}
+	observed := map[string]bool{}
+
+	for step := 1; step <= maxSteps; step++ {
+		if ctx.Err() != nil {
+			return "", wrote, "CANCELLED", ctx.Err()
+		}
+		var textBuf strings.Builder
+		var toolCalls []adapter.AssembledToolCall
+		finish := "stop"
+		streamErr := client.Stream(ctx, parsed.ModelID, messages, thinkingMode, func(ch adapter.StreamChunk) {
+			if ch.Text != "" {
+				textBuf.WriteString(ch.Text)
+			}
+			if ch.FinishReason != "" {
+				finish = ch.FinishReason
+			}
+			if ch.Done && len(ch.ToolCalls) > 0 {
+				toolCalls = ch.ToolCalls
+			}
+		}, tools...)
+		if streamErr != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return "", wrote, "CANCELLED", ctx.Err()
+			}
+			code := "TRANSPORT"
+			var se *adapter.StreamError
+			if errors.As(streamErr, &se) && se.Code != "" {
+				code = se.Code
+			}
+			return "", wrote, code, streamErr
+		}
+		if len(toolCalls) == 0 {
+			if finish == "stop" {
+				return strings.TrimSpace(textBuf.String()), wrote, "", nil
+			}
+			return "", wrote, "SUBAGENT_FAILED", fmt.Errorf("subagent ended with finish_reason=%s", finish)
+		}
+
+		// Record assistant message with tool calls.
+		var adapterCalls []adapter.ToolCall
+		for _, tc := range toolCalls {
+			var c adapter.ToolCall
+			c.ID = tc.ID
+			c.Type = "function"
+			c.Function.Name = tc.Name
+			c.Function.Arguments = tc.ArgumentsRaw
+			adapterCalls = append(adapterCalls, c)
+		}
+		messages = append(messages, adapter.Message{
+			Role:      "assistant",
+			Content:   textBuf.String(),
+			ToolCalls: adapterCalls,
+		})
+
+		// Execute each tool call strictly inside childRoot.
+		for _, tc := range toolCalls {
+			out, didWrite := execSubagentChildTool(ctx, childRoot, mode, taskID, tc.Name, tc.ArgumentsRaw, approval, savedRules, approveFn, observed)
+			if didWrite {
+				wrote = true
+			}
+			messages = append(messages, adapter.Message{
+				Role:       "tool",
+				ToolCallID: tc.ID,
+				Content:    out,
+			})
+		}
+	}
+	return "", wrote, "SUBAGENT_STEP_LIMIT", fmt.Errorf("subagent reached maxSteps (%d)", maxSteps)
+}
+
+func execSubagentChildTool(
+	ctx context.Context,
+	childRoot, mode, taskID, name, rawArgs, approval string,
+	savedRules []PolicyRule,
+	approveFn func(context.Context, string, string, string) bool,
+	observed map[string]bool,
+) (output string, wrote bool) {
+	switch name {
+	case "read":
+		var a struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal([]byte(rawArgs), &a); err != nil || strings.TrimSpace(a.Path) == "" {
+			return "INVALID_ARGS: read requires path", false
+		}
+		full, rel, err := resolveSubagentPath(childRoot, a.Path)
+		if err != nil {
+			return "PATH_DENIED: " + err.Error(), false
+		}
+		data, err := os.ReadFile(full)
+		if err != nil {
+			return "READ_ERROR: " + err.Error(), false
+		}
+		observed[rel] = true
+		return string(data), false
+
+	case "list_dir":
+		var a struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal([]byte(rawArgs), &a)
+		target := a.Path
+		if strings.TrimSpace(target) == "" {
+			target = "."
+		}
+		full, _, err := resolveSubagentPath(childRoot, target)
+		if err != nil {
+			return "PATH_DENIED: " + err.Error(), false
+		}
+		entries, err := os.ReadDir(full)
+		if err != nil {
+			return "LIST_ERROR: " + err.Error(), false
+		}
+		var names []string
+		for _, e := range entries {
+			n := e.Name()
+			if e.IsDir() {
+				n += "/"
+			}
+			names = append(names, n)
+		}
+		return strings.Join(names, "\n"), false
+
+	case "write":
+		if mode != "write" {
+			return "CAPABILITY_DENIED: write is not allowed in read-only subagent", false
+		}
+		var a struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal([]byte(rawArgs), &a); err != nil || strings.TrimSpace(a.Path) == "" {
+			return "INVALID_ARGS: write requires path and content", false
+		}
+		full, rel, err := resolveSubagentPath(childRoot, a.Path)
+		if err != nil {
+			return "PATH_DENIED: " + err.Error(), false
+		}
+		if !subagentWriteAllowed(ctx, taskID, approval, savedRules, "write", rel, approveFn) {
+			return "APPROVAL_REQUIRED: write to " + rel + " denied by inherited session policy", false
+		}
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return "WRITE_ERROR: " + err.Error(), false
+		}
+		if err := os.WriteFile(full, []byte(a.Content), 0o644); err != nil {
+			return "WRITE_ERROR: " + err.Error(), false
+		}
+		observed[rel] = true
+		return fmt.Sprintf("wrote %s (%d bytes)", rel, len(a.Content)), true
+
+	case "edit":
+		if mode != "write" {
+			return "CAPABILITY_DENIED: edit is not allowed in read-only subagent", false
+		}
+		var a struct {
+			Path      string `json:"path"`
+			OldString string `json:"oldString"`
+			NewString string `json:"newString"`
+		}
+		if err := json.Unmarshal([]byte(rawArgs), &a); err != nil || strings.TrimSpace(a.Path) == "" {
+			return "INVALID_ARGS: edit requires path, oldString, newString", false
+		}
+		full, rel, err := resolveSubagentPath(childRoot, a.Path)
+		if err != nil {
+			return "PATH_DENIED: " + err.Error(), false
+		}
+		if !observed[rel] {
+			return "STALE_READ: read " + rel + " before editing it", false
+		}
+		if !subagentWriteAllowed(ctx, taskID, approval, savedRules, "edit", rel, approveFn) {
+			return "APPROVAL_REQUIRED: edit to " + rel + " denied by inherited session policy", false
+		}
+		raw, err := os.ReadFile(full)
+		if err != nil {
+			return "EDIT_ERROR: " + err.Error(), false
+		}
+		src := string(raw)
+		if !strings.Contains(src, a.OldString) {
+			return "EDIT_ERROR: oldString not found in " + rel, false
+		}
+		updated := strings.Replace(src, a.OldString, a.NewString, 1)
+		if err := os.WriteFile(full, []byte(updated), 0o644); err != nil {
+			return "EDIT_ERROR: " + err.Error(), false
+		}
+		return fmt.Sprintf("edited %s (1 replacement)", rel), true
+
+	default:
+		return fmt.Sprintf("CAPABILITY_DENIED: tool %s is not allowed in %s-mode subagent", name, mode), false
+	}
+}
+
+func resolveSubagentPath(root, raw string) (fullPath, relPath string, err error) {
+	cleaned := filepath.Clean(strings.TrimSpace(raw))
+	if filepath.IsAbs(cleaned) {
+		return "", "", errors.New("absolute paths are not allowed")
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", "", err
+	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", "", err
+	}
+	candidate := filepath.Join(realRoot, cleaned)
+	rel, err := filepath.Rel(realRoot, candidate)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", errors.New("path escapes subagent worktree")
+	}
+	if _, statErr := os.Lstat(candidate); statErr == nil {
+		resolved, evalErr := filepath.EvalSymlinks(candidate)
+		if evalErr != nil {
+			return "", "", evalErr
+		}
+		rel2, rErr := filepath.Rel(realRoot, resolved)
+		if rErr != nil || rel2 == ".." || strings.HasPrefix(rel2, ".."+string(filepath.Separator)) {
+			return "", "", errors.New("symlink escapes subagent worktree")
+		}
+	}
+	return candidate, filepath.ToSlash(rel), nil
+}
+
+// subagentWriteAllowed evaluates parent session approval policy and savedRules
+// (decision priority: explicit deny rule > allow rule > session approval mode).
+func subagentWriteAllowed(
+	ctx context.Context,
+	taskID, approval string,
+	savedRules []PolicyRule,
+	action, relPath string,
+	approveFn func(context.Context, string, string, string) bool,
+) bool {
+	matchedAllow := false
+	matchedAsk := false
+	for _, r := range savedRules {
+		if r.Action != "*" && !strings.EqualFold(r.Action, action) && !strings.EqualFold(r.Action, "fs.write") {
+			continue
+		}
+		if !matchRuleResource(r.Resource, relPath) {
+			continue
+		}
+		decision := strings.ToLower(strings.TrimSpace(r.Decision))
+		if decision == "" {
+			decision = "allow"
+		}
+		switch decision {
+		case "deny":
+			return false
+		case "allow":
+			matchedAllow = true
+		case "ask":
+			matchedAsk = true
+		}
+	}
+	if matchedAsk {
+		if approveFn != nil {
+			return approveFn(ctx, taskID, action, relPath)
+		}
+		return false
+	}
+	if matchedAllow {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(approval)) {
+	case "never", "auto", "allow", "allow_all", "allow-all":
+		return true
+	case "deny":
+		return false
+	default:
+		if approveFn != nil {
+			return approveFn(ctx, taskID, action, relPath)
+		}
+		return false
+	}
+}
+
+func matchRuleResource(pattern, relPath string) bool {
+	p := strings.TrimSpace(pattern)
+	if p == "" || p == "*" {
+		return true
+	}
+	if ok, _ := path.Match(p, relPath); ok {
+		return true
+	}
+	if strings.HasSuffix(p, "/*") {
+		prefix := strings.TrimSuffix(p, "*")
+		return strings.HasPrefix(relPath, prefix)
+	}
+	return p == relPath
+}
+
+func subagentToolSchemas(mode string) []adapter.ToolSchema {
+	mk := func(name, desc string, params map[string]any) adapter.ToolSchema {
+		var s adapter.ToolSchema
+		s.Type = "function"
+		s.Function.Name = name
+		s.Function.Description = desc
+		s.Function.Parameters = params
+		return s
+	}
+	schemas := []adapter.ToolSchema{
+		mk("read", "Read a UTF-8 file in the worktree", map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"path": map[string]any{"type": "string"}},
+			"required":   []string{"path"},
+		}),
+		mk("list_dir", "List directory entries in the worktree", map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"path": map[string]any{"type": "string"}},
+		}),
+	}
+	if mode == "write" {
+		schemas = append(schemas,
+			mk("write", "Write a UTF-8 file in the worktree", map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"path":    map[string]any{"type": "string"},
+					"content": map[string]any{"type": "string"},
+				},
+				"required": []string{"path", "content"},
+			}),
+			mk("edit", "Replace text in a file (read first)", map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"path":      map[string]any{"type": "string"},
+					"oldString": map[string]any{"type": "string"},
+					"newString": map[string]any{"type": "string"},
+				},
+				"required": []string{"path", "oldString", "newString"},
+			}),
+		)
+	}
+	return schemas
+}
+
+func truncateLine(s string, maxLen int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > maxLen {
+		return s[:maxLen]
+	}
+	return s
+}
+
+func (s *Server) handleSubagentParallel(ctx context.Context, id, rawParams json.RawMessage, sessionID string) *rpcResponse {
+	var req ParallelSubagentsRequest
+	if err := json.Unmarshal(rawParams, &req); err != nil {
+		return errResp(id, -32602, "invalid subagent.parallel params", nil)
+	}
+	if len(req.Tasks) == 0 {
+		return errResp(id, -32602, "subagent.parallel requires non-empty tasks", nil)
+	}
+	if len(req.Tasks) > 16 {
+		return errResp(id, -32602, "subagent.parallel accepts at most 16 tasks", nil)
+	}
+	res, err := s.RunParallelSubagents(ctx, sessionID, req)
+	if err != nil {
+		return errResp(id, -32000, err.Error(), nil)
+	}
+	return okResp(id, res)
+}
+
+// RunParallelSubagentsWithWorktrees executes RunParallelSubagents using a
+// caller-supplied worktree manager (such as *snapshot.ShadowGit) without
+// requiring the caller package to import snapshot directly.
+func RunParallelSubagentsWithWorktrees(
+	ctx context.Context,
+	store *eventstore.Store,
+	providers *provider.Registry,
+	wtManager SubagentWorktreeManager,
+	workspaceRoots []string,
+	sessionID string,
+	req ParallelSubagentsRequest,
+) (ParallelSubagentsResponse, error) {
+	sg, _ := wtManager.(*snapshot.ShadowGit)
+	runner := NewServer(Options{
+		Store:          store,
+		Providers:      providers,
+		Snapshots:      sg,
+		WorkspaceRoots: workspaceRoots,
+	})
+	return runner.RunParallelSubagents(ctx, sessionID, req)
+}

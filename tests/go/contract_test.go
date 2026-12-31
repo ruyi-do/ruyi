@@ -170,7 +170,7 @@ func TestContractsCatalogs(t *testing.T) {
 	if methods.ProtocolVersion != "1" || methods.MaxFrameBytes != 16*1024*1024 {
 		t.Fatalf("EHABI constants mismatch: %+v", methods)
 	}
-	if methods.MaxFrameBytes != spec.MaxEhabiFrameBytes || len(methods.Methods) != 20 {
+	if methods.MaxFrameBytes != spec.MaxEhabiFrameBytes || len(methods.Methods) != 21 {
 		t.Fatalf("EHABI methods.json mismatch: methods=%d", len(methods.Methods))
 	}
 	if _, ok := methods.Methods["log.read"]; !ok {

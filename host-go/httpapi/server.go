@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/browser"
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/extensions"
@@ -26,6 +27,7 @@ import (
 	"ruyi.local/host/mcpclient"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/scheduler"
+	"ruyi.local/host/teams"
 )
 
 // SnapshotService is the revert snapshot port used by the HTTP transport layer.
@@ -53,8 +55,10 @@ type Options struct {
 	Git          GitService
 	MCP          *mcpclient.Manager
 	Schedules    *scheduler.Store
+	Browser      *browser.Controller
 	DefaultRoots []string
-	OTelHeaders  map[string]string
+	OTelHeaders       map[string]string
+	OTelWatermarkPath string
 }
 
 type Server struct {
@@ -71,15 +75,18 @@ type Server struct {
 	git          GitService
 	mcp          *mcpclient.Manager
 	schedules    *scheduler.Store
+	teams        *teams.Manager
+	browser      *browser.Controller
 	defaultRoots []string
 	mux          *http.ServeMux
 
 	schedMu sync.Mutex
 	fireMu  sync.Mutex
 
-	otelMu           sync.Mutex
-	otelLastExported map[string]int
-	otelHeaders      map[string]string
+	otelMu            sync.Mutex
+	otelLastExported  map[string]int
+	otelHeaders       map[string]string
+	otelWatermarkPath string
 
 	summaryCacheMu sync.Mutex
 	summaryCache   map[string]cachedSessionSummary
@@ -100,6 +107,10 @@ func New(opts Options) *Server {
 	if fixtures == nil {
 		fixtures = ehabi.NewFixtureStore()
 	}
+	var teamMgr *teams.Manager
+	if opts.Store != nil {
+		teamMgr = teams.NewManager(opts.Store)
+	}
 	s := &Server{
 		token:            opts.ClientToken,
 		providers:        p,
@@ -114,9 +125,12 @@ func New(opts Options) *Server {
 		git:              opts.Git,
 		mcp:              opts.MCP,
 		schedules:        opts.Schedules,
+		teams:            teamMgr,
+		browser:          opts.Browser,
 		defaultRoots:     append([]string(nil), opts.DefaultRoots...),
-		otelHeaders:      cloneStringMap(opts.OTelHeaders),
-		otelLastExported: map[string]int{},
+		otelHeaders:       cloneStringMap(opts.OTelHeaders),
+		otelWatermarkPath: opts.OTelWatermarkPath,
+		otelLastExported:  loadOTelWatermarks(opts.OTelWatermarkPath),
 		mux:              http.NewServeMux(),
 		summaryCache:     map[string]cachedSessionSummary{},
 	}
@@ -126,8 +140,11 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
 	s.mux.HandleFunc("GET /providers", s.handleProviders)
+	s.mux.HandleFunc("GET /providers/health", s.handleProvidersHealth)
 	s.mux.HandleFunc("POST /providers/reload", s.handleReloadProviders)
 	s.mux.HandleFunc("POST /providers/test", s.handleProviderTest)
+	s.mux.HandleFunc("PUT /providers/{id}", s.handleProviderPut)
+	s.mux.HandleFunc("DELETE /providers/{id}", s.handleProviderDelete)
 	s.mux.HandleFunc("GET /models", s.handleModels)
 	s.mux.HandleFunc("GET /fixtures", s.handleExportFixtures)
 	s.mux.HandleFunc("POST /fixtures/import", s.handleImportFixtures)
@@ -155,6 +172,20 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /extensions/{id}/enabled", s.handleExtensionSetEnabled)
 	s.mux.HandleFunc("DELETE /extensions/{id}", s.handleExtensionDelete)
 	s.mux.HandleFunc("GET /subagents", s.handleListSubagents)
+	s.mux.HandleFunc("POST /sessions/{id}/subagents/run", s.handleSubagentsRun)
+	s.mux.HandleFunc("GET /teams", s.handleListTeams)
+	s.mux.HandleFunc("POST /teams", s.handleCreateTeam)
+	s.mux.HandleFunc("GET /teams/{teamId}", s.handleGetTeam)
+	s.mux.HandleFunc("POST /teams/{teamId}/members", s.handleTeamAddMember)
+	s.mux.HandleFunc("GET /teams/{teamId}/messages", s.handleTeamListMessages)
+	s.mux.HandleFunc("POST /teams/{teamId}/messages", s.handleTeamSendMessage)
+	s.mux.HandleFunc("GET /teams/{teamId}/tasks", s.handleTeamListTasks)
+	s.mux.HandleFunc("POST /teams/{teamId}/tasks", s.handleTeamCreateTask)
+	s.mux.HandleFunc("POST /teams/{teamId}/tasks/{taskId}/claim", s.handleTeamClaimTask)
+	s.mux.HandleFunc("POST /teams/{teamId}/tasks/{taskId}/complete", s.handleTeamCompleteTask)
+	s.mux.HandleFunc("POST /teams/{teamId}/tasks/{taskId}/fail", s.handleTeamFailTask)
+	s.mux.HandleFunc("GET /sessions/{id}/browser/status", s.handleBrowserStatus)
+	s.mux.HandleFunc("POST /sessions/{id}/browser/action", s.handleBrowserAction)
 	s.mux.HandleFunc("POST /attachments/validate", s.handleValidateAttachment)
 	s.mux.HandleFunc("PUT /skills/{name}", s.handleSkillPut)
 	s.mux.HandleFunc("DELETE /skills/{name}", s.handleSkillDelete)
@@ -309,8 +340,13 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/health":                              map[string]any{"get": map[string]string{"summary": "Health check"}},
 			"/openapi.json":                        map[string]any{"get": map[string]string{"summary": "OpenAPI 3.1 spec"}},
 			"/providers":                           map[string]any{"get": map[string]string{"summary": "List configured providers"}},
+			"/providers/health":                    map[string]any{"get": map[string]string{"summary": "Get model routing config and circuit health"}},
 			"/providers/reload":                    map[string]any{"post": map[string]string{"summary": "Reload provider keys from auth.json"}},
 			"/providers/test":                      map[string]any{"post": map[string]string{"summary": "Test a configured provider credential and model"}},
+			"/providers/{id}": map[string]any{
+				"put":    map[string]string{"summary": "Create or update a custom provider definition"},
+				"delete": map[string]string{"summary": "Delete a custom provider definition"},
+			},
 			"/models":                              map[string]any{"get": map[string]string{"summary": "List provider/model entries"}},
 			"/blobs":                               map[string]any{"get": map[string]string{"summary": "List stored blobs"}},
 			"/blobs/gc":                            map[string]any{"post": map[string]string{"summary": "Garbage-collect unreferenced blobs"}},
@@ -321,6 +357,26 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/extensions/{id}":                     map[string]any{"put": map[string]string{"summary": "Create or update a user extension manifest"}, "delete": map[string]string{"summary": "Delete a user extension manifest"}},
 			"/extensions/{id}/enabled":             map[string]any{"post": map[string]string{"summary": "Enable or disable a user extension manifest"}},
 			"/subagents":                           map[string]any{"get": map[string]string{"summary": "List subagent manifests (config-validation preview only; runtime not enabled)"}},
+			"/sessions/{id}/subagents/run":         map[string]any{"post": map[string]string{"summary": "Run parallel subagents with isolated git worktrees"}},
+			"/teams": map[string]any{
+				"get":  map[string]string{"summary": "List agent teams"},
+				"post": map[string]string{"summary": "Create an agent team"},
+			},
+			"/teams/{teamId}":                       map[string]any{"get": map[string]string{"summary": "Get team state, members, messages, and tasks"}},
+			"/teams/{teamId}/members":               map[string]any{"post": map[string]string{"summary": "Add a session member to a team"}},
+			"/teams/{teamId}/messages": map[string]any{
+				"get":  map[string]string{"summary": "List cross-session team messages"},
+				"post": map[string]string{"summary": "Send a cross-session team message"},
+			},
+			"/teams/{teamId}/tasks": map[string]any{
+				"get":  map[string]string{"summary": "List shared team tasks"},
+				"post": map[string]string{"summary": "Create a shared team task"},
+			},
+			"/teams/{teamId}/tasks/{taskId}/claim":    map[string]any{"post": map[string]string{"summary": "Atomically claim a shared team task"}},
+			"/teams/{teamId}/tasks/{taskId}/complete": map[string]any{"post": map[string]string{"summary": "Complete an owned team task"}},
+			"/teams/{teamId}/tasks/{taskId}/fail":     map[string]any{"post": map[string]string{"summary": "Mark an owned team task failed"}},
+			"/sessions/{id}/browser/status":           map[string]any{"get": map[string]string{"summary": "Get headless browser availability and URL"}},
+			"/sessions/{id}/browser/action":           map[string]any{"post": map[string]string{"summary": "Execute a controlled headless browser action"}},
 			"/workspace/files":                     map[string]any{"get": map[string]string{"summary": "List workspace files (gitignore-aware)"}},
 			"/workspace/files/create":              map[string]any{"post": map[string]string{"summary": "Create a file or directory inside the workspace"}},
 			"/workspace/files/write":               map[string]any{"put": map[string]string{"summary": "Overwrite an existing file inside the workspace"}},

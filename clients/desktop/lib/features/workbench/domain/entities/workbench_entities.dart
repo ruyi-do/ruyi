@@ -9,6 +9,9 @@ class ProviderEntity extends Equatable {
     required this.authSource,
     required this.authOptional,
     required this.modelCount,
+    this.protocol = '',
+    this.thinkingFormat = 'none',
+    this.source = 'builtin',
   });
 
   final String id;
@@ -18,9 +21,25 @@ class ProviderEntity extends Equatable {
   final String authSource;
   final bool authOptional;
   final int modelCount;
+  final String protocol;
+  final String thinkingFormat;
+  final String source;
+
+  bool get isCustom => source == 'custom';
 
   @override
-  List<Object?> get props => [id, name, baseUrl, configured, authSource, authOptional, modelCount];
+  List<Object?> get props => [
+        id,
+        name,
+        baseUrl,
+        configured,
+        authSource,
+        authOptional,
+        modelCount,
+        protocol,
+        thinkingFormat,
+        source,
+      ];
 }
 
 class ModelEntity extends Equatable {

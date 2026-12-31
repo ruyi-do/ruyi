@@ -118,6 +118,21 @@ class RuyiApiClient {
   Future<Map<String, dynamic>> reloadProviders() =>
       requestJson('POST', '/providers/reload');
 
+  Future<Map<String, dynamic>> providersHealth() =>
+      requestJson('GET', '/providers/health');
+
+  Future<Map<String, dynamic>> testProvider(Map<String, dynamic> body) =>
+      requestJson('POST', '/providers/test', body: body);
+
+  Future<Map<String, dynamic>> upsertProvider(
+    String id,
+    Map<String, dynamic> body,
+  ) =>
+      requestJson('PUT', '/providers/${Uri.encodeComponent(id)}', body: body);
+
+  Future<Map<String, dynamic>> deleteProvider(String id) =>
+      requestJson('DELETE', '/providers/${Uri.encodeComponent(id)}');
+
   /// Opens an SSE subscription starting strictly after [afterSeq].
   Stream<Map<String, dynamic>> subscribeRaw(
     String sessionId, {
