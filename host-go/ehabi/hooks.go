@@ -25,11 +25,15 @@ const (
 	defaultHookTimeout = 30 * time.Second
 	hookMaxOutput      = 8 * 1024
 	hookTruncatedMark  = "\n[hook output truncated]"
+	// maxStopHookContinuations bounds how many consecutive stop-hook
+	// continuations may be admitted before the host lets the turn stay stopped.
+	maxStopHookContinuations = 3
 )
 
-// hookEntry mirrors one entry in $RUYI_HOME/hooks.json. Empty Tools means
-// every supported tool (write, edit, patch, shell, read, list_dir, glob,
-// grep, skill). Higher Priority runs first; equal priorities keep load order.
+// hookEntry mirrors one entry in $RUYI_HOME/hooks.json. Events are preTool,
+// postTool, userPromptSubmit, and stop. Empty Tools means every supported tool
+// (write, edit, patch, shell, read, list_dir, glob, grep, skill) for tool
+// events. Higher Priority runs first; equal priorities keep load order.
 type hookEntry struct {
 	Event    string   `json:"event"`
 	Tools    []string `json:"tools"`
@@ -43,13 +47,17 @@ type hookConfig struct {
 
 // hookPayload is the deterministic JSON document written to the hook's stdin.
 type hookPayload struct {
-	Event     string   `json:"event"`
-	Tool      string   `json:"tool"`
-	SessionID string   `json:"sessionId"`
-	Path      string   `json:"path,omitempty"`
-	Paths     []string `json:"paths,omitempty"`
-	Command   string   `json:"command,omitempty"`
-	OK        *bool    `json:"ok,omitempty"`
+	Event          string   `json:"event"`
+	Tool           string   `json:"tool,omitempty"`
+	SessionID      string   `json:"sessionId"`
+	Path           string   `json:"path,omitempty"`
+	Paths          []string `json:"paths,omitempty"`
+	Command        string   `json:"command,omitempty"`
+	OK             *bool    `json:"ok,omitempty"`
+	Prompt         string   `json:"prompt,omitempty"`
+	Turn           uint64   `json:"turn,omitempty"`
+	Reason         string   `json:"reason,omitempty"`
+	StopHookActive *bool    `json:"stopHookActive,omitempty"`
 }
 
 type hookRunResult struct {
@@ -76,7 +84,7 @@ func loadHooksFile() []hookEntry {
 	}
 	out := make([]hookEntry, 0, len(cfg.Hooks))
 	for _, h := range cfg.Hooks {
-		if h.Event != "preTool" && h.Event != "postTool" {
+		if !extensions.HookEventAllowed(h.Event) {
 			continue
 		}
 		if strings.TrimSpace(h.Command) == "" {
@@ -133,6 +141,9 @@ func (s *Server) hooksWorkspaceRoot() string {
 func hookMatches(h hookEntry, event, tool string) bool {
 	if h.Event != event {
 		return false
+	}
+	if !extensions.HookEventUsesTools(event) {
+		return true
 	}
 	if len(h.Tools) == 0 {
 		return true
@@ -208,9 +219,13 @@ func (b *hookCappedBuffer) String() string {
 // feeding the payload on stdin and exposing event/tool via env. HOME/TMPDIR
 // point at an ephemeral directory removed after the hook exits.
 func (s *Server) runHook(h hookEntry, payload hookPayload) (hookRunResult, error) {
+	return runHookCommand(s.roots, s.hookTimeout, h, payload)
+}
+
+func runHookCommand(roots []string, configuredTimeout time.Duration, h hookEntry, payload hookPayload) (hookRunResult, error) {
 	workdir := "."
-	if len(s.roots) > 0 {
-		workdir = s.roots[0]
+	if len(roots) > 0 {
+		workdir = roots[0]
 	}
 	shellHome, err := os.MkdirTemp("", "ruyi-go-hook-home-*")
 	if err != nil {
@@ -218,14 +233,14 @@ func (s *Server) runHook(h hookEntry, payload hookPayload) (hookRunResult, error
 	}
 	defer os.RemoveAll(shellHome)
 
-	timeout := s.hookTimeout
+	timeout := configuredTimeout
 	if timeout <= 0 {
 		timeout = defaultHookTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd, err := executil.BuildSandboxCmd(ctx, s.roots, workdir, h.Command, shellHome)
+	cmd, err := executil.BuildSandboxCmd(ctx, roots, workdir, h.Command, shellHome)
 	if err != nil {
 		return hookRunResult{}, err
 	}
@@ -340,4 +355,154 @@ func (s *Server) runPostToolHooksWithPaths(sessionID, tool, path, command string
 		return ""
 	}
 	return capHookOutput(strings.Join(parts, "\n"))
+}
+
+// PromptHookOutcome is the result of running userPromptSubmit hooks before a
+// prompt is admitted. Blocked prompts are rejected without touching the inbox;
+// Context is appended to the model-facing prompt while displayText keeps the
+// original user input.
+type PromptHookOutcome struct {
+	Blocked bool
+	Code    string
+	Message string
+	Context string
+}
+
+// RunUserPromptSubmitHooks executes userPromptSubmit hooks in priority order.
+// A non-zero exit blocks prompt admission; stdout/stderr from passing hooks is
+// collected as additional model context.
+func RunUserPromptSubmitHooks(roots []string, sessionID, prompt string, timeout time.Duration) PromptHookOutcome {
+	root := ""
+	if len(roots) > 0 {
+		root = roots[0]
+	}
+	entries := loadHooks(root)
+	if len(entries) == 0 {
+		return PromptHookOutcome{}
+	}
+	payload := hookPayload{Event: "userPromptSubmit", SessionID: sessionID, Prompt: prompt}
+	var contexts []string
+	for _, h := range entries {
+		if !hookMatches(h, "userPromptSubmit", "") {
+			continue
+		}
+		res, err := runHookCommand(roots, timeout, h, payload)
+		if err != nil {
+			return PromptHookOutcome{
+				Blocked: true,
+				Code:    "HOOK_FAILED",
+				Message: fmt.Sprintf("userPromptSubmit hook failed: %v", err),
+			}
+		}
+		if res.ExitCode != 0 {
+			out := strings.TrimSpace(res.Output)
+			if out == "" {
+				out = fmt.Sprintf("hook exited with code %d", res.ExitCode)
+			}
+			return PromptHookOutcome{
+				Blocked: true,
+				Code:    "HOOK_BLOCKED",
+				Message: fmt.Sprintf("userPromptSubmit hook blocked prompt: %s", out),
+			}
+		}
+		if out := strings.TrimSpace(res.Output); out != "" {
+			contexts = append(contexts, out)
+		}
+	}
+	return PromptHookOutcome{Context: capHookOutput(strings.Join(contexts, "\n"))}
+}
+
+// runStopHooks executes stop hooks when a turn completes. A non-zero exit
+// blocks termination and returns the hook output as the continuation reason.
+// Hook execution failures are ignored so a broken hook cannot trap a turn.
+func (s *Server) runStopHooks(sessionID string, turn uint64, reason string, stopHookActive bool) (bool, string) {
+	entries := loadHooks(s.hooksWorkspaceRoot())
+	if len(entries) == 0 {
+		return false, ""
+	}
+	active := stopHookActive
+	payload := hookPayload{
+		Event:          "stop",
+		SessionID:      sessionID,
+		Turn:           turn,
+		Reason:         reason,
+		StopHookActive: &active,
+	}
+	for _, h := range entries {
+		if !hookMatches(h, "stop", "") {
+			continue
+		}
+		res, err := s.runHook(h, payload)
+		if err != nil {
+			continue
+		}
+		if res.ExitCode != 0 {
+			out := strings.TrimSpace(res.Output)
+			if out == "" {
+				out = fmt.Sprintf("stop hook exited with code %d", res.ExitCode)
+			}
+			return true, capHookOutput(out)
+		}
+	}
+	return false, ""
+}
+
+func (s *Server) noteClaimedInput(sourceKind string) {
+	s.mu.Lock()
+	s.turnSourceKind = sourceKind
+	s.mu.Unlock()
+}
+
+func (s *Server) currentTurnSourceKind() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.turnSourceKind
+}
+
+func (s *Server) allowStopContinuation(stopHookActive bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !stopHookActive {
+		s.stopHookStreak = 0
+	}
+	if s.stopHookStreak >= maxStopHookContinuations {
+		return false
+	}
+	s.stopHookStreak++
+	return true
+}
+
+func (s *Server) resetStopContinuation() {
+	s.mu.Lock()
+	s.stopHookStreak = 0
+	s.mu.Unlock()
+}
+
+func turnUint64(v any) uint64 {
+	switch n := v.(type) {
+	case float64:
+		if n < 0 {
+			return 0
+		}
+		return uint64(n)
+	case int:
+		if n < 0 {
+			return 0
+		}
+		return uint64(n)
+	case int64:
+		if n < 0 {
+			return 0
+		}
+		return uint64(n)
+	case uint64:
+		return n
+	case json.Number:
+		parsed, err := n.Int64()
+		if err != nil || parsed < 0 {
+			return 0
+		}
+		return uint64(parsed)
+	}
+	return 0
 }

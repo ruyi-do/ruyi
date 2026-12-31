@@ -61,7 +61,8 @@ func TestHooksConfigAPIRoundTripAndLimits(t *testing.T) {
 		body string
 		code string
 	}{
-		{"bad event", `{"hooks":[{"event":"stop","command":"true"}]}`, "INVALID_HOOKS_CONFIG"},
+		{"bad event", `{"hooks":[{"event":"bogus","command":"true"}]}`, "INVALID_HOOKS_CONFIG"},
+		{"tools on prompt event", `{"hooks":[{"event":"userPromptSubmit","tools":["shell"],"command":"true"}]}`, "INVALID_HOOKS_CONFIG"},
 		{"empty command", `{"hooks":[{"event":"preTool","command":"   "}]}`, "INVALID_HOOKS_CONFIG"},
 		{"bad tool", `{"hooks":[{"event":"preTool","tools":["teleport"],"command":"true"}]}`, "INVALID_HOOKS_CONFIG"},
 		{"too many entries", func() string {

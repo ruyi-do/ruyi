@@ -22,6 +22,16 @@ const List<String> kHookToolNames = <String>[
   'skill',
 ];
 
+const List<String> kHookEventNames = <String>[
+  'preTool',
+  'postTool',
+  'userPromptSubmit',
+  'stop',
+];
+
+bool hookEventUsesTools(String event) =>
+    event == 'preTool' || event == 'postTool';
+
 class HookConfigEntry {
   const HookConfigEntry({
     required this.event,
@@ -48,11 +58,11 @@ class HookConfigEntry {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'event': event,
-        if (tools.isNotEmpty) 'tools': tools,
-        'command': command,
-        'priority': priority,
-      };
+    'event': event,
+    if (tools.isNotEmpty) 'tools': tools,
+    'command': command,
+    'priority': priority,
+  };
 
   HookConfigEntry copyWith({
     String? event,
@@ -113,11 +123,13 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       final raw = res['hooks'];
       final entries = raw is List
           ? raw
-              .whereType<Map>()
-              .map((e) => HookConfigEntry.fromJson(
+                .whereType<Map>()
+                .map(
+                  (e) => HookConfigEntry.fromJson(
                     e.map((k, v) => MapEntry(k.toString(), v)),
-                  ))
-              .toList(growable: false)
+                  ),
+                )
+                .toList(growable: false)
           : const <HookConfigEntry>[];
       if (!mounted) return;
       setState(() {
@@ -360,8 +372,8 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                     Text(
                       tr(
                         context,
-                        en: 'Add a preTool or postTool hook to block, format, or annotate tool calls.',
-                        zh: '添加 preTool 或 postTool hook，用于阻断、格式化或补充工具调用结果。',
+                        en: 'Add a hook to block prompts, annotate tool calls, or continue a completed turn.',
+                        zh: '添加 hook，用于拦截提示词、补充工具调用结果或阻止回合提前结束。',
                       ),
                       textAlign: TextAlign.center,
                       style: RuyiTextStyles.caption.copyWith(
@@ -409,8 +421,12 @@ class _HookRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPre = entry.event == 'preTool';
-    final badgeColor = isPre ? palette.warning : palette.success;
+    final badgeColor = switch (entry.event) {
+      'preTool' => palette.warning,
+      'postTool' => palette.success,
+      'userPromptSubmit' => palette.blue,
+      _ => palette.textSecondary,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
@@ -439,18 +455,16 @@ class _HookRow extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 4,
                   children: [
-                    _MetaPill(
-                      palette: palette,
-                      label: 'P${entry.priority}',
-                    ),
-                    if (entry.tools.isEmpty)
-                      _MetaPill(
-                        palette: palette,
-                        label: tr(context, en: 'All tools', zh: '全部工具'),
-                      )
-                    else
-                      for (final tool in entry.tools)
-                        _MetaPill(palette: palette, label: tool),
+                    _MetaPill(palette: palette, label: 'P${entry.priority}'),
+                    if (hookEventUsesTools(entry.event))
+                      if (entry.tools.isEmpty)
+                        _MetaPill(
+                          palette: palette,
+                          label: tr(context, en: 'All tools', zh: '全部工具'),
+                        )
+                      else
+                        for (final tool in entry.tools)
+                          _MetaPill(palette: palette, label: tool),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -507,9 +521,7 @@ class _MetaPill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: RuyiTextStyles.caption.copyWith(
-          color: palette.textSecondary,
-        ),
+        style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
       ),
     );
   }
@@ -525,9 +537,12 @@ class _HookEditorDialog extends StatefulWidget {
 }
 
 class _HookEditorDialogState extends State<_HookEditorDialog> {
-  late String _event = widget.existing?.event ?? 'preTool';
-  late final Set<String> _tools =
-      Set<String>.of(widget.existing?.tools ?? const []);
+  late String _event = kHookEventNames.contains(widget.existing?.event)
+      ? widget.existing!.event
+      : 'preTool';
+  late final Set<String> _tools = Set<String>.of(
+    widget.existing?.tools ?? const [],
+  );
   late final TextEditingController _priorityCtrl = TextEditingController(
     text: '${widget.existing?.priority ?? 0}',
   );
@@ -590,6 +605,26 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                             ),
                           ),
                         ),
+                        DropdownMenuItem(
+                          value: 'userPromptSubmit',
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'userPromptSubmit · before prompt',
+                              zh: 'userPromptSubmit · 提交提示词前',
+                            ),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'stop',
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'stop · after turn',
+                              zh: 'stop · 回合结束后',
+                            ),
+                          ),
+                        ),
                       ],
                       onChanged: (v) {
                         if (v != null) setState(() => _event = v);
@@ -615,49 +650,49 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                _tools.isEmpty
-                    ? tr(
-                        context,
-                        en: 'Tools · all tools (none selected)',
-                        zh: '工具 · 全部工具（未选择）',
-                      )
-                    : tr(context, en: 'Tools', zh: '工具'),
-                style: RuyiTextStyles.caption.copyWith(
-                  color: palette.textSecondary,
+              if (hookEventUsesTools(_event)) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _tools.isEmpty
+                      ? tr(
+                          context,
+                          en: 'Tools · all tools (none selected)',
+                          zh: '工具 · 全部工具（未选择）',
+                        )
+                      : tr(context, en: 'Tools', zh: '工具'),
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final tool in kHookToolNames)
-                    FilterChip(
-                      label: Text(tool),
-                      selected: _tools.contains(tool),
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (selected) {
-                        setState(() {
-                          if (selected) {
-                            _tools.add(tool);
-                          } else {
-                            _tools.remove(tool);
-                          }
-                        });
-                      },
-                    ),
-                ],
-              ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tool in kHookToolNames)
+                      FilterChip(
+                        label: Text(tool),
+                        selected: _tools.contains(tool),
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (selected) {
+                          setState(() {
+                            if (selected) {
+                              _tools.add(tool);
+                            } else {
+                              _tools.remove(tool);
+                            }
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: _commandCtrl,
                 minLines: 3,
                 maxLines: 6,
-                style: RuyiTextStyles.mono.copyWith(
-                  color: palette.textPrimary,
-                ),
+                style: RuyiTextStyles.mono.copyWith(color: palette.textPrimary),
                 decoration: InputDecoration(
                   labelText: tr(context, en: 'Command', zh: '命令'),
                   hintText: 'gofmt -l . 2>/dev/null || true',
@@ -696,9 +731,11 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
             Navigator.of(context).pop(
               HookConfigEntry(
                 event: _event,
-                tools: kHookToolNames
-                    .where(_tools.contains)
-                    .toList(growable: false),
+                tools: hookEventUsesTools(_event)
+                    ? kHookToolNames
+                          .where(_tools.contains)
+                          .toList(growable: false)
+                    : const <String>[],
                 command: command,
                 priority: priority,
               ),

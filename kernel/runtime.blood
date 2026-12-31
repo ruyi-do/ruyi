@@ -1685,6 +1685,8 @@ fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<
                                 "job-notice".clone()
                             } else if kind == "recovery-notice" || kind == "policy-notice" {
                                 "policy-notice".clone()
+                            } else if kind == "stop-hook" {
+                                "stop-hook".clone()
                             } else {
                                 input.delivery.clone()
                             }

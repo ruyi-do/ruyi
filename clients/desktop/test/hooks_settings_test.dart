@@ -37,8 +37,22 @@ void main() {
     expect(fallback.toJson().containsKey('tools'), isFalse);
   });
 
-  testWidgets('SettingsDialog Hooks tab renders disconnected state',
-      (tester) async {
+  test('HookConfigEntry supports prompt and stop lifecycle events', () {
+    for (final event in ['userPromptSubmit', 'stop']) {
+      final entry = HookConfigEntry.fromJson(<String, dynamic>{
+        'event': event,
+        'command': 'exit 0',
+        'priority': 1,
+      });
+      expect(entry.event, event);
+      expect(entry.toJson()['event'], event);
+      expect(entry.toJson().containsKey('tools'), isFalse);
+    }
+  });
+
+  testWidgets('SettingsDialog Hooks tab renders disconnected state', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -71,10 +85,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Host API is not connected'), findsOneWidget);
-    expect(
-      find.textContaining('~/.ruyi/hooks.json'),
-      findsWidgets,
-    );
+    expect(find.textContaining('~/.ruyi/hooks.json'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

@@ -33,6 +33,16 @@ const List<String> kExtensionHookTools = <String>[
   'skill',
 ];
 
+const List<String> kExtensionHookEvents = <String>[
+  'preTool',
+  'postTool',
+  'userPromptSubmit',
+  'stop',
+];
+
+bool _extensionHookEventUsesTools(String event) =>
+    event == 'preTool' || event == 'postTool';
+
 class ExtensionConfigEntry {
   const ExtensionConfigEntry({
     required this.id,
@@ -794,8 +804,8 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
         : '',
   );
   late String _kind = widget.existing?.kind ?? 'hook';
-  late String _event = widget.existing?.event == 'postTool'
-      ? 'postTool'
+  late String _event = kExtensionHookEvents.contains(widget.existing?.event)
+      ? widget.existing!.event
       : 'preTool';
   late bool _enabled = widget.existing?.enabled ?? true;
   late final Set<String> _tools = Set<String>.of(
@@ -895,7 +905,11 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
         maxFrameBytes: maxFrameBytes,
         event: _kind == 'hook' ? _event : '',
         tools: _kind == 'hook'
-            ? kExtensionHookTools.where(_tools.contains).toList(growable: false)
+            ? (_extensionHookEventUsesTools(_event)
+                  ? kExtensionHookTools
+                        .where(_tools.contains)
+                        .toList(growable: false)
+                  : const <String>[])
             : const <String>[],
         command: _kind == 'hook' ? _commandCtrl.text.trim() : '',
         skillPath: _kind == 'skill' ? _skillPathCtrl.text.trim() : '',
@@ -1062,46 +1076,68 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                         ),
                       ),
                     ),
+                    DropdownMenuItem(
+                      value: 'userPromptSubmit',
+                      child: Text(
+                        tr(
+                          context,
+                          en: 'userPromptSubmit · before prompt',
+                          zh: 'userPromptSubmit · 提交提示词前',
+                        ),
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'stop',
+                      child: Text(
+                        tr(
+                          context,
+                          en: 'stop · after turn',
+                          zh: 'stop · 回合结束后',
+                        ),
+                      ),
+                    ),
                   ],
                   onChanged: (value) {
                     if (value != null) setState(() => _event = value);
                   },
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  _tools.isEmpty
-                      ? tr(
-                          context,
-                          en: 'Tools · all supported tools (none selected)',
-                          zh: '工具 · 全部支持的工具（未选择）',
-                        )
-                      : tr(context, en: 'Tools', zh: '工具'),
-                  style: RuyiTextStyles.caption.copyWith(
-                    color: palette.textSecondary,
+                if (_extensionHookEventUsesTools(_event)) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _tools.isEmpty
+                        ? tr(
+                            context,
+                            en: 'Tools · all supported tools (none selected)',
+                            zh: '工具 · 全部支持的工具（未选择）',
+                          )
+                        : tr(context, en: 'Tools', zh: '工具'),
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textSecondary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final tool in kExtensionHookTools)
-                      FilterChip(
-                        label: Text(tool),
-                        selected: _tools.contains(tool),
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (selected) {
-                          setState(() {
-                            if (selected) {
-                              _tools.add(tool);
-                            } else {
-                              _tools.remove(tool);
-                            }
-                          });
-                        },
-                      ),
-                  ],
-                ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final tool in kExtensionHookTools)
+                        FilterChip(
+                          label: Text(tool),
+                          selected: _tools.contains(tool),
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (selected) {
+                            setState(() {
+                              if (selected) {
+                                _tools.add(tool);
+                              } else {
+                                _tools.remove(tool);
+                              }
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: _commandCtrl,

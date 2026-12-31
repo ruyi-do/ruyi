@@ -19,6 +19,7 @@ import (
 type hooksHarness struct {
 	t         *testing.T
 	srv       *Server
+	store     *eventstore.Store
 	root      string
 	home      string
 	ruyiHome  string
@@ -54,7 +55,7 @@ func newHooksHarness(t *testing.T) *hooksHarness {
 	})
 	srv.sessionID = "ses_hooks"
 	digest, _, _, _ := srv.foldedPolicy("ses_hooks")
-	return &hooksHarness{t: t, srv: srv, root: root, home: home, ruyiHome: ruyiHome, sessionID: "ses_hooks", digest: digest}
+	return &hooksHarness{t: t, srv: srv, store: store, root: root, home: home, ruyiHome: ruyiHome, sessionID: "ses_hooks", digest: digest}
 }
 
 func (h *hooksHarness) writeHooks(raw string) {
@@ -684,5 +685,83 @@ func TestReadOnlyToolHooksBlockAndAnnotateModelCallsOnly(t *testing.T) {
 	skillRes := h.call("fs.read", map[string]any{"op": "skill", "name": "demo", "callId": "c_skill", "token": h.readToken("skill", "skill:demo")})
 	if skillRes["ok"] != true || hookResultOutput(skillRes) != "skill-note" {
 		t.Fatalf("skill hook output mismatch: %+v", skillRes)
+	}
+}
+
+func TestUserPromptSubmitHookPayloadContextAndBlock(t *testing.T) {
+	h := newHooksHarness(t)
+	h.writeHooks(`{"hooks":[{"event":"userPromptSubmit","command":"cat > prompt-payload.json; printf 'ctx-one'"}]}`)
+	outcome := RunUserPromptSubmitHooks([]string{h.root}, h.sessionID, "ship it", 0)
+	if outcome.Blocked || outcome.Code != "" || outcome.Context != "ctx-one" {
+		t.Fatalf("userPromptSubmit outcome = %+v, want context ctx-one", outcome)
+	}
+	raw := readHookFile(t, filepath.Join(h.root, "prompt-payload.json"))
+	var payload hookPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatalf("decode prompt payload: %v (%s)", err, raw)
+	}
+	if payload.Event != "userPromptSubmit" || payload.Prompt != "ship it" || payload.SessionID != h.sessionID || payload.Tool != "" {
+		t.Fatalf("prompt payload = %+v", payload)
+	}
+
+	h.writeHooks(`{"hooks":[{"event":"userPromptSubmit","command":"printf 'nope' >&2; exit 3"}]}`)
+	outcome = RunUserPromptSubmitHooks([]string{h.root}, h.sessionID, "blocked prompt", 0)
+	if !outcome.Blocked || outcome.Code != "HOOK_BLOCKED" || !strings.Contains(outcome.Message, "nope") {
+		t.Fatalf("blocked userPromptSubmit outcome = %+v", outcome)
+	}
+}
+
+func TestStopHookBlocksCompletionAndBoundsContinuations(t *testing.T) {
+	h := newHooksHarness(t)
+	h.writeHooks(`{"hooks":[{"event":"stop","command":"cat >> stop-payloads.jsonl; printf '\n' >> stop-payloads.jsonl; printf 'continue-check'; exit 1"}]}`)
+	appendTurnEnd := func() {
+		raw, _ := json.Marshal(map[string]any{
+			"events": []map[string]any{{
+				"type": "turn/end",
+				"data": map[string]any{"turn": 2, "reason": "completed"},
+			}},
+		})
+		resp := h.srv.handleLogAppend(json.RawMessage("1"), raw, h.sessionID)
+		if resp == nil || resp.Error != nil {
+			t.Fatalf("handleLogAppend turn/end failed: %+v", resp)
+		}
+	}
+	appendTurnEnd()
+	h.srv.noteClaimedInput("stop-hook")
+	appendTurnEnd()
+	appendTurnEnd()
+	appendTurnEnd()
+
+	inputs, err := h.store.ListInputs(h.sessionID, "admitted")
+	if err != nil || len(inputs) != maxStopHookContinuations {
+		t.Fatalf("stop continuation inputs = %+v err=%v, want %d", inputs, err, maxStopHookContinuations)
+	}
+	var content map[string]any
+	if err := json.Unmarshal(inputs[0].Content, &content); err != nil {
+		t.Fatal(err)
+	}
+	var source map[string]any
+	if err := json.Unmarshal(inputs[0].Source, &source); err != nil {
+		t.Fatal(err)
+	}
+	if content["text"] != "continue-check" || source["kind"] != "stop-hook" || inputs[0].Kind != "system" || inputs[0].Delivery != "queue" {
+		t.Fatalf("stop continuation input = %+v content=%+v source=%+v", inputs[0], content, source)
+	}
+	lines := strings.Split(strings.TrimSpace(readHookFile(t, filepath.Join(h.root, "stop-payloads.jsonl"))), "\n")
+	if len(lines) != maxStopHookContinuations+1 {
+		t.Fatalf("stop hook invocations = %d, want %d: %q", len(lines), maxStopHookContinuations+1, lines)
+	}
+	var first, last hookPayload
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+		t.Fatalf("decode first stop payload: %v (%s)", err, lines[0])
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Fatalf("decode last stop payload: %v (%s)", err, lines[len(lines)-1])
+	}
+	if first.Event != "stop" || first.Turn != 2 || first.StopHookActive == nil || *first.StopHookActive {
+		t.Fatalf("first stop payload = %+v", first)
+	}
+	if last.StopHookActive == nil || !*last.StopHookActive {
+		t.Fatalf("last stop payload must report stopHookActive=true: %+v", last)
 	}
 }

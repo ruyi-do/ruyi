@@ -105,6 +105,8 @@ type Server struct {
 	snapState         stepSnapshotState
 	subagentMergeMu   sync.Mutex
 	hookTimeout       time.Duration
+	turnSourceKind    string
+	stopHookStreak    int
 }
 
 type stepSnapshotState struct {
@@ -645,6 +647,37 @@ func (s *Server) handleLogAppend(id, rawParams json.RawMessage, sessionID string
 	for i, ev := range appended {
 		seqs[i] = ev.Seq
 	}
+	if s.mode != ModeDryRun && s.mode != ModeReplay {
+		for i, ev := range appended {
+			if ev.Type != "turn/end" {
+				continue
+			}
+			data, ok := inputs[i].Data.(map[string]any)
+			if !ok {
+				continue
+			}
+			reason, _ := data["reason"].(string)
+			if reason != "completed" {
+				continue
+			}
+			stopHookActive := s.currentTurnSourceKind() == "stop-hook"
+			blocked, out := s.runStopHooks(sessionID, turnUint64(data["turn"]), reason, stopHookActive)
+			if !blocked {
+				if stopHookActive {
+					s.resetStopContinuation()
+				}
+				continue
+			}
+			if !s.allowStopContinuation(stopHookActive) {
+				continue
+			}
+			text := strings.TrimSpace(out)
+			if text == "" {
+				text = "Stop hook requested continuation."
+			}
+			_, _, _ = s.store.AdmitInputWithSource(sessionID, "queue", "system", "", map[string]any{"text": text}, map[string]any{"kind": "stop-hook"})
+		}
+	}
 	return okResp(id, map[string]any{"seqs": seqs})
 }
 
@@ -730,9 +763,18 @@ func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMes
 		}
 		return nil, false
 	}
+	respond := func(res map[string]any) *rpcResponse {
+		if p.Boundary != "step" {
+			if input, ok := res["input"].(map[string]any); ok {
+				kind, _ := input["sourceKind"].(string)
+				s.noteClaimedInput(kind)
+			}
+		}
+		return okResp(id, res)
+	}
 
 	if res, ok := peek(); ok {
-		return okResp(id, res)
+		return respond(res)
 	}
 	if p.WaitMs == 0 {
 		return okResp(id, map[string]any{})
@@ -758,7 +800,7 @@ func (s *Server) handleInboxClaim(ctx context.Context, id, rawParams json.RawMes
 			return okResp(id, map[string]any{})
 		case <-wake:
 			if res, ok := peek(); ok {
-				return okResp(id, res)
+				return respond(res)
 			}
 		}
 	}

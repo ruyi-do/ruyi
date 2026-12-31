@@ -46,8 +46,11 @@ func ValidateHooksConfig(entries []HookConfigEntry) error {
 		return fmt.Errorf("at most %d hooks are allowed", hooksMaxEntries)
 	}
 	for i, entry := range entries {
-		if entry.Event != "preTool" && entry.Event != "postTool" {
-			return fmt.Errorf("hook %d: event must be preTool or postTool", i+1)
+		if !extensions.HookEventAllowed(entry.Event) {
+			return fmt.Errorf("hook %d: event must be preTool, postTool, userPromptSubmit, or stop", i+1)
+		}
+		if !extensions.HookEventUsesTools(entry.Event) && len(entry.Tools) > 0 {
+			return fmt.Errorf("hook %d: %s does not accept tools", i+1, entry.Event)
 		}
 		command := strings.TrimSpace(entry.Command)
 		if command == "" {

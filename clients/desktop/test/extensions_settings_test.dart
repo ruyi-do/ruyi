@@ -70,6 +70,7 @@ class _FakeExtensionsClient extends RuyiApiClient {
 void main() {
   test('extension and hooks settings expose the same supported tools', () {
     expect(kExtensionHookTools, orderedEquals(kHookToolNames));
+    expect(kExtensionHookEvents, orderedEquals(kHookEventNames));
   });
 
   test('ExtensionConfigEntry round-trips hook and skill fields', () {

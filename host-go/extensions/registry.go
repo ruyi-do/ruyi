@@ -40,9 +40,9 @@ type Manifest struct {
 	Enabled      bool           `json:"enabled"`
 	Limits       LimitsOverride `json:"limits,omitempty"`
 
-	// Hook-kind config. Event is preTool or postTool; an empty Tools list
-	// matches every supported tool (write, edit, patch, shell, read, list_dir,
-	// glob, grep, skill).
+	// Hook-kind config. Event is preTool, postTool, userPromptSubmit, or stop;
+	// an empty Tools list matches every supported tool (write, edit, patch,
+	// shell, read, list_dir, glob, grep, skill) for tool events.
 	Event   string   `json:"event,omitempty"`
 	Tools   []string `json:"tools,omitempty"`
 	Command string   `json:"command,omitempty"`
@@ -74,6 +74,22 @@ var allowedHookTools = map[string]bool{
 // shared by hooks.json and hook-kind extension manifests.
 func HookToolAllowed(tool string) bool {
 	return allowedHookTools[tool]
+}
+
+// HookEventAllowed reports whether event is one of the lifecycle hook events
+// shared by hooks.json and hook-kind extension manifests.
+func HookEventAllowed(event string) bool {
+	switch event {
+	case "preTool", "postTool", "userPromptSubmit", "stop":
+		return true
+	}
+	return false
+}
+
+// HookEventUsesTools reports whether a lifecycle event is scoped to tool
+// calls. Prompt and turn events must not carry a Tools filter.
+func HookEventUsesTools(event string) bool {
+	return event == "preTool" || event == "postTool"
 }
 
 var sensitivePathSegments = map[string]bool{
@@ -111,8 +127,11 @@ func ValidateManifest(m Manifest) error {
 	}
 	switch m.Kind {
 	case "hook":
-		if m.Event != "preTool" && m.Event != "postTool" {
-			return fmt.Errorf("%w: hook extension %q requires event preTool or postTool", ErrInvalidSpec, m.ID)
+		if !HookEventAllowed(m.Event) {
+			return fmt.Errorf("%w: hook extension %q requires event preTool, postTool, userPromptSubmit, or stop", ErrInvalidSpec, m.ID)
+		}
+		if !HookEventUsesTools(m.Event) && len(m.Tools) > 0 {
+			return fmt.Errorf("%w: hook extension %q event %s does not accept tools", ErrInvalidSpec, m.ID, m.Event)
 		}
 		for _, tool := range m.Tools {
 			if !allowedHookTools[tool] {

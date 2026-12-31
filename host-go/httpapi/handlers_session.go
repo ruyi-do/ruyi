@@ -627,6 +627,15 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, attachStatus, code, attachErr.Error())
 		return
 	}
+	promptRoots := ses.WorkspaceRoots
+	if len(promptRoots) == 0 {
+		promptRoots = s.defaultRoots
+	}
+	promptHookOutcome := ehabi.RunUserPromptSubmitHooks(promptRoots, sid, body.Text, 0)
+	if promptHookOutcome.Blocked {
+		writeError(w, http.StatusUnprocessableEntity, promptHookOutcome.Code, promptHookOutcome.Message)
+		return
+	}
 	if s.sessions != nil && !s.sessions.IsLive(sid) {
 		roots := ses.WorkspaceRoots
 		if len(roots) == 0 {
@@ -642,10 +651,21 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 		workspaceRoot = ses.WorkspaceRoots[0]
 	}
 	expanded, display, skillName := s.expandSkillPrompt(workspaceRoot, body.Text)
+	if promptHookOutcome.Context != "" {
+		expanded = expanded + "\n\n<hook-context>\n" + promptHookOutcome.Context + "\n</hook-context>"
+	}
 	content := map[string]any{"text": expanded}
-	if skillName != "" {
+	if skillName != "" || promptHookOutcome.Context != "" {
+		if display == "" {
+			display = body.Text
+		}
 		content["displayText"] = display
+	}
+	if skillName != "" {
 		content["skill"] = skillName
+	}
+	if promptHookOutcome.Context != "" {
+		content["hookContext"] = promptHookOutcome.Context
 	}
 	if len(blocks) > 0 {
 		content["attachments"] = blocks

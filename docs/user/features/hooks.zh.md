@@ -1,6 +1,6 @@
 # 生命周期钩子（Hooks）
 
-`ruyi` 支持用户级的工具生命周期钩子：在模型调用文件写入、文件编辑、补丁、Shell、只读读取与搜索、Skill 工具的前后，执行 `$RUYI_HOME/hooks.json` 中配置的 Shell 命令。配置路径遵循统一规则：默认 `~/.ruyi/hooks.json`，设置环境变量 `RUYI_HOME` 后使用该目录下的 `hooks.json`。钩子对该用户的全部会话生效，不按会话区分；每次工具调用都会重新读取配置，修改后无需重启宿主。
+`ruyi` 支持用户级的生命周期钩子：在模型调用文件写入、文件编辑、补丁、Shell、只读读取与搜索、Skill 工具的前后，以及用户提交提示词之前与回合完成时，执行 `$RUYI_HOME/hooks.json` 中配置的 Shell 命令。配置路径遵循统一规则：默认 `~/.ruyi/hooks.json`，设置环境变量 `RUYI_HOME` 后使用该目录下的 `hooks.json`。钩子对该用户的全部会话生效，不按会话区分；每次生命周期事件都会重新读取配置，修改后无需重启宿主。
 
 此外，已启用的 `kind: "hook"` 扩展清单也会作为钩子运行（先于用户扩展与工作区扩展的执行顺序见[扩展与子代理](./extensions-subagents.zh.md)）。
 
@@ -33,6 +33,14 @@
       "event": "postTool",
       "tools": ["shell"],
       "command": "echo 'shell command finished'"
+    },
+    {
+      "event": "userPromptSubmit",
+      "command": "printf '项目约定：修改后运行 go test ./...'"
+    },
+    {
+      "event": "stop",
+      "command": "if grep -q '\"stopHookActive\":true' .ruyi-stop-log; then exit 0; fi; echo 'verify before stopping'; exit 1"
     }
   ]
 }
@@ -40,8 +48,8 @@
 
 字段说明：
 
-- `event`：仅支持 `preTool` 与 `postTool`；未知事件会被忽略。
-- `tools`：支持 `write`、`edit`、`patch`、`shell`、`read`、`list_dir`、`glob`、`grep`、`skill`；省略或为空数组表示对全部九种工具生效。
+- `event`：支持 `preTool`、`postTool`、`userPromptSubmit` 与 `stop`；未知事件会被忽略。
+- `tools`：仅作用于 `preTool` / `postTool`，支持 `write`、`edit`、`patch`、`shell`、`read`、`list_dir`、`glob`、`grep`、`skill`；省略或为空数组表示对全部九种工具生效。`userPromptSubmit` / `stop` 不接受 `tools`。
 - `command`：交给 `/bin/sh -c` 执行的命令字符串；为空的条目会被忽略。
 - `priority`：可选整数，默认 `0`；数值越大越先执行。同优先级保持配置加载顺序（`hooks.json` → 用户扩展（按 id）→ 工作区扩展（按 id））。`kind: "hook"` 扩展清单的优先级固定为 `0`。
 - 配置文件缺失、不是合法 JSON 或包含未知事件时都会被安全忽略，不影响工具正常执行。
@@ -63,8 +71,10 @@
 - `skill` 携带 `path`，格式为 `skill:<name>`。
 - `shell` 携带 `command`，即本次要执行的 Shell 命令字符串。
 - `postTool` 载荷形状相同，并额外包含 `"ok":true`。
+- `userPromptSubmit` 载荷为 `{"event":"userPromptSubmit","sessionId":"ses_...","prompt":"用户原始输入"}`。
+- `stop` 载荷为 `{"event":"stop","sessionId":"ses_...","turn":3,"reason":"completed","stopHookActive":false}`；`stopHookActive` 为 `true` 表示当前回合本身就是由 stop 钩子续跑触发的，钩子可据此避免无限续跑。
 
-同时设置环境变量 `RUYI_HOOK_EVENT`（`preTool` 或 `postTool`）与 `RUYI_HOOK_TOOL`（上述九种工具名之一），其余环境变量沿用 Shell 工具的精简沙箱环境。
+同时设置环境变量 `RUYI_HOOK_EVENT`（`preTool`、`postTool`、`userPromptSubmit` 或 `stop`）与 `RUYI_HOOK_TOOL`（工具事件时为上述九种工具名之一，提示词/回合事件为空），其余环境变量沿用 Shell 工具的精简沙箱环境。
 
 ## preTool：执行前阻断
 
@@ -92,13 +102,32 @@
 - 退出码非 `0` 时不会失败，但输出末尾会附加 `[hook exit N]` 标记；钩子超时或执行失败时会附加 `[hook failed: <原因>]`。
 - 多个匹配的 `postTool` 钩子按 `priority` 从高到低（同优先级按加载顺序）执行，输出按顺序拼接。只读工具的 `postTool` 输出挂在结果的 `hookOutput` 字段。
 
+## userPromptSubmit：提示词提交前
+
+`userPromptSubmit` 在 `POST /sessions/{id}/prompt` 校验会话、内核可用与附件之后、入队之前执行：
+
+- 退出码为 `0`：放行。钩子的标准输出与标准错误会作为额外上下文写入模型可见的提示词，形如 `<hook-context>…</hook-context>`；界面与时间线仍展示用户原始输入（`displayText`），输入记录额外保存 `hookContext` 字段。
+- 退出码非 `0`：拒绝本次提交，HTTP 返回 `422`，错误码 `HOOK_BLOCKED`，消息包含钩子输出；输入不会入队，也不会启动内核。
+- 钩子执行失败或超过 30 秒超时：同样拒绝，错误码 `HOOK_FAILED`。
+
+多个匹配的 `userPromptSubmit` 钩子按 `priority` 依次执行，全部通过时按顺序拼接上下文，遇到第一个阻断即停止。
+
+## stop：回合结束与续跑
+
+`stop` 在内核追加 `turn/end` 且 `reason` 为 `completed` 时执行：
+
+- 退出码为 `0`：正常结束回合，stdout/stderr 不进入对话。
+- 退出码非 `0`：阻止本回合就此停止，宿主写入一条 `kind: "system"`、`delivery: "queue"`、来源 `source.kind: "stop-hook"` 的输入，文本为钩子输出（为空时使用默认续跑提示），内核下一轮继续执行；续跑回合的 `user/message` 来源记为 `stop-hook`。
+- 为避免失控循环，宿主最多连续接受 3 次由 stop 钩子触发的续跑；达到上限后会放行回合结束。钩子应检查载荷中的 `stopHookActive` 字段决定是否继续。
+- 钩子执行失败或超时不会阻止回合结束。
+
 ## 沙箱与限制
 
 钩子与 Shell 工具使用同一套工作区沙箱（macOS Seatbelt / Linux bwrap）：默认拒绝网络出站，只允许写入工作区根目录与临时钩子目录，敏感目录不可读，环境变量经过精简。工作目录为主工作区根目录；每次执行都会创建独立的临时 `HOME`/`TMPDIR` 并在钩子退出后删除。宿主直接通过沙箱执行钩子命令，不经过内核循环，因此钩子内部不会再递归触发钩子。
 
 - 每个钩子超时上限为 30 秒。
 - 单个钩子的标准输出与标准错误合并后上限为 8 KiB，超出部分被截断并附加 `[hook output truncated]` 标记。
-- dry-run 与 replay 等模拟路径不执行钩子。
+- dry-run 与 replay 等模拟路径不执行 stop 钩子。
 
 ## 示例
 
