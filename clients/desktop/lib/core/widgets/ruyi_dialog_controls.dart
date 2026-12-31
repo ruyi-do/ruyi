@@ -250,3 +250,128 @@ class _RuyiSegmentButton extends StatelessWidget {
     );
   }
 }
+
+/// Shows a single-field text prompt dialog whose [TextEditingController] is
+/// owned and disposed by the dialog state so exit animations never touch a
+/// disposed controller.
+Future<String?> showRuyiTextPromptDialog({
+  required BuildContext context,
+  required String title,
+  String initialValue = '',
+  String? subtitle,
+  String? hintText,
+  TextStyle? titleStyle,
+  double width = 380,
+  int minLines = 1,
+  int maxLines = 1,
+  bool submitOnEnter = true,
+  required String cancelLabel,
+  required String confirmLabel,
+}) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _RuyiTextPromptDialog(
+      title: title,
+      initialValue: initialValue,
+      subtitle: subtitle,
+      hintText: hintText,
+      titleStyle: titleStyle,
+      width: width,
+      minLines: minLines,
+      maxLines: maxLines,
+      submitOnEnter: submitOnEnter,
+      cancelLabel: cancelLabel,
+      confirmLabel: confirmLabel,
+    ),
+  );
+}
+
+class _RuyiTextPromptDialog extends StatefulWidget {
+  const _RuyiTextPromptDialog({
+    required this.title,
+    required this.initialValue,
+    required this.subtitle,
+    required this.hintText,
+    required this.titleStyle,
+    required this.width,
+    required this.minLines,
+    required this.maxLines,
+    required this.submitOnEnter,
+    required this.cancelLabel,
+    required this.confirmLabel,
+  });
+
+  final String title;
+  final String initialValue;
+  final String? subtitle;
+  final String? hintText;
+  final TextStyle? titleStyle;
+  final double width;
+  final int minLines;
+  final int maxLines;
+  final bool submitOnEnter;
+  final String cancelLabel;
+  final String confirmLabel;
+
+  @override
+  State<_RuyiTextPromptDialog> createState() => _RuyiTextPromptDialogState();
+}
+
+class _RuyiTextPromptDialogState extends State<_RuyiTextPromptDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title, style: widget.titleStyle),
+      content: SizedBox(
+        width: widget.width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.subtitle != null) ...[
+              Text(
+                widget.subtitle!,
+                style: RuyiTextStyles.mono.copyWith(
+                  color: context.palette.textMuted,
+                ),
+              ),
+              const SizedBox(height: RuyiSpace.sm),
+            ],
+            TextField(
+              controller: _ctrl,
+              autofocus: true,
+              minLines: widget.minLines,
+              maxLines: widget.maxLines,
+              onSubmitted: widget.submitOnEnter
+                  ? (v) => Navigator.of(context).pop(v.trim())
+                  : null,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: widget.hintText,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}

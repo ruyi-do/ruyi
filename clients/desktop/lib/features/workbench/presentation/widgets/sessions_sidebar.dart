@@ -8,6 +8,7 @@ import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
+import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -128,40 +129,17 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
   }
 
   Future<void> _renameSession(BuildContext context, SessionEntity session) async {
-    final ctrl = TextEditingController(
-      text: session.title.isNotEmpty ? session.title : session.sessionId,
-    );
     final wbBloc = context.read<WorkbenchBloc>();
     final l10n = context.l10n;
-    final title = await showDialog<String>(
+    final title = await showRuyiTextPromptDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.rename),
-        content: SizedBox(
-          width: 380,
-          child: TextField(
-            controller: ctrl,
-            autofocus: true,
-            onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: tr(context, en: 'Session title', zh: '会话标题'),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
+      title: l10n.rename,
+      initialValue:
+          session.title.isNotEmpty ? session.title : session.sessionId,
+      hintText: tr(context, en: 'Session title', zh: '会话标题'),
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.save,
     );
-    ctrl.dispose();
     if (title != null && title.isNotEmpty) {
       wbBloc.add(WorkbenchRenameSession(session.sessionId, title));
     }

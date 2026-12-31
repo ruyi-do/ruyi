@@ -56,58 +56,24 @@ class _DiffInspectorState extends State<_DiffInspector> {
   Future<void> _addReviewComment(String path, int? lineNo) async {
     final sid = _commentsSessionId;
     if (sid == null || sid.isEmpty) return;
-    final ctrl = TextEditingController();
     final at = lineNo != null ? '$path:$lineNo' : path;
-    final text = await showDialog<String>(
+    final text = await showRuyiTextPromptDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          tr(context, en: 'Review comment', zh: '评审评论'),
-          style: RuyiTextStyles.title,
-        ),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                at,
-                style: RuyiTextStyles.mono.copyWith(
-                  color: context.palette.textMuted,
-                ),
-              ),
-              const SizedBox(height: RuyiSpace.sm),
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                minLines: 2,
-                maxLines: 5,
-                decoration: InputDecoration(
-                  hintText: tr(
-                    context,
-                    en: 'Describe the issue or follow-up…',
-                    zh: '描述问题或后续动作…',
-                  ),
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(context.l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: Text(context.l10n.save),
-          ),
-        ],
+      title: tr(context, en: 'Review comment', zh: '评审评论'),
+      titleStyle: RuyiTextStyles.title,
+      subtitle: at,
+      hintText: tr(
+        context,
+        en: 'Describe the issue or follow-up…',
+        zh: '描述问题或后续动作…',
       ),
+      width: 420,
+      minLines: 2,
+      maxLines: 5,
+      submitOnEnter: false,
+      cancelLabel: context.l10n.cancel,
+      confirmLabel: context.l10n.save,
     );
-    ctrl.dispose();
     if (text == null || text.isEmpty || !mounted) return;
     await _commentsStore.add(sid, path: path, line: lineNo, body: text);
     await _reloadComments();

@@ -8,6 +8,7 @@ import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
+import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../host_connection/presentation/bloc/host_state.dart';
@@ -231,39 +232,18 @@ class TopToolbar extends StatelessWidget {
                                     case 'compact':
                                       wb.add(const WorkbenchCompactRequested());
                                     case 'rename':
-                                      final ctrl = TextEditingController(
-                                        text: activeSession!.title.isNotEmpty
-                                            ? activeSession.title
-                                            : activeSession.sessionId,
-                                      );
-                                      final title = await showDialog<String>(
+                                      final title =
+                                          await showRuyiTextPromptDialog(
                                         context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          title: Text(l10n.rename),
-                                          content: SizedBox(
-                                            width: 360,
-                                            child: TextField(
-                                              controller: ctrl,
-                                              autofocus: true,
-                                              onSubmitted: (v) =>
-                                                  Navigator.of(ctx).pop(v.trim()),
-                                              decoration: InputDecoration(isDense: true),
-                                            ),
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () => Navigator.of(ctx).pop(),
-                                              child: Text(l10n.cancel),
-                                            ),
-                                            FilledButton(
-                                              onPressed: () =>
-                                                  Navigator.of(ctx).pop(ctrl.text.trim()),
-                                              child: Text(l10n.save),
-                                            ),
-                                          ],
-                                        ),
+                                        title: l10n.rename,
+                                        initialValue:
+                                            activeSession!.title.isNotEmpty
+                                                ? activeSession.title
+                                                : activeSession.sessionId,
+                                        width: 360,
+                                        cancelLabel: l10n.cancel,
+                                        confirmLabel: l10n.save,
                                       );
-                                      ctrl.dispose();
                                       if (title != null && title.isNotEmpty) {
                                         wb.add(WorkbenchRenameSession(
                                           activeSession!.sessionId,
