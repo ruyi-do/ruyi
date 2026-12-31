@@ -296,7 +296,7 @@ fn job_kill_result_text(job_id: str, status: str, killed: bool) -> str {
     "job ${job_id}: status=${status} killed=${killed}"
 }
 
-fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut approval_policy: str, turn: u64, context_window: u64, turn_token_budget: u64, turn_time_budget_ms: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
+fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut approval_policy: str, turn: u64, context_window: u64, turn_token_budget: u64, turn_time_budget_ms: u64, patch_enabled: bool, lsp_enabled: bool, webfetch_enabled: bool, verify_enabled: bool, write_approval_enabled: bool, mcp_tools: Vec<McpToolJson>, system_context: str, is_serve: bool, input_id: Option<str>, admitted_seq: Option<u64>, delivery: str, source_kind: str, prompt: str, attachments: Vec<AttachmentJson>, adaptive_compaction: bool, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut saved_rules: Vec<LocalRule>) -> Option<()> needs { std.sys.Stdio } {
     let prompt_esc = json_escape(prompt)
     // T1: Idle -> Claim, turn/start.
     let r1 = advance(initial_state(), Signal.InboxReady)?
@@ -477,6 +477,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
     let compact_count: u64 = 0
     let last_compact_tokens: u64 = 0
     let chars_per_token_x100: u64 = 400
+    let auto_compaction_policy = if adaptive_compaction { AutoCompactionPolicy.AdaptiveHeadroom } else { default_compaction_policy() }
     let state = r2.state
 
     // The loop terminates by reaching Idle through Finalize.
@@ -484,7 +485,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
         // Compaction pressure (T4/T12): replace old assistant/tool nodes when >=75% of the window.
         if state.phase is .Assemble {
             let estimate_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
-            let threshold_tokens = auto_compaction_threshold_tokens(context_window, default_compaction_policy())
+            let threshold_tokens = auto_compaction_threshold_tokens(context_window, auto_compaction_policy)
             let entry_count = entry_jsons.len()
             let range = select_compaction_range(entry_jsons.view_of(), entry_kinds.view_of(), context_window, chars_per_token_x100)
             let compact_start = range.start
@@ -676,7 +677,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                             let summary = result.summary.clone()
                             let strategy = result.strategy.clone()
                             let recovery_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
-                            let recovery_threshold = auto_compaction_threshold_tokens(context_window, default_compaction_policy())
+                            let recovery_threshold = auto_compaction_threshold_tokens(context_window, auto_compaction_policy)
                             let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone(), result.fallbackReason.clone(), .Some(context_window), .Some(recovery_tokens), .Some(recovery_threshold)), next_id, mut pending)?
                             next_id = next_id + 1
                             let next_jsons = Vec.new<str>()
@@ -1475,7 +1476,7 @@ fn apply_control(session_id: str, control: str, input_id: str, model_esc: str, r
     .Some(())
 }
 
-fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { std.sys.Stdio } {
+fn runtime_exec(session_id: str, prompt: str, model: str, adaptive_compaction: bool) -> Option<()> needs { std.sys.Stdio } {
     let pending = std.bytes.Bytes.new()
     let init = initialize_handshake(session_id, mut pending)?
     let model_esc = json_escape(model)
@@ -1527,10 +1528,10 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
         .Some(w) => if w > 0 { w } else { context_window }
         .None => context_window
     }
-    run_turn(session_id, model_esc, live_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, live_context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    run_turn(session_id, model_esc, live_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, live_context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
-fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
+fn serve_exec(session_id: str, model: str, adaptive_compaction: bool) -> Option<()> needs { std.sys.Stdio } {
     let pending = std.bytes.Bytes.new()
     let init = initialize_handshake(session_id, mut pending)?
     let model_esc = json_escape(model)
@@ -1623,7 +1624,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                         }
                         .None => input.delivery.clone()
                     }
-                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, turn, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), mut pending, mut next_id, mut eff_counter, mut saved_rules)?
+                    let _ = run_turn(session_id, model_esc, route_model_esc.clone(), thinking_mode.clone(), workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, turn, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context.clone(), true, .Some(input.inputId.clone()), input.admittedSeq, input.delivery.clone(), source_kind, input.text.clone(), input.attachments ?? Vec.new<AttachmentJson>(), adaptive_compaction, mut pending, mut next_id, mut eff_counter, mut saved_rules)?
                 }
             }
             .None => {}
@@ -1632,8 +1633,8 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
     .Some(())
 }
 
-pub fn serve_run(session_id: str, model: str) -> u8 needs { std.sys.Stdio } {
-    match serve_exec(session_id, model) {
+pub fn serve_run(session_id: str, model: str, adaptive_compaction: bool) -> u8 needs { std.sys.Stdio } {
+    match serve_exec(session_id, model, adaptive_compaction) {
         .Some(_) => 0
         .None => {
             std.sys.Stdio.eprintln("serve stopped session=${session_id}")
@@ -1642,8 +1643,8 @@ pub fn serve_run(session_id: str, model: str) -> u8 needs { std.sys.Stdio } {
     }
 }
 
-pub fn runtime_run(session_id: str, prompt: str, model: str) -> u8 needs { std.sys.Stdio } {
-    match runtime_exec(session_id, prompt, model) {
+pub fn runtime_run(session_id: str, prompt: str, model: str, adaptive_compaction: bool) -> u8 needs { std.sys.Stdio } {
+    match runtime_exec(session_id, prompt, model, adaptive_compaction) {
         .Some(_) => {
             std.sys.Stdio.eprintln("runtime ok session=${session_id} model=${model}")
             0

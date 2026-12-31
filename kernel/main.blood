@@ -2,6 +2,8 @@ namespace ruyi_kernel
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
+    let raw_compaction_policy = std.sys.Env.var("RUYI_COMPACTION_POLICY") ?? ""
+    let adaptive_compaction = raw_compaction_policy.trim() == "adaptive"
     if args.len() < 1 {
         std.sys.Stdio.eprintln("usage: ruyi_kernel <ehabi-selftest [session-id]>")
         return 2
@@ -26,7 +28,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
         } else {
             "deepseek-chat"
         }
-        runtime_run(session_id, prompt, model)
+        runtime_run(session_id, prompt, model, adaptive_compaction)
     } else if mode == "serve" {
         if args.len() < 2 {
             std.sys.Stdio.eprintln("usage: ruyi_kernel serve <session-id> [model]")
@@ -38,7 +40,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
         } else {
             "deepseek-chat"
         }
-        serve_run(session_id, model)
+        serve_run(session_id, model, adaptive_compaction)
     } else {
         std.sys.Stdio.eprintln("unknown mode: $mode")
         2
