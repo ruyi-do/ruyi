@@ -493,6 +493,54 @@ func BenchmarkEventStoreAppend(b *testing.B) {
 	}
 }
 
+func seedReadAfterBenchmark(b *testing.B, count int) *Store {
+	b.Helper()
+	s, err := Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := s.OpenSession("s_read_after", []string{"/tmp"}, "real"); err != nil {
+		b.Fatal(err)
+	}
+	payload := strings.Repeat("x", 1024)
+	inputs := make([]EventInput, count)
+	for i := range inputs {
+		inputs[i] = EventInput{
+			Type:      "tool/result",
+			Data:      map[string]any{"index": i, "text": payload},
+			SurfaceOp: json.RawMessage(`"append"`),
+		}
+	}
+	if _, err := s.Append("s_read_after", inputs); err != nil {
+		b.Fatal(err)
+	}
+	return s
+}
+
+func BenchmarkEventStoreReadAfterFull1k(b *testing.B) {
+	s := seedReadAfterBenchmark(b, 1000)
+	defer s.Close()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.ReadAfter("s_read_after", -1); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEventStoreReadAfterTail1k(b *testing.B) {
+	s := seedReadAfterBenchmark(b, 1000)
+	defer s.Close()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.ReadAfter("s_read_after", 998); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestAdmitInputWithSourcePersistsSourceAndIdempotency(t *testing.T) {
 	s, err := Open(":memory:")
 	if err != nil {

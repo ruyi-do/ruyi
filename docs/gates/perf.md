@@ -24,5 +24,13 @@ Environment:
 | `BenchmarkFrameDecoder` | 32 LSP Content-Length frames | 11,958 | 7,958 | 71 | Submatch header without string copy |
 | `BenchmarkResolvePath` | Symlink-safe path confinement | 18,280 | 7,312 | 77 | Case-insensitive sensitive dir check |
 | `BenchmarkEventStoreAppend` | In-memory SQLite append + notify | 34,816 | 3,346 | 80 | ~28,700 events/s (prepared statement) |
+| `BenchmarkEventStoreReadAfterFull1k` | 1,000 × 1 KiB events, full `log.read` (`afterSeq=-1`) | 946,857 | 2,983,154 | 15,685 | Baseline full-log reload |
+| `BenchmarkEventStoreReadAfterTail1k` | Same log, incremental `afterSeq=998` | 9,198 | 3,688 | 46 | ~103× faster tail read; kernel folds only appended events |
 | `BenchmarkStreamSSE` | 64 streamed LLM chunks (loopback) | 79,769 | 85,002 | 232 | `scanner.Bytes()` zero-alloc line loop |
 | `BenchmarkShadowGitRestore40Files` | Batched restore of 40 files | 31,936,168 | 283,189 | 2,510 | 2 git subprocesses (`ls-tree` + `cat-file --batch`) |
+
+Long-session incremental projection: `kernel/serve_exec` reads the log once at startup, then
+uses `log.read {afterSeq}` after each turn/step to fetch only appended events and folds them
+through `apply_log_events` into a persistent `ProjectionState`. `projection_tests.blood`
+asserts batched incremental folding matches full `project_log` node-for-node across
+compaction, revert, header and goal updates.

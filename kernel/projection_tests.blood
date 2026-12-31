@@ -176,3 +176,63 @@ test "project_log folds goal pause and resume" {
     assert paused.goal_text == "ship it"
     assert paused.goal_rounds == 2
 }
+
+fn events_in_range(events: Vec<LogEventJson>, lo: u64, hi: u64) -> Vec<LogEventJson> {
+    let out = Vec.new<LogEventJson>()
+    for ev in events {
+        if ev.seq >= lo && ev.seq <= hi {
+            out.push(LogEventJson {
+                seq: ev.seq,
+                type: ev.type.clone(),
+                data: ev.data.clone(),
+                surfaceOp: ev.surfaceOp.clone(),
+                sourceEventSeqs: ev.sourceEventSeqs.clone(),
+            })
+        }
+    }
+    out
+}
+
+test "incremental projection matches full fold across compaction revert and goal" {
+    let raw = "{\"events\":[{\"seq\":0,\"type\":\"turn/start\",\"data\":{\"turn\":1}},{\"seq\":1,\"type\":\"system/message\",\"data\":{\"message\":{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"sys\"}]}},\"surfaceOp\":\"append\"},{\"seq\":2,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u1\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":3,\"type\":\"request/header\",\"data\":{\"header\":{\"config\":{\"model\":\"m\"},\"tools\":[],\"adapterVersion\":\"a\",\"projectionVersion\":\"0\"},\"headerId\":\"h1\",\"reason\":\"initial\",\"changeReason\":\"initial\",\"configHash\":\"cfg1\",\"toolsHash\":\"tools1\",\"startsSeries\":true}},{\"seq\":4,\"type\":\"request/dispatch\",\"data\":{\"turn\":1,\"step\":1,\"attempt\":0,\"seriesId\":\"s1\",\"headerSeq\":3,\"requestHash\":\"h\"}},{\"seq\":5,\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"a1\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"a1\"}]}},\"surfaceOp\":\"append\"},{\"seq\":6,\"type\":\"tool/result\",\"data\":{\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"c1\",\"content\":[{\"type\":\"text\",\"text\":\"r1\"}]}},\"surfaceOp\":\"append\"},{\"seq\":7,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u2\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":8,\"type\":\"compaction/summary\",\"data\":{\"summary\":\"compacted\",\"replacedSeqs\":[5,6],\"sourceEventSeqs\":[5,6],\"strategy\":\"mechanical\"},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":5,\"endSeq\":6},\"sourceEventSeqs\":[5,6]},{\"seq\":9,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u3\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":10,\"type\":\"turn/start\",\"data\":{\"turn\":2}},{\"seq\":11,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship\",\"active\":true,\"paused\":false,\"rounds\":1,\"maxRounds\":4}},{\"seq\":12,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"u4\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":13,\"type\":\"revert/staged\",\"data\":{\"targetSeq\":8}},{\"seq\":14,\"type\":\"revert/committed\",\"data\":{\"targetSeq\":8}},{\"seq\":15,\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"after\"}],\"source\":{\"kind\":\"user\"}},\"surfaceOp\":\"append\"},{\"seq\":16,\"type\":\"goal/updated\",\"data\":{\"goal\":\"ship\",\"active\":false,\"paused\":false,\"rounds\":2,\"maxRounds\":4}},{\"seq\":17,\"type\":\"turn/start\",\"data\":{\"turn\":3}}]}"
+    let full = project_log(decode_log_events(raw) ?? Vec.new<LogEventJson>())
+    let state = new_projection_state()
+    let b1 = events_in_range(decode_log_events(raw) ?? Vec.new<LogEventJson>(), 0, 7)
+    let b2 = events_in_range(decode_log_events(raw) ?? Vec.new<LogEventJson>(), 8, 13)
+    let b3 = events_in_range(decode_log_events(raw) ?? Vec.new<LogEventJson>(), 14, 17)
+    assert b1.len() == 8
+    assert b2.len() == 6
+    assert b3.len() == 4
+    let _ = apply_log_events(mut state, b1)
+    let _ = apply_log_events(mut state, b2)
+    let _ = apply_log_events(mut state, b3)
+    let incremental = projection_from_state(state)
+    assert incremental.nodes.len() == full.nodes.len()
+    let i: u64 = 0
+    while i < full.nodes.len() {
+        let a = full.nodes.get(i) ?? ModelNode { seq: 99, kind: "", json: "" }
+        let b = incremental.nodes.get(i) ?? ModelNode { seq: 98, kind: "", json: "" }
+        assert a.seq == b.seq
+        assert a.kind == b.kind
+        assert a.json == b.json
+        i = i + 1
+    }
+    assert incremental.header_count == full.header_count
+    assert incremental.last_header_seq == full.last_header_seq
+    assert incremental.last_header_id == full.last_header_id
+    assert incremental.last_series_id == full.last_series_id
+    assert incremental.last_config_hash == full.last_config_hash
+    assert incremental.last_tools_hash == full.last_tools_hash
+    assert incremental.last_dispatch_seq == full.last_dispatch_seq
+    assert incremental.last_revert_seq == full.last_revert_seq
+    assert incremental.last_replace_seq == full.last_replace_seq
+    assert incremental.max_turn == full.max_turn
+    assert incremental.goal_text == full.goal_text
+    assert incremental.goal_active == full.goal_active
+    assert incremental.goal_paused == full.goal_paused
+    assert incremental.goal_rounds == full.goal_rounds
+    assert incremental.goal_max_rounds == full.goal_max_rounds
+    let goal = goal_of_state(state)
+    assert goal.goal_paused == full.goal_paused
+    assert max_turn_of_state(state) == full.max_turn
+}

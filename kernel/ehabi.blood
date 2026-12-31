@@ -592,7 +592,13 @@ pub fn log_events(events_json: str, id: u64, mut pending: std.bytes.Bytes) -> Op
 }
 
 pub fn log_read(id: u64, mut pending: std.bytes.Bytes) -> Option<Vec<LogEventJson>> needs { std.sys.Stdio } {
-    let line = rpc_request("log.read", "{}", id, mut pending)?
+    log_read_after(-1, id, mut pending)
+}
+
+/// Reads only events appended after `after_seq` (pass -1 for the full log).
+pub fn log_read_after(after_seq: i64, id: u64, mut pending: std.bytes.Bytes) -> Option<Vec<LogEventJson>> needs { std.sys.Stdio } {
+    let params = "{\"afterSeq\":${after_seq}}"
+    let line = rpc_request("log.read", params, id, mut pending)?
     let response: LogReadResponse = decode_line<LogReadResponse>(line)?
     if response.id != id {
         .None

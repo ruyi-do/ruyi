@@ -110,9 +110,77 @@ struct RenderedSurface {
     json: str,
 }
 
-struct HiddenRange {
-    target_seq: u64,
-    committed_seq: u64,
+pub struct HiddenRange {
+    pub target_seq: u64,
+    pub committed_seq: u64,
+}
+
+pub struct ProjectionState {
+    pub ranges: Vec<HiddenRange>
+    pub seqs: Vec<u64>
+    pub kinds: Vec<str>
+    pub jsons: Vec<str>
+    pub header_count: u64
+    pub last_header_seq: u64
+    pub last_header_id: str
+    pub last_series_id: str
+    pub last_config_hash: str
+    pub last_tools_hash: str
+    pub last_dispatch_seq: u64
+    pub last_revert_seq: u64
+    pub last_replace_seq: u64
+    pub max_turn: u64
+    pub goal_text: str
+    pub goal_active: bool
+    pub goal_paused: bool
+    pub goal_rounds: u64
+    pub goal_max_rounds: u64
+}
+
+pub struct GoalProjection {
+    pub goal_text: str
+    pub goal_active: bool
+    pub goal_paused: bool
+    pub goal_rounds: u64
+    pub goal_max_rounds: u64
+}
+
+pub fn new_projection_state() -> ProjectionState {
+    ProjectionState {
+        ranges: Vec.new<HiddenRange>(),
+        seqs: Vec.new<u64>(),
+        kinds: Vec.new<str>(),
+        jsons: Vec.new<str>(),
+        header_count: 0,
+        last_header_seq: 0,
+        last_header_id: "",
+        last_series_id: "",
+        last_config_hash: "",
+        last_tools_hash: "",
+        last_dispatch_seq: 0,
+        last_revert_seq: 0,
+        last_replace_seq: 0,
+        max_turn: 0,
+        goal_text: "",
+        goal_active: false,
+        goal_paused: false,
+        goal_rounds: 0,
+        goal_max_rounds: 0,
+    }
+}
+
+pub fn max_turn_of_state(state: ProjectionState) -> u64 {
+    state.max_turn
+}
+
+pub fn goal_of_state(state: ProjectionState) -> GoalProjection {
+    GoalProjection {
+        goal_text: state.goal_text.clone(),
+        goal_active: state.goal_active,
+        goal_paused: state.goal_paused,
+        goal_rounds: state.goal_rounds,
+        goal_max_rounds: state.goal_max_rounds,
+    }
 }
 
 fn json_field(value: std.json.Value, key: str) -> Option<std.json.Value> {
@@ -247,22 +315,16 @@ fn is_hidden_in_ranges(seq: u64, ranges: [HiddenRange]) -> bool {
 /// Fold the persisted event log into the ordered model-visible surface and
 /// collect request-series / recovery metadata used by runtime.blood.
 pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
-    let ranges = Vec.new<HiddenRange>()
-    let header_count: u64 = 0
-    let last_header_seq: u64 = 0
-    let last_header_id: str = ""
-    let last_series_id: str = ""
-    let last_config_hash: str = ""
-    let last_tools_hash: str = ""
-    let last_dispatch_seq: u64 = 0
-    let last_revert_seq: u64 = 0
-    let last_replace_seq: u64 = 0
-    let max_turn: u64 = 0
-    let goal_text: str = ""
-    let goal_active: bool = false
-    let goal_paused: bool = false
-    let goal_rounds: u64 = 0
-    let goal_max_rounds: u64 = 0
+    let state = new_projection_state()
+    let _ = apply_log_events(mut state, events)
+    projection_from_state(state)
+}
+
+/// Incrementally fold newly read events into a persistent projection state.
+/// The result is identical to re-folding the whole log in log order, but the
+/// kernel only pays for events appended since the previous read.
+pub fn apply_log_events(mut state: ProjectionState, events: Vec<LogEventJson>) -> Option<()> {
+    let saw_new_revert = false
 
     // Pass 1: metadata + committed revert ranges (ranges may hide earlier events,
     // so they must be known before the surface fold runs).
@@ -270,40 +332,95 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         let event_type = ev.type.clone()
         if event_type == "revert/committed" {
             let target_seq = json_field_u64(ev.data.clone(), "targetSeq") ?? 0
-            ranges.push(HiddenRange { target_seq: target_seq, committed_seq: ev.seq })
-            if ev.seq > last_revert_seq {
-                last_revert_seq = ev.seq
+            state.ranges.push(HiddenRange { target_seq: target_seq, committed_seq: ev.seq })
+            if ev.seq > state.last_revert_seq {
+                state.last_revert_seq = ev.seq
             }
+            saw_new_revert = true
         } else if event_type == "request/header" {
-            header_count = header_count + 1
-            last_header_seq = ev.seq
-            last_header_id = json_field_str(ev.data.clone(), "headerId") ?? ""
-            last_config_hash = json_field_str(ev.data.clone(), "configHash") ?? last_config_hash
-            last_tools_hash = json_field_str(ev.data.clone(), "toolsHash") ?? last_tools_hash
+            state.header_count = state.header_count + 1
+            state.last_header_seq = ev.seq
+            state.last_header_id = json_field_str(ev.data.clone(), "headerId") ?? ""
+            let cfg_hash = json_field_str(ev.data.clone(), "configHash")
+            match cfg_hash {
+                .Some(v) => { state.last_config_hash = v }
+                .None => {}
+            }
+            let tools_hash = json_field_str(ev.data.clone(), "toolsHash")
+            match tools_hash {
+                .Some(v) => { state.last_tools_hash = v }
+                .None => {}
+            }
         } else if event_type == "request/dispatch" {
-            last_dispatch_seq = ev.seq
-            last_series_id = json_field_str(ev.data.clone(), "seriesId") ?? ""
+            state.last_dispatch_seq = ev.seq
+            state.last_series_id = json_field_str(ev.data.clone(), "seriesId") ?? ""
         } else if event_type == "compaction/summary" {
-            if ev.seq > last_replace_seq {
-                last_replace_seq = ev.seq
+            if ev.seq > state.last_replace_seq {
+                state.last_replace_seq = ev.seq
             }
         } else if event_type == "turn/start" {
             let turn_no = json_field_u64(ev.data.clone(), "turn") ?? 0
-            if turn_no > max_turn {
-                max_turn = turn_no
+            if turn_no > state.max_turn {
+                state.max_turn = turn_no
             }
         } else if event_type == "goal/updated" {
-            goal_text = json_field_str(ev.data.clone(), "goal") ?? goal_text
-            goal_active = json_field_bool(ev.data.clone(), "active") ?? goal_active
-            goal_paused = json_field_bool(ev.data.clone(), "paused") ?? goal_paused
-            goal_rounds = json_field_u64(ev.data.clone(), "rounds") ?? goal_rounds
-            goal_max_rounds = json_field_u64(ev.data.clone(), "maxRounds") ?? goal_max_rounds
+            let goal_text = json_field_str(ev.data.clone(), "goal")
+            match goal_text {
+                .Some(v) => { state.goal_text = v }
+                .None => {}
+            }
+            let goal_active = json_field_bool(ev.data.clone(), "active")
+            match goal_active {
+                .Some(v) => { state.goal_active = v }
+                .None => {}
+            }
+            let goal_paused = json_field_bool(ev.data.clone(), "paused")
+            match goal_paused {
+                .Some(v) => { state.goal_paused = v }
+                .None => {}
+            }
+            let goal_rounds = json_field_u64(ev.data.clone(), "rounds")
+            match goal_rounds {
+                .Some(v) => { state.goal_rounds = v }
+                .None => {}
+            }
+            let goal_max = json_field_u64(ev.data.clone(), "maxRounds")
+            match goal_max {
+                .Some(v) => { state.goal_max_rounds = v }
+                .None => {}
+            }
         }
     }
 
-    let seqs = Vec.new<u64>()
-    let kinds = Vec.new<str>()
-    let jsons = Vec.new<str>()
+    // A newly committed revert hides earlier surface nodes. Full re-projection
+    // skips hidden events in pass 2, so drop already-folded nodes in the range.
+    if saw_new_revert {
+        let keep_seqs = Vec.new<u64>()
+        let keep_kinds = Vec.new<str>()
+        let keep_jsons = Vec.new<str>()
+        let ri: u64 = 0
+        while ri < state.seqs.len() {
+            let node_seq = state.seqs.get(ri) ?? 0
+            if !is_hidden_in_ranges(node_seq, state.ranges.view_of()) {
+                keep_seqs.push(node_seq)
+                keep_kinds.push((state.kinds.get(ri) ?? "").clone())
+                keep_jsons.push((state.jsons.get(ri) ?? "").clone())
+            }
+            ri = ri + 1
+        }
+        state.seqs.clear()
+        state.kinds.clear()
+        state.jsons.clear()
+        for item in move keep_seqs {
+            state.seqs.push(item)
+        }
+        for item in move keep_kinds {
+            state.kinds.push(item)
+        }
+        for item in move keep_jsons {
+            state.jsons.push(item)
+        }
+    }
 
     // Pass 2: fold visible surface events in log order.
     for ev in events {
@@ -311,7 +428,7 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
         if !is_surface_event(event_type.clone()) {
             continue
         }
-        if is_hidden_in_ranges(ev.seq, ranges.view_of()) {
+        if is_hidden_in_ranges(ev.seq, state.ranges.view_of()) {
             continue
         }
         let rendered = match render_surface(event_type.clone(), ev.data.clone(), ev.seq) {
@@ -323,8 +440,8 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
             let start_idx: Option<u64> = .None
             let end_idx: Option<u64> = .None
             let i: u64 = 0
-            while i < seqs.len() {
-                let node_seq = seqs.get(i) ?? 0
+            while i < state.seqs.len() {
+                let node_seq = state.seqs.get(i) ?? 0
                 if node_seq == start_seq {
                     start_idx = .Some(i)
                 }
@@ -340,74 +457,77 @@ pub fn project_log(events: Vec<LogEventJson>) -> LogProjection {
                     let next_jsons = Vec.new<str>()
                     let j: u64 = 0
                     while j < s {
-                        next_seqs.push(seqs.get(j) ?? 0)
-                        next_kinds.push((kinds.get(j) ?? "").clone())
-                        next_jsons.push((jsons.get(j) ?? "").clone())
+                        next_seqs.push(state.seqs.get(j) ?? 0)
+                        next_kinds.push((state.kinds.get(j) ?? "").clone())
+                        next_jsons.push((state.jsons.get(j) ?? "").clone())
                         j = j + 1
                     }
                     next_seqs.push(ev.seq)
                     next_kinds.push(rendered.kind.clone())
                     next_jsons.push(rendered.json.clone())
                     let k = e + 1
-                    while k < seqs.len() {
-                        next_seqs.push(seqs.get(k) ?? 0)
-                        next_kinds.push((kinds.get(k) ?? "").clone())
-                        next_jsons.push((jsons.get(k) ?? "").clone())
+                    while k < state.seqs.len() {
+                        next_seqs.push(state.seqs.get(k) ?? 0)
+                        next_kinds.push((state.kinds.get(k) ?? "").clone())
+                        next_jsons.push((state.jsons.get(k) ?? "").clone())
                         k = k + 1
                     }
-                    seqs.clear()
-                    kinds.clear()
-                    jsons.clear()
+                    state.seqs.clear()
+                    state.kinds.clear()
+                    state.jsons.clear()
                     for item in move next_seqs {
-                        seqs.push(item)
+                        state.seqs.push(item)
                     }
                     for item in move next_kinds {
-                        kinds.push(item)
+                        state.kinds.push(item)
                     }
                     for item in move next_jsons {
-                        jsons.push(item)
+                        state.jsons.push(item)
                     }
                 }
                 _ => {
-                    seqs.push(ev.seq)
-                    kinds.push(rendered.kind.clone())
-                    jsons.push(rendered.json.clone())
+                    state.seqs.push(ev.seq)
+                    state.kinds.push(rendered.kind.clone())
+                    state.jsons.push(rendered.json.clone())
                 }
             }
         } else {
-            seqs.push(ev.seq)
-            kinds.push(rendered.kind.clone())
-            jsons.push(rendered.json.clone())
+            state.seqs.push(ev.seq)
+            state.kinds.push(rendered.kind.clone())
+            state.jsons.push(rendered.json.clone())
         }
     }
+    .Some(())
+}
 
+pub fn projection_from_state(state: ProjectionState) -> LogProjection {
     let nodes = Vec.new<ModelNode>()
     let n: u64 = 0
-    while n < seqs.len() {
+    while n < state.seqs.len() {
         nodes.push(ModelNode {
-            seq: seqs.get(n) ?? 0,
-            kind: (kinds.get(n) ?? "").clone(),
-            json: (jsons.get(n) ?? "").clone(),
+            seq: state.seqs.get(n) ?? 0,
+            kind: (state.kinds.get(n) ?? "").clone(),
+            json: (state.jsons.get(n) ?? "").clone(),
         })
         n = n + 1
     }
 
     LogProjection {
         nodes: nodes,
-        header_count: header_count,
-        last_header_seq: last_header_seq,
-        last_header_id: last_header_id,
-        last_series_id: last_series_id,
-        last_config_hash: last_config_hash,
-        last_tools_hash: last_tools_hash,
-        last_dispatch_seq: last_dispatch_seq,
-        last_revert_seq: last_revert_seq,
-        last_replace_seq: last_replace_seq,
-        max_turn: max_turn,
-        goal_text: goal_text,
-        goal_active: goal_active,
-        goal_paused: goal_paused,
-        goal_rounds: goal_rounds,
-        goal_max_rounds: goal_max_rounds,
+        header_count: state.header_count,
+        last_header_seq: state.last_header_seq,
+        last_header_id: state.last_header_id.clone(),
+        last_series_id: state.last_series_id.clone(),
+        last_config_hash: state.last_config_hash.clone(),
+        last_tools_hash: state.last_tools_hash.clone(),
+        last_dispatch_seq: state.last_dispatch_seq,
+        last_revert_seq: state.last_revert_seq,
+        last_replace_seq: state.last_replace_seq,
+        max_turn: state.max_turn,
+        goal_text: state.goal_text.clone(),
+        goal_active: state.goal_active,
+        goal_paused: state.goal_paused,
+        goal_rounds: state.goal_rounds,
+        goal_max_rounds: state.goal_max_rounds,
     }
 }
