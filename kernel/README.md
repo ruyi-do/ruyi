@@ -27,7 +27,7 @@ stateDiagram-v2
 
 | 文件 | 职责 | 配套测试 |
 | :--- | :--- | :--- |
-| `loop.blood` | `AgentLoop` 纯状态机（T1–T21 转换、24 步检查点 / 硬上限 64） | `loop_tests.blood` |
+| `loop.blood` | `AgentLoop` 纯状态机（T1–T21 转换、24 步检查点、无每回合步数硬上限） | `loop_tests.blood` |
 | `policy.blood` | 权限优先级引擎（硬规则 / 有序规则 / `savedRule` / `*`/`?` 通配匹配） | `policy_tests.blood` |
 | `policy_fold.blood` | `policy/set` + `permission/rule-added|removed` 策略快照折叠 | `policy_fold_tests.blood` |
 | `effects.blood` | 封闭 `EffectKind` 词表（7 capability + 5 meta）、单次 token 签发/核验/消费 | `effects_tests.blood` |

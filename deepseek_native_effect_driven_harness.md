@@ -452,7 +452,7 @@ interface CapabilityToken {
 | :- | :--- | :--- | :--- | :--- |
 | T1 | `Idle` | Inbox 有可交付项（prompt 或控制项） | 写 `turn/start` | `Claim` |
 | T2 | `Claim` | 无可交付项（竞态/空） | — | `Finish(empty)` |
-| T3 | `Claim` | 可交付 prompt / steer 批次 / 1 条 queue | 应用排在前面的控制项（写 `policy/set` / `revert/*`）；prompt 晋升为 `user/message(append)`；软步数额度重置为 24（steer 批次只重置一次；硬上限 64 不重置）；写 `step/start` | `Assemble`（控制项为 `compact` → `Compact`） |
+| T3 | `Claim` | 可交付 prompt / steer 批次 / 1 条 queue | 应用排在前面的控制项（写 `policy/set` / `revert/*`）；prompt 晋升为 `user/message(append)`；软步数额度重置为 24（steer 批次只重置一次；不设每回合步数硬上限）；写 `step/start` | `Assemble`（控制项为 `compact` → `Compact`） |
 | T3b | `Claim` | 仅控制项、无可交付 prompt | 应用控制项（`policy/set` / `revert/*`）；`compact` 则进入压缩 | `Finish(completed)`（`compact` → `Compact`） |
 | T4 | `Assemble` | 上下文压力 ≥ 阈值 | — | `Compact` |
 | T5 | `Assemble` | — | 折叠 surface → 模型视图；追加 system 增量（append）；冻结路由/effort；写 `request/header`（initial/change/series）与 `request/context`；算 `requestHash` 写 `request/dispatch`；装配后再次校验请求（输入批次与 header 完整性） | `Think` |
@@ -503,13 +503,13 @@ type ToolOutcomeClass = 'ok' | 'empty' | 'denied' | 'user_error' | 'system_error
 | 相同调用重复 | 相同 signature 连续 ≥ 2 次 | L1：拒绝第 3 次并注入“无进展”运行时通知（user/message policy-notice），要求换策略/汇报 |
 | 相同失败重复 | 相同失败 signature 累计 ≥ 3 次 | L2：暂停并 `AskUser`（继续/换方案/中止） |
 | 无进展窗口 | 连续 6 个 step 工作区与测试结果均无进展标记 | L2 |
-| 步数预算 | 每 24 步软额度触发一次检查点提示并续跑（不终止回合）；每 turn 硬上限 64，不随 steer 重置 | 检查点写 policy-notice；硬上限 L3：`Finish(budget)` |
+| 步数检查点 | 每 24 步软额度触发一次检查点提示并续跑（不终止回合）；不设每 turn 步数硬上限 | 检查点写 policy-notice |
 | Token 预算 | 默认关闭；通过 `ruyi.json` 的 `turnTokenBudget` 开启（受 200000 硬上限约束） | L3 |
 | 重试预算 | 每个失败码最多 2 次尝试；瞬态退避 + 抖动，总尝试 ≤ 5 | 按 §4.6 终止 |
 | 时间预算 | 默认关闭；通过 `ruyi.json` 的 `turnTimeBudgetMs` 开启（受 600000ms 硬上限约束） | L3 |
 
-**4) 进展标记**：成功 `FsWrite` 且内容有变、测试/构建退出码由非零转零、`tool/result` 为首个新成功结果、用户新 steer 晋升——均重置“无进展”计数；每 24 步检查点刷新软额度并写 policy-notice，steer 批次晋升同样重置软额度，硬上限 64 不重置（OpenCode 语义）。
-**5) 取消/中止语义**：L3 触发时若工具在途先取消并等结算，再 `Finish(budget)`；L1/L2 的注入消息作为 append-only 通知进入下一 step，不篡改历史。硬上限（步数 64、每失败码重试 2 次、单 step 总尝试 5 次、每会话后台任务 4 个）不能被配置、插件或 steer 放宽。
+**4) 进展标记**：成功 `FsWrite` 且内容有变、测试/构建退出码由非零转零、`tool/result` 为首个新成功结果、用户新 steer 晋升——均重置“无进展”计数；每 24 步检查点刷新软额度并写 policy-notice，steer 批次晋升同样重置软额度；长回合持续到模型完成、用户取消或显式 token/time 预算触发（对齐 OpenCode/Codex 长会话语义）。
+**5) 取消/中止语义**：L3 Token/时间预算触发时若工具在途先取消并等结算，再 `Finish(budget)`；L1/L2 的注入消息作为 append-only 通知进入下一 step，不篡改历史。硬上限（每失败码重试 2 次、单 step 总尝试 5 次、每会话后台任务 4 个）不能被配置、插件或 steer 放宽。
 
 ### 3.6 Plan / Build 预设与切换
 
@@ -846,7 +846,7 @@ assistant tool-call 块
   5. 崩溃注入：在 effect intent 前/后、outcome 前/后、审批中途、tool/result 写入前/后、job 退出前/后 `kill -9`，按恢复算法重开后不变量全部成立；恢复不自动派发新 effect，outcome 正确标 `unknown` 或 `not_applied` 并生成通知。
   6. 沙箱逃逸集：写根外、读 `~/.ssh`、符号链接逃逸、硬链接引入的外部文件、网络外连、环境变量泄漏、后台进程残留、fork 炸弹。
   7. 并行冲突：同路径双 edit、edit+shell、patch 交叠路径不产生竞态（结果顺序确定）。
-  8. 防死循环：固定 fixture 触发各规则并断言动作（通知/暂停/中止）与日志；steer 重置软额度但不突破硬上限 64。
+  8. 防死循环：固定 fixture 触发各规则并断言动作（通知/暂停/中止）与日志；steer 重置软额度，长回合可继续超过 64 步。
   9. 审批：无回答者/抛错/超时/`never`/拒绝连带 → 全部拒绝且 audit pair 成对；保存规则负例（shell 裸 `*`、edit `**` 被拒）；保存规则不覆盖 deny、hard guard、硬策略。
   10. 后台任务：每会话上限、退出通知入队、宿主重启后 unknown 标记录与残留 pgid 清理、关闭时 `job/killed`。
 - **端到端任务集**：24 个任务，来自宽松许可证公开仓库与自建仓库；按 16 开发 / 8 留出划分并在开跑前锁定（任务文件、oracle、seed、依赖版本一并入库）。每个任务写清 oracle：以可执行测试（失败/通过集合）为主，风格与文档类任务用双人 rubric；每个任务必须在基线上验证“未修前 oracle 失败、金标准补丁通过”。
@@ -949,7 +949,7 @@ ruyi/
 | **M2 宿主底座与持久化** | M0, M1 接口 | TypeScript 宿主、EHABI 服务端与 `ehabi.initialize` 握手、SQLite EventStore（只追加触发器；job 表）、投影服务、Inbox steer/queue、崩溃恢复（只对账不自动派发）、审批 broker（含 savedRule 与 permission/rule-added）、配置加载与 Keychain 凭证、Blob Store、HTTP+SSE API 骨架、headless CLI 雏形、§7.2 宿主侧微基准 | 在 intent/outcome/审批/tool-result/job 退出各窗口 kill -9 可恢复，恢复不自动派发新 effect，outcome 正确标 `unknown` 或 `not_applied` 并生成通知；断线重连与幂等键不重复入队；并发客户端有序；UPDATE/DELETE 被拒；保存规则与审批对同事务；握手拒绝版本不匹配；§7.2 预算有实测记录 |
 | **M3 DeepSeek Adapter 与契约** | M2, M1 | DeepSeek Adapter（流请求、BlockAssembler、reasoning/replayState、usage 拆分、错误码与重试矩阵）、请求系列/header 机制、路由配置、fixture 回放 | 录制 fixture 逐块回放一致；畸形/交错/截断 SSE fuzz 通过；空流/超时/取消/上下文超限/推理回传被拒修复路径全部命中预期；requestHash 两次装配一致；同系列相邻请求规范化序列化前缀不变式与缓存计账测试通过 |
 | **M4 工具、沙箱、快照与任务** | M2, M3 | 工具目录 M4 部分（read/glob/grep/edit/write/shell/question/todowrite/lsp/webfetch）、`tools.analyze`、read-before-edit（`fs/observed` + `STALE_READ`）、工具管线、规则引擎 + shell 扫描器、能力令牌机械校验、路径收口、Seatbelt / Landlock+bwrap 沙箱、后台任务与 PTY（§5.9）、shadow-git 快照 + undo/redo 投影、并行冲突调度 | 路径逃逸属性测试与沙箱逃逸集全过；env 泄漏测试通过；并行冲突用例无竞态；undo/redo 只恢复归属路径；read-before-edit 新鲜度用例通过；后台任务退出通知、上限、宿主重启 unknown 与 pgid 清理用例通过；崩溃对账通过；shell 在无沙箱平台拒绝启用；§7.2 工具侧预算有实测记录 |
-| **M5 上下文工程、防死循环与全功能联调** | M3, M4 | 大输出外置（写入即外置）、Compaction（模型摘要 + 机械兜底）、Token Meter、Plan/Build 预设与切换、按 step 路由与冷启动归因、websearch 适配器、防死循环策略调优、§12.4 默认阈值标定报告、指标与评测脚本、`baseline.lock` 与首轮对照报告 | 前缀不变式与冷启动归因测试通过；各防死循环规则触发正确（含硬上限 64 不随 steer 重置）；压缩 sourceEventSeqs 完整；真实仓库多步任务端到端跑通；Replay 在录制 E2E 上确定性通过；评测报告含重复次数、离差、原始数据与阈值标定理由 |
+| **M5 上下文工程、防死循环与全功能联调** | M3, M4 | 大输出外置（写入即外置）、Compaction（模型摘要 + 机械兜底）、Token Meter、Plan/Build 预设与切换、按 step 路由与冷启动归因、websearch 适配器、防死循环策略调优、§12.4 默认阈值标定报告、指标与评测脚本、`baseline.lock` 与首轮对照报告 | 前缀不变式与冷启动归因测试通过；各防死循环规则触发正确（超过 64 步的长回合仍能继续直至模型完成、用户取消或显式预算触发）；压缩 sourceEventSeqs 完整；真实仓库多步任务端到端跑通；Replay 在录制 E2E 上确定性通过；评测报告含重复次数、离差、原始数据与阈值标定理由 |
 | **M6 客户端与扩展层** | M2 API, M4, M5 | Go TUI（流式渲染、steer/queue、审批含保存 pattern 确认、undo/redo、模式切换、状态栏）、Web/IDE 适配（本地 HTTP+SSE）、MCP 客户端（§5.10）、策略层扩展（工具插件/压缩/技能/子代理/`patch`/图片与 PDF 附件）、可观测性导出、用户文档、§7.2 全链路预算实测 | TUI 完整交互流程通过；两个客户端订阅同一会话实时一致；MCP stdio 与 HTTP 正反例（权限/取消/超时/工具变更开新系列）；插件负例测试（无法改策略/日志/loop/审批/路径）；保存规则宽度与覆盖负例通过；`patch` 与图片/PDF 仅在 Adapter/契约验证通过时启用；可观测性导出可用；最终验收清单全部关闭 |
 
 实施约定：M0 冻结的契约变更必须走 ADR 修订并在受影响里程碑加回归测试；任何里程碑不得跳过不变量测试换取进度；`kernel/` 与 `host/` 可并行开发的前提是 M0 的 EHABI、规则与事件测试向量先冻结；P0 未通过不得进入 M0。
@@ -972,7 +972,7 @@ ruyi/
 | I8 | 预算有界；防死循环规则触发后按 L1/L2/L3 动作并留痕 | fixture 触发测试 |
 | I9 | 并行工具批次对冲突资源绝不并发写；结果按 call 顺序落盘 | 冲突调度测试 |
 | I10 | 策略层插件不能改变策略/循环/日志/审批语义 | 负例加载测试 |
-| I11 | 硬上限（步数 64、重试、后台任务 4、帧 16 MiB 等）不可被配置、steer 或插件放宽；默认值标定有记录 | 配置模糊测试 + 阈值标定报告检查 |
+| I11 | 硬上限（重试、后台任务 4、帧 16 MiB 等）不可被配置、steer 或插件放宽；默认值标定有记录 | 配置模糊测试 + 阈值标定报告检查 |
 
 ### 12.2 功能闸门
 
@@ -1003,8 +1003,7 @@ ruyi/
 | 流空闲超时 | 5 分钟 | 默认 | DSH 借鉴 |
 | EHABI 单帧上限 | 16 MiB，超出走 blob 引用 | 硬上限 | 协议约束 |
 | EHABI credit 窗口 | 32 帧 | 默认 | M2 微基准标定 |
-| 每 turn 步数检查点（软额度） | 每 24 步写检查点通知并刷新额度，不终止回合 | 默认 + 重置规则 | §3.5 |
-| 每 turn 步数硬上限 | 64；不随 steer 重置 | 硬上限 | §3.5 |
+| 每 turn 步数检查点（软额度） | 每 24 步写检查点通知并刷新额度，不终止回合；不设步数硬上限 | 默认 + 重置规则 | §3.5 |
 | 每失败码重试 / 单 step 总尝试 | 2 / 5 | 硬上限 | §4.6 |
 | 截断续写次数 | 每 step 2 次 | 默认 | §4.6 |
 | 无进展窗口 | 连续 6 step | 默认 | M5 标定 |
@@ -1013,7 +1012,7 @@ ruyi/
 | 每会话 blob 配额 / 数据目录软上限 | 1 GiB / 10 GiB | 默认，可调 | §8.3 |
 | 步前快照保留 | 每会话最近 20 个步骤 | 默认 | §8.3 |
 | 保存规则 pattern | shell 禁裸 `*`；edit/write/patch 禁 `*` 与 `**` | 硬约束 | §5.4 |
-| 每 turn Token / 时间预算 | 默认只强制步数硬上限；Token（`turnTokenBudget`）与时间（`turnTimeBudgetMs`）预算由用户在 `ruyi.json` 开启 | 默认，可配 | §3.5 |
+| 每 turn Token / 时间预算 | 默认不设步数或预算上限；Token（`turnTokenBudget`）与时间（`turnTimeBudgetMs`）预算由用户在 `ruyi.json` 开启 | 默认，可配 | §3.5 |
 | 活跃内核进程上限 | 4 | 默认，可调 | §8.3 |
 
 ---

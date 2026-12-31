@@ -4,7 +4,6 @@ namespace ruyi_kernel
 // the next state plus the log/effect actions the kernel must perform.
 
 pub const SOFT_STEP_LIMIT: u64 = 24
-pub const HARD_STEP_LIMIT: u64 = 64
 
 @derive(Copy, Eq, Show)
 pub enum Phase { Idle, Claim, Assemble, Think, Act, Settle, Compact, Recover, Finish }
@@ -110,10 +109,6 @@ fn finish_state(state: LoopState, reason: EndReason) -> LoopState {
     next
 }
 
-fn budget_exhausted(state: LoopState) -> bool {
-    state.steps_in_turn >= HARD_STEP_LIMIT
-}
-
 fn open_step(state: LoopState) -> LoopState {
     let next = state
     next.step = next.step + 1
@@ -126,8 +121,9 @@ fn open_step(state: LoopState) -> LoopState {
 
 /// Opens the next step in the same turn. The 24-step soft allowance is a
 /// progress checkpoint, not a termination signal: once it is consumed it is
-/// refreshed and a checkpoint notice is emitted. Only the 64-step hard limit
-/// ends the turn with `budget`.
+/// refreshed and a checkpoint notice is emitted. There is no per-turn step
+/// cap; long turns continue until the model finishes, the user cancels, or an
+/// explicitly configured token/time budget trips.
 fn open_continued_step(closed: LoopState) -> StepResult {
     let prepared = closed
     let checkpoint = prepared.soft_allowance == 0
@@ -209,19 +205,12 @@ pub fn step(state: LoopState, signal: Signal) -> StepResult fails { IllegalTrans
                 let actions = Vec.new<LoopAction>()
                 actions.push(LoopAction.ApplyControls)
                 actions.push(LoopAction.PromotePrompt { steer_batch: steer_batch })
-                if budget_exhausted(prepared) {
-                    let next = finish_state(prepared, EndReason.Budget)
-                    let final_actions = Vec.new<LoopAction>()
-                    final_actions.push(LoopAction.Finish(EndReason.Budget))
-                    result(next, move final_actions)
-                } else {
-                    let opened = open_step(prepared)
-                    if compact_control {
-                        opened.phase = Phase.Compact
-                    }
-                    actions.push(LoopAction.OpenStep)
-                    result(opened, move actions)
+                let opened = open_step(prepared)
+                if compact_control {
+                    opened.phase = Phase.Compact
                 }
+                actions.push(LoopAction.OpenStep)
+                result(opened, move actions)
             }
 
             // T3b
@@ -315,16 +304,7 @@ pub fn step(state: LoopState, signal: Signal) -> StepResult fails { IllegalTrans
 
         Phase.Settle => match signal {
             // T11
-            Signal.ToolResultsOweRequest => {
-                if budget_exhausted(state) {
-                    let next = finish_state(state, EndReason.Budget)
-                    let actions = Vec.new<LoopAction>()
-                    actions.push(LoopAction.Finish(EndReason.Budget))
-                    result(next, move actions)
-                } else {
-                    open_continued_step(state)
-                }
-            }
+            Signal.ToolResultsOweRequest => open_continued_step(state),
             // T11b
             Signal.BoundaryInputReady => {
                 let next = state
@@ -371,24 +351,18 @@ pub fn step(state: LoopState, signal: Signal) -> StepResult fails { IllegalTrans
                 actions.push(LoopAction.CloseStep)
                 let closed = state
                 closed.step_open = false
-                if budget_exhausted(closed) {
-                    let next = finish_state(closed, EndReason.Budget)
-                    actions.push(LoopAction.Finish(EndReason.Budget))
-                    result(next, move actions)
-                } else {
-                    let prepared = closed
-                    let checkpoint = prepared.soft_allowance == 0
-                    if checkpoint {
-                        prepared.soft_allowance = SOFT_STEP_LIMIT
-                    }
-                    let opened = open_step(prepared)
-                    if checkpoint {
-                        actions.push(LoopAction.AppendCheckpointNotice)
-                    }
-                    actions.push(LoopAction.AppendContinuationNotice)
-                    actions.push(LoopAction.OpenStep)
-                    result(opened, move actions)
+                let prepared = closed
+                let checkpoint = prepared.soft_allowance == 0
+                if checkpoint {
+                    prepared.soft_allowance = SOFT_STEP_LIMIT
                 }
+                let opened = open_step(prepared)
+                if checkpoint {
+                    actions.push(LoopAction.AppendCheckpointNotice)
+                }
+                actions.push(LoopAction.AppendContinuationNotice)
+                actions.push(LoopAction.OpenStep)
+                result(opened, move actions)
             }
             // T17
             Signal.RecoverContextExceeded => {

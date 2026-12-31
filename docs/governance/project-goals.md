@@ -24,7 +24,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 | **能力令牌与隔离（`I3`, `I4`）** | 封闭 `EffectKind` 词汇表；所有能力型副作用须持有单次 Capability Token 与 `effect/intent` + `effect/outcome`；路径收口拒绝越权、符号链接逃逸与敏感目录；工具环境变量不含凭证 | `host-go/capability`、`host-go/workspace`、`host-go/executil` |
 | **Fail-Closed 审批（`I5`）** | 仅 `allowed-once` / 合法 `savedRule` 放行；`approval/asked` 与 `approval/decided` 原子成对；通配规则受硬宽度限制（禁止 shell 裸 `*` 与写操作 `*`/`**`）且不可覆盖 `deny` | `tests/go/contract_test.go`、`host-go/ehabi` |
 | **前缀与回放确定性（`I6`, `I7`）** | 同系列请求规范化序列化前缀单调；修改前缀必须开新系列并计冷启动；录制轨迹回放确定性一致，篡改或哈希不符即硬失败 `REPLAY_MISMATCH` | `tests/go/contract_test.go`、`host-go/ehabi` |
-| **有界预算与不可覆写扩展（`I8`–`I11`）** | 防死循环 L1/L2/L3 按阈值触发；硬上限（步数 64、后台任务 4、单帧 16 MiB 等）不可被配置、`steer` 或插件放宽；冲突工具写不并发 | `kernel/antiloop_tests.blood`、`kernel/loop_tests.blood` |
+| **有界预算与不可覆写扩展（`I8`–`I11`）** | 防死循环 L1/L2/L3 按阈值触发；不设每回合步数硬上限（每 24 步检查点续跑）；可选 token/时间预算与不可覆写硬上限（后台任务 4、单帧 16 MiB 等）不可被配置、`steer` 或插件放宽；冲突工具写不并发 | `kernel/antiloop_tests.blood`、`kernel/loop_tests.blood` |
 | **架构与单端守护（`A0`–`A7`）** | 零 `host/` 遗留代码（`A0`）；`protocol/` 与桌面客户端无跨层依赖与本地 DB（`A1`）；`host-go` DAG 无环且零孤立包（`A2`, `A5`）；21/21 EHABI 覆盖（`A3`）；8 表 2 触发器（`A4`）；`MITNC-1.0`（`A6`）；退役客户端 `tui`/`cli`/`web-ide` 不得复活（`A7`） | `tests/go/architecture_test.go` |
 
 ### 1.2 功能发布闸门（`G1`–`G4`）
@@ -61,9 +61,9 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 ### 2.1 确定性内核（`kernel/` — Blood `0.0.27`）
 
 - **成功标准**：
-  - `AgentLoop` T1–T21 状态机转换正确且步数严格受控（软额度 24、硬上限 64）。
+  - `AgentLoop` T1–T21 状态机转换正确；每 24 步检查点续跑，不设每回合步数硬上限。
   - 封闭 `EffectKind` 词表与单次 Capability Token 校验无绕过路径。
-  - 防死循环规则（重复调用 2 次 → 第 3 次 L1 阻断；连续失败 3 次 / 无进展 6 步 → L2 提问暂停；步数耗尽 → L3 终止）确定性触发。
+  - 防死循环规则（重复调用 2 次 → 第 3 次 L1 阻断；连续失败 3 次 / 无进展 6 步 → L2 提问暂停；显式 token/时间预算耗尽 → L3 终止）确定性触发。
   - `request_hash` 由内核针对确定性请求字节计算，`project_log`、`policy_fold`、`recovery` 与 `protocol/` 契约向量保持一致；`policyDigest` 以宿主返回的不透明 revision 透传。
 - **验证入口**：`make kernel-test`、`make kernel-integration`、`bash probe/run-p0.sh`。
 - **已知缺口**：Linux P0 探针报告待从 CI 归档。

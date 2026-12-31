@@ -1117,7 +1117,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     }
                     if !turn_budget_hit {
                     if next.actions.contains(LoopAction.AppendCheckpointNotice) {
-                        let checkpoint_text = "[budget] Step checkpoint reached after ${state.steps_in_turn - 1} steps. Continue the current task without repeating completed work; the per-turn hard limit is ${HARD_STEP_LIMIT} steps."
+                        let checkpoint_text = "[budget] Step checkpoint reached after ${state.steps_in_turn - 1} steps. Continue the current task without repeating completed work; finish and summarize once the task is complete."
                         let cp_seq = log_one(ev_policy_notice(checkpoint_text), next_id, mut pending)?
                         next_id = next_id + 1
                         let cp_json = notice_history_json(checkpoint_text)
@@ -1142,7 +1142,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                                 entry_seqs.push(msg_seq)
                                 entry_kinds.push("user".clone())
                                 history_json = "${history_json},${steer_json}"
-                                // Steer batch grants a fresh soft anti-loop allowance (hard step budget stays enforced).
+                                // Steer batch grants a fresh soft anti-loop allowance; there is no per-turn hard step cap.
                                 consecutive_same_calls = 0
                                 last_call_sig = ""
                                 no_progress_steps = 0
@@ -1157,10 +1157,6 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                 } else if state.phase is .Finish {
                     let finalized = advance(state, Signal.Finalize)?
                     let reason = if state.end_reason is .Some(EndReason.Budget) { "budget" } else { "error" }
-                    if state.end_reason is .Some(EndReason.Budget) {
-                        let _ = log_ok(ev_loop_tripped("step_budget", "turn step hard limit reached (${state.steps_in_turn}/${HARD_STEP_LIMIT})", "L3"), next_id, mut pending)?
-                        next_id = next_id + 1
-                    }
                     let _ = log_ok(ev_turn_end(turn, reason), next_id, mut pending)?
                     next_id = next_id + 1
                     state = finalized.state

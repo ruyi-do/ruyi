@@ -143,16 +143,17 @@ func decodeEventData(t *testing.T, ev eventstore.Event) map[string]any {
 }
 
 // TestRealBloodKernelLongTurnContinuesPastSoftStepCheckpoint pins the
-// long-session fix: a productive turn is not terminated when the 24-step soft
-// allowance is consumed. It receives a checkpoint notice and keeps running
-// until the model finishes (30 tool rounds + final text), with no budget end.
+// long-session behavior: a productive turn is not terminated at the 24-step
+// checkpoint and has no per-turn step hard cap. It keeps running past the old
+// 64-step limit until the model finishes (70 tool rounds + final text), with
+// no budget end.
 func TestRealBloodKernelLongTurnContinuesPastSoftStepCheckpoint(t *testing.T) {
 	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
 	if _, err := os.Stat(kernelBin); err != nil {
 		t.Skipf("ruyi_kernel not built at %s; skipping live long-session test", kernelBin)
 	}
 	const sid = "ses_long_session_live"
-	const toolRounds = 30
+	const toolRounds = 70
 	h := startLongSessionHarness(t, sid, kernelBin, 0, false, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
 		if n < toolRounds {
 			name := fmt.Sprintf("step%d.txt", n)
@@ -169,7 +170,7 @@ func TestRealBloodKernelLongTurnContinuesPastSoftStepCheckpoint(t *testing.T) {
 	if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "long1", map[string]string{"text": "finish the long task"}); err != nil {
 		t.Fatal(err)
 	}
-	evs := h.waitForTurnEnd(30 * time.Second)
+	evs := h.waitForTurnEnd(60 * time.Second)
 
 	var turnEndReason string
 	var stepStarts, checkpoints, budgetTrips, turnEnds int
@@ -203,8 +204,8 @@ func TestRealBloodKernelLongTurnContinuesPastSoftStepCheckpoint(t *testing.T) {
 	if stepStarts < toolRounds+1 {
 		t.Fatalf("step/start count = %d, want >= %d", stepStarts, toolRounds+1)
 	}
-	if checkpoints == 0 {
-		t.Fatalf("expected a checkpoint policy-notice after 24 steps, got 0")
+	if checkpoints < 2 {
+		t.Fatalf("expected checkpoint policy-notices at 24 and 48 steps, got %d", checkpoints)
 	}
 }
 

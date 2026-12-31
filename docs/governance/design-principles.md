@@ -31,7 +31,7 @@ cd tests/go && go run ./cmd/ruyi-goals      # 或 make goals
 ### P4 · Fail-Closed 安全与不可覆写护栏（Fail-Closed & Non-Overridable Guardrails）
 - **决策依据**：`I5`、`I8`、`I10`、`I11`、`§9`
 - **原则**：审批默认拒绝（仅 `allowed-once` 或合法 `savedRule` 放行），恢复幂等且不自动重派发副作用；扩展点严格限定于策略、Prompt、压缩、声明式工具与 UI 层。
-- **禁止**：采纳 *everything-is-plugin* 架构；允许配置、插件或 `steer` 覆写 `AgentLoop`、`EffectKind` 词表、日志落盘、路径收口、防死循环阈值或硬上限（如 64 步、4 后台任务、16 MiB 帧、禁止 shell 裸 `*` 与写操作 `*`/`**`）。
+- **禁止**：采纳 *everything-is-plugin* 架构；允许配置、插件或 `steer` 覆写 `AgentLoop`、`EffectKind` 词表、日志落盘、路径收口、防死循环阈值或硬上限（如 4 后台任务、16 MiB 帧、禁止 shell 裸 `*` 与写操作 `*`/`**`）。
 
 ### P5 · DeepSeek 原生适配与前缀缓存纪律（Adapter-Owned Model Semantics & Prefix Discipline）
 - **决策依据**：`§0.1`、`§0.2`、`I6`、`G2`

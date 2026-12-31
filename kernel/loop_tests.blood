@@ -135,9 +135,6 @@ fn invariant_violations(state: LoopState) -> u64 {
     } else if state.end_reason is .Some(_) {
         v = v + 1
     }
-    if state.steps_in_turn > HARD_STEP_LIMIT {
-        v = v + 1
-    }
     if state.soft_allowance > SOFT_STEP_LIMIT {
         v = v + 1
     }
@@ -338,33 +335,35 @@ test "soft step allowance of 24 checkpoints and refreshes the allowance" {
     assert !continued.actions.contains(LoopAction.Finish(EndReason.Budget))
 }
 
-test "hard step limit of 64 ends the turn with budget" {
+test "turn continues past the old 64-step cap without budget termination" {
     let start = think_state()?
-    let at_hard_cap = loop (state: LoopState = start, i: u64 = 0) {
-        if i == 63 { break state }
+    let after_80 = loop (state: LoopState = start, i: u64 = 0) {
+        if i == 79 { break state }
         let act = step(state, Signal.ThinkToolCalls)?
         let settle = step(act.state, Signal.BatchSettled)?
         let next = step(settle.state, Signal.ToolResultsOweRequest)?
         let assembled = step(next.state, Signal.Assembled)?
         continue(assembled.state, i + 1)
     }
-    assert at_hard_cap.phase is .Think
-    assert at_hard_cap.step == 64
-    assert at_hard_cap.steps_in_turn == 64
+    assert after_80.phase is .Think
+    assert after_80.step == 80
+    assert after_80.steps_in_turn == 80
+    assert after_80.end_reason is .None
 
-    let act = step(at_hard_cap, Signal.ThinkToolCalls)?
+    let act = step(after_80, Signal.ThinkToolCalls)?
     let settle = step(act.state, Signal.BatchSettled)?
-    let blocked = step(settle.state, Signal.ToolResultsOweRequest)?
-    assert blocked.state.phase is .Finish
-    assert blocked.state.end_reason is .Some(EndReason.Budget)
-    assert blocked.state.steps_in_turn == 64
-    assert blocked.actions.contains(LoopAction.Finish(EndReason.Budget))
+    let continued = step(settle.state, Signal.ToolResultsOweRequest)?
+    assert continued.state.phase is .Assemble
+    assert continued.state.steps_in_turn == 81
+    assert continued.state.end_reason is .None
+    assert continued.actions.contains(LoopAction.OpenStep)
+    assert !continued.actions.contains(LoopAction.Finish(EndReason.Budget))
 }
 
-test "steer resets the soft allowance but never the hard cap of 64" {
+test "steer resets the soft allowance without ending a long turn" {
     let start = think_state()?
-    let at_hard_cap = loop (state: LoopState = start, i: u64 = 0) {
-        if i == 63 { break state }
+    let after_70 = loop (state: LoopState = start, i: u64 = 0) {
+        if i == 69 { break state }
         let act = step(state, Signal.ThinkToolCalls)?
         let settle = step(act.state, Signal.BatchSettled)?
         let claimed = step(settle.state, Signal.BoundaryInputReady)?
@@ -372,20 +371,22 @@ test "steer resets the soft allowance but never the hard cap of 64" {
         let assembled = step(promoted.state, Signal.Assembled)?
         continue(assembled.state, i + 1)
     }
-    assert at_hard_cap.phase is .Think
-    assert at_hard_cap.step == 64
-    assert at_hard_cap.steps_in_turn == 64
-    assert at_hard_cap.soft_allowance == 23
+    assert after_70.phase is .Think
+    assert after_70.step == 70
+    assert after_70.steps_in_turn == 70
+    assert after_70.soft_allowance == 23
+    assert after_70.end_reason is .None
 
-    let act = step(at_hard_cap, Signal.ThinkToolCalls)?
+    let act = step(after_70, Signal.ThinkToolCalls)?
     let settle = step(act.state, Signal.BatchSettled)?
     let claimed = step(settle.state, Signal.BoundaryInputReady)?
-    let blocked = step(claimed.state, Signal.PromotePrompt { steer_batch: true, compact_control: false })?
-    assert blocked.state.phase is .Finish
-    assert blocked.state.end_reason is .Some(EndReason.Budget)
-    assert blocked.state.steps_in_turn == 64
-    assert blocked.state.step == 64
-    assert blocked.actions.contains(LoopAction.Finish(EndReason.Budget))
+    let continued = step(claimed.state, Signal.PromotePrompt { steer_batch: true, compact_control: false })?
+    assert continued.state.phase is .Assemble
+    assert continued.state.steps_in_turn == 71
+    assert continued.state.step == 71
+    assert continued.state.end_reason is .None
+    assert continued.actions.contains(LoopAction.OpenStep)
+    assert !continued.actions.contains(LoopAction.Finish(EndReason.Budget))
 }
 
 test "exhaustive exploration of the real loop finds no invariant violations" {
@@ -400,10 +401,12 @@ test "exhaustive exploration of the real loop finds no invariant violations" {
     while head < queue.len() {
         let current = queue.get(head) ?? start
         violations = violations + invariant_violations(current)
-        for signal in signals {
-            if try_step(current, signal) is .Some(next) {
-                if visited.insert(state_key(next)) {
-                    queue.push(next)
+        if current.steps_in_turn < 72 {
+            for signal in signals {
+                if try_step(current, signal) is .Some(next) {
+                    if visited.insert(state_key(next)) {
+                        queue.push(next)
+                    }
                 }
             }
         }
