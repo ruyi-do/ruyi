@@ -18,6 +18,7 @@ class IconRail extends StatelessWidget {
     required this.onSelectInspectorTab,
     this.onFocusPending,
     this.pluginsActive = false,
+    this.transparentBackground = false,
     this.onOpenPlugins,
     this.onOpenSettings,
   });
@@ -27,6 +28,7 @@ class IconRail extends StatelessWidget {
   final ValueChanged<InspectorTabKind> onSelectInspectorTab;
   final VoidCallback? onFocusPending;
   final bool pluginsActive;
+  final bool transparentBackground;
   final VoidCallback? onOpenPlugins;
   final VoidCallback? onOpenSettings;
 
@@ -54,9 +56,10 @@ class IconRail extends StatelessWidget {
         final pendingCount = activePending + backgroundPending;
         final hasUnconfiguredProvider = state.blockingUnconfiguredProvider != null;
 
+        final surfaceColor =
+            transparentBackground ? palette.bgCanvas : palette.bgSidebar;
         return Container(
-          width: 52,
-          color: palette.bgSidebar,
+          color: transparentBackground ? Colors.transparent : palette.bgSidebar,
           child: Column(
             children: [
               const SizedBox(height: 8),
@@ -136,9 +139,11 @@ class IconRail extends StatelessWidget {
                   dotColor: hasUnconfiguredProvider
                       ? palette.warning
                       : palette.accent,
+                  dotBorderColor: surfaceColor,
                   showWarningDot: hasUnconfiguredProvider,
+                  verticalPadding: transparentBackground ? 0 : 3,
                 ),
-              const SizedBox(height: 12),
+              SizedBox(height: transparentBackground ? 0 : 12),
             ],
           ),
         );
@@ -152,13 +157,17 @@ class _SettingsRailButton extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     required this.dotColor,
+    required this.dotBorderColor,
     this.showWarningDot = false,
+    this.verticalPadding = 3,
   });
 
   final String tooltip;
   final VoidCallback onTap;
   final Color dotColor;
+  final Color dotBorderColor;
   final bool showWarningDot;
+  final double verticalPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -176,6 +185,8 @@ class _SettingsRailButton extends StatelessWidget {
         icon: RuyiIcons.settings,
         showDot: showWarningDot,
         dotColor: dotColor,
+        dotBorderColor: dotBorderColor,
+        verticalPadding: verticalPadding,
         onTap: onTap,
       );
     }
@@ -188,6 +199,8 @@ class _SettingsRailButton extends StatelessWidget {
           icon: RuyiIcons.settings,
           showDot: showWarningDot || state.hasUpdate,
           dotColor: dotColor,
+          dotBorderColor: dotBorderColor,
+          verticalPadding: verticalPadding,
           onTap: onTap,
         );
       },
@@ -203,6 +216,7 @@ class _RailButton extends StatelessWidget {
     this.active = false,
     this.showDot = false,
     this.dotColor = RuyiColors.warning,
+    this.dotBorderColor,
     this.verticalPadding = 3,
   });
 
@@ -212,6 +226,7 @@ class _RailButton extends StatelessWidget {
   final bool active;
   final bool showDot;
   final Color dotColor;
+  final Color? dotBorderColor;
   final double verticalPadding;
 
   @override
@@ -268,7 +283,10 @@ class _RailButton extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: dotColor,
                           shape: BoxShape.circle,
-                          border: Border.all(color: palette.bgRail, width: 1),
+                          border: Border.all(
+                            color: dotBorderColor ?? palette.bgRail,
+                            width: 1,
+                          ),
                         ),
                       ),
                     ),

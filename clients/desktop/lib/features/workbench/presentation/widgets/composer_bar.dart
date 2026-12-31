@@ -31,6 +31,7 @@ class ComposerBar extends StatefulWidget {
     required this.onSubmit,
     this.onSubmitWithAttachments,
     this.focusNode,
+    this.floatingLeftRailInset = 0,
   });
 
   final TextEditingController promptController;
@@ -42,6 +43,7 @@ class ComposerBar extends StatefulWidget {
   /// attachments so the caller can submit a real attachment payload.
   final ValueChanged<List<WorkbenchAttachment>>? onSubmitWithAttachments;
   final FocusNode? focusNode;
+  final double floatingLeftRailInset;
 
   static String formatCompactTokens(int tokens) {
     if (tokens >= 1000000) {
@@ -794,10 +796,23 @@ class _ComposerBarState extends State<ComposerBar> {
                     ? l10n.selectOrCreateSession
                     : l10n.sendShortcut;
 
-        return Container(
-          color: palette.bgCanvas,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-          child: Center(
+        return LayoutBuilder(
+          builder: (context, composerConstraints) {
+            const baseLeft = 20.0;
+            const baseRight = 20.0;
+            final innerW = (composerConstraints.maxWidth - baseLeft - baseRight)
+                .clamp(0.0, double.infinity);
+            final naturalGap = ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
+            final leftPad = widget.floatingLeftRailInset > 0
+                ? baseLeft +
+                    (widget.floatingLeftRailInset - (baseLeft + naturalGap))
+                        .clamp(0.0, double.infinity)
+                : baseLeft;
+            return Container(
+              key: const ValueKey('composer_inner_padding'),
+              color: palette.bgCanvas,
+              padding: EdgeInsets.fromLTRB(leftPad, 4, baseRight, 6),
+              child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 820),
               child: Column(
@@ -1658,6 +1673,8 @@ class _ComposerBarState extends State<ComposerBar> {
               ),
             ),
           ),
+            );
+          },
         );
       },
     );

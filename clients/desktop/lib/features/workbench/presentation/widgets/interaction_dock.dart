@@ -13,9 +13,14 @@ import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 
 class InteractionDock extends StatelessWidget {
-  const InteractionDock({super.key, this.maxHeight = 280});
+  const InteractionDock({
+    super.key,
+    this.maxHeight = 280,
+    this.floatingLeftRailInset = 0,
+  });
 
   final double maxHeight;
+  final double floatingLeftRailInset;
 
   @override
   Widget build(BuildContext context) {
@@ -28,10 +33,22 @@ class InteractionDock extends StatelessWidget {
         if (state.session.pendingApprovals.isEmpty && state.session.pendingQuestions.isEmpty) {
           return const SizedBox.shrink();
         }
-        return Container(
-          color: palette.bgCanvas,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-          child: Align(
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final baseLeft = 20.0;
+            final baseRight = 20.0;
+            final innerW =
+                (constraints.maxWidth - baseLeft - baseRight).clamp(0.0, double.infinity);
+            final naturalGap = ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
+            final leftPad = floatingLeftRailInset > 0
+                ? baseLeft +
+                    (floatingLeftRailInset - (baseLeft + naturalGap))
+                        .clamp(0.0, double.infinity)
+                : baseLeft;
+            return Container(
+              color: palette.bgCanvas,
+              padding: EdgeInsets.fromLTRB(leftPad, 4, baseRight, 6),
+              child: Align(
             alignment: Alignment.topCenter,
             heightFactor: 1,
             child: ConstrainedBox(
@@ -120,6 +137,8 @@ class InteractionDock extends StatelessWidget {
               ),
             ),
           ),
+            );
+          },
         );
       },
     );

@@ -33,6 +33,7 @@ class TimelinePane extends StatefulWidget {
     this.onQuickPrompt,
     this.searchOpen = false,
     this.onCloseSearch,
+    this.floatingLeftRailInset = 0,
   });
 
   final ScrollController scrollController;
@@ -40,6 +41,7 @@ class TimelinePane extends StatefulWidget {
   final ValueChanged<String>? onQuickPrompt;
   final bool searchOpen;
   final VoidCallback? onCloseSearch;
+  final double floatingLeftRailInset;
 
   @override
   State<TimelinePane> createState() => _TimelinePaneState();
@@ -416,10 +418,30 @@ class _TimelinePaneState extends State<TimelinePane> {
                         final tailCount = (showOptimistic ? 1 : 0) +
                             (hasStreaming ? 1 : 0) +
                             (showWaiting ? 1 : 0);
-                        return ListView.builder(
+                        return LayoutBuilder(
+                          builder: (context, listConstraints) {
+                            const baseLeft = 24.0;
+                            const baseRight = 24.0;
+                            final innerW =
+                                (listConstraints.maxWidth - baseLeft - baseRight)
+                                    .clamp(0.0, double.infinity);
+                            final naturalGap =
+                                ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
+                            final leftPad = widget.floatingLeftRailInset > 0
+                                ? baseLeft +
+                                    (widget.floatingLeftRailInset -
+                                            (baseLeft + naturalGap))
+                                        .clamp(0.0, double.infinity)
+                                : baseLeft;
+                            return ListView.builder(
                           controller: widget.scrollController,
                           physics: const ClampingScrollPhysics(),
-                          padding: EdgeInsets.fromLTRB(24, widget.searchOpen ? 56 : 16, 24, 16),
+                          padding: EdgeInsets.fromLTRB(
+                            leftPad,
+                            widget.searchOpen ? 56 : 16,
+                            baseRight,
+                            16,
+                          ),
                           itemCount: grouped.length + tailCount,
                           itemBuilder: (context, index) {
                             Widget cardWidget;
@@ -517,6 +539,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 ),
                               ),
                             );
+                          },
+                        );
                           },
                         );
                       },
@@ -631,15 +655,34 @@ class _TimelinePaneState extends State<TimelinePane> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (hasDiffSummary && _diffSummaryExpanded) ...[
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 190),
-                          child: ListView(
-                            shrinkWrap: true,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
-                            ),
-                            children: [
+                        LayoutBuilder(
+                          builder: (context, expandedConstraints) {
+                            final useCentered = widget.floatingLeftRailInset > 0;
+                            final baseLeft = useCentered ? 20.0 : 12.0;
+                            final baseRight = useCentered ? 20.0 : 12.0;
+                            final innerW = (expandedConstraints.maxWidth -
+                                    baseLeft -
+                                    baseRight)
+                                .clamp(0.0, double.infinity);
+                            final naturalGap =
+                                ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
+                            final leftPad = useCentered
+                                ? baseLeft +
+                                    (widget.floatingLeftRailInset -
+                                            (baseLeft + naturalGap))
+                                        .clamp(0.0, double.infinity)
+                                : baseLeft;
+                            return ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 190),
+                              child: ListView(
+                                shrinkWrap: true,
+                                padding: EdgeInsets.fromLTRB(
+                                  leftPad,
+                                  4,
+                                  baseRight,
+                                  4,
+                                ),
+                                children: [
                               for (final sec in sections)
                                 InkWell(
                                   borderRadius: RuyiRadius.radiusSm,
@@ -708,6 +751,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 ),
                             ],
                           ),
+                        );
+                          },
                         ),
                         Divider(
                           height: 1,
@@ -717,8 +762,24 @@ class _TimelinePaneState extends State<TimelinePane> {
                       Container(
                         key: const ValueKey('timeline_docked_footer'),
                         constraints: const BoxConstraints(minHeight: 38),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                        child: Row(
+                        child: LayoutBuilder(
+                          builder: (context, footerConstraints) {
+                            final useCentered = widget.floatingLeftRailInset > 0;
+                            final baseLeft = useCentered ? 20.0 : 16.0;
+                            final baseRight = useCentered ? 20.0 : 16.0;
+                            final innerW = (footerConstraints.maxWidth -
+                                    baseLeft -
+                                    baseRight)
+                                .clamp(0.0, double.infinity);
+                            final naturalGap =
+                                ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
+                            final leftPad = useCentered
+                                ? baseLeft +
+                                    (widget.floatingLeftRailInset -
+                                            (baseLeft + naturalGap))
+                                        .clamp(0.0, double.infinity)
+                                : baseLeft;
+                            final row = Row(
                           children: [
                             if (hasDiffSummary) ...[
                               Flexible(
@@ -857,6 +918,26 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 ),
                               ),
                           ],
+                        );
+                            return Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                leftPad,
+                                4,
+                                baseRight,
+                                4,
+                              ),
+                              child: useCentered
+                                  ? Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 820,
+                                        ),
+                                        child: row,
+                                      ),
+                                    )
+                                  : row,
+                            );
+                          },
                         ),
                       ),
                     ],

@@ -13,6 +13,7 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/composer_bar.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/icon_rail.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/inspector_shell.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/sessions_sidebar.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
@@ -209,6 +210,42 @@ void main() {
         expect(find.byType(SessionsSidebar), findsNothing);
         expect(find.byType(InspectorPane), findsOneWidget);
         expect(find.byTooltip('Show Sidebar'), findsOneWidget);
+        final collapsedCardRect = tester.getRect(
+          find.byKey(const ValueKey('workbench_canvas_card')),
+        );
+        final collapsedRailRect = tester.getRect(find.byType(IconRail));
+        final collapsedComposerRect = tester.getRect(find.byType(ComposerBar));
+        // Canvas background extends behind the rail with symmetric outer margins.
+        expect(
+          collapsedCardRect.left,
+          WorkbenchPanelLayout.collapsedCanvasLeftMargin,
+        );
+        expect(
+          1150 - collapsedCardRect.right,
+          WorkbenchPanelLayout.canvasRightMargin,
+        );
+        expect(collapsedRailRect.left, collapsedCardRect.left);
+        expect(
+          collapsedRailRect.width,
+          WorkbenchPanelLayout.collapsedIconRailWidth,
+        );
+        // Composer outer bar spans the full card width (seamless divider/bg).
+        expect(collapsedComposerRect.left, collapsedCardRect.left);
+        expect(collapsedComposerRect.right, lessThanOrEqualTo(collapsedCardRect.right));
+        // Inner composer content still clears the floating rail at 1150px.
+        final innerComposerPadding = tester.widget<Container>(
+          find.byKey(const ValueKey('composer_inner_padding')),
+        );
+        final resolvedPadding = innerComposerPadding.padding!
+            .resolve(TextDirection.ltr);
+        expect(
+          collapsedCardRect.left + resolvedPadding.left,
+          greaterThanOrEqualTo(collapsedRailRect.right),
+        );
+        expect(
+          collapsedCardRect.bottom,
+          collapsedRailRect.bottom,
+        );
         expect(
           tester.getSize(find.byType(ComposerBar)).width,
           greaterThanOrEqualTo(WorkbenchPanelLayout.minChatWidth),
@@ -238,6 +275,13 @@ void main() {
 
         expect(find.byType(SessionsSidebar), findsOneWidget);
         expect(find.byType(InspectorPane), findsNothing);
+        final openCardRect = tester.getRect(
+          find.byKey(const ValueKey('workbench_canvas_card')),
+        );
+        final openRailRect = tester.getRect(find.byType(IconRail));
+        expect(openRailRect.left, 0);
+        expect(openRailRect.width, WorkbenchPanelLayout.iconRailWidth);
+        expect(openCardRect.left, greaterThan(openRailRect.right));
 
         // Re-open inspector and widen past hysteresis threshold: both panels appear together again.
         wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.files));

@@ -49,6 +49,8 @@ class WorkbenchPanelLayout {
   });
 
   static const double iconRailWidth = 52.0;
+  static const double collapsedIconRailWidth = 56.0;
+  static const double collapsedCanvasLeftMargin = 8.0;
   static const double resizeHandleWidth = 6.0;
   static const double canvasRightMargin = 8.0;
   // Grounded in live macOS screenshot measurements (1366x893, ZH, 1:1 px):
@@ -1062,6 +1064,16 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
               );
               _sidebarAutoCollapsed = _sidebarOpen && !panelLayout.sidebarOpen;
               _inspectorAutoCollapsed = inspectorOpen && !panelLayout.inspectorOpen;
+              final expandCanvasLeft = !_pluginsOpen && !panelLayout.sidebarOpen;
+              final railLeft = expandCanvasLeft
+                  ? WorkbenchPanelLayout.collapsedCanvasLeftMargin
+                  : 0.0;
+              final railWidth = expandCanvasLeft
+                  ? WorkbenchPanelLayout.collapsedIconRailWidth
+                  : WorkbenchPanelLayout.iconRailWidth;
+              final floatingLeftRailInset = expandCanvasLeft
+                  ? WorkbenchPanelLayout.collapsedIconRailWidth
+                  : 0.0;
               return Column(
                 children: [
                   TopToolbar(
@@ -1085,82 +1097,76 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                     onSelectInspectorTab: _openInspectorTab,
                   ),
                   Expanded(
-                    child: Row(
+                    child: Stack(
                       children: [
-                        IconRail(
-                          sidebarOpen: panelLayout.sidebarOpen,
-                          pluginsActive: _pluginsOpen,
-                          onToggleSidebar: () {
-                            if (_pluginsOpen) {
-                              setState(() => _pluginsOpen = false);
-                            } else {
-                              _toggleSidebar(currentLayout: panelLayout);
-                            }
-                          },
-                          onSelectInspectorTab: (tab) {
-                            setState(() => _pluginsOpen = false);
-                            _openInspectorTab(tab);
-                          },
-                          onFocusPending: _focusPendingInteraction,
-                          onOpenPlugins: _openPluginsView,
-                          onOpenSettings: _openSettingsDialog,
-                        ),
-                        Expanded(
-                          child: IndexedStack(
-                            index: _pluginsOpen ? 1 : 0,
-                            children: [
-                              Row(
-                                children: [
-                                  AnimatedSize(
-                                    duration: RuyiMotion.effective(
-                                      context,
-                                      const Duration(milliseconds: 220),
-                                    ),
-                                    curve: Curves.easeOutCubic,
-                                    alignment: Alignment.centerLeft,
-                                    clipBehavior: Clip.hardEdge,
-                                    child: panelLayout.sidebarOpen
-                                        ? Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              SizedBox(
-                                                width: panelLayout.sidebarWidth,
-                                                child: SessionsSidebar(
-                                                  width: panelLayout.sidebarWidth,
-                                                  onNewSession: _openNewSessionDialog,
-                                                  onNewWorktreeSession: () =>
-                                                      _openNewSessionDialog(initialWorktree: true),
-                                                ),
-                                              ),
-                                              _PanelResizeHandle(
-                                                tooltip: tr(context,
-                                                    en: 'Resize sidebar', zh: '调整侧栏宽度'),
-                                                onDrag: (dx) => setState(() {
-                                                  final maxSidebarWidth = (bodyWidth -
-                                                          WorkbenchPanelLayout.minChatWidth -
-                                                          WorkbenchPanelLayout.canvasRightMargin -
-                                                          WorkbenchPanelLayout.resizeHandleWidth -
-                                                          (panelLayout.inspectorOpen
-                                                              ? _inspectorWidth
-                                                              : 0.0))
-                                                      .clamp(200.0, 360.0);
-                                                  _sidebarWidth = (_sidebarWidth + dx)
-                                                      .clamp(200.0, maxSidebarWidth);
-                                                }),
-                                                onDragEnd: _saveLayoutPrefs,
-                                                onDoubleTap: () {
-                                                  setState(() => _sidebarWidth = 240);
-                                                  _saveLayoutPrefs();
-                                                },
-                                              ),
-                                            ],
-                                          )
-                                        : const SizedBox.shrink(),
+                        IndexedStack(
+                          index: _pluginsOpen ? 1 : 0,
+                          children: [
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: expandCanvasLeft
+                                      ? 0
+                                      : WorkbenchPanelLayout.iconRailWidth,
+                                ),
+                                AnimatedSize(
+                                  duration: RuyiMotion.effective(
+                                    context,
+                                    const Duration(milliseconds: 220),
                                   ),
-                                  Expanded(
+                                  curve: Curves.easeOutCubic,
+                                  alignment: Alignment.centerLeft,
+                                  clipBehavior: Clip.hardEdge,
+                                  child: panelLayout.sidebarOpen
+                                      ? Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            SizedBox(
+                                              width: panelLayout.sidebarWidth,
+                                              child: SessionsSidebar(
+                                                width: panelLayout.sidebarWidth,
+                                                onNewSession: _openNewSessionDialog,
+                                                onNewWorktreeSession: () =>
+                                                    _openNewSessionDialog(initialWorktree: true),
+                                              ),
+                                            ),
+                                            _PanelResizeHandle(
+                                              tooltip: tr(context,
+                                                  en: 'Resize sidebar', zh: '调整侧栏宽度'),
+                                              onDrag: (dx) => setState(() {
+                                                final maxSidebarWidth = (bodyWidth -
+                                                        WorkbenchPanelLayout.minChatWidth -
+                                                        WorkbenchPanelLayout.canvasRightMargin -
+                                                        WorkbenchPanelLayout.resizeHandleWidth -
+                                                        (panelLayout.inspectorOpen
+                                                            ? _inspectorWidth
+                                                            : 0.0))
+                                                    .clamp(200.0, 360.0);
+                                                _sidebarWidth = (_sidebarWidth + dx)
+                                                    .clamp(200.0, maxSidebarWidth);
+                                              }),
+                                              onDragEnd: _saveLayoutPrefs,
+                                              onDoubleTap: () {
+                                                setState(() => _sidebarWidth = 240);
+                                                _saveLayoutPrefs();
+                                              },
+                                            ),
+                                          ],
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      expandCanvasLeft
+                                          ? WorkbenchPanelLayout.collapsedCanvasLeftMargin
+                                          : 0,
+                                      0,
+                                      WorkbenchPanelLayout.canvasRightMargin,
+                                      8,
+                                    ),
                                     child: Container(
-                                      margin: const EdgeInsets.fromLTRB(
-                                          0, 0, WorkbenchPanelLayout.canvasRightMargin, 8),
+                                      key: const ValueKey('workbench_canvas_card'),
                                       decoration: BoxDecoration(
                                         color: palette.bgCanvas,
                                         borderRadius: BorderRadius.circular(RuyiRadius.xl),
@@ -1187,8 +1193,12 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                     .clamp(120.0, 280.0);
                                             return Column(
                                               children: [
-                                                const _ErrorBanner(),
-                                                const _ModeBanner(),
+                                                _ErrorBanner(
+                                                  leftInset: floatingLeftRailInset,
+                                                ),
+                                                _ModeBanner(
+                                                  leftInset: floatingLeftRailInset,
+                                                ),
                                                 Expanded(
                                                   child: TimelinePane(
                                                     scrollController: _timelineScroll,
@@ -1198,13 +1208,21 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                     searchOpen: _timelineSearchOpen,
                                                     onCloseSearch: () =>
                                                         setState(() => _timelineSearchOpen = false),
+                                                    floatingLeftRailInset:
+                                                        floatingLeftRailInset,
                                                   ),
                                                 ),
                                                 if (hasPending)
                                                   InteractionDock(
                                                     maxHeight: maxDockHeight,
+                                                    floatingLeftRailInset:
+                                                        floatingLeftRailInset,
                                                   ),
-                                                _MissingAuthBanner(onConfigure: _openAuthDialog),
+                                                _MissingAuthBanner(
+                                                  onConfigure: _openAuthDialog,
+                                                  floatingLeftRailInset:
+                                                      floatingLeftRailInset,
+                                                ),
                                                 ComposerBar(
                                                   promptController: _promptCtrl,
                                                   focusNode: _composerFocus,
@@ -1212,6 +1230,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                   onDeliveryChanged: (v) => setState(() => _delivery = v),
                                                   onSubmit: _submitPrompt,
                                                   onSubmitWithAttachments: _submitPrompt,
+                                                  floatingLeftRailInset:
+                                                      floatingLeftRailInset,
                                                 ),
                                               ],
                                             );
@@ -1275,20 +1295,54 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                       );
                                     },
                                   ),
-                                        ],
-                                      ),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
-                              if (_pluginsMounted)
-                                PluginsView(
-                                  workspaceRoot: workspaceRoot,
-                                  onClose: () => setState(() => _pluginsOpen = false),
-                                )
-                              else
-                                const SizedBox.shrink(),
-                            ],
+                                ),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                const SizedBox(
+                                  width: WorkbenchPanelLayout.iconRailWidth,
+                                ),
+                                Expanded(
+                                  child: _pluginsMounted
+                                      ? PluginsView(
+                                          workspaceRoot: workspaceRoot,
+                                          onClose: () =>
+                                              setState(() => _pluginsOpen = false),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        Positioned(
+                          left: railLeft,
+                          top: 0,
+                          bottom: expandCanvasLeft ? 8 : 0,
+                          width: railWidth,
+                          child: IconRail(
+                            sidebarOpen: panelLayout.sidebarOpen,
+                            pluginsActive: _pluginsOpen,
+                            transparentBackground: expandCanvasLeft,
+                            onToggleSidebar: () {
+                              if (_pluginsOpen) {
+                                setState(() => _pluginsOpen = false);
+                              } else {
+                                _toggleSidebar(currentLayout: panelLayout);
+                              }
+                            },
+                            onSelectInspectorTab: (tab) {
+                              setState(() => _pluginsOpen = false);
+                              _openInspectorTab(tab);
+                            },
+                            onFocusPending: _focusPendingInteraction,
+                            onOpenPlugins: _openPluginsView,
+                            onOpenSettings: _openSettingsDialog,
                           ),
                         ),
                       ],
@@ -1307,9 +1361,13 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
 }
 
 class _MissingAuthBanner extends StatelessWidget {
-  const _MissingAuthBanner({required this.onConfigure});
+  const _MissingAuthBanner({
+    required this.onConfigure,
+    this.floatingLeftRailInset = 0,
+  });
 
   final VoidCallback onConfigure;
+  final double floatingLeftRailInset;
 
   @override
   Widget build(BuildContext context) {
@@ -1328,11 +1386,23 @@ class _MissingAuthBanner extends StatelessWidget {
         if (blocking == null) {
           return const SizedBox.shrink();
         }
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            const baseLeft = 20.0;
+            const baseRight = 20.0;
+            final innerW =
+                (constraints.maxWidth - baseLeft - baseRight).clamp(0.0, double.infinity);
+            final naturalGap = ((innerW - 820.0) / 2).clamp(0.0, double.infinity);
+            final leftPad = floatingLeftRailInset > 0
+                ? baseLeft +
+                    (floatingLeftRailInset - (baseLeft + naturalGap))
+                        .clamp(0.0, double.infinity)
+                : baseLeft;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Container(
+                  margin: EdgeInsets.fromLTRB(leftPad, 0, baseRight, 8),
               decoration: BoxDecoration(
                 color: palette.warningBg,
                 border: Border.all(
@@ -1362,13 +1432,17 @@ class _MissingAuthBanner extends StatelessWidget {
             ),
           ),
         );
+          },
+        );
       },
     );
   }
 }
 
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner();
+  const _ErrorBanner({this.leftInset = 0});
+
+  final double leftInset;
 
   @override
   Widget build(BuildContext context) {
@@ -1389,7 +1463,7 @@ class _ErrorBanner extends StatelessWidget {
         color: palette.errorBg,
         border: Border(bottom: BorderSide(color: palette.errorBorder)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: EdgeInsets.fromLTRB(12 + leftInset, 6, 12, 6),
       child: Row(
         children: [
           HugeIcon(icon: RuyiIcons.error, size: 16, color: palette.error),
@@ -1449,7 +1523,9 @@ class _ErrorBanner extends StatelessWidget {
 }
 
 class _ModeBanner extends StatelessWidget {
-  const _ModeBanner();
+  const _ModeBanner({this.leftInset = 0});
+
+  final double leftInset;
 
   @override
   Widget build(BuildContext context) {
@@ -1492,7 +1568,7 @@ class _ModeBanner extends StatelessWidget {
         if (!showBanner) return const SizedBox.shrink();
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          padding: EdgeInsets.fromLTRB(16 + leftInset, 4, 16, 4),
           decoration: BoxDecoration(
             color: palette.bgCanvas,
             border: Border(
