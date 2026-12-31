@@ -266,6 +266,10 @@ def select_mode(wt: Path, state: dict, policy: dict, forced_mode: str | None) ->
     return "evolve", "code-self.md"
 
 
+def _is_test_file(path: str) -> bool:
+    return path.endswith(("_test.go", "_tests.blood", "_test.dart"))
+
+
 def audit_diff(wt: Path, base_sha: str, mode: str, policy: dict) -> list[str]:
     _, files_out = run(["git", "diff", "--name-only", base_sha, "HEAD"], wt, policy)
     changed = [f.strip() for f in files_out.splitlines() if f.strip()]
@@ -293,6 +297,8 @@ def audit_diff(wt: Path, base_sha: str, mode: str, policy: dict) -> list[str]:
     _, numstat = run(["git", "diff", "--numstat", base_sha, "HEAD"], wt, policy)
     ins = 0
     dels = 0
+    prod_ins = 0
+    prod_dels = 0
     for line in numstat.splitlines():
         parts = line.split("\t", 2)
         if len(parts) != 3:
@@ -300,15 +306,19 @@ def audit_diff(wt: Path, base_sha: str, mode: str, policy: dict) -> list[str]:
         a, d, path = parts
         if path == "EVOLUTION.md" or a == "-" or d == "-":
             continue
-        ins += int(a)
-        dels += int(d)
+        ai, di = int(a), int(d)
+        ins += ai
+        dels += di
+        if not _is_test_file(path):
+            prod_ins += ai
+            prod_dels += di
 
     code_files = [f for f in changed if f != "EVOLUTION.md"]
     if mode == "evolve":
         if len(code_files) > policy["max_files_evolve"]:
             raise RuntimeError(f"BLAST_RADIUS_FILES: {len(code_files)} > {policy['max_files_evolve']}")
-        if (ins - dels) > policy["max_net_loc_evolve"]:
-            raise RuntimeError(f"BLAST_RADIUS_LOC: +{ins - dels} > {policy['max_net_loc_evolve']}")
+        if (prod_ins - prod_dels) > policy["max_net_loc_evolve"]:
+            raise RuntimeError(f"BLAST_RADIUS_LOC: +{prod_ins - prod_dels} > {policy['max_net_loc_evolve']}")
     elif mode == "shrink":
         if dels <= ins:
             raise RuntimeError(f"SHRINK_FAILED: expected deletions > insertions, got +{ins}/-{dels}")

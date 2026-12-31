@@ -130,6 +130,23 @@ class TestEvolveLoopSafety(unittest.TestCase):
         changed = evolve_loop.audit_diff(repo2, base2, "shrink", self.policy)
         self.assertEqual(changed, ["app.go"])
 
+    def test_audit_excludes_test_files_from_evolve_loc_cap(self):
+        repo, base = init_temp_repo()
+        (repo / "app_test.go").write_text(
+            "package main\n" + "\n".join(f"// line {i}" for i in range(20)) + "\n",
+            encoding="utf-8",
+        )
+        (repo / "app.go").write_text(
+            "package main\n\nfunc a() {}\nfunc b() {}\nfunc c() {}\nfunc d() {}\n",
+            encoding="utf-8",
+        )
+        git(repo, "add", "app_test.go", "app.go")
+        git(repo, "commit", "-m", "feat: small prod change with thorough test")
+        changed = evolve_loop.audit_diff(repo, base, "evolve", self.policy)
+        self.assertEqual(set(changed), {"app.go", "app_test.go"})
+        with self.assertRaisesRegex(RuntimeError, "SHRINK_FAILED"):
+            evolve_loop.audit_diff(repo, base, "shrink", self.policy)
+
     def test_notify_webhook_payload_and_error_isolation(self):
         captured = []
 
