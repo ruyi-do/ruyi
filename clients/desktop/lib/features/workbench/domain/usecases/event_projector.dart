@@ -1038,7 +1038,9 @@ class EventProjector {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Non-JSON or unexpected tool args payload; omit summary subtitle.
+    }
     return null;
   }
 

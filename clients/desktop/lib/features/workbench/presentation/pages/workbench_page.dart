@@ -94,7 +94,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble('ruyi_sidebar_width', _sidebarWidth);
       await prefs.setDouble('ruyi_inspector_width', _inspectorWidth);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort panel width persistence.
+    }
   }
 
   void _handleNativeEvent(Map<String, dynamic> event) {
@@ -209,7 +211,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         await prefs.setInt('ruyi_inspector_tab_$sessionId', tab.index);
       }
       if (open != null) await prefs.setBool('ruyi_inspector_open_$sessionId', open);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort inspector state persistence.
+    }
   }
 
   Future<void> _restoreInspectorSessionPrefs(String sessionId) async {
@@ -228,7 +232,9 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       if (savedOpen != null && savedOpen != wb.state.inspectorOpen) {
         wb.add(const WorkbenchInspectorToggled());
       }
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort inspector state restore.
+    }
   }
 
   void _submitPrompt([List<WorkbenchAttachment> attachments = const <WorkbenchAttachment>[]]) {
@@ -377,15 +383,15 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: palette.bgSubtle,
-                              borderRadius: BorderRadius.circular(5),
+                              borderRadius: BorderRadius.circular(RuyiRadius.sm),
                               border: Border.all(color: palette.borderHairline),
                             ),
                             child: Text(
                               row.$1,
                               textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontFamily: 'Menlo',
+                              style: RuyiTextStyles.caption.copyWith(
+                                
+                                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                 color: palette.textPrimary,
                               ),
                             ),
@@ -394,7 +400,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                           Expanded(
                             child: Text(
                               row.$2,
-                              style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+                              style: RuyiTextStyles.bodySmall.copyWith( color: palette.textSecondary),
                             ),
                           ),
                         ],
@@ -977,10 +983,10 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                   margin: const EdgeInsets.fromLTRB(0, 0, 8, 8),
                                   decoration: BoxDecoration(
                                     color: palette.bgCanvas,
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: BorderRadius.circular(RuyiRadius.xl),
                                   ),
                                   foregroundDecoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: BorderRadius.circular(RuyiRadius.xl),
                                     border: Border.all(color: palette.borderHairline),
                                   ),
                                   clipBehavior: Clip.antiAlias,
@@ -1145,7 +1151,7 @@ class _MissingAuthBanner extends StatelessWidget {
                 border: Border.all(
                   color: palette.warningBorder.withValues(alpha: 0.7),
                 ),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(RuyiRadius.md),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
@@ -1157,7 +1163,7 @@ class _MissingAuthBanner extends StatelessWidget {
                       l10n.missingAuthBanner(blocking.name),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                      style: RuyiTextStyles.label.copyWith( color: palette.textPrimary),
                     ),
                   ),
                   TextButton(
@@ -1196,24 +1202,24 @@ class _ErrorBanner extends StatelessWidget {
         color: palette.errorBg,
         border: Border(bottom: BorderSide(color: palette.errorBorder)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
           HugeIcon(icon: RuyiIcons.error, size: 16, color: palette.error),
           const SizedBox(width: 8),
           if (wbErrorCode != null && wbErrorCode.isNotEmpty) ...[
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
               decoration: BoxDecoration(
                 color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(RuyiRadius.xs),
                 border: Border.all(color: palette.errorBorder),
               ),
               child: Text(
                 wbErrorCode,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontFamily: 'Menlo',
+                style: RuyiTextStyles.micro.copyWith(
+                  
+                  fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                   color: palette.error,
                 ),
               ),
@@ -1223,7 +1229,7 @@ class _ErrorBanner extends StatelessWidget {
           Expanded(
             child: SelectableText(
               hint == null ? message : '$message · $hint',
-              style: TextStyle(fontSize: 12, color: palette.error),
+              style: RuyiTextStyles.label.copyWith( color: palette.error),
             ),
           ),
           if (wbErrorCode == 'KERNEL_UNAVAILABLE' || wbErrorCode == 'HTTP_503')
@@ -1299,7 +1305,7 @@ class _ModeBanner extends StatelessWidget {
         if (!showBanner) return const SizedBox.shrink();
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           decoration: BoxDecoration(
             color: palette.bgCanvas,
             border: Border(
@@ -1327,7 +1333,7 @@ class _ModeBanner extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                           decoration: BoxDecoration(
                             color: modeColor.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(RuyiRadius.pill),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -1343,8 +1349,8 @@ class _ModeBanner extends StatelessWidget {
                               const SizedBox(width: 5),
                               Text(
                                 modeLabel,
-                                style: TextStyle(
-                                  fontSize: 11,
+                                style: RuyiTextStyles.caption.copyWith(
+                                  
                                   fontWeight: FontWeight.w500,
                                   color: modeColor,
                                 ),
@@ -1376,21 +1382,21 @@ class _ModeBanner extends StatelessWidget {
                 onTap: () => context
                     .read<WorkbenchBloc>()
                     .add(WorkbenchAuditVisibilityChanged(!state.showAuditCards)),
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(RuyiRadius.pill),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                   decoration: BoxDecoration(
                     color: state.showAuditCards
                         ? palette.accent.withValues(alpha: 0.08)
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(RuyiRadius.pill),
                   ),
                   child: Text(
                     state.showAuditCards
                         ? tr(context, en: 'Hide audit trail', zh: '隐藏审计轨迹')
                         : tr(context, en: 'Show audit trail', zh: '显示审计轨迹'),
-                    style: TextStyle(
-                      fontSize: 11,
+                    style: RuyiTextStyles.caption.copyWith(
+                      
                       fontWeight: state.showAuditCards ? FontWeight.w500 : FontWeight.w400,
                       color: state.showAuditCards ? palette.accent : palette.textMuted,
                     ),
@@ -1406,7 +1412,7 @@ class _ModeBanner extends StatelessWidget {
 
   Widget _bannerChip(RuyiPalette palette, List<List<dynamic>> icon, String label, Color color) {
     return Padding(
-      padding: const EdgeInsets.only(right: 10),
+      padding: const EdgeInsets.only(right: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1414,7 +1420,7 @@ class _ModeBanner extends StatelessWidget {
           const SizedBox(width: 3),
           Text(
             label,
-            style: TextStyle(fontSize: 11, color: color, fontFamily: 'Menlo'),
+            style: RuyiTextStyles.caption.copyWith( color: color, fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback),
           ),
         ],
       ),
@@ -1501,7 +1507,9 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       if (mounted && items.isNotEmpty) {
         setState(() => _recent = items.take(6).toList(growable: false));
       }
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort recent workspace load.
+    }
   }
 
   Future<void> _rememberWorkspace(String path) async {
@@ -1510,7 +1518,9 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       final items = prefs.getStringList('ruyi_recent_workspaces') ?? const <String>[];
       final next = [path, ...items.where((x) => x != path)].take(8).toList(growable: false);
       await prefs.setStringList('ruyi_recent_workspaces', next);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort recent workspace persistence.
+    }
   }
 
   @override
@@ -1563,7 +1573,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(RuyiRadius.lg),
         side: BorderSide(color: palette.borderHairline),
       ),
       child: SizedBox(
@@ -1582,14 +1592,15 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                     Expanded(
                       child: Text(
                         tr(context, en: 'New session', zh: '新建会话'),
-                        style: TextStyle(
-                          fontSize: 15,
+                        style: RuyiTextStyles.section.copyWith(
+                          
                           fontWeight: FontWeight.w600,
                           color: palette.textPrimary,
                         ),
                       ),
                     ),
                     IconButton(
+                      tooltip: context.l10n.cancel,
                       icon: HugeIcon(icon: RuyiIcons.close, size: 16, color: palette.textMuted),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
@@ -1598,7 +1609,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                 const SizedBox(height: 12),
                 Text(
                   tr(context, en: 'Workspace', zh: '工作区'),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                  style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 Row(
@@ -1634,7 +1645,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                           visualDensity: VisualDensity.compact,
                           label: Text(
                             p.basename(path).isEmpty ? path : p.basename(path),
-                            style: const TextStyle(fontSize: 11),
+                            style: const TextStyle(fontSize: 11.5),
                           ),
                           onPressed: () => setState(() => _workspaceCtrl.text = path),
                         ),
@@ -1644,7 +1655,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                 const SizedBox(height: 14),
                 Text(
                   tr(context, en: 'Execution mode', zh: '执行模式'),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                  style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 SegmentedButton<String>(
@@ -1702,17 +1713,17 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                         zh: '真实执行并修改工作区，同时由 Shadow-Git 记录快照。',
                       ),
                   },
-                  style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                  style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
                 ),
                 const SizedBox(height: 14),
                 InkWell(
                   onTap: () => setState(() => _worktree = !_worktree),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(RuyiRadius.md),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                     decoration: BoxDecoration(
                       color: palette.bgSubtle,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(RuyiRadius.md),
                       border: Border.all(color: palette.borderHairline),
                     ),
                     child: Row(
@@ -1729,8 +1740,8 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                             children: [
                               Text(
                                 tr(context, en: 'Worktree isolation', zh: 'Worktree 隔离'),
-                                style: TextStyle(
-                                  fontSize: 12,
+                                style: RuyiTextStyles.sectionHeader.copyWith(
+                                  
                                   fontWeight: FontWeight.w600,
                                   color: palette.textPrimary,
                                 ),
@@ -1741,7 +1752,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                                   en: 'Create an isolated git worktree and branch for this session',
                                   zh: '为本会话创建独立的 Git Worktree 与分支',
                                 ),
-                                style: TextStyle(fontSize: 11, color: palette.textMuted),
+                                style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
                               ),
                             ],
                           ),
@@ -1763,7 +1774,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                         children: [
                           Text(
                             tr(context, en: 'Preset', zh: '预设'),
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                            style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
                           ),
                           const SizedBox(height: 6),
                           SegmentedButton<String>(
@@ -1801,7 +1812,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                         children: [
                           Text(
                             tr(context, en: 'Approval', zh: '审批策略'),
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                            style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
                           ),
                           const SizedBox(height: 6),
                           SegmentedButton<String>(
@@ -1842,7 +1853,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                                     en: 'Sensitive actions ask for confirmation.',
                                     zh: '敏感操作前会弹窗请求确认。',
                                   ),
-                            style: TextStyle(fontSize: 11, color: palette.textMuted),
+                            style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
                           ),
                         ],
                       ),
@@ -1860,7 +1871,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                           children: [
                             Text(
                               l10n.selectModel,
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                              style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
                             ),
                             const SizedBox(height: 6),
                             DropdownButtonFormField<String>(
@@ -1875,7 +1886,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                                     child: Text(
                                       m.id,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12, fontFamily: 'Menlo'),
+                                      style: const TextStyle(fontSize: 12, fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback),
                                     ),
                                   ),
                               ],
@@ -1893,7 +1904,7 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                         children: [
                           Text(
                             tr(context, en: 'Reasoning effort', zh: '推理强度'),
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                            style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
                           ),
                           const SizedBox(height: 6),
                           DropdownButtonFormField<String>(
@@ -1921,14 +1932,14 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                 const SizedBox(height: 14),
                 Text(
                   tr(context, en: 'Initial prompt (optional)', zh: '初始提示词（可选）'),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.textSecondary),
+                  style: RuyiTextStyles.sectionHeader.copyWith( fontWeight: FontWeight.w600, color: palette.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 TextField(
                   controller: _promptCtrl,
                   minLines: 2,
                   maxLines: 4,
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: 13.5),
                   decoration: InputDecoration(
                     isDense: true,
                     hintText: tr(
@@ -1949,10 +1960,10 @@ class _NewSessionDialogState extends State<_NewSessionDialog> {
                     const SizedBox(width: 8),
                     FilledButton.icon(
                       onPressed: _submit,
-                      icon: const HugeIcon(
+                      icon: HugeIcon(
                         icon: RuyiIcons.chevronRight,
                         size: 15,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onPrimary,
                       ),
                       label: Text(l10n.createSession),
                     ),
@@ -2080,7 +2091,9 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         );
         if (!mounted || seq != _fileSeq) return;
         setState(() => _files = res);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('workspace file search failed: $e');
+      }
     });
     if (q.length < 2) {
       _messageSeq++;
@@ -2343,7 +2356,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       Scrollable.ensureVisible(
         ctx,
         alignment: 0.5,
-        duration: const Duration(milliseconds: 120),
+        duration: RuyiMotion.effective(ctx, const Duration(milliseconds: 120)),
         curve: Curves.easeOut,
       );
     });
@@ -2363,11 +2376,11 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       if (item.section != lastSection) {
         lastSection = item.section;
         rows.add(Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Text(
             item.section.toUpperCase(),
-            style: TextStyle(
-              fontSize: 10.5,
+            style: RuyiTextStyles.micro.copyWith(
+              
               fontWeight: FontWeight.w700,
               letterSpacing: 0.5,
               color: palette.textMuted,
@@ -2382,13 +2395,13 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         child: Material(
           color: selected ? palette.bgSubtle : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
           child: InkWell(
             onTap: () => _run(item),
             onHover: (_) => setState(() => _active = i),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7.5),
               child: Row(
                 children: [
                   HugeIcon(
@@ -2401,8 +2414,8 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                     child: Text(
                       item.label,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
+                      style: RuyiTextStyles.body.copyWith(
+                        
                         color: palette.textPrimary,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       ),
@@ -2418,7 +2431,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                           color: selected
                               ? palette.bgCanvas.withValues(alpha: 0.75)
                               : palette.bgSubtle.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(5),
+                          borderRadius: BorderRadius.circular(RuyiRadius.sm),
                           border: Border.all(
                             color: palette.borderHairline.withValues(alpha: 0.8),
                           ),
@@ -2426,9 +2439,9 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                         child: Text(
                           item.hint,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontFamily: 'Menlo',
+                          style: RuyiTextStyles.micro.copyWith(
+                            
+                            fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                             color: palette.textMuted,
                           ),
                         ),
@@ -2448,7 +2461,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       backgroundColor: palette.bgCanvas,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(RuyiRadius.lg),
         side: BorderSide(color: palette.borderHairline),
       ),
       clipBehavior: Clip.antiAlias,
@@ -2462,7 +2475,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               child: Focus(
                 onKeyEvent: (_, event) => _handleKey(wbState, event),
                 child: TextField(
@@ -2470,11 +2483,11 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                   focusNode: _focus,
                   autofocus: true,
                   onChanged: _onQueryChanged,
-                  style: TextStyle(fontSize: 13.5, color: palette.textPrimary),
+                  style: RuyiTextStyles.body.copyWith( color: palette.textPrimary),
                   decoration: InputDecoration(
                     hintText: l10n.commandPaletteHint,
                     prefixIcon: Padding(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(8),
                       child: HugeIcon(
                         icon: RuyiIcons.search,
                         size: 16,
@@ -2494,9 +2507,9 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                       padding: const EdgeInsets.only(right: 6),
                       child: Text(
                         '↑↓ · ⏎ · esc',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontFamily: 'Menlo',
+                        style: RuyiTextStyles.micro.copyWith(
+                          
+                          fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                           color: palette.textMuted,
                         ),
                       ),
@@ -2512,7 +2525,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                   ? Center(
                       child: Text(
                         tr(context, en: 'No matching commands', zh: '没有匹配的命令'),
-                        style: TextStyle(fontSize: 12.5, color: palette.textMuted),
+                        style: RuyiTextStyles.bodySmall.copyWith( color: palette.textMuted),
                       ),
                     )
                   : ListView(
@@ -2576,7 +2589,7 @@ class _PanelResizeHandleState extends State<_PanelResizeHandle> {
               width: 6,
               child: Center(
                 child: AnimatedContainer(
-                  duration: RuyiMotion.instant,
+                  duration: RuyiMotion.effective(context, RuyiMotion.instant),
                   width: active ? 2 : 1,
                   color: active ? palette.accent : Colors.transparent,
                 ),

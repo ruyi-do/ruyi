@@ -14,6 +14,8 @@ class RuyiTextStyles {
     'sans-serif',
   ];
 
+  static const String monoFamily = 'Menlo';
+
   static const List<String> monoFallback = <String>[
     'SF Mono',
     'SFMono-Regular',
@@ -67,6 +69,20 @@ class RuyiTextStyles {
         fontFamilyFallback: sansFallback,
       );
 
+  static TextStyle get micro => const TextStyle(
+        fontSize: 10.5,
+        height: 14 / 10.5,
+        fontWeight: FontWeight.w500,
+        fontFamilyFallback: sansFallback,
+      );
+
+  static TextStyle get label => const TextStyle(
+        fontSize: 12,
+        height: 18 / 12,
+        fontWeight: FontWeight.w400,
+        fontFamilyFallback: sansFallback,
+      );
+
   static TextStyle get sectionHeader => const TextStyle(
         fontSize: 12,
         height: 16 / 12,
@@ -78,7 +94,7 @@ class RuyiTextStyles {
         fontSize: 12,
         height: 19 / 12,
         fontWeight: FontWeight.w400,
-        fontFamily: 'Menlo',
+        fontFamily: monoFamily,
         fontFamilyFallback: monoFallback,
       );
 }
@@ -105,12 +121,14 @@ class RuyiRadius {
   static const double md = 8;
   static const double lg = 12;
   static const double xl = 16;
+  static const double pill = 999;
 
   static BorderRadius get radiusXs => BorderRadius.circular(xs);
   static BorderRadius get radiusSm => BorderRadius.circular(sm);
   static BorderRadius get radiusMd => BorderRadius.circular(md);
   static BorderRadius get radiusLg => BorderRadius.circular(lg);
   static BorderRadius get radiusXl => BorderRadius.circular(xl);
+  static BorderRadius get radiusPill => BorderRadius.circular(pill);
 }
 
 /// Motion durations; all non-essential animations respect reduce-motion.

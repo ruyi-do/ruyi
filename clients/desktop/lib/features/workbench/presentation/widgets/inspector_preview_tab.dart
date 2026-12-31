@@ -384,7 +384,7 @@ class _UrlPillState extends State<_UrlPill> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: _hovered ? palette.bgHover : palette.bgCanvas,
-            borderRadius: BorderRadius.circular(99),
+            borderRadius: BorderRadius.circular(RuyiRadius.pill),
             border: Border.all(
               color: _hovered
                   ? palette.borderStrong

@@ -309,7 +309,7 @@ class _InspectorTabPillState extends State<_InspectorTabPill> {
           duration: RuyiMotion.effective(context, RuyiMotion.instant),
           height: 32,
           constraints: const BoxConstraints(minWidth: 88, maxWidth: 180),
-          padding: const EdgeInsets.fromLTRB(10, 0, 6, 0),
+          padding: const EdgeInsets.fromLTRB(8, 0, 6, 0),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: RuyiRadius.radiusMd,

@@ -284,7 +284,7 @@ class _PluginsViewState extends State<PluginsView> {
                 controller: bodyCtrl,
                 minLines: 6,
                 maxLines: 12,
-                style: const TextStyle(fontFamily: 'Menlo', fontSize: 12),
+                style: const TextStyle(fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback, fontSize: 12),
                 decoration: InputDecoration(
                   labelText: tr(
                     context,
@@ -602,7 +602,7 @@ class _PluginsViewState extends State<PluginsView> {
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
-    if (!ok) return;
+    if (!ok || !mounted) return;
     final nextList = _servers.where((s) => s.name != entry.name).toList();
     setState(() => _servers = nextList);
     await widget.service.saveMcpServers(nextList);
@@ -675,10 +675,10 @@ class _PluginsViewState extends State<PluginsView> {
                       if (widget.onClose != null)
                         Material(
                           color: Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(RuyiRadius.md),
                           child: InkWell(
                             onTap: widget.onClose,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(RuyiRadius.md),
                             hoverColor: palette.bgHover,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -695,8 +695,8 @@ class _PluginsViewState extends State<PluginsView> {
                                   const SizedBox(width: 8),
                                   Text(
                                     tr(context, en: 'Back to workbench', zh: '返回工作台'),
-                                    style: TextStyle(
-                                      fontSize: 12.5,
+                                    style: RuyiTextStyles.bodySmall.copyWith(
+                                      
                                       fontWeight: FontWeight.w500,
                                       color: palette.textPrimary,
                                     ),
@@ -708,11 +708,11 @@ class _PluginsViewState extends State<PluginsView> {
                         ),
                       const SizedBox(height: 12),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
                         child: Text(
                           l10n.pluginsTitle,
-                          style: TextStyle(
-                            fontSize: 10.5,
+                          style: RuyiTextStyles.micro.copyWith(
+                            
                             letterSpacing: 0.4,
                             fontWeight: FontWeight.w600,
                             color: palette.textMuted,
@@ -751,10 +751,10 @@ class _PluginsViewState extends State<PluginsView> {
               margin: const EdgeInsets.fromLTRB(0, 0, 8, 8),
               decoration: BoxDecoration(
                 color: palette.bgCanvas,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(RuyiRadius.xl),
               ),
               foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(RuyiRadius.xl),
                 border: Border.all(color: palette.borderHairline),
               ),
               clipBehavior: Clip.antiAlias,
@@ -762,15 +762,15 @@ class _PluginsViewState extends State<PluginsView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     child: Row(
                       children: [
                         Text(
                           _active == _PluginsSection.skills
                               ? l10n.skillsTab
                               : l10n.mcpTab,
-                          style: TextStyle(
-                            fontSize: 15,
+                          style: RuyiTextStyles.section.copyWith(
+                            
                             fontWeight: FontWeight.w600,
                             color: palette.textPrimary,
                           ),
@@ -778,19 +778,19 @@ class _PluginsViewState extends State<PluginsView> {
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
+                            horizontal: 8,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
                             color: palette.bgSubtle,
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(RuyiRadius.pill),
                           ),
                           child: Text(
                             _active == _PluginsSection.skills
                                 ? '${filteredSkills.length}'
                                 : '${filteredServers.length}',
-                            style: TextStyle(
-                              fontSize: 11,
+                            style: RuyiTextStyles.caption.copyWith(
+                              
                               fontWeight: FontWeight.w500,
                               fontFeatures: const [FontFeature.tabularFigures()],
                               color: palette.textSecondary,
@@ -806,15 +806,15 @@ class _PluginsViewState extends State<PluginsView> {
                               child: TextField(
                                 controller: _searchCtrl,
                                 onChanged: (v) => setState(() => _query = v),
-                                style: TextStyle(
-                                  fontSize: 12,
+                                style: RuyiTextStyles.label.copyWith(
+                                  
                                   color: palette.textPrimary,
                                 ),
                                 decoration: InputDecoration(
                                   hintText: searchHint,
                                   isDense: true,
                                   prefixIcon: Padding(
-                                    padding: const EdgeInsets.all(7),
+                                    padding: const EdgeInsets.all(8),
                                     child: HugeIcon(
                                       icon: RuyiIcons.search,
                                       size: 14,
@@ -831,6 +831,7 @@ class _PluginsViewState extends State<PluginsView> {
                                   ),
                                   suffixIcon: _query.isNotEmpty
                                       ? IconButton(
+                                          tooltip: tr(context, en: 'Clear search', zh: '清除搜索'),
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(
                                             minWidth: 24,
@@ -878,7 +879,7 @@ class _PluginsViewState extends State<PluginsView> {
                             minimumSize: const Size(0, 30),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(RuyiRadius.md),
                             ),
                             textStyle: const TextStyle(
                               fontSize: 12,
@@ -888,10 +889,10 @@ class _PluginsViewState extends State<PluginsView> {
                           onPressed: _active == _PluginsSection.skills
                               ? _openCreateSkill
                               : () => _openMcpEditor(),
-                          icon: const HugeIcon(
+                          icon: HugeIcon(
                             icon: RuyiIcons.add,
                             size: 14,
-                            color: Colors.white,
+                            color: Theme.of(context).colorScheme.onPrimary,
                           ),
                           label: Text(
                             _active == _PluginsSection.skills
@@ -908,7 +909,7 @@ class _PluginsViewState extends State<PluginsView> {
                   ),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(18, 8, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     color: palette.bgSubtle,
                     child: Text(
                       tr(
@@ -916,8 +917,8 @@ class _PluginsViewState extends State<PluginsView> {
                         en: 'Extensions: hook / skill runtime enabled; tool / agent are validation previews only. Subagents: configuration-validation preview — runtime execution is not enabled yet.',
                         zh: '扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理：配置校验预览，运行时暂未启用',
                       ),
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: RuyiTextStyles.label.copyWith(
+                        
                         color: palette.textSecondary,
                       ),
                     ),
@@ -963,7 +964,7 @@ class _PluginsViewState extends State<PluginsView> {
             children: [
               if (orderedSources.length > 1)
                 Container(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -995,8 +996,8 @@ class _PluginsViewState extends State<PluginsView> {
                           child: Text(
                             l10n.noSkillsFound,
                             textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12.5,
+                            style: RuyiTextStyles.bodySmall.copyWith(
+                              
                               color: palette.textMuted,
                             ),
                           ),
@@ -1045,8 +1046,8 @@ class _PluginsViewState extends State<PluginsView> {
                           en: 'Select a skill to inspect its instructions',
                           zh: '选择左侧技能以查看详情',
                         ),
-                        style: TextStyle(
-                          fontSize: 12.5,
+                        style: RuyiTextStyles.bodySmall.copyWith(
+                          
                           color: palette.textMuted,
                         ),
                       ),
@@ -1070,7 +1071,7 @@ class _PluginsViewState extends State<PluginsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(22, 16, 18, 14),
+          padding: const EdgeInsets.fromLTRB(22, 16, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1084,8 +1085,8 @@ class _PluginsViewState extends State<PluginsView> {
                             skill.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16,
+                            style: RuyiTextStyles.section.copyWith(
+                              
                               fontWeight: FontWeight.w600,
                               color: enabled
                                   ? palette.textPrimary
@@ -1096,17 +1097,17 @@ class _PluginsViewState extends State<PluginsView> {
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
+                            horizontal: 8,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
                             color: palette.bgSubtle,
-                            borderRadius: BorderRadius.circular(5),
+                            borderRadius: BorderRadius.circular(RuyiRadius.sm),
                           ),
                           child: Text(
                             skill.sourceLabel,
-                            style: TextStyle(
-                              fontSize: 10.5,
+                            style: RuyiTextStyles.micro.copyWith(
+                              
                               fontWeight: FontWeight.w500,
                               color: palette.textSecondary,
                             ),
@@ -1163,16 +1164,16 @@ class _PluginsViewState extends State<PluginsView> {
                         skill.skillFilePath,
                         tr(context, en: 'Path copied', zh: '已复制路径'),
                       ),
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(RuyiRadius.xs),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 1),
                         child: Text(
                           skill.skillFilePath,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontFamily: 'Menlo',
+                          style: RuyiTextStyles.caption.copyWith(
+                            
+                            fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                             color: palette.textMuted,
                           ),
                         ),
@@ -1200,16 +1201,16 @@ class _PluginsViewState extends State<PluginsView> {
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 9,
+                    vertical: 8,
                   ),
                   decoration: BoxDecoration(
                     color: palette.bgSubtle.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(RuyiRadius.md),
                   ),
                   child: Text(
                     skill.description,
-                    style: TextStyle(
-                      fontSize: 12.5,
+                    style: RuyiTextStyles.bodySmall.copyWith(
+                      
                       height: 1.5,
                       color: palette.textSecondary,
                     ),
@@ -1229,20 +1230,20 @@ class _PluginsViewState extends State<PluginsView> {
             child: _showRawSource
                 ? Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: palette.bgCode,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(RuyiRadius.md),
                       border: Border.all(
                         color: palette.borderHairline.withValues(alpha: 0.8),
                       ),
                     ),
                     child: SelectableText(
                       skill.content,
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: RuyiTextStyles.mono.copyWith(
+                        
                         height: 1.55,
-                        fontFamily: 'Menlo',
+                        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                         color: palette.textPrimary,
                       ),
                     ),
@@ -1267,11 +1268,11 @@ class _PluginsViewState extends State<PluginsView> {
       children: [
         if (!_mcpRuntimeAttached)
           Container(
-            margin: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: palette.warningBg,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(RuyiRadius.md),
               border: Border.all(
                 color: palette.warningBorder.withValues(alpha: 0.6),
               ),
@@ -1291,7 +1292,7 @@ class _PluginsViewState extends State<PluginsView> {
                       en: 'MCP runtime is not attached. Changes are saved to ~/.ruyi/mcp.json and take effect after the host starts its MCP runtime.',
                       zh: 'MCP 运行时尚未挂载。配置已保存到 ~/.ruyi/mcp.json，宿主启动 MCP 运行时后生效。',
                     ),
-                    style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                    style: RuyiTextStyles.label.copyWith( color: palette.textPrimary),
                   ),
                 ),
               ],
@@ -1311,8 +1312,8 @@ class _PluginsViewState extends State<PluginsView> {
                       const SizedBox(height: 10),
                       Text(
                         l10n.noMcpServersConfigured,
-                        style: TextStyle(
-                          fontSize: 13,
+                        style: RuyiTextStyles.body.copyWith(
+                          
                           color: palette.textMuted,
                         ),
                       ),
@@ -1322,7 +1323,7 @@ class _PluginsViewState extends State<PluginsView> {
                           minimumSize: const Size(0, 32),
                           side: BorderSide(color: palette.borderHairline),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(RuyiRadius.md),
                           ),
                         ),
                         onPressed: () => _openMcpEditor(),
@@ -1333,8 +1334,8 @@ class _PluginsViewState extends State<PluginsView> {
                         ),
                         label: Text(
                           l10n.addMcpServer,
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: RuyiTextStyles.label.copyWith(
+                            
                             color: palette.textPrimary,
                           ),
                         ),
@@ -1378,12 +1379,12 @@ class _PluginsViewState extends State<PluginsView> {
                         constraints: const BoxConstraints(maxWidth: 780),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
+                            horizontal: 12,
+                            vertical: 12,
                           ),
                           decoration: BoxDecoration(
                             color: palette.bgSubtle.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(RuyiRadius.md),
                             border: Border.all(
                               color: palette.borderHairline.withValues(alpha: 0.8),
                             ),
@@ -1401,8 +1402,8 @@ class _PluginsViewState extends State<PluginsView> {
                                             s.name,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 13.5,
+                                            style: RuyiTextStyles.body.copyWith(
+                                              
                                               fontWeight: FontWeight.w600,
                                               color: s.enabled
                                                   ? palette.textPrimary
@@ -1419,13 +1420,13 @@ class _PluginsViewState extends State<PluginsView> {
                                           decoration: BoxDecoration(
                                             color: palette.bgCanvas,
                                             borderRadius:
-                                                BorderRadius.circular(4),
+                                                BorderRadius.circular(RuyiRadius.xs),
                                           ),
                                           child: Text(
                                             s.transport,
                                             style: TextStyle(
                                               fontSize: 10,
-                                              fontFamily: 'Menlo',
+                                              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                               color: palette.textMuted,
                                             ),
                                           ),
@@ -1439,7 +1440,7 @@ class _PluginsViewState extends State<PluginsView> {
                                           decoration: BoxDecoration(
                                             color: badgeColor.withValues(alpha: 0.12),
                                             borderRadius:
-                                                BorderRadius.circular(4),
+                                                BorderRadius.circular(RuyiRadius.xs),
                                           ),
                                           child: Text(
                                             badgeLabel,
@@ -1457,9 +1458,9 @@ class _PluginsViewState extends State<PluginsView> {
                                       s.displayTarget,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontFamily: 'Menlo',
+                                      style: RuyiTextStyles.caption.copyWith(
+                                        
+                                        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                         color: palette.textSecondary,
                                       ),
                                     ),
@@ -1470,8 +1471,8 @@ class _PluginsViewState extends State<PluginsView> {
                                           liveStatus!.error,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            
                                             color: palette.error,
                                           ),
                                         ),
@@ -1496,8 +1497,8 @@ class _PluginsViewState extends State<PluginsView> {
                                                 testResult.message,
                                                 maxLines: 2,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 11,
+                                                style: RuyiTextStyles.caption.copyWith(
+                                                  
                                                   color: testResult.ok
                                                       ? palette.success
                                                       : palette.error,
@@ -1570,16 +1571,16 @@ class _PluginsViewState extends State<PluginsView> {
           color: palette.borderHairline.withValues(alpha: 0.7),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
           child: Row(
             children: [
               Expanded(
                 child: Text(
                   l10n.mcpConfigHint,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'Menlo',
+                  style: RuyiTextStyles.caption.copyWith(
+                    
+                    fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                     color: palette.textMuted,
                   ),
                 ),
@@ -1637,22 +1638,22 @@ class _SkillListRowState extends State<_SkillListRow> {
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
           child: InkWell(
             onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
             hoverColor: Colors.transparent,
             child: AnimatedContainer(
               duration: RuyiMotion.effective(context, RuyiMotion.instant),
               curve: RuyiMotion.curve,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               decoration: BoxDecoration(
                 color: widget.selected
                     ? palette.bgSubtle
                     : (_hovered
                         ? palette.bgHover.withValues(alpha: 0.65)
                         : Colors.transparent),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(RuyiRadius.md),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1676,8 +1677,8 @@ class _SkillListRowState extends State<_SkillListRow> {
                           s.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
+                          style: RuyiTextStyles.bodySmall.copyWith(
+                            
                             fontWeight: widget.selected
                                 ? FontWeight.w600
                                 : FontWeight.w500,
@@ -1705,8 +1706,8 @@ class _SkillListRowState extends State<_SkillListRow> {
                       s.description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
+                      style: RuyiTextStyles.caption.copyWith(
+                        
                         height: 1.3,
                         color: palette.textMuted,
                       ),
@@ -1740,20 +1741,20 @@ class _SourceFilterChip extends StatelessWidget {
     final palette = context.palette;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(RuyiRadius.pill),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: selected ? palette.textPrimary : palette.bgSubtle,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(RuyiRadius.pill),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               label,
-              style: TextStyle(
-                fontSize: 10.5,
+              style: RuyiTextStyles.micro.copyWith(
+                
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 color: selected ? palette.bgCanvas : palette.textSecondary,
               ),
@@ -1796,7 +1797,7 @@ class _PillSegment<T> extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: palette.bgSubtle,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
       ),
       child: Row(
         children: [
@@ -1804,15 +1805,15 @@ class _PillSegment<T> extends StatelessWidget {
             Expanded(
               child: InkWell(
                 onTap: () => onChanged(opt.$1),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(RuyiRadius.sm),
                 child: AnimatedContainer(
                   duration: RuyiMotion.effective(context, RuyiMotion.instant),
-                  padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
+                  padding: EdgeInsets.symmetric(vertical: compact ? 4 : 4),
                   decoration: BoxDecoration(
                     color: value == opt.$1
                         ? palette.bgCanvas
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(RuyiRadius.sm),
                     boxShadow:
                         value == opt.$1 ? context.tokens.elevationLow : null,
                   ),
@@ -1858,7 +1859,7 @@ class _CompactIconBtn extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onPressed,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(RuyiRadius.sm),
           hoverColor: palette.bgHover,
           child: SizedBox(
             width: 28,
@@ -1891,13 +1892,13 @@ class _PluginNavItem extends StatelessWidget {
     final palette = context.palette;
     return Material(
       color: selected ? palette.bgSubtle : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(RuyiRadius.md),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         hoverColor: palette.bgHover.withValues(alpha: 0.65),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7.5),
           child: Row(
             children: [
               HugeIcon(
@@ -1911,8 +1912,8 @@ class _PluginNavItem extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
+                  style: RuyiTextStyles.bodySmall.copyWith(
+                    
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     color: selected ? palette.textPrimary : palette.textSecondary,
                   ),
@@ -1920,8 +1921,8 @@ class _PluginNavItem extends StatelessWidget {
               ),
               Text(
                 '$count',
-                style: TextStyle(
-                  fontSize: 11,
+                style: RuyiTextStyles.caption.copyWith(
+                  
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: palette.textMuted,
                 ),

@@ -51,7 +51,7 @@ class WorktreeBranchBadge extends StatelessWidget {
               maxLines: 1,
               style: TextStyle(
                 fontSize: dense ? 10 : 11,
-                fontFamily: 'Menlo',
+                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                 color: color,
               ),
             ),

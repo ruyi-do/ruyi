@@ -84,7 +84,9 @@ class ReviewCommentsStore {
     await tmp.rename(file.path);
     try {
       await Process.run('chmod', ['600', file.path]);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort POSIX permission tightening (unsupported on Windows).
+    }
   }
 
   List<ReviewComment> _commentsFromDoc(Map<String, dynamic> doc, String sessionId) {

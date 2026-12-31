@@ -79,8 +79,8 @@ class InteractionDock extends StatelessWidget {
                                     zh: '操作需要你的确认',
                                   ),
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
+                                  style: RuyiTextStyles.caption.copyWith(
+                                    
                                     fontWeight: FontWeight.w600,
                                     color: palette.warning,
                                   ),
@@ -95,7 +95,7 @@ class InteractionDock extends StatelessWidget {
                                 ),
                                 style: TextStyle(
                                   fontSize: 10,
-                                  fontFamily: 'Menlo',
+                                  fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                   color: palette.textMuted,
                                 ),
                               ),
@@ -103,7 +103,7 @@ class InteractionDock extends StatelessWidget {
                           ),
                         ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -203,8 +203,8 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               Expanded(
                 child: Text(
                   l10n.approvalRequired(a.toolName, a.action),
-                  style: TextStyle(
-                    fontSize: 12.5,
+                  style: RuyiTextStyles.bodySmall.copyWith(
+                    
                     fontWeight: FontWeight.w600,
                     color: palette.textPrimary,
                   ),
@@ -214,7 +214,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                 decoration: BoxDecoration(
                   color: riskBg,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(RuyiRadius.xs),
                   border: Border.all(color: riskBorder.withValues(alpha: 0.7)),
                 ),
                 child: Text(
@@ -231,19 +231,19 @@ class _ApprovalCardState extends State<_ApprovalCard> {
           const SizedBox(height: 6),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: palette.bgSubtle,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
               border: Border.all(color: palette.borderHairline),
             ),
             child: Text(
               a.resource,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontFamily: 'Menlo',
+              style: RuyiTextStyles.caption.copyWith(
+                
+                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                 color: palette.textPrimary,
               ),
             ),
@@ -261,8 +261,8 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                 Expanded(
                   child: Text(
                     '${tr(context, en: 'Reason', zh: '原因')}: ${a.reason!.trim()}',
-                    style: TextStyle(
-                      fontSize: 11.5,
+                    style: RuyiTextStyles.caption.copyWith(
+                      
                       height: 1.35,
                       color: palette.textSecondary,
                     ),
@@ -280,8 +280,8 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
+              style: RuyiTextStyles.caption.copyWith(
+                
                 color: palette.textSecondary,
               ),
             ),
@@ -297,7 +297,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   onPressed: _busy ? null : () => _respond('allow'),
                   icon: _busy
@@ -306,7 +306,11 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                           height: 11,
                           child: CircularProgressIndicator(strokeWidth: 1.6),
                         )
-                      : const HugeIcon(icon: RuyiIcons.checkSm, size: 14, color: Colors.white),
+                      : HugeIcon(
+                          icon: RuyiIcons.checkSm,
+                          size: 14,
+                          color: Theme.of(context).colorScheme.onPrimary,
+                        ),
                   label: Text(l10n.allowOnce),
                 ),
               ),

@@ -98,7 +98,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                 .read<WorkbenchBloc>()
                                 .add(WorkbenchJobOutputRequested(job.jobId)),
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -141,7 +141,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                         ),
                                         decoration: BoxDecoration(
                                           color: statusColor.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(99),
+                                          borderRadius: BorderRadius.circular(RuyiRadius.pill),
                                         ),
                                         child: Text(
                                           statusLabel,
@@ -379,7 +379,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                 isDense: true,
                                 contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 8,
-                                  vertical: 7,
+                                  vertical: 8,
                                 ),
                               ),
                             ),
@@ -445,7 +445,7 @@ class _TermKeyState extends State<_TermKey> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: RuyiMotion.effective(context, RuyiMotion.instant),
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: RuyiRadius.radiusXs,

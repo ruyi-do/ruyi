@@ -85,7 +85,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           backgroundColor: palette.bgCanvas,
           insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(RuyiRadius.lg),
             side: BorderSide(color: palette.borderHairline),
           ),
           clipBehavior: Clip.antiAlias,
@@ -216,13 +216,13 @@ class _SettingsSidebar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             child: Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
+              style: RuyiTextStyles.sectionHeader.copyWith(
+                
                 fontWeight: FontWeight.w600,
                 color: palette.textMuted,
                 letterSpacing: 0.2,
@@ -231,7 +231,7 @@ class _SettingsSidebar extends StatelessWidget {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               children: [
                 for (final section in sections)
                   Padding(
@@ -262,15 +262,15 @@ class _SettingsSidebar extends StatelessWidget {
           ),
           if (updateCubit != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 16, 14),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: BlocBuilder<UpdateCubit, UpdateState>(
                 bloc: updateCubit,
                 buildWhen: (p, n) => p.currentVersion != n.currentVersion,
                 builder: (_, state) => Text(
                   '${l10n.appTitle} ${state.currentVersion.tag}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'Menlo',
+                  style: RuyiTextStyles.caption.copyWith(
+                    
+                    fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                     color: palette.textMuted,
                   ),
                 ),
@@ -304,13 +304,13 @@ class _NavItem extends StatelessWidget {
   Widget _buildRow(bool showDot) {
     return Material(
       color: selected ? palette.bgSubtle : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(RuyiRadius.md),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         hoverColor: palette.bgHover,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(
             children: [
               HugeIcon(
@@ -324,8 +324,8 @@ class _NavItem extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
+                  style: RuyiTextStyles.bodySmall.copyWith(
+                    
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     color: selected ? palette.textPrimary : palette.textSecondary,
                   ),
@@ -374,7 +374,7 @@ class _SettingsHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 14, 14, 12),
+      padding: const EdgeInsets.fromLTRB(24, 12, 12, 12),
       child: Row(
         children: [
           Expanded(
@@ -382,14 +382,15 @@ class _SettingsHeader extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 15.5,
+              style: RuyiTextStyles.section.copyWith(
+                
                 fontWeight: FontWeight.w600,
                 color: palette.textPrimary,
               ),
             ),
           ),
           IconButton(
+            tooltip: tr(context, en: 'Close', zh: '关闭'),
             onPressed: onClose,
             icon: HugeIcon(
               icon: RuyiIcons.close,
@@ -419,7 +420,7 @@ class _SettingsCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: palette.bgCanvas,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         border: Border.all(color: palette.borderHairline),
       ),
       clipBehavior: Clip.antiAlias,
@@ -453,7 +454,7 @@ class _SettingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
           Expanded(
@@ -463,8 +464,8 @@ class _SettingsRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: TextStyle(
-                    fontSize: 13,
+                  style: RuyiTextStyles.body.copyWith(
+                    
                     fontWeight: FontWeight.w500,
                     color: palette.textPrimary,
                   ),
@@ -473,8 +474,8 @@ class _SettingsRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    style: TextStyle(
-                      fontSize: 11.5,
+                    style: RuyiTextStyles.caption.copyWith(
+                      
                       color: palette.textMuted,
                     ),
                   ),
@@ -594,16 +595,19 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       Map<String, dynamic> summary = const {};
       try {
         blobs = await client.requestJson('GET', '/blobs');
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('settings health: /blobs unavailable: $e');
+      }
       try {
         summary = await client.requestJson('GET', '/sessions/summary');
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('settings health: /sessions/summary unavailable: $e');
+      }
       if (!mounted) return;
       final blobList = blobs['blobs'];
       final summaries = summary['summaries'];
       final sessionsCount = summaries is List ? summaries.length : 0;
       final blobCount = blobList is List ? blobList.length : 0;
-      if (!mounted) return;
       final kernelOk = health['kernelAvailable'] == true;
       setState(() {
         _busy = false;
@@ -701,14 +705,14 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       palette: palette,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 l10n.dataManagement,
-                style: TextStyle(
-                  fontSize: 13,
+                style: RuyiTextStyles.body.copyWith(
+                  
                   fontWeight: FontWeight.w500,
                   color: palette.textPrimary,
                 ),
@@ -716,7 +720,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
               const SizedBox(height: 2),
               Text(
                 _summary ?? '~/.ruyi',
-                style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -727,7 +731,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     onPressed: _busy ? null : _refreshStatus,
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     child: Text(
                       tr(context, en: 'Check', zh: '检查'),
@@ -738,7 +742,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     onPressed: _busy ? null : _gcBlobs,
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     child: Text(
                       l10n.clearUnusedBlobs,
@@ -749,7 +753,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     onPressed: _busy ? null : _copyDiagnostics,
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     child: Text(
                       tr(context, en: 'Copy diagnostics', zh: '复制诊断信息'),
@@ -766,8 +770,8 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Text(
               _status!,
-              style: TextStyle(
-                fontSize: 11.5,
+              style: RuyiTextStyles.caption.copyWith(
+                
                 color: _statusOk ? palette.success : palette.error,
               ),
             ),
@@ -807,7 +811,7 @@ class _CompactSegments<T> extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: palette.bgSubtle,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         border: Border.all(color: palette.borderHairline),
       ),
       child: Row(
@@ -846,17 +850,17 @@ class _SegmentButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(RuyiRadius.sm),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
         child: AnimatedContainer(
           duration: RuyiMotion.effective(context, RuyiMotion.instant),
           curve: RuyiMotion.curve,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: selected ? palette.bgCanvas : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(RuyiRadius.sm),
             border: selected ? Border.all(color: palette.borderHairline) : null,
             boxShadow: selected ? context.tokens.elevationLow : null,
           ),
@@ -873,8 +877,8 @@ class _SegmentButton extends StatelessWidget {
               ],
               Text(
                 label,
-                style: TextStyle(
-                  fontSize: 12,
+                style: RuyiTextStyles.sectionHeader.copyWith(
+                  
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   color: selected ? palette.textPrimary : palette.textSecondary,
                 ),
@@ -1004,10 +1008,10 @@ class _KeysPane extends StatelessWidget {
             const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: onConfigure,
-              icon: const HugeIcon(
+              icon: HugeIcon(
                 icon: RuyiIcons.apiKey,
                 size: 15,
-                color: Colors.white,
+                color: Theme.of(context).colorScheme.onPrimary,
               ),
               label: Text(
                 l10n.configureKey,
@@ -1046,7 +1050,7 @@ class _ProviderSummaryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final badgeColor = ok ? palette.success : palette.textMuted;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
           Container(
@@ -1054,7 +1058,7 @@ class _ProviderSummaryRow extends StatelessWidget {
             height: 28,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(RuyiRadius.md),
             ),
             child: Center(
               child: HugeIcon(icon: icon, size: 15, color: color),
@@ -1067,8 +1071,8 @@ class _ProviderSummaryRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: TextStyle(
-                    fontSize: 13,
+                  style: RuyiTextStyles.body.copyWith(
+                    
                     fontWeight: FontWeight.w500,
                     color: palette.textPrimary,
                   ),
@@ -1076,9 +1080,9 @@ class _ProviderSummaryRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'Menlo',
+                  style: RuyiTextStyles.caption.copyWith(
+                    
+                    fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                     color: palette.textMuted,
                   ),
                 ),
@@ -1100,8 +1104,8 @@ class _ProviderSummaryRow extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 statusText,
-                style: TextStyle(
-                  fontSize: 11.5,
+                style: RuyiTextStyles.caption.copyWith(
+                  
                   color: ok ? palette.success : palette.textSecondary,
                 ),
               ),
@@ -1188,8 +1192,8 @@ class _UpdatesPane extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             l10n.checkingForUpdates,
-                            style: TextStyle(
-                              fontSize: 12,
+                            style: RuyiTextStyles.label.copyWith(
+                              
                               color: palette.textSecondary,
                             ),
                           ),
@@ -1206,8 +1210,8 @@ class _UpdatesPane extends StatelessWidget {
                           const SizedBox(width: 6),
                           Text(
                             l10n.upToDate,
-                            style: TextStyle(
-                              fontSize: 12,
+                            style: RuyiTextStyles.label.copyWith(
+                              
                               color: palette.success,
                             ),
                           ),
@@ -1219,8 +1223,8 @@ class _UpdatesPane extends StatelessWidget {
                         l10n.updateAvailable(
                           state.availableUpdate!.latestVersion.tag,
                         ),
-                        style: TextStyle(
-                          fontSize: 12.5,
+                        style: RuyiTextStyles.bodySmall.copyWith(
+                          
                           fontWeight: FontWeight.w600,
                           color: palette.accent,
                         ),
@@ -1232,8 +1236,8 @@ class _UpdatesPane extends StatelessWidget {
                           child: SingleChildScrollView(
                             child: Text(
                               state.availableUpdate!.releaseNotes,
-                              style: TextStyle(
-                                fontSize: 11.5,
+                              style: RuyiTextStyles.caption.copyWith(
+                                
                                 color: palette.textSecondary,
                               ),
                             ),
@@ -1247,10 +1251,10 @@ class _UpdatesPane extends StatelessWidget {
                             onPressed: state.availableUpdate!.hasDmgAsset
                                 ? cubit.downloadUpdate
                                 : cubit.openReleasePage,
-                            icon: const HugeIcon(
+                            icon: HugeIcon(
                               icon: RuyiIcons.download,
                               size: 15,
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onPrimary,
                             ),
                             label: Text(
                               state.availableUpdate!.hasDmgAsset
@@ -1272,7 +1276,7 @@ class _UpdatesPane extends StatelessWidget {
                       ),
                     ] else if (state.status == UpdateStatus.downloading) ...[
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
+                        borderRadius: BorderRadius.circular(RuyiRadius.pill),
                         child: LinearProgressIndicator(
                           minHeight: 5,
                           value: state.downloadProgress > 0
@@ -1283,21 +1287,21 @@ class _UpdatesPane extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         l10n.downloadingUpdate(percent),
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: RuyiTextStyles.label.copyWith(
+                          
                           color: palette.textSecondary,
                         ),
                       ),
                     ] else if (state.status == UpdateStatus.verifying) ...[
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
+                        borderRadius: BorderRadius.circular(RuyiRadius.pill),
                         child: const LinearProgressIndicator(minHeight: 5),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         l10n.verifyingUpdate,
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: RuyiTextStyles.label.copyWith(
+                          
                           color: palette.textSecondary,
                         ),
                       ),
@@ -1306,10 +1310,10 @@ class _UpdatesPane extends StatelessWidget {
                         children: [
                           FilledButton.icon(
                             onPressed: cubit.installDownloadedUpdate,
-                            icon: const HugeIcon(
+                            icon: HugeIcon(
                               icon: RuyiIcons.reset,
                               size: 15,
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onPrimary,
                             ),
                             label: Text(
                               l10n.restartAndInstall,
@@ -1337,8 +1341,8 @@ class _UpdatesPane extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             l10n.installingUpdate,
-                            style: TextStyle(
-                              fontSize: 12,
+                            style: RuyiTextStyles.label.copyWith(
+                              
                               color: palette.textSecondary,
                             ),
                           ),
@@ -1350,8 +1354,8 @@ class _UpdatesPane extends StatelessWidget {
                         l10n.updateFailed(state.errorMessage!),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
+                        style: RuyiTextStyles.caption.copyWith(
+                          
                           color: palette.error,
                         ),
                       ),

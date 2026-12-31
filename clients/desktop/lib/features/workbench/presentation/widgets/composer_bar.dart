@@ -618,7 +618,7 @@ class _ComposerBarState extends State<ComposerBar> {
       try {
         final bytes = base64Decode(att.dataBase64!);
         return ClipRRect(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(RuyiRadius.xs),
           child: Image.memory(bytes, width: 18, height: 18, fit: BoxFit.cover),
         );
       } catch (_) {
@@ -808,10 +808,10 @@ class _ComposerBarState extends State<ComposerBar> {
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                         decoration: BoxDecoration(
                           color: palette.warningBg,
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(RuyiRadius.md),
                           border: Border.all(color: palette.warningBorder),
                         ),
                         child: Row(
@@ -821,7 +821,7 @@ class _ComposerBarState extends State<ComposerBar> {
                             Expanded(
                               child: Text(
                                 '${l10n.kernelMissingTitle} — ${l10n.kernelMissingBody}',
-                                style: TextStyle(fontSize: 11.5, color: palette.textPrimary),
+                                style: RuyiTextStyles.caption.copyWith( color: palette.textPrimary),
                               ),
                             ),
                           ],
@@ -857,7 +857,7 @@ class _ComposerBarState extends State<ComposerBar> {
                     curve: RuyiMotion.curve,
                     decoration: BoxDecoration(
                       color: palette.bgCanvas,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(RuyiRadius.xl),
                       border: Border.all(
                         color: _hasFocus
                             ? palette.accent.withValues(alpha: 0.6)
@@ -894,7 +894,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                       avatar: _attachmentThumb(att, palette),
                                       label: Text(
                                         att.name,
-                                        style: const TextStyle(fontSize: 11),
+                                        style: const TextStyle(fontSize: 11.5),
                                       ),
                                       onDeleted: () => setState(() => _attachments.remove(att)),
                                     ),
@@ -903,7 +903,7 @@ class _ComposerBarState extends State<ComposerBar> {
                             ),
                           ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+                          padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
                           child: Focus(
                             onKeyEvent: _handleKey,
                             child: TextField(
@@ -911,15 +911,15 @@ class _ComposerBarState extends State<ComposerBar> {
                               focusNode: _focusNode,
                               minLines: 2,
                               maxLines: 6,
-                              style: TextStyle(
-                                fontSize: 13.5,
+                              style: RuyiTextStyles.body.copyWith(
+                                
                                 height: 1.45,
                                 color: palette.textPrimary,
                               ),
                               decoration: InputDecoration(
                                 hintText: l10n.composerHint,
-                                hintStyle: TextStyle(
-                                  fontSize: 13.5,
+                                hintStyle: RuyiTextStyles.body.copyWith(
+                                  
                                   color: palette.textMuted,
                                 ),
                                 border: InputBorder.none,
@@ -1131,8 +1131,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                       '${state.session.preset == 'plan' ? tr(context, en: 'Plan', zh: '规划') : tr(context, en: 'Build', zh: '构建')} · ${state.session.approvalPolicy == 'never' ? tr(context, en: 'Deny', zh: '自动拒绝') : tr(context, en: 'Ask', zh: '需确认')}',
                                                       maxLines: 1,
                                                       overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 12,
+                                                      style: RuyiTextStyles.label.copyWith(
+                                                        
                                                         color: palette.textSecondary,
                                                         fontWeight: FontWeight.w500,
                                                       ),
@@ -1204,8 +1204,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   widget.delivery == 'queue'
                                                       ? tr(context, en: 'Queue', zh: '排队')
                                                       : tr(context, en: 'Steer', zh: '即时插入'),
-                                                  style: TextStyle(
-                                                    fontSize: 12,
+                                                  style: RuyiTextStyles.label.copyWith(
+                                                    
                                                     color: palette.textSecondary,
                                                     fontWeight: FontWeight.w500,
                                                   ),
@@ -1252,8 +1252,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   state.session.activeModel,
                                                   overflow: TextOverflow.ellipsis,
                                                   maxLines: 1,
-                                                  style: TextStyle(
-                                                    fontSize: 11.5,
+                                                  style: RuyiTextStyles.caption.copyWith(
+                                                    
                                                     color: palette.textMuted,
                                                   ),
                                                 ),
@@ -1338,8 +1338,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                     'max' => tr(context, en: 'Max', zh: '最高'),
                                                     _ => tr(context, en: 'Auto', zh: '自动'),
                                                   },
-                                                  style: TextStyle(
-                                                    fontSize: 12,
+                                                  style: RuyiTextStyles.label.copyWith(
+                                                    
                                                     color: palette.accent,
                                                     fontWeight: FontWeight.w500,
                                                   ),
@@ -1363,26 +1363,30 @@ class _ComposerBarState extends State<ComposerBar> {
                               ),
                               const SizedBox(width: 6),
                               if (state.session.turnRunning) ...[
-                                Tooltip(
-                                  message: l10n.stopTurn,
-                                  child: InkWell(
-                                    onTap: () => context
-                                        .read<WorkbenchBloc>()
-                                        .add(const WorkbenchInterruptRequested()),
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: Container(
-                                      width: 32,
-                                      height: 32,
-                                      decoration: BoxDecoration(
-                                        color: palette.error,
-                                        borderRadius: BorderRadius.circular(10),
-                                        boxShadow: context.tokens.elevationLow,
-                                      ),
-                                      child: const Center(
-                                        child: HugeIcon(
-                                          icon: RuyiIcons.stop,
-                                          size: 15,
-                                          color: Colors.white,
+                                Semantics(
+                                  button: true,
+                                  label: l10n.stopTurn,
+                                  child: Tooltip(
+                                    message: l10n.stopTurn,
+                                    child: InkWell(
+                                      onTap: () => context
+                                          .read<WorkbenchBloc>()
+                                          .add(const WorkbenchInterruptRequested()),
+                                      borderRadius: BorderRadius.circular(RuyiRadius.md),
+                                      child: Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          color: palette.error,
+                                          borderRadius: BorderRadius.circular(RuyiRadius.md),
+                                          boxShadow: context.tokens.elevationLow,
+                                        ),
+                                        child: Center(
+                                          child: HugeIcon(
+                                            icon: RuyiIcons.stop,
+                                            size: 15,
+                                            color: Theme.of(context).colorScheme.onError,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1390,29 +1394,36 @@ class _ComposerBarState extends State<ComposerBar> {
                                 ),
                                 const SizedBox(width: 6),
                               ],
-                              Tooltip(
-                                message: sendBlockedReason,
-                                child: InkWell(
-                                  onTap: canSend ? _submitWithAttachments : null,
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: AnimatedContainer(
-                                    duration: RuyiMotion.effective(context, RuyiMotion.instant),
-                                    curve: RuyiMotion.curve,
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      color: canSend ? palette.accent : palette.bgSubtle,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: canSend
-                                          ? null
-                                          : Border.all(color: palette.borderHairline),
-                                      boxShadow: canSend ? context.tokens.elevationLow : null,
-                                    ),
-                                    child: Center(
-                                      child: HugeIcon(
-                                        icon: RuyiIcons.arrowUp,
-                                        size: 17,
-                                        color: canSend ? Colors.white : palette.textMuted,
+                              Semantics(
+                                button: true,
+                                enabled: canSend,
+                                label: sendBlockedReason,
+                                child: Tooltip(
+                                  message: sendBlockedReason,
+                                  child: InkWell(
+                                    onTap: canSend ? _submitWithAttachments : null,
+                                    borderRadius: BorderRadius.circular(RuyiRadius.md),
+                                    child: AnimatedContainer(
+                                      duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                                      curve: RuyiMotion.curve,
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        color: canSend ? palette.accent : palette.bgSubtle,
+                                        borderRadius: BorderRadius.circular(RuyiRadius.md),
+                                        border: canSend
+                                            ? null
+                                            : Border.all(color: palette.borderHairline),
+                                        boxShadow: canSend ? context.tokens.elevationLow : null,
+                                      ),
+                                      child: Center(
+                                        child: HugeIcon(
+                                          icon: RuyiIcons.arrowUp,
+                                          size: 17,
+                                          color: canSend
+                                              ? Theme.of(context).colorScheme.onPrimary
+                                              : palette.textMuted,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1452,8 +1463,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                         ? l10n.remoteLabel
                                         : l10n.localLabel)
                                     : l10n.offlineLabel,
-                                style: TextStyle(
-                                  fontSize: 11,
+                                style: RuyiTextStyles.caption.copyWith(
+                                  
                                   color: palette.textSecondary,
                                 ),
                               ),
@@ -1469,7 +1480,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                       context.read<HostBloc>().add(HostWorkspacePicked(picked));
                                     }
                                   },
-                                  borderRadius: BorderRadius.circular(4),
+                                  borderRadius: BorderRadius.circular(RuyiRadius.xs),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -1484,8 +1495,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                           wsName,
                                           overflow: TextOverflow.ellipsis,
                                           maxLines: 1,
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            
                                             color: palette.textSecondary,
                                           ),
                                         ),
@@ -1511,9 +1522,9 @@ class _ComposerBarState extends State<ComposerBar> {
                                     const SizedBox(width: 3),
                                     Text(
                                       state.gitStatus!.branch,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontFamily: 'Menlo',
+                                      style: RuyiTextStyles.caption.copyWith(
+                                        
+                                        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                         color: state.gitStatus!.dirty
                                             ? palette.warning
                                             : palette.textSecondary,
@@ -1532,9 +1543,9 @@ class _ComposerBarState extends State<ComposerBar> {
                                       const SizedBox(width: 2.5),
                                       Text(
                                         '${state.gitStatus!.changedCount}',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontFamily: 'Menlo',
+                                        style: RuyiTextStyles.micro.copyWith(
+                                          
+                                          fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                           fontWeight: FontWeight.w600,
                                           fontFeatures: const [FontFeature.tabularFigures()],
                                           color: palette.warning,
@@ -1578,8 +1589,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                           tpsText,
                                           overflow: TextOverflow.ellipsis,
                                           maxLines: 1,
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            
                                             fontFeatures: const [FontFeature.tabularFigures()],
                                             color: palette.textSecondary,
                                           ),
@@ -1607,8 +1618,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 ),
                                           overflow: TextOverflow.ellipsis,
                                           maxLines: 1,
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            
                                             fontFeatures: const [FontFeature.tabularFigures()],
                                             color: palette.textSecondary,
                                           ),
@@ -1695,14 +1706,14 @@ class _SuggestionPanel extends StatelessWidget {
       constraints: const BoxConstraints(maxHeight: 220),
       decoration: BoxDecoration(
         color: palette.bgCanvas,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         border: Border.all(color: palette.borderHairline),
         boxShadow: context.tokens.elevationMid,
       ),
       clipBehavior: Clip.antiAlias,
       child: loading && items.isEmpty
           ? const Padding(
-              padding: EdgeInsets.all(10),
+              padding: EdgeInsets.all(8),
               child: SizedBox(
                 width: 14,
                 height: 14,
@@ -1711,10 +1722,10 @@ class _SuggestionPanel extends StatelessWidget {
             )
           : items.isEmpty
               ? Padding(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(8),
                   child: Text(
                     emptyLabel ?? '',
-                    style: TextStyle(fontSize: 12, color: palette.textMuted),
+                    style: RuyiTextStyles.label.copyWith( color: palette.textMuted),
                   ),
                 )
               : ListView.builder(
@@ -1727,12 +1738,12 @@ class _SuggestionPanel extends StatelessWidget {
                     return InkWell(
                       onTap: () => onTap(index),
                       onHover: (_) => onHover?.call(index),
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(RuyiRadius.sm),
                       child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                         decoration: BoxDecoration(
                           color: selected ? palette.bgSubtle : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(RuyiRadius.sm),
                         ),
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                         child: Row(
@@ -1741,9 +1752,9 @@ class _SuggestionPanel extends StatelessWidget {
                             const SizedBox(width: 8),
                             Text(
                               item.label,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontFamily: 'Menlo',
+                              style: RuyiTextStyles.mono.copyWith(
+                                
+                                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                                 color: palette.textPrimary,
                               ),
@@ -1753,7 +1764,7 @@ class _SuggestionPanel extends StatelessWidget {
                               child: Text(
                                 item.description,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+                                style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
                               ),
                             ),
                           ],
@@ -1871,12 +1882,12 @@ class _ComposerPopoverMenuState extends State<_ComposerPopoverMenu> {
               child: Material(
                 color: palette.bgCanvas,
                 elevation: 0,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(RuyiRadius.lg),
                 child: Container(
                   width: widget.width,
                   decoration: BoxDecoration(
                     color: palette.bgCanvas,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(RuyiRadius.lg),
                     border: Border.all(color: palette.borderHairline),
                     boxShadow: context.tokens.elevationHigh,
                   ),
@@ -1889,11 +1900,11 @@ class _ComposerPopoverMenuState extends State<_ComposerPopoverMenu> {
                       for (final entry in widget.items)
                         switch (entry) {
                           _PopoverHeader(:final label) => Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 5, 14, 3),
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                               child: Text(
                                 label,
-                                style: TextStyle(
-                                  fontSize: 10.5,
+                                style: RuyiTextStyles.micro.copyWith(
+                                  
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: 0.3,
                                   color: palette.textMuted,
@@ -1902,8 +1913,8 @@ class _ComposerPopoverMenuState extends State<_ComposerPopoverMenu> {
                             ),
                           _PopoverDivider() => Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
+                                horizontal: 8,
+                                vertical: 4,
                               ),
                               child: Divider(
                                 height: 1,
@@ -1959,10 +1970,10 @@ class _PopoverMenuRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
           hoverColor: palette.bgHover.withValues(alpha: 0.8),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6.5),
@@ -1987,8 +1998,8 @@ class _PopoverMenuRow extends StatelessWidget {
                         item.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
+                        style: RuyiTextStyles.bodySmall.copyWith(
+                          
                           fontWeight:
                               item.selected ? FontWeight.w600 : FontWeight.w500,
                           color: palette.textPrimary,
@@ -2000,8 +2011,8 @@ class _PopoverMenuRow extends StatelessWidget {
                           item.subtitle!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: RuyiTextStyles.caption.copyWith(
+                            
                             color: palette.textMuted,
                           ),
                         ),
@@ -2140,13 +2151,13 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                 child: Material(
                   color: palette.bgCanvas,
                   elevation: 0,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(RuyiRadius.lg),
                   child: Container(
                     width: 300,
                     constraints: const BoxConstraints(maxHeight: 340),
                     decoration: BoxDecoration(
                       color: palette.bgCanvas,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(RuyiRadius.lg),
                       border: Border.all(color: palette.borderHairline),
                       boxShadow: context.tokens.elevationHigh,
                     ),
@@ -2155,7 +2166,7 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: grouped.isEmpty
                           ? Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
                               child: Text(
                                 tr(
                                   context,
@@ -2163,8 +2174,8 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                                   zh: '暂无已配置密钥的模型，请先在设置中配置模型密钥。',
                                 ),
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
+                                style: RuyiTextStyles.label.copyWith(
+                                  
                                   height: 1.4,
                                   color: palette.textMuted,
                                 ),
@@ -2192,8 +2203,8 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                                   const SizedBox(width: 6),
                                   Text(
                                     _providerLabel(entry.key),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
+                                    style: RuyiTextStyles.micro.copyWith(
+                                      
                                       fontWeight: FontWeight.w600,
                                       letterSpacing: 0.3,
                                       color: palette.textMuted,
@@ -2204,7 +2215,7 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                                     '${entry.value.length}',
                                     style: TextStyle(
                                       fontSize: 10,
-                                      fontFamily: 'Menlo',
+                                      fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                       color: palette.textMuted,
                                     ),
                                   ),
@@ -2237,10 +2248,10 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
             constraints: const BoxConstraints(maxWidth: 220),
             child: Material(
               color: _open ? palette.bgSubtle : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
               child: InkWell(
                 onTap: _toggle,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(RuyiRadius.sm),
                 hoverColor: palette.bgHover,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -2252,8 +2263,8 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                           activeLabel,
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 11.5,
+                          style: RuyiTextStyles.caption.copyWith(
+                            
                             color: palette.textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
@@ -2300,13 +2311,13 @@ class _ModelOptionRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       child: Material(
         color: selected ? palette.bgSubtle : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
           hoverColor: palette.bgHover,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             child: Row(
               children: [
                 Expanded(
@@ -2318,8 +2329,8 @@ class _ModelOptionRow extends StatelessWidget {
                         primaryLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
+                        style: RuyiTextStyles.bodySmall.copyWith(
+                          
                           fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                           color: palette.textPrimary,
                         ),
@@ -2332,9 +2343,9 @@ class _ModelOptionRow extends StatelessWidget {
                               model.modelId,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontFamily: 'Menlo',
+                              style: RuyiTextStyles.micro.copyWith(
+                                
+                                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                 color: palette.textMuted,
                               ),
                             ),
@@ -2348,13 +2359,13 @@ class _ModelOptionRow extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: palette.bgHover,
-                                borderRadius: BorderRadius.circular(4),
+                                borderRadius: BorderRadius.circular(RuyiRadius.xs),
                               ),
                               child: Text(
                                 ctxLabel,
                                 style: TextStyle(
                                   fontSize: 9.5,
-                                  fontFamily: 'Menlo',
+                                  fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                   color: palette.textSecondary,
                                 ),
                               ),
@@ -2469,17 +2480,17 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
+              style: RuyiTextStyles.label.copyWith(
+                
                 color: palette.textSecondary,
               ),
             ),
           ),
           Text(
             value,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontFamily: 'Menlo',
+            style: RuyiTextStyles.caption.copyWith(
+              
+              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
               fontFeatures: const [FontFeature.tabularFigures()],
               color: palette.textSecondary,
             ),
@@ -2521,13 +2532,13 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
               child: Material(
                 color: palette.bgCanvas,
                 elevation: 0,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(RuyiRadius.lg),
                 child: Container(
                   width: 288,
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: palette.bgCanvas,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(RuyiRadius.lg),
                     border: Border.all(color: palette.borderHairline),
                     boxShadow: context.tokens.elevationHigh,
                   ),
@@ -2539,8 +2550,8 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                         children: [
                           Text(
                             tr(context, en: 'Context window', zh: '上下文窗口'),
-                            style: TextStyle(
-                              fontSize: 13.5,
+                            style: RuyiTextStyles.body.copyWith(
+                              
                               fontWeight: FontWeight.w600,
                               color: palette.textPrimary,
                             ),
@@ -2548,10 +2559,10 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                           const Spacer(),
                           Text(
                             '${widget.usagePct}%',
-                            style: TextStyle(
-                              fontSize: 12.5,
+                            style: RuyiTextStyles.bodySmall.copyWith(
+                              
                               fontWeight: FontWeight.w600,
-                              fontFamily: 'Menlo',
+                              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                               fontFeatures: const [FontFeature.tabularFigures()],
                               color: ringColor,
                             ),
@@ -2565,15 +2576,15 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                           en: 'Shows current context usage. Compacting summarizes earlier messages to free space.',
                           zh: '展示当前会话的上下文占用情况；压缩会摘要早期内容以释放窗口空间。',
                         ),
-                        style: TextStyle(
-                          fontSize: 11.5,
+                        style: RuyiTextStyles.caption.copyWith(
+                          
                           height: 1.4,
                           color: palette.textMuted,
                         ),
                       ),
                       const SizedBox(height: 10),
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
+                        borderRadius: BorderRadius.circular(RuyiRadius.pill),
                         child: Container(
                           height: 6,
                           color: palette.bgSubtle,
@@ -2661,13 +2672,13 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
         ),
         child: Material(
           color: _open ? palette.bgSubtle : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(RuyiRadius.sm),
           child: InkWell(
             onTap: _toggle,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(RuyiRadius.sm),
             hoverColor: palette.bgHover,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2692,8 +2703,8 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                       en: 'Context ${widget.usagePct}%',
                       zh: '上下文 ${widget.usagePct}%',
                     ),
-                    style: TextStyle(
-                      fontSize: 11,
+                    style: RuyiTextStyles.caption.copyWith(
+                      
                       color: palette.textSecondary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),

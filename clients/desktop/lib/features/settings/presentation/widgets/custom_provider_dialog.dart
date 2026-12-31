@@ -275,7 +275,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
       elevation: 0,
       backgroundColor: palette.bgCanvas,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(RuyiRadius.lg),
         side: BorderSide(color: palette.borderHairline),
       ),
       child: SizedBox(
@@ -293,14 +293,15 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                       _isEditing
                           ? tr(context, en: 'Edit Provider', zh: '编辑供应商')
                           : tr(context, en: 'Add Custom Provider', zh: '添加自定义供应商'),
-                      style: TextStyle(
-                        fontSize: 15,
+                      style: RuyiTextStyles.section.copyWith(
+                        
                         fontWeight: FontWeight.w600,
                         color: palette.textPrimary,
                       ),
                     ),
                   ),
                   IconButton(
+                    tooltip: context.l10n.cancel,
                     icon: HugeIcon(
                       icon: RuyiIcons.close,
                       size: 16,
@@ -317,6 +318,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                     child: TextField(
                       controller: _idCtrl,
                       enabled: !_isEditing,
+                      textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
                         labelText: tr(context, en: 'Provider ID', zh: '供应商 ID'),
                         hintText: 'openrouter',
@@ -328,6 +330,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                   Expanded(
                     child: TextField(
                       controller: _nameCtrl,
+                      textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
                         labelText: tr(context, en: 'Display Name', zh: '显示名称'),
                         hintText: 'OpenRouter',
@@ -340,6 +343,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _baseUrlCtrl,
+                textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: tr(context, en: 'Base URL', zh: 'Base URL'),
                   hintText: 'https://openrouter.ai/api/v1',
@@ -387,13 +391,18 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                         labelText: tr(context, en: 'Thinking Format', zh: '思考格式'),
                         isDense: true,
                       ),
-                      items: const [
-                        DropdownMenuItem(value: 'none', child: Text('None')),
+                      items: [
                         DropdownMenuItem(
-                          value: 'deepseek-object',
-                          child: Text('DeepSeek object'),
+                          value: 'none',
+                          child: Text(tr(context, en: 'None', zh: '无')),
                         ),
                         DropdownMenuItem(
+                          value: 'deepseek-object',
+                          child: Text(
+                            tr(context, en: 'DeepSeek object', zh: 'DeepSeek 对象'),
+                          ),
+                        ),
+                        const DropdownMenuItem(
                           value: 'reasoning-effort',
                           child: Text('reasoning_effort'),
                         ),
@@ -435,7 +444,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                       en: 'Auth optional (local endpoint)',
                       zh: '无需鉴权（本地端点）',
                     ),
-                    style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                    style: RuyiTextStyles.label.copyWith( color: palette.textSecondary),
                   ),
                 ],
               ),
@@ -457,11 +466,11 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                 const SizedBox(height: 10),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                   decoration: BoxDecoration(
                     color: (_testOk == true ? palette.success : palette.error)
                         .withValues(alpha: isDark ? 0.16 : 0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(RuyiRadius.md),
                     border: Border.all(
                       color: (_testOk == true ? palette.success : palette.error)
                           .withValues(alpha: 0.4),
@@ -469,8 +478,8 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                   ),
                   child: Text(
                     _statusMessage!,
-                    style: TextStyle(
-                      fontSize: 12,
+                    style: RuyiTextStyles.label.copyWith(
+                      
                       color: _testOk == true ? palette.success : palette.error,
                     ),
                   ),
@@ -489,7 +498,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                       ),
                       label: Text(
                         tr(context, en: 'Delete', zh: '删除'),
-                        style: TextStyle(color: palette.error, fontSize: 12),
+                        style: RuyiTextStyles.label.copyWith(color: palette.error, ),
                       ),
                     ),
                   const Spacer(),

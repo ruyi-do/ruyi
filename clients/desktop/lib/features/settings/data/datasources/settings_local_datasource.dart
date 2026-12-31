@@ -54,7 +54,9 @@ class SettingsLocalDataSource {
       await file.parent.create(recursive: true);
       final content = await legacy.readAsString();
       await file.writeAsString(content, flush: true);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort legacy migration; keep defaults if unreadable.
+    }
   }
 
   Future<DesktopSettingsData> load() async {
@@ -101,6 +103,8 @@ class SettingsLocalDataSource {
     await tmp.rename(settingsFilePath);
     try {
       await Process.run('chmod', ['600', settingsFilePath]);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort POSIX permission tightening (unsupported on Windows).
+    }
   }
 }

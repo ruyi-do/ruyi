@@ -125,8 +125,8 @@ class TurnTrustBar extends StatelessWidget {
                           en: '${compactTokens(s.totalTokens)} tok',
                           zh: '用量 ${compactTokens(s.totalTokens)} tok',
                         ),
-                        style: TextStyle(
-                          fontSize: 11.5,
+                        style: RuyiTextStyles.caption.copyWith(
+                          
                           height: 1.2,
                           fontFeatures: const [FontFeature.tabularFigures()],
                           color: palette.textMuted,
@@ -138,8 +138,8 @@ class TurnTrustBar extends StatelessWidget {
                     if (timeText != null)
                       Text(
                         timeText,
-                        style: TextStyle(
-                          fontSize: 11.5,
+                        style: RuyiTextStyles.caption.copyWith(
+                          
                           height: 1.2,
                           fontFeatures: const [FontFeature.tabularFigures()],
                           color: palette.textMuted,
@@ -163,8 +163,8 @@ class TurnTrustBar extends StatelessWidget {
                         zh: '缓存 ${s.cacheHitPercent!.round()}%',
                       )
                     : tr(context, en: 'Cache n/a', zh: '缓存未上报'),
-                style: TextStyle(
-                  fontSize: 11.5,
+                style: RuyiTextStyles.caption.copyWith(
+                  
                   height: 1.2,
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: palette.textMuted,
@@ -307,31 +307,36 @@ class _FooterIconButtonState extends State<_FooterIconButton> {
     final fg = _hovered
         ? (widget.hoverColor ?? palette.textPrimary)
         : palette.textMuted;
-    return Tooltip(
-      message: widget.tooltip,
-      waitDuration: const Duration(milliseconds: 350),
-      child: MouseRegion(
-        cursor: widget.onTap != null
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: AnimatedContainer(
-            duration: RuyiMotion.effective(context, RuyiMotion.instant),
-            width: 26,
-            height: 26,
-            decoration: BoxDecoration(
-              color: _hovered ? palette.bgHover : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            alignment: Alignment.center,
-            child: HugeIcon(
-              icon: widget.icon,
-              size: 14.5,
-              color: fg,
+    return Semantics(
+      button: true,
+      enabled: widget.onTap != null,
+      label: widget.tooltip,
+      child: Tooltip(
+        message: widget.tooltip,
+        waitDuration: const Duration(milliseconds: 350),
+        child: MouseRegion(
+          cursor: widget.onTap != null
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            onTap: widget.onTap,
+            behavior: HitTestBehavior.opaque,
+            child: AnimatedContainer(
+              duration: RuyiMotion.effective(context, RuyiMotion.instant),
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: _hovered ? palette.bgHover : Colors.transparent,
+                borderRadius: BorderRadius.circular(RuyiRadius.sm),
+              ),
+              alignment: Alignment.center,
+              child: HugeIcon(
+                icon: widget.icon,
+                size: 14.5,
+                color: fg,
+              ),
             ),
           ),
         ),

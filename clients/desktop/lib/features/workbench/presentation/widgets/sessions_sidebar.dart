@@ -96,11 +96,11 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                   controlAffinity: ListTileControlAffinity.leading,
                   title: Text(
                     tr(context, en: 'Also remove worktree', zh: '同时移除 worktree'),
-                    style: const TextStyle(fontSize: 13),
+                    style: const TextStyle(fontSize: 13.5),
                   ),
                   subtitle: Text(
                     tr(context, en: 'Refused while it has uncommitted changes', zh: '有未提交更改时会拒绝清理'),
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: 11.5),
                   ),
                 ),
               ],
@@ -339,7 +339,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                   ),
                   if (_searching)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+                      padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
                       child: CallbackShortcuts(
                         bindings: <ShortcutActivator, VoidCallback>{
                           const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
@@ -348,11 +348,11 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           controller: _searchCtrl,
                           autofocus: true,
                           onChanged: (v) => setState(() => _query = v),
-                          style: TextStyle(fontSize: 12, color: palette.textPrimary),
+                          style: RuyiTextStyles.label.copyWith( color: palette.textPrimary),
                           decoration: InputDecoration(
                             hintText: l10n.filterSessionsHint,
                             prefixIcon: Padding(
-                              padding: const EdgeInsets.all(7),
+                              padding: const EdgeInsets.all(8),
                               child: HugeIcon(
                                 icon: RuyiIcons.search,
                                 size: 14,
@@ -366,7 +366,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 8,
-                              vertical: 7,
+                              vertical: 8,
                             ),
                             suffixIcon: _query.isNotEmpty
                                 ? IconButton(
@@ -383,12 +383,12 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                       ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
                     child: Container(
                       padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
                         color: palette.bgHover.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(RuyiRadius.md),
                       ),
                       child: Row(
                         children: [
@@ -411,7 +411,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           ])
                             Expanded(
                               child: InkWell(
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(RuyiRadius.sm),
                                 onTap: () => setState(() => _filter = opt.$1),
                                 child: AnimatedContainer(
                                   duration: RuyiMotion.effective(context, RuyiMotion.micro),
@@ -425,7 +425,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                     color: _filter == opt.$1
                                         ? palette.bgCanvas
                                         : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(6),
+                                    borderRadius: BorderRadius.circular(RuyiRadius.sm),
                                     boxShadow: _filter == opt.$1
                                         ? context.tokens.elevationLow
                                         : null,
@@ -439,8 +439,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                           opt.$2,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            
                                             fontWeight: _filter == opt.$1
                                                 ? FontWeight.w600
                                                 : FontWeight.w400,
@@ -454,8 +454,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                         const SizedBox(width: 3),
                                         Text(
                                           '${opt.$3}',
-                                          style: TextStyle(
-                                            fontSize: 10.5,
+                                          style: RuyiTextStyles.micro.copyWith(
+                                            
                                             fontFeatures: const [
                                               FontFeature.tabularFigures(),
                                             ],
@@ -481,8 +481,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                       children: [
                         Text(
                           l10n.workspaces,
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: RuyiTextStyles.caption.copyWith(
+                            
                             letterSpacing: 0.35,
                             fontWeight: FontWeight.w600,
                             color: palette.textMuted,
@@ -493,14 +493,14 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           onTap: () => context
                               .read<WorkbenchBloc>()
                               .add(const WorkbenchArchivedFilterToggled()),
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(RuyiRadius.sm),
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: state.showArchived
                                   ? palette.bgSubtle
                                   : Colors.transparent,
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(RuyiRadius.sm),
                             ),
                             child: Text(
                               archivedLabel,
@@ -530,8 +530,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                         ? tr(context, en: 'No running sessions', zh: '没有运行中的会话')
                                         : tr(context, en: 'No unread sessions', zh: '没有未读会话'),
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
+                                style: RuyiTextStyles.label.copyWith(
+                                  
                                   color: palette.textMuted,
                                 ),
                               ),
@@ -631,10 +631,10 @@ class _SidebarActionRow extends StatelessWidget {
     final palette = context.palette;
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(RuyiRadius.md),
       child: InkWell(
         onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         hoverColor: palette.bgHover,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5.5),
@@ -654,8 +654,8 @@ class _SidebarActionRow extends StatelessWidget {
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
+                  style: RuyiTextStyles.bodySmall.copyWith(
+                    
                     fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
                     color: enabled ? palette.textPrimary : palette.textMuted,
                   ),
@@ -664,8 +664,8 @@ class _SidebarActionRow extends StatelessWidget {
               if (shortcut != null && trailing == null)
                 Text(
                   shortcut!,
-                  style: TextStyle(
-                    fontSize: 11,
+                  style: RuyiTextStyles.caption.copyWith(
+                    
                     fontWeight: FontWeight.w500,
                     letterSpacing: 0.4,
                     color: palette.textMuted.withValues(alpha: 0.8),
@@ -754,7 +754,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
               message: widget.workspacePath,
               child: InkWell(
                 onTap: widget.onToggleCollapse,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(RuyiRadius.sm),
                 hoverColor: palette.bgHover,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -778,8 +778,8 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                         child: Text(
                           folderName,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: RuyiTextStyles.sectionHeader.copyWith(
+                            
                             fontWeight: FontWeight.w600,
                             color: palette.textSecondary,
                           ),
@@ -790,9 +790,9 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                           padding: const EdgeInsets.only(right: 4),
                           child: Text(
                             '${widget.sessions.length}',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontFamily: 'Menlo',
+                            style: RuyiTextStyles.micro.copyWith(
+                              
+                              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                               color: palette.textMuted,
                             ),
                           ),
@@ -802,7 +802,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                           message: l10n.revealInFinder,
                           child: InkWell(
                             onTap: widget.onRevealWorkspace,
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(RuyiRadius.xs),
                             child: SizedBox(
                               width: 20,
                               height: 20,
@@ -824,7 +824,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                             message: l10n.newSession,
                             child: InkWell(
                               onTap: widget.onCreateInWorkspace,
-                              borderRadius: BorderRadius.circular(4),
+                              borderRadius: BorderRadius.circular(RuyiRadius.xs),
                               child: SizedBox(
                                 width: 20,
                                 height: 20,
@@ -851,7 +851,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                 padding: const EdgeInsets.only(left: 26, top: 2, bottom: 4),
                 child: Text(
                   l10n.noSessionsYet,
-                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+                  style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
                 ),
               )
             else
@@ -952,17 +952,17 @@ class _SessionRowState extends State<_SessionRow> {
     final relTime = _formatRelativeTime(context, session.updatedAt);
 
     return Padding(
-      padding: const EdgeInsets.only(left: 10, bottom: 2),
+      padding: const EdgeInsets.only(left: 8, bottom: 2),
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
           child: InkWell(
             onTap: widget.onTap,
             onDoubleTap: widget.onRename,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
             hoverColor: Colors.transparent,
             child: AnimatedContainer(
               duration: RuyiMotion.effective(context, RuyiMotion.instant),
@@ -973,7 +973,7 @@ class _SessionRowState extends State<_SessionRow> {
                     : (_hovered
                         ? palette.bgHover.withValues(alpha: 0.65)
                         : Colors.transparent),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(RuyiRadius.md),
                 border: widget.active
                     ? Border(
                         left: BorderSide(
@@ -984,7 +984,7 @@ class _SessionRowState extends State<_SessionRow> {
                     : null,
               ),
               padding: EdgeInsets.fromLTRB(
-                widget.active ? 7 : 9,
+                widget.active ? 8 : 8,
                 6,
                 6,
                 6,
@@ -1016,8 +1016,8 @@ class _SessionRowState extends State<_SessionRow> {
                                 session.title.isNotEmpty ? session.title : l10n.newSession,
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 12.5,
+                                style: RuyiTextStyles.bodySmall.copyWith(
+                                  
                                   fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
                                   color: isArchived
                                       ? palette.textMuted
@@ -1041,7 +1041,7 @@ class _SessionRowState extends State<_SessionRow> {
                                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
                                   decoration: BoxDecoration(
                                     color: palette.warningBg,
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(RuyiRadius.md),
                                     border: Border.all(color: palette.warningBorder),
                                   ),
                                   child: Text(
@@ -1097,7 +1097,7 @@ class _SessionRowState extends State<_SessionRow> {
                               ),
                               decoration: BoxDecoration(
                                 color: palette.warningBg,
-                                borderRadius: BorderRadius.circular(4),
+                                borderRadius: BorderRadius.circular(RuyiRadius.xs),
                                 border: Border.all(color: palette.warningBorder),
                               ),
                               child: Text(
@@ -1193,8 +1193,8 @@ class _SessionRowState extends State<_SessionRow> {
                       child: Text(
                         relTime,
                         textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: 10.5,
+                        style: RuyiTextStyles.micro.copyWith(
+                          
                           fontFeatures: const [FontFeature.tabularFigures()],
                           color: palette.textMuted,
                         ),

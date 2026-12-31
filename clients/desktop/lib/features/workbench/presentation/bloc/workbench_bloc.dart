@@ -403,7 +403,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         try {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString('ruyi_thinking_level', nextThinking);
-        } catch (_) {}
+        } catch (_) {
+          // Best-effort preference persistence.
+        }
       }
       String? modeError;
       Object? promptError;
@@ -704,7 +706,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           if (state.activeSessionId == sid) {
             emit(state.copyWith(sessions: updated));
           }
-        } catch (_) {}
+        } catch (_) {
+          // Best-effort session title refresh.
+        }
       }
     }
     if (outcome.refreshAux && state.activeSessionId == sid) {
@@ -1169,7 +1173,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       // Reconcile pending list so stale/already-decided approvals do not stick.
       try {
         await _refreshSessionAuxiliary(sid, emit);
-      } catch (_) {}
+      } catch (_) {
+        // Best-effort auxiliary state reconciliation.
+      }
     }
   }
 
@@ -1314,7 +1320,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           root: root.isEmpty ? null : root,
         );
         emit(state.copyWith(gitStatus: status));
-      } catch (_) {}
+      } catch (_) {
+        // Best-effort git status refresh after worktree change.
+      }
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
       _emitActionFeedback(emit, 'Merge failed: ${_humanError(e)}', error: true);
@@ -1656,7 +1664,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList('ruyi_pinned_sessions', next.toList(growable: false));
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort preference persistence.
+    }
   }
 
   void _onMarkSessionRead(
@@ -1715,7 +1725,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('ruyi_thinking_level', level);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort preference persistence.
+    }
     final sid = state.activeSessionId;
     if (sid == null) return;
     try {
@@ -1758,7 +1770,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         if (snaps.isEmpty) {
           try {
             snaps = await _repo.listSnapshots(sid);
-          } catch (_) {}
+          } catch (_) {
+            // Best-effort snapshot fallback lookup.
+          }
         }
         diff = await _computeScopedDiff(sid, snaps, scope);
       }
@@ -1782,7 +1796,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('ruyi_show_audit_cards', event.show);
-    } catch (_) {}
+    } catch (_) {
+      // Best-effort preference persistence.
+    }
   }
 
   Future<void> _onKernelHealthRequested(

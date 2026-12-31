@@ -97,7 +97,7 @@ class TopToolbar extends StatelessWidget {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(left: 10, right: 12),
+              padding: const EdgeInsets.only(left: 8, right: 12),
               child: Row(
                 children: [
                   Expanded(
@@ -105,8 +105,8 @@ class TopToolbar extends StatelessWidget {
                         ? Text(
                             l10n.pluginsTitle,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
+                            style: RuyiTextStyles.body.copyWith(
+                              
                               letterSpacing: -0.1,
                               fontWeight: FontWeight.w600,
                               color: palette.textPrimary,
@@ -148,8 +148,8 @@ class TopToolbar extends StatelessWidget {
                                   ? Text(
                                       wsName.isNotEmpty ? wsName : l10n.appTitle,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
+                                      style: RuyiTextStyles.section.copyWith(
+                                        
                                         letterSpacing: -0.2,
                                         fontWeight: FontWeight.w600,
                                         color: palette.textPrimary,
@@ -160,8 +160,8 @@ class TopToolbar extends StatelessWidget {
                                           ? activeSession.title
                                           : activeSession.sessionId,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
+                                      style: RuyiTextStyles.section.copyWith(
+                                        
                                         letterSpacing: -0.2,
                                         fontWeight: FontWeight.w600,
                                         color: palette.textPrimary,
@@ -174,7 +174,7 @@ class TopToolbar extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: palette.warningBg,
-                                  borderRadius: BorderRadius.circular(5),
+                                  borderRadius: BorderRadius.circular(RuyiRadius.sm),
                                   border: Border.all(
                                     color: palette.warningBorder.withValues(alpha: 0.8),
                                   ),
@@ -385,13 +385,13 @@ class TopToolbar extends StatelessWidget {
                             Tooltip(
                               message: connError,
                               child: Container(
-                                padding: const EdgeInsets.fromLTRB(7, 3, 4, 3),
+                                padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
                                 decoration: BoxDecoration(
                                   color: chipBg,
                                   border: Border.all(
                                     color: chipBorder,
                                   ),
-                                  borderRadius: BorderRadius.circular(999),
+                                  borderRadius: BorderRadius.circular(RuyiRadius.pill),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -404,8 +404,8 @@ class TopToolbar extends StatelessWidget {
                                           surfaceTintColor: Colors.transparent,
                                           title: Text(
                                             connShortLabel,
-                                            style: TextStyle(
-                                              fontSize: 14,
+                                            style: RuyiTextStyles.title.copyWith(
+                                              
                                               fontWeight: FontWeight.w600,
                                               color: palette.textPrimary,
                                             ),
@@ -414,9 +414,9 @@ class TopToolbar extends StatelessWidget {
                                             width: 440,
                                             child: SelectableText(
                                               connError,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontFamily: 'Menlo',
+                                              style: RuyiTextStyles.mono.copyWith(
+                                                
+                                                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                                 color: palette.error,
                                               ),
                                             ),
@@ -458,7 +458,7 @@ class TopToolbar extends StatelessWidget {
                                           ],
                                         ),
                                       ),
-                                      borderRadius: BorderRadius.circular(999),
+                                      borderRadius: BorderRadius.circular(RuyiRadius.pill),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
@@ -476,8 +476,8 @@ class TopToolbar extends StatelessWidget {
                                               connShortLabel,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11,
+                                              style: RuyiTextStyles.caption.copyWith(
+                                                
                                                 fontWeight: FontWeight.w500,
                                                 color: chipColor,
                                               ),
@@ -500,7 +500,7 @@ class TopToolbar extends StatelessWidget {
                                               .add(const HostErrorCleared());
                                         }
                                       },
-                                      borderRadius: BorderRadius.circular(999),
+                                      borderRadius: BorderRadius.circular(RuyiRadius.pill),
                                       child: Padding(
                                         padding: const EdgeInsets.all(2),
                                         child: HugeIcon(
@@ -518,14 +518,14 @@ class TopToolbar extends StatelessWidget {
                           ],
                           InkWell(
                             onTap: onOpenHost,
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(RuyiRadius.pill),
                             hoverColor: palette.bgHover,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
                                 color: palette.bgSidebar,
                                 border: Border.all(color: palette.borderHairline),
-                                borderRadius: BorderRadius.circular(999),
+                                borderRadius: BorderRadius.circular(RuyiRadius.pill),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -555,8 +555,8 @@ class TopToolbar extends StatelessWidget {
                                               : (ep.managed ? l10n.localLabel : l10n.remoteLabel),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
+                                      style: RuyiTextStyles.caption.copyWith(
+                                        
                                         color: palette.textSecondary,
                                         fontWeight: FontWeight.w500,
                                       ),
@@ -707,7 +707,7 @@ class _HeaderIconBtn extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onPressed,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(RuyiRadius.sm),
           hoverColor: palette.bgHover,
           child: AnimatedContainer(
             duration: RuyiMotion.effective(context, RuyiMotion.instant),
@@ -716,7 +716,7 @@ class _HeaderIconBtn extends StatelessWidget {
             height: 28,
             decoration: BoxDecoration(
               color: active ? palette.bgSubtle : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
             ),
             child: Center(
               child: HugeIcon(

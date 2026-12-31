@@ -201,7 +201,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
           backgroundColor: palette.bgCanvas,
           insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(RuyiRadius.lg),
             side: BorderSide(color: palette.borderHairline),
           ),
           clipBehavior: Clip.antiAlias,
@@ -213,7 +213,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
               children: [
                 // Header
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 16, 12, 14),
+                  padding: const EdgeInsets.fromLTRB(22, 16, 12, 12),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -223,8 +223,8 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                           children: [
                             Text(
                               l10n.providersSection,
-                              style: TextStyle(
-                                fontSize: 15.5,
+                              style: RuyiTextStyles.section.copyWith(
+                                
                                 fontWeight: FontWeight.w600,
                                 color: palette.textPrimary,
                               ),
@@ -232,8 +232,8 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                             const SizedBox(height: 3),
                             Text(
                               l10n.providersDialogSubtitle,
-                              style: TextStyle(
-                                fontSize: 12,
+                              style: RuyiTextStyles.label.copyWith(
+                                
                                 color: palette.textMuted,
                               ),
                             ),
@@ -241,6 +241,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                         ),
                       ),
                       IconButton(
+                        tooltip: l10n.cancel,
                         onPressed: () => Navigator.of(context).pop(),
                         icon: HugeIcon(
                           icon: RuyiIcons.close,
@@ -264,7 +265,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                 else
                   Flexible(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+                      padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -425,7 +426,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                         style: OutlinedButton.styleFrom(
                                           visualDensity: VisualDensity.compact,
                                           padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
+                                            horizontal: 8,
                                             vertical: 6,
                                           ),
                                         ),
@@ -445,8 +446,8 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                             _syncMessage!,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
+                                            style: RuyiTextStyles.caption.copyWith(
+                                              
                                               color: _syncOk ? palette.success : palette.warning,
                                             ),
                                           ),
@@ -559,10 +560,10 @@ class _ProviderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: palette.bgSidebar,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         border: Border.all(color: palette.borderHairline),
       ),
       child: Column(
@@ -575,7 +576,7 @@ class _ProviderCard extends StatelessWidget {
                 height: 30,
                 decoration: BoxDecoration(
                   color: accentColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(RuyiRadius.md),
                 ),
                 child: Center(
                   child: HugeIcon(icon: icon, size: 16, color: accentColor),
@@ -593,8 +594,8 @@ class _ProviderCard extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          style: TextStyle(
-                            fontSize: 13.5,
+                          style: RuyiTextStyles.body.copyWith(
+                            
                             fontWeight: FontWeight.w600,
                             color: palette.textPrimary,
                           ),
@@ -603,14 +604,14 @@ class _ProviderCard extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                           decoration: BoxDecoration(
                             color: palette.bgCanvas,
-                            borderRadius: BorderRadius.circular(5),
+                            borderRadius: BorderRadius.circular(RuyiRadius.sm),
                             border: Border.all(color: palette.borderHairline),
                           ),
                           child: Text(
                             l10n.providerModelsCount(modelCount),
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontFamily: 'Menlo',
+                            style: RuyiTextStyles.micro.copyWith(
+                              
+                              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                               fontFeatures: const [FontFeature.tabularFigures()],
                               color: palette.textSecondary,
                             ),
@@ -621,9 +622,9 @@ class _ProviderCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       endpoint,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontFamily: 'Menlo',
+                      style: RuyiTextStyles.caption.copyWith(
+                        
+                        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                         color: palette.textMuted,
                       ),
                     ),
@@ -631,10 +632,10 @@ class _ProviderCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(99),
+                  borderRadius: BorderRadius.circular(RuyiRadius.pill),
                   border: Border.all(color: statusColor.withValues(alpha: 0.25)),
                 ),
                 child: Row(
@@ -651,8 +652,8 @@ class _ProviderCard extends StatelessWidget {
                     const SizedBox(width: 5),
                     Text(
                       statusLabel,
-                      style: TextStyle(
-                        fontSize: 11,
+                      style: RuyiTextStyles.caption.copyWith(
+                        
                         fontWeight: FontWeight.w500,
                         color: statusColor,
                       ),
@@ -665,14 +666,15 @@ class _ProviderCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             description,
-            style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
+            style: RuyiTextStyles.caption.copyWith( color: palette.textSecondary),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: controller,
             obscureText: !revealed,
+            textInputAction: TextInputAction.done,
             onChanged: (_) => onChanged(),
-            style: const TextStyle(fontSize: 12.5, fontFamily: 'Menlo'),
+            style: const TextStyle(fontSize: 12.5, fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback),
             decoration: InputDecoration(
               labelText: keyLabel,
               hintText: keyHint,
@@ -733,7 +735,7 @@ class _ProviderCard extends StatelessWidget {
                   ),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                   ),
                 ),
                 if (testResult != null) ...[
@@ -751,8 +753,8 @@ class _ProviderCard extends StatelessWidget {
                       testResult!.text,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
+                      style: RuyiTextStyles.caption.copyWith(
+                        
                         color: testResult!.ok ? palette.success : palette.error,
                       ),
                     ),
@@ -787,10 +789,10 @@ class _NoticeBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         border: Border.all(color: color.withValues(alpha: 0.28)),
       ),
       child: Row(
@@ -800,7 +802,7 @@ class _NoticeBanner extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: TextStyle(fontSize: 12, color: color),
+              style: RuyiTextStyles.label.copyWith( color: color),
             ),
           ),
         ],

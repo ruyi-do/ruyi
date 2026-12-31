@@ -300,7 +300,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                 TextButton(
                   style: TextButton.styleFrom(
                     minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   onPressed: _saving
@@ -315,7 +315,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                 FilledButton(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 24),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
                   ),
                   onPressed: _saving ? null : _save,
@@ -348,7 +348,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                       );
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       child: Text(
                         tr(context, en: 'Add to chat', zh: '添加到对话'),
                         style: RuyiTextStyles.caption.copyWith(
@@ -410,7 +410,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
         ),
         if (_truncated)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.md, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.md, vertical: 4),
             color: palette.warningBg,
             child: Row(
               children: [
@@ -552,7 +552,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                     children: [
                       for (final cell in _table![r])
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           child: Text(
                             cell,
                             style: RuyiTextStyles.mono.copyWith(

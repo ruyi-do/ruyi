@@ -359,7 +359,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                   decoration: BoxDecoration(
                     color: palette.bgSubtle,
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: BorderRadius.circular(RuyiRadius.pill),
                   ),
                   child: Text(
                     '${_files.length}',

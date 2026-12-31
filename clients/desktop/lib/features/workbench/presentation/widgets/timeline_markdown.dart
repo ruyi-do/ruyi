@@ -127,10 +127,10 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
     final codeSpan = highlightCode(
       widget.text,
       palette: palette,
-      baseStyle: TextStyle(
-        fontSize: 12,
+      baseStyle: RuyiTextStyles.mono.copyWith(
+        
         height: 1.55,
-        fontFamily: 'Menlo',
+        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
         color: palette.textPrimary,
       ),
     );
@@ -142,7 +142,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
       decoration: BoxDecoration(
         color: palette.bgCode,
         border: Border.all(color: palette.borderHairline),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -160,10 +160,10 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
               children: [
                 Text(
                   widget.lang.isEmpty ? 'code' : widget.lang,
-                  style: TextStyle(
-                    fontSize: 11,
+                  style: RuyiTextStyles.caption.copyWith(
+                    
                     fontWeight: FontWeight.w500,
-                    fontFamily: 'Menlo',
+                    fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                     color: palette.textSecondary,
                   ),
                 ),
@@ -174,7 +174,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
                       : tr(context, en: 'Wrap long lines', zh: '自动换行'),
                   child: Material(
                     color: _wrap ? palette.accentSoft : Colors.transparent,
-                    borderRadius: BorderRadius.circular(5),
+                    borderRadius: BorderRadius.circular(RuyiRadius.sm),
                     child: InkWell(
                       onTap: () {
                         setState(() => _wrap = !_wrap);
@@ -182,14 +182,14 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
                           WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
                         }
                       },
-                      borderRadius: BorderRadius.circular(5),
+                      borderRadius: BorderRadius.circular(RuyiRadius.sm),
                       hoverColor: palette.bgHover,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         child: Text(
                           tr(context, en: 'Wrap', zh: '换行'),
-                          style: TextStyle(
-                            fontSize: 11,
+                          style: RuyiTextStyles.caption.copyWith(
+                            
                             color: _wrap ? palette.accent : palette.textSecondary,
                             fontWeight: _wrap ? FontWeight.w600 : FontWeight.w500,
                           ),
@@ -205,7 +205,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
           ),
           if (widget.lang.toLowerCase() == 'mermaid')
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
               child: MermaidPreview(source: widget.text),
             ),
           if (_wrap)
@@ -250,7 +250,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
                         child: SingleChildScrollView(
                           controller: _scrollCtrl,
                           scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                           child: Text.rich(codeSpan),
                         ),
                       ),
@@ -368,8 +368,8 @@ class _MarkdownProse extends StatelessWidget {
         child: _richLine(
           palette,
           trimmed.substring(4),
-          TextStyle(
-            fontSize: 14.5,
+          RuyiTextStyles.title.copyWith(
+            
             fontWeight: FontWeight.w600,
             height: 1.4,
             color: palette.textPrimary,
@@ -379,12 +379,12 @@ class _MarkdownProse extends StatelessWidget {
     }
     if (trimmed.startsWith('## ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: 3),
+        padding: const EdgeInsets.only(top: 8, bottom: 4),
         child: _richLine(
           palette,
           trimmed.substring(3),
-          TextStyle(
-            fontSize: 17,
+          RuyiTextStyles.section.copyWith(
+            
             fontWeight: FontWeight.w600,
             height: 1.35,
             color: palette.textPrimary,
@@ -398,8 +398,8 @@ class _MarkdownProse extends StatelessWidget {
         child: _richLine(
           palette,
           trimmed.substring(2),
-          TextStyle(
-            fontSize: 16.5,
+          RuyiTextStyles.section.copyWith(
+            
             fontWeight: FontWeight.w700,
             height: 1.3,
             color: palette.textPrimary,
@@ -409,16 +409,16 @@ class _MarkdownProse extends StatelessWidget {
     }
     if (trimmed.startsWith('> ')) {
       return Container(
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.only(left: 8, top: 2, bottom: 2),
         decoration: BoxDecoration(
           border: Border(left: BorderSide(color: palette.borderStrong, width: 3)),
         ),
         child: _richLine(
           palette,
           trimmed.substring(2),
-          TextStyle(
-            fontSize: 13,
+          RuyiTextStyles.body.copyWith(
+            
             height: 1.5,
             color: palette.textSecondary,
           ),
@@ -435,7 +435,7 @@ class _MarkdownProse extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: 3, right: 6),
+              padding: const EdgeInsets.only(top: 4, right: 6),
               child: HugeIcon(
                 icon: checked
                     ? RuyiIcons.checkSquare
@@ -448,8 +448,8 @@ class _MarkdownProse extends StatelessWidget {
               child: _richLine(
                 palette,
                 task.group(3) ?? '',
-                TextStyle(
-                  fontSize: 13.5,
+                RuyiTextStyles.body.copyWith(
+                  
                   height: 1.5,
                   color: checked ? palette.textMuted : palette.textPrimary,
                   decoration: checked ? TextDecoration.lineThrough : null,
@@ -470,8 +470,8 @@ class _MarkdownProse extends StatelessWidget {
           children: [
             Text(
               '• ',
-              style: TextStyle(
-                fontSize: 13.5,
+              style: RuyiTextStyles.body.copyWith(
+                
                 height: 1.5,
                 color: palette.textSecondary,
                 fontWeight: FontWeight.w700,
@@ -481,8 +481,8 @@ class _MarkdownProse extends StatelessWidget {
               child: _richLine(
                 palette,
                 bullet.group(2) ?? '',
-                TextStyle(
-                  fontSize: 13.5,
+                RuyiTextStyles.body.copyWith(
+                  
                   height: 1.5,
                   color: palette.textPrimary,
                 ),
@@ -502,8 +502,8 @@ class _MarkdownProse extends StatelessWidget {
           children: [
             Text(
               '${ordered.group(2)}. ',
-              style: TextStyle(
-                fontSize: 13.5,
+              style: RuyiTextStyles.body.copyWith(
+                
                 height: 1.5,
                 color: palette.textSecondary,
                 fontWeight: FontWeight.w600,
@@ -513,8 +513,8 @@ class _MarkdownProse extends StatelessWidget {
               child: _richLine(
                 palette,
                 ordered.group(3) ?? '',
-                TextStyle(
-                  fontSize: 13.5,
+                RuyiTextStyles.body.copyWith(
+                  
                   height: 1.5,
                   color: palette.textPrimary,
                 ),
@@ -529,8 +529,8 @@ class _MarkdownProse extends StatelessWidget {
       child: _richLine(
         palette,
         trimmed,
-        TextStyle(
-          fontSize: 13.5,
+        RuyiTextStyles.body.copyWith(
+          
           height: 1.55,
           color: palette.textPrimary,
         ),
@@ -565,14 +565,19 @@ class _MarkdownProse extends StatelessWidget {
           spans.add(WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
             baseline: TextBaseline.alphabetic,
-            child: InkWell(
-              onTap: () => MacosBridge.openUrl(url),
-              child: Text(
-                label,
-                style: base.copyWith(
-                  color: palette.blue,
-                  decoration: TextDecoration.underline,
-                  decorationColor: palette.blue.withValues(alpha: 0.6),
+            child: Tooltip(
+              message: url,
+              waitDuration: const Duration(milliseconds: 450),
+              child: InkWell(
+                borderRadius: RuyiRadius.radiusXs,
+                onTap: () => MacosBridge.openUrl(url),
+                child: Text(
+                  label,
+                  style: base.copyWith(
+                    color: palette.blue,
+                    decoration: TextDecoration.underline,
+                    decorationColor: palette.blue.withValues(alpha: 0.6),
+                  ),
                 ),
               ),
             ),
@@ -593,9 +598,9 @@ class _MarkdownProse extends StatelessWidget {
       } else if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
         spans.add(TextSpan(
           text: tok.substring(1, tok.length - 1),
-          style: TextStyle(
-            fontFamily: 'Menlo',
-            fontSize: 12,
+          style: RuyiTextStyles.mono.copyWith(
+            fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+            
             backgroundColor: palette.bgSubtle,
             color: palette.textPrimary,
           ),
@@ -680,7 +685,7 @@ class _MarkdownTableCardState extends State<_MarkdownTableCard> {
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
         border: Border.all(color: palette.borderHairline),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
       ),
       clipBehavior: Clip.antiAlias,
       child: MouseRegion(
@@ -724,8 +729,8 @@ class _MarkdownTableCardState extends State<_MarkdownTableCard> {
                         DataColumn(
                           label: Text(
                             h,
-                            style: TextStyle(
-                              fontSize: 12.5,
+                            style: RuyiTextStyles.bodySmall.copyWith(
+                              
                               fontWeight: FontWeight.w600,
                               color: palette.textPrimary,
                             ),
@@ -745,8 +750,8 @@ class _MarkdownTableCardState extends State<_MarkdownTableCard> {
                                     child: _MarkdownProse._richLine(
                                       palette,
                                       c < r.length ? r[c] : '',
-                                      TextStyle(
-                                        fontSize: 12,
+                                      RuyiTextStyles.label.copyWith(
+                                        
                                         height: 1.35,
                                         color: palette.textPrimary,
                                       ),
@@ -845,10 +850,10 @@ class _CopyCodeButtonState extends State<_CopyCodeButton> {
     final palette = context.palette;
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(5),
+      borderRadius: BorderRadius.circular(RuyiRadius.sm),
       child: InkWell(
         onTap: _copy,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
         hoverColor: palette.bgHover,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -865,8 +870,8 @@ class _CopyCodeButtonState extends State<_CopyCodeButton> {
               const SizedBox(width: 4),
               Text(
                 _copied ? tr(context, en: 'Copied', zh: '已复制') : widget.label,
-                style: TextStyle(
-                  fontSize: 11,
+                style: RuyiTextStyles.caption.copyWith(
+                  
                   color: _copied ? palette.success : palette.textSecondary,
                   fontWeight: FontWeight.w500,
                 ),

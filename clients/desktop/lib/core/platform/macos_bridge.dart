@@ -224,7 +224,9 @@ class MacosBridge {
     try {
       final res = await Process.run('/usr/bin/sw_vers', const <String>['-productVersion']);
       osVersion = '${res.stdout ?? ''}'.trim();
-    } catch (_) {}
+    } catch (_) {
+      // Non-macOS or unavailable sw_vers; fall back to Platform.operatingSystemVersion.
+    }
     final app = await getAppVersion();
     return <String, String>{
       ...app,

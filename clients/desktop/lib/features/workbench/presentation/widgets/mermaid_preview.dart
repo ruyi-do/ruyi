@@ -201,10 +201,10 @@ class MermaidPreview extends StatelessWidget {
     if (!graph.parsed) {
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: palette.bgSidebar,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
           border: Border.all(color: palette.borderHairline),
         ),
         child: Text(
@@ -213,7 +213,7 @@ class MermaidPreview extends StatelessWidget {
             en: 'Mermaid preview supports flowchart/graph diagrams. Showing source only.',
             zh: 'Mermaid 预览支持 flowchart/graph 流程图，当前仅显示源码。',
           ),
-          style: TextStyle(fontSize: 11.5, color: palette.textMuted),
+          style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
         ),
       );
     }
@@ -223,17 +223,17 @@ class MermaidPreview extends StatelessWidget {
       return Semantics(
         label: node.label,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: palette.accentSoft,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
             border: Border.all(color: palette.accent.withValues(alpha: 0.45)),
             boxShadow: context.tokens.elevationLow,
           ),
           child: Text(
             node.label,
-            style: TextStyle(
-              fontSize: 11.5,
+            style: RuyiTextStyles.caption.copyWith(
+              
               fontWeight: FontWeight.w500,
               color: palette.textPrimary,
             ),
@@ -266,7 +266,7 @@ class MermaidPreview extends StatelessWidget {
               if (labels.isNotEmpty)
                 Text(
                   labels,
-                  style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+                  style: RuyiTextStyles.micro.copyWith( color: palette.textMuted),
                 ),
             ],
           ));
@@ -276,7 +276,7 @@ class MermaidPreview extends StatelessWidget {
           children: [
             for (final id in graph.ranks[i])
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: nodeBox(id),
               ),
           ],
@@ -301,7 +301,7 @@ class MermaidPreview extends StatelessWidget {
               if (labels.isNotEmpty)
                 Text(
                   labels,
-                  style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+                  style: RuyiTextStyles.micro.copyWith( color: palette.textMuted),
                 ),
             ],
           ));
@@ -317,10 +317,10 @@ class MermaidPreview extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: palette.bgSidebar,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
         border: Border.all(color: palette.borderHairline),
       ),
       child: Column(
@@ -332,25 +332,25 @@ class MermaidPreview extends StatelessWidget {
               const SizedBox(width: 5),
               Text(
                 tr(context, en: 'Mermaid flowchart preview', zh: 'Mermaid 流程图预览'),
-                style: TextStyle(
-                  fontSize: 10.5,
+                style: RuyiTextStyles.micro.copyWith(
+                  
                   fontWeight: FontWeight.w600,
                   color: palette.textSecondary,
                 ),
               ),
               const Spacer(),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
                 decoration: BoxDecoration(
                   color: palette.bgCanvas,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(RuyiRadius.xs),
                   border: Border.all(color: palette.borderHairline),
                 ),
                 child: Text(
                   graph.direction,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontFamily: 'Menlo',
+                  style: RuyiTextStyles.micro.copyWith(
+                    
+                    fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                     color: palette.textSecondary,
                   ),
                 ),

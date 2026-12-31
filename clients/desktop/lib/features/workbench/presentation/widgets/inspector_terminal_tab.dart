@@ -136,7 +136,7 @@ class _SubTabButtonState extends State<_SubTabButton> {
           child: AnimatedContainer(
             duration: RuyiMotion.effective(context, RuyiMotion.micro),
             curve: RuyiMotion.curve,
-            padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.sm, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.sm, vertical: 4),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: bg,
@@ -167,12 +167,12 @@ class _SubTabButtonState extends State<_SubTabButton> {
                 if (widget.badgeCount > 0) ...[
                   const SizedBox(width: 5),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                     decoration: BoxDecoration(
                       color: widget.badgeActive
                           ? palette.accentSoft
                           : palette.bgHover.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(99),
+                      borderRadius: BorderRadius.circular(RuyiRadius.pill),
                     ),
                     child: Text(
                       '${widget.badgeCount}',
@@ -415,7 +415,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
     return Column(
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(RuyiSpace.md, 5, RuyiSpace.sm, 5),
+          padding: const EdgeInsets.fromLTRB(RuyiSpace.md, 4, RuyiSpace.sm, 4),
           color: palette.bgSidebar.withValues(alpha: 0.75),
           child: Row(
             children: [
@@ -459,7 +459,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                       if (_activeTerm != null && !_activeTerm!.running) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                           decoration: BoxDecoration(
                             color: palette.bgSubtle,
                             borderRadius: RuyiRadius.radiusXs,
@@ -565,8 +565,8 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
               autofocus: true,
               padding: const EdgeInsets.all(6),
               textStyle: const TerminalStyle(
-                fontFamily: 'Menlo',
-                fontSize: 11,
+                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                fontSize: 11.5,
                 height: 1.35,
               ),
             ),

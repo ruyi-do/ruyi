@@ -143,7 +143,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(RuyiRadius.lg),
         side: BorderSide(color: palette.borderHairline),
       ),
       clipBehavior: Clip.antiAlias,
@@ -154,7 +154,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
               child: Row(
                 children: [
                   HugeIcon(icon: RuyiIcons.file, size: 16, color: palette.accent),
@@ -165,9 +165,9 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                       child: Text(
                         widget.relativePath.isEmpty ? widget.fullPath : widget.relativePath,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontFamily: 'Menlo',
+                        style: RuyiTextStyles.body.copyWith(
+                          
+                          fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                           fontWeight: FontWeight.w600,
                           color: palette.textPrimary,
                         ),
@@ -232,7 +232,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                     Text(
                                       _error!,
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(fontSize: 12.5, color: palette.error),
+                                      style: RuyiTextStyles.bodySmall.copyWith( color: palette.error),
                                     ),
                                     if (widget.fullPath.isNotEmpty) ...[
                                       const SizedBox(height: 12),
@@ -275,7 +275,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                         height: 52,
                                         decoration: BoxDecoration(
                                           color: palette.bgSubtle,
-                                          borderRadius: BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(RuyiRadius.lg),
                                           border: Border.all(color: palette.borderHairline),
                                         ),
                                         child: Center(
@@ -293,15 +293,15 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                           en: 'PDF/HTML previews open in your default app.',
                                           zh: 'PDF/HTML 将在系统默认应用中打开预览。',
                                         ),
-                                        style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+                                        style: RuyiTextStyles.bodySmall.copyWith( color: palette.textSecondary),
                                       ),
                                       const SizedBox(height: 10),
                                       FilledButton.icon(
                                         onPressed: () => MacosBridge.openExternalUrl(widget.fullPath),
-                                        icon: const HugeIcon(
+                                        icon: HugeIcon(
                                           icon: RuyiIcons.externalLink,
                                           size: 15,
-                                          color: Colors.white,
+                                          color: Theme.of(context).colorScheme.onPrimary,
                                         ),
                                         label: Text(l10n.openInEditor),
                                       ),
@@ -313,7 +313,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                       ? Center(
                                           child: Text(
                                             tr(context, en: 'Empty table', zh: '空表格'),
-                                            style: TextStyle(fontSize: 12.5, color: palette.textMuted),
+                                            style: RuyiTextStyles.bodySmall.copyWith( color: palette.textMuted),
                                           ),
                                         )
                                       : SingleChildScrollView(
@@ -335,8 +335,8 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                                   i < _table!.first.length
                                                       ? _table!.first[i]
                                                       : '',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
+                                                  style: RuyiTextStyles.caption.copyWith(
+                                                    
                                                     fontWeight: FontWeight.w600,
                                                     color: palette.textPrimary,
                                                   ),
@@ -351,8 +351,8 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                                     DataCell(
                                                       Text(
                                                         i < row.length ? row[i] : '',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
+                                                        style: RuyiTextStyles.caption.copyWith(
+                                                          
                                                           color: palette.textSecondary,
                                                         ),
                                                       ),
@@ -365,7 +365,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                     )
                                   : _isMermaid
                                       ? SingleChildScrollView(
-                                          padding: const EdgeInsets.all(14),
+                                          padding: const EdgeInsets.all(12),
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
@@ -373,9 +373,9 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                               const SizedBox(height: 12),
                                               SelectableText(
                                                 _text ?? '',
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  fontFamily: 'Menlo',
+                                                style: RuyiTextStyles.caption.copyWith(
+                                                  
+                                                  fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                                                   color: palette.textSecondary,
                                                 ),
                                               ),
@@ -393,7 +393,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                               ),
                                             )
                                           : SingleChildScrollView(
-                                              padding: const EdgeInsets.all(14),
+                                              padding: const EdgeInsets.all(12),
                                               child: SingleChildScrollView(
                                                 scrollDirection: Axis.horizontal,
                                                 child: Row(

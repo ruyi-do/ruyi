@@ -47,8 +47,8 @@ void main() {
   test('raw fontSize and Menlo usage in feature layer must not grow', () {
     // Ratchet: existing debt is grandfathered; migrate toward RuyiTextStyles
     // and monospace tokens instead of adding new raw values.
-    const maxRawFontSizes = 306;
-    const maxRawMenlo = 70;
+    const maxRawFontSizes = 60;
+    const maxRawMenlo = 0;
     var fontSizeCount = 0;
     var menloCount = 0;
     final featuresDir = Directory('lib/features');

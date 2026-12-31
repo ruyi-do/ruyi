@@ -314,7 +314,9 @@ class HostDaemonManager {
 
     try {
       await proc.stdin.close();
-    } catch (_) {}
+    } catch (_) {
+      // Process may have already exited before shutdown.
+    }
     proc.kill(ProcessSignal.sigterm);
     try {
       await proc.exitCode.timeout(const Duration(seconds: 3));

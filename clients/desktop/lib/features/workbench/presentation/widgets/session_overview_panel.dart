@@ -154,7 +154,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
           children: [
             if (widget.showHeader)
               Padding(
-                padding: EdgeInsets.fromLTRB(hPad + 4, widget.compact ? 8 : 10, hPad + 4, 4),
+                padding: EdgeInsets.fromLTRB(hPad + 4, widget.compact ? 8 : 8, hPad + 4, 4),
                 child: Text(
                   tr(context, en: 'Overview', zh: '概览'),
                   style: RuyiTextStyles.caption.copyWith(
@@ -188,7 +188,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                               ],
                             ),
                             style: RuyiTextStyles.mono.copyWith(
-                              fontSize: 11,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               fontFeatures: const [FontFeature.tabularFigures()],
                             ),
@@ -229,7 +229,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
             const SizedBox(height: 6),
             Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
             Padding(
-              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 6),
+              padding: EdgeInsets.fromLTRB(hPad + 4, 8, hPad + 4, 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -298,7 +298,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       borderRadius: RuyiRadius.radiusSm,
                       onTap: () => widget.onSelectTab(InspectorTabKind.terminal),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                         child: Text(
                           l10n.viewAll,
                           style: RuyiTextStyles.caption.copyWith(
@@ -314,7 +314,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
             ),
             Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
             Padding(
-              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 8),
+              padding: EdgeInsets.fromLTRB(hPad + 4, 8, hPad + 4, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -376,7 +376,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                           Container(
                             width: 6.5,
                             height: 6.5,
-                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: server.error.isNotEmpty
@@ -416,7 +416,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
             ),
             Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
             Padding(
-              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 8),
+              padding: EdgeInsets.fromLTRB(hPad + 4, 8, hPad + 4, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -431,7 +431,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                   const SizedBox(height: 6),
                   if (wsName.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                       child: Row(
                         children: [
                           HugeIcon(
@@ -476,7 +476,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       state.gitStatus!.isRepo &&
                       state.gitStatus!.branch.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                       child: Row(
                         children: [
                           HugeIcon(
@@ -506,7 +506,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                     child: Row(
                       children: [
                         HugeIcon(
@@ -547,7 +547,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
             ),
             Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.65)),
             Padding(
-              padding: EdgeInsets.fromLTRB(hPad + 4, 10, hPad + 4, 10),
+              padding: EdgeInsets.fromLTRB(hPad + 4, 8, hPad + 4, 8),
               child: _ContextUsageSection(
                 state: state,
                 skillsCount: usedSkills.length,
@@ -696,7 +696,7 @@ class _ContextUsageSection extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         ClipRRect(
-          borderRadius: BorderRadius.circular(99),
+          borderRadius: BorderRadius.circular(RuyiRadius.pill),
           child: SizedBox(
             height: 7,
             child: Row(
@@ -729,7 +729,7 @@ class _ContextUsageSection extends StatelessWidget {
                 borderRadius: RuyiRadius.radiusXs,
                 onTap: () => _showTraceTimelineDialog(context, state),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -902,7 +902,7 @@ void _showContextBreakdownDialog(
       Widget row(Color color, String label, int tokens, {required int denom}) {
         final share = (tokens / denom * 100).clamp(0.0, 100.0);
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             children: [
               Container(
@@ -1083,7 +1083,7 @@ void _showTraceTimelineDialog(BuildContext context, WorkbenchState state) {
                               child: Text(
                                 'T${t.turnIndex}',
                                 style: RuyiTextStyles.mono.copyWith(
-                                  fontSize: 11,
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
                                   color: palette.textPrimary,
                                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -1228,7 +1228,7 @@ class _CountBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 0.5),
       decoration: BoxDecoration(
         color: palette.bgSubtle,
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(RuyiRadius.pill),
       ),
       child: Text(
         '$count',

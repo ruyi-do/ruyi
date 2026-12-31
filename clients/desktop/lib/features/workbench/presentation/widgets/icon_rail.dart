@@ -62,7 +62,7 @@ class IconRail extends StatelessWidget {
               const SizedBox(height: 8),
               Container(
                 width: 40,
-                padding: const EdgeInsets.all(3),
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: palette.bgCanvas,
                   borderRadius: BorderRadius.circular(20),
@@ -96,12 +96,15 @@ class IconRail extends StatelessWidget {
               if (pendingCount > 0)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: Tooltip(
-                    message: l10n.pendingInteractionsTooltip(pendingCount),
+                  child: Semantics(
+                    button: true,
+                    label: l10n.pendingInteractionsTooltip(pendingCount),
+                    child: Tooltip(
+                      message: l10n.pendingInteractionsTooltip(pendingCount),
                     child: InkWell(
                       onTap: onFocusPending ??
                           () => onSelectInspectorTab(InspectorTabKind.overview),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(RuyiRadius.lg),
                       child: Container(
                         width: 26,
                         height: 26,
@@ -113,8 +116,8 @@ class IconRail extends StatelessWidget {
                         child: Center(
                           child: Text(
                             '$pendingCount',
-                            style: TextStyle(
-                              fontSize: 11,
+                            style: RuyiTextStyles.caption.copyWith(
+                              
                               fontWeight: FontWeight.w700,
                               fontFeatures: const [FontFeature.tabularFigures()],
                               color: palette.warning,
@@ -125,6 +128,7 @@ class IconRail extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
               if (onOpenSettings != null)
                 _SettingsRailButton(
                   tooltip: l10n.settingsTitle,
@@ -215,8 +219,12 @@ class _RailButton extends StatelessWidget {
     final palette = context.palette;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: verticalPadding),
-      child: Tooltip(
-        message: tooltip,
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: tooltip,
+        child: Tooltip(
+          message: tooltip,
         preferBelow: false,
         verticalOffset: 22,
         waitDuration: const Duration(milliseconds: 350),
@@ -227,7 +235,7 @@ class _RailButton extends StatelessWidget {
             color: Colors.transparent,
             child: InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(RuyiRadius.xl),
               hoverColor: palette.bgHover,
               child: Stack(
                 alignment: Alignment.center,
@@ -269,6 +277,7 @@ class _RailButton extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

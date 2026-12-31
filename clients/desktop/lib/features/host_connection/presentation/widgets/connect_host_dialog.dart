@@ -80,8 +80,8 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                 en: 'Attach to an already running remote or local ruyi-host daemon.',
                 zh: '连接到已启动的本地或远程 ruyi-host 守护进程。',
               ),
-              style: TextStyle(
-                fontSize: 12,
+              style: RuyiTextStyles.label.copyWith(
+                
                 color: context.palette.textMuted,
               ),
             ),
@@ -162,7 +162,7 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                               decoration: BoxDecoration(
                                 color: palette.bgSubtle,
-                                borderRadius: BorderRadius.circular(99),
+                                borderRadius: BorderRadius.circular(RuyiRadius.pill),
                               ),
                               child: Text(
                                 '${logs.length}',
@@ -192,7 +192,7 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                             child: SelectableText(
                               logs.reversed.take(40).toList().reversed.join('\n'),
                               style: RuyiTextStyles.mono.copyWith(
-                                fontSize: 11,
+                                fontSize: 11.5,
                                 color: palette.textSecondary,
                               ),
                             ),

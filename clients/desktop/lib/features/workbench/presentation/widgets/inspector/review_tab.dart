@@ -48,7 +48,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
       final list = await _commentsStore.list(sid);
       if (!mounted) return;
       setState(() => _comments = list);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('review comments reload failed: $e');
+    }
   }
 
   Future<void> _addReviewComment(String path, int? lineNo) async {
@@ -262,7 +264,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                               OutlinedButton(
                                 style: OutlinedButton.styleFrom(
                                   minimumSize: const Size(0, 28),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
                                   side: BorderSide(color: palette.borderHairline),
                                   foregroundColor: palette.textPrimary,
                                   backgroundColor: palette.bgCanvas,
@@ -286,7 +288,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                               OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
                                   minimumSize: const Size(0, 28),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
                                   side: BorderSide(color: palette.borderHairline),
                                   foregroundColor: palette.textPrimary,
                                   backgroundColor: palette.bgCanvas,
@@ -322,7 +324,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                               OutlinedButton(
                                 style: OutlinedButton.styleFrom(
                                   minimumSize: const Size(0, 28),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
                                   side: BorderSide(color: palette.borderHairline),
                                   backgroundColor: palette.bgCanvas,
                                   textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
@@ -347,7 +349,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                             minimumSize: const Size(0, 28),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             backgroundColor: palette.accent,
-                            foregroundColor: Colors.white,
+                            foregroundColor: Theme.of(context).colorScheme.onPrimary,
                             disabledBackgroundColor: palette.bgSubtle,
                             disabledForegroundColor: palette.textMuted,
                             textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
@@ -388,7 +390,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                               child: AnimatedContainer(
                                 duration: RuyiMotion.effective(context, RuyiMotion.micro),
                                 curve: RuyiMotion.curve,
-                                padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
+                                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
                                 decoration: BoxDecoration(
                                   color: state.session.diffScope == opt.$1
                                       ? palette.bgCanvas
@@ -437,7 +439,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: RuyiSpace.md,
-                              vertical: 9,
+                              vertical: 8,
                             ),
                             child: Row(
                               children: [
@@ -463,7 +465,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                   decoration: BoxDecoration(
                                     color: palette.bgCanvas,
-                                    borderRadius: BorderRadius.circular(99),
+                                    borderRadius: BorderRadius.circular(RuyiRadius.pill),
                                   ),
                                   child: Text(
                                     '${state.session.snapshots.length}',
@@ -500,7 +502,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                       key: ValueKey(snap.snapshotId),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 6,
-                                        vertical: 5,
+                                        vertical: 4,
                                       ),
                                       child: Row(
                                         children: [
@@ -799,7 +801,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: RuyiTextStyles.mono.copyWith(
-                                                fontSize: 11,
+                                                fontSize: 11.5,
                                                 color: palette.textPrimary,
                                               ),
                                             ),
@@ -899,7 +901,7 @@ class _CompactSegment extends StatelessWidget {
       borderRadius: RuyiRadius.radiusXs,
       child: AnimatedContainer(
         duration: RuyiMotion.effective(context, RuyiMotion.instant),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: selected ? palette.bgCanvas : Colors.transparent,
           borderRadius: RuyiRadius.radiusXs,
@@ -963,7 +965,7 @@ class _DiffFilterPillState extends State<_DiffFilterPill> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(99),
+            borderRadius: BorderRadius.circular(RuyiRadius.pill),
             border: Border.all(color: border),
           ),
           child: Row(
@@ -1116,7 +1118,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
         children: [
           Container(
             color: palette.bgSidebar,
-            padding: const EdgeInsets.fromLTRB(6, 5, 4, 5),
+            padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
             child: Row(
               children: [
                 InkWell(
@@ -1337,7 +1339,7 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                             decoration: BoxDecoration(
                               color: palette.bgSubtle,
                               borderRadius: RuyiRadius.radiusXs,
@@ -1500,7 +1502,7 @@ class _DiffLineRow extends StatelessWidget {
       color: bg,
       padding: EdgeInsets.symmetric(
         horizontal: line.kind == DiffLineKind.hunk ? 6 : 4,
-        vertical: line.kind == DiffLineKind.hunk ? 3 : 1,
+        vertical: line.kind == DiffLineKind.hunk ? 4 : 1,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1541,7 +1543,7 @@ class _DiffLineRow extends StatelessWidget {
               onTap: onComment,
               borderRadius: RuyiRadius.radiusXs,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 child: HugeIcon(
                   icon: RuyiIcons.newChat,
                   size: 12,
@@ -1554,7 +1556,7 @@ class _DiffLineRow extends StatelessWidget {
               onTap: onRevert,
               borderRadius: RuyiRadius.radiusXs,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 child: HugeIcon(
                   icon: RuyiIcons.undo,
                   size: 12,
