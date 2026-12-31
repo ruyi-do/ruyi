@@ -285,6 +285,24 @@ func okResp(id json.RawMessage, result any) *rpcResponse {
 	return &rpcResponse{JSONRPC: "2.0", ID: id, Result: result}
 }
 
+// toolError builds the standard tool result envelope for a failed tool call.
+func toolError(id json.RawMessage, code, message string) *rpcResponse {
+	return okResp(id, map[string]any{
+		"ok":    false,
+		"error": map[string]string{"code": code, "message": message},
+	})
+}
+
+// toolFailure carries a tool error until the handler can attach the request id.
+type toolFailure struct {
+	code    string
+	message string
+}
+
+func (f *toolFailure) response(id json.RawMessage) *rpcResponse {
+	return toolError(id, f.code, f.message)
+}
+
 func errResp(id json.RawMessage, code int, msg string, data any) *rpcResponse {
 	return &rpcResponse{JSONRPC: "2.0", ID: id, Error: &rpcError{Code: code, Message: msg, Data: data}}
 }

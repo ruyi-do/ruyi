@@ -20,18 +20,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
 		return
 	}
-	after := -1
-	if raw := r.URL.Query().Get("after"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= -1 {
-			after = n
-		}
-	}
-	// EventSource reconnects carry Last-Event-ID; prefer it over the original query cursor.
-	if raw := strings.TrimSpace(r.Header.Get("Last-Event-ID")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= -1 {
-			after = n
-		}
-	}
+	after := parseStreamCursor(r)
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", "streaming unsupported")
@@ -61,11 +50,6 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	})
 	defer unsub()
 
-	type streamDelta struct {
-		Type     string `json:"type"`
-		EffectID string `json:"effectId,omitempty"`
-		Text     string `json:"text"`
-	}
 	deltaCh := make(chan streamDelta, 256)
 	if s.sessions != nil {
 		unsubDelta := s.sessions.SubscribeStream(func(evSID, effectID, deltaType, text string) {
@@ -110,58 +94,13 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	const deltaFlushWindow = 16 * time.Millisecond
-	var pendingDelta streamDelta
-	var deltaBuf strings.Builder
-	hasPendingDelta := false
-	deltaTimerActive := false
-	deltaTimer := time.NewTimer(time.Hour)
-	if !deltaTimer.Stop() {
-		select {
-		case <-deltaTimer.C:
-		default:
-		}
-	}
-	defer deltaTimer.Stop()
-	stopDeltaTimer := func() {
-		if !deltaTimerActive {
-			return
-		}
-		if !deltaTimer.Stop() {
-			select {
-			case <-deltaTimer.C:
-			default:
-			}
-		}
-		deltaTimerActive = false
-	}
-	flushDelta := func() {
-		stopDeltaTimer()
-		if !hasPendingDelta {
-			return
-		}
-		pendingDelta.Text = deltaBuf.String()
-		deltaBuf.Reset()
-		hasPendingDelta = false
-		sendDelta(pendingDelta)
-	}
-
-	bufferDelta := func(d streamDelta) {
-		if hasPendingDelta && (pendingDelta.Type != d.Type || pendingDelta.EffectID != d.EffectID) {
-			flushDelta()
-		}
-		if !hasPendingDelta {
-			pendingDelta = streamDelta{Type: d.Type, EffectID: d.EffectID}
-			hasPendingDelta = true
-			deltaTimer.Reset(deltaFlushWindow)
-			deltaTimerActive = true
-		}
-		deltaBuf.WriteString(d.Text)
-	}
+	coalescer := newStreamDeltaCoalescer(deltaFlushWindow, sendDelta)
+	defer coalescer.close()
 	drainDeltas := func() {
 		for {
 			select {
 			case d := <-deltaCh:
-				bufferDelta(d)
+				coalescer.add(d)
 			default:
 				return
 			}
@@ -174,27 +113,43 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			drainDeltas()
-			flushDelta()
+			coalescer.flush()
 			return
 		case <-overflowed:
 			drainDeltas()
-			flushDelta()
+			coalescer.flush()
 			return
 		case ev := <-liveCh:
 			if ev.Seq > lastSeq {
 				drainDeltas()
-				flushDelta()
+				coalescer.flush()
 				lastSeq = ev.Seq
 				send(ev)
 			}
 		case d := <-deltaCh:
-			bufferDelta(d)
-		case <-deltaTimer.C:
-			deltaTimerActive = false
-			flushDelta()
+			coalescer.add(d)
+		case <-coalescer.timerChannel():
+			coalescer.timerFired()
 		case <-heartbeat.C:
 			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
 			flusher.Flush()
 		}
 	}
+}
+
+// parseStreamCursor resolves the resume position for a session stream.
+// EventSource reconnects carry Last-Event-ID; prefer it over the query cursor.
+func parseStreamCursor(r *http.Request) int {
+	after := -1
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= -1 {
+			after = n
+		}
+	}
+	if raw := strings.TrimSpace(r.Header.Get("Last-Event-ID")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= -1 {
+			after = n
+		}
+	}
+	return after
 }

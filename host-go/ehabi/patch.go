@@ -224,132 +224,120 @@ func applyHunks(content string, hunks []patchHunk) (string, error) {
 
 const maxPatchBytes = 4 * 1024 * 1024
 
+type patchParams struct {
+	Patch string            `json:"patch"`
+	Token *capability.Token `json:"token"`
+}
+
+type stagedPatchWrite struct {
+	resolved   string
+	beforeHash string
+	afterHash  string
+	after      string
+	orig       []byte
+	existed    bool
+	hunks      int
+}
+
 func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) *rpcResponse {
 	if !s.patchEnabled {
-		return okResp(id, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "CAPABILITY_DENIED", "message": "patch tool is disabled unless enabled"},
-		})
+		return toolError(id, "CAPABILITY_DENIED", "patch tool is disabled unless enabled")
 	}
 	key := effectFixtureKey("fs.patch", rawParams)
 	if s.mode == ModeReplay {
 		if rec, ok := s.fixtures.GetEffect(key); ok {
 			return okResp(id, rec)
 		}
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "REPLAY_MISMATCH", "message": "no recorded fs.patch outcome"}})
+		return toolError(id, "REPLAY_MISMATCH", "no recorded fs.patch outcome")
 	}
-	var p struct {
-		Patch string            `json:"patch"`
-		Token *capability.Token `json:"token"`
-	}
-	if err := json.Unmarshal(rawParams, &p); err != nil || p.Patch == "" {
-		return okResp(id, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "INVALID_PATCH", "message": "fs.patch requires a non-empty patch string"},
-		})
-	}
-	if len(p.Patch) > maxPatchBytes {
-		return okResp(id, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "INVALID_PATCH", "message": "patch exceeds 4 MiB limit"},
-		})
+	params, failure := parsePatchParams(rawParams)
+	if failure != nil {
+		return failure.response(id)
 	}
 	digest, _, _, _ := s.foldedPolicy(sessionID)
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
-		SessionID: sessionID, EffectKind: "FsWrite", Op: "patch", Resource: workspace.SHA256Text(p.Patch), Write: true, PolicyDigest: digest,
-	}, p.Token); err != nil {
-		return okResp(id, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()},
-		})
+		SessionID: sessionID, EffectKind: "FsWrite", Op: "patch", Resource: workspace.SHA256Text(params.Patch), Write: true, PolicyDigest: digest,
+	}, params.Token); err != nil {
+		return toolError(id, "CAPABILITY_DENIED", err.Error())
 	}
-	parsed, err := parseUnifiedPatch(p.Patch)
+	parsed, err := parseUnifiedPatch(params.Patch)
 	if err != nil || len(parsed) == 0 {
 		msg := "patch contains no file entries"
 		if err != nil {
 			msg = err.Error()
 		}
-		return okResp(id, map[string]any{
-			"ok":    false,
-			"error": map[string]string{"code": "INVALID_PATCH", "message": msg},
-		})
+		return toolError(id, "INVALID_PATCH", msg)
 	}
+	targets, failure := s.resolvePatchTargets(parsed)
+	if failure != nil {
+		return failure.response(id)
+	}
+	staged, failure := s.stagePatchWrites(sessionID, parsed, targets)
+	if failure != nil {
+		return failure.response(id)
+	}
+	if s.mode == ModeDryRun {
+		res := map[string]any{"ok": true, "simulated": true, "files": patchResults(staged)}
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
+	if code, msg := s.runPreToolHooks(sessionID, "patch", targets[0], ""); code != "" {
+		return toolError(id, code, msg)
+	}
+	files, failure := s.commitStagedPatch(sessionID, staged, params.Token)
+	if failure != nil {
+		return failure.response(id)
+	}
+	res := map[string]any{"ok": true, "files": files}
+	if hookOut := s.runPostToolHooks(sessionID, "patch", targets[0], ""); hookOut != "" {
+		res["hookOutput"] = hookOut
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
+}
 
-	type stagedWrite struct {
-		resolved   string
-		beforeHash string
-		afterHash  string
-		after      string
-		orig       []byte
-		existed    bool
-		hunks      int
+func parsePatchParams(rawParams json.RawMessage) (patchParams, *toolFailure) {
+	var params patchParams
+	if err := json.Unmarshal(rawParams, &params); err != nil || params.Patch == "" {
+		return params, &toolFailure{"INVALID_PATCH", "fs.patch requires a non-empty patch string"}
 	}
+	if len(params.Patch) > maxPatchBytes {
+		return params, &toolFailure{"INVALID_PATCH", "patch exceeds 4 MiB limit"}
+	}
+	return params, nil
+}
+
+func (s *Server) resolvePatchTargets(parsed []patchFile) ([]string, *toolFailure) {
 	targets := make([]string, len(parsed))
-	seenTargets := make(map[string]bool, len(parsed))
+	seen := make(map[string]bool, len(parsed))
 	for i, pf := range parsed {
-		resolved, rErr := workspace.ResolvePath(s.roots, pf.path, true)
-		if rErr != nil {
-			return okResp(id, map[string]any{
-				"ok":    false,
-				"error": map[string]string{"code": "PATH_DENIED", "message": rErr.Error()},
-			})
+		resolved, err := workspace.ResolvePath(s.roots, pf.path, true)
+		if err != nil {
+			return nil, &toolFailure{"PATH_DENIED", err.Error()}
 		}
-		if seenTargets[resolved] {
-			return okResp(id, map[string]any{
-				"ok":    false,
-				"error": map[string]string{"code": "INVALID_PATCH", "message": "patch references the same target file multiple times"},
-			})
+		if seen[resolved] {
+			return nil, &toolFailure{"INVALID_PATCH", "patch references the same target file multiple times"}
 		}
-		seenTargets[resolved] = true
+		seen[resolved] = true
 		targets[i] = resolved
 	}
-	staged := make([]stagedWrite, 0, len(parsed))
+	return targets, nil
+}
+
+func (s *Server) stagePatchWrites(sessionID string, parsed []patchFile, targets []string) ([]stagedPatchWrite, *toolFailure) {
+	staged := make([]stagedPatchWrite, 0, len(parsed))
 	for i, pf := range parsed {
 		resolved := targets[i]
-		origBytes, readErr := os.ReadFile(resolved)
-		orig := ""
-		existed := false
-		if readErr == nil {
-			orig = string(origBytes)
-			existed = true
-		} else if !os.IsNotExist(readErr) {
-			return okResp(id, map[string]any{
-				"ok":    false,
-				"error": map[string]string{"code": "IO_ERROR", "message": readErr.Error()},
-			})
+		origBytes, existed, failure := s.readPatchTarget(sessionID, resolved)
+		if failure != nil {
+			return nil, failure
 		}
-		// Existing files must be read before patching, with the same freshness
-		// rule as fs.edit. New files are allowed without a prior read.
-		if existed && s.store != nil && sessionID != "" {
-			curHash := workspace.SHA256Bytes(origBytes)
-			obsHash, found, obsErr := s.store.LatestFsObservedHash(sessionID, resolved)
-			if obsErr != nil {
-				return okResp(id, map[string]any{
-					"ok":    false,
-					"error": map[string]string{"code": "STORE_ERROR", "message": obsErr.Error()},
-				})
-			}
-			if !found {
-				return okResp(id, map[string]any{
-					"ok":    false,
-					"error": map[string]string{"code": "STALE_READ", "message": "file must be read before patching"},
-				})
-			}
-			if obsHash != curHash {
-				return okResp(id, map[string]any{
-					"ok":    false,
-					"error": map[string]string{"code": "STALE_READ", "message": "file changed since last read; read it again before patching"},
-				})
-			}
+		orig := string(origBytes)
+		next, err := applyHunks(orig, pf.hunks)
+		if err != nil {
+			return nil, &toolFailure{"PATCH_FAILED", err.Error()}
 		}
-		next, aErr := applyHunks(orig, pf.hunks)
-		if aErr != nil {
-			return okResp(id, map[string]any{
-				"ok":    false,
-				"error": map[string]string{"code": "PATCH_FAILED", "message": aErr.Error()},
-			})
-		}
-		staged = append(staged, stagedWrite{
+		staged = append(staged, stagedPatchWrite{
 			resolved:   resolved,
 			beforeHash: workspace.SHA256Text(orig),
 			afterHash:  workspace.SHA256Text(next),
@@ -359,58 +347,89 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 			hunks:      len(pf.hunks),
 		})
 	}
+	return staged, nil
+}
 
-	files := make([]patchFileResult, 0, len(staged))
-	if s.mode == ModeDryRun {
-		for _, st := range staged {
-			files = append(files, patchFileResult{
-				Path:       st.resolved,
-				BeforeHash: st.beforeHash,
-				AfterHash:  st.afterHash,
-				Hunks:      st.hunks,
-			})
+func (s *Server) readPatchTarget(sessionID, resolved string) ([]byte, bool, *toolFailure) {
+	origBytes, readErr := os.ReadFile(resolved)
+	if readErr != nil {
+		if !os.IsNotExist(readErr) {
+			return nil, false, &toolFailure{"IO_ERROR", readErr.Error()}
 		}
-		res := map[string]any{"ok": true, "simulated": true, "files": files}
-		s.fixtures.RecordEffect(key, res)
-		return okResp(id, res)
+		return nil, false, nil
 	}
-	if code, msg := s.runPreToolHooks(sessionID, "patch", targets[0], ""); code != "" {
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": msg}})
+	// Existing files must be read before patching, with the same freshness
+	// rule as fs.edit. New files are allowed without a prior read.
+	if s.store != nil && sessionID != "" {
+		if failure := s.requireFreshRead(sessionID, resolved, origBytes); failure != nil {
+			return nil, false, failure
+		}
 	}
-	written := make([]stagedWrite, 0, len(staged))
+	return origBytes, true, nil
+}
+
+func (s *Server) requireFreshRead(sessionID, resolved string, current []byte) *toolFailure {
+	obsHash, found, err := s.store.LatestFsObservedHash(sessionID, resolved)
+	if err != nil {
+		return &toolFailure{"STORE_ERROR", err.Error()}
+	}
+	if !found {
+		return &toolFailure{"STALE_READ", "file must be read before patching"}
+	}
+	if obsHash != workspace.SHA256Bytes(current) {
+		return &toolFailure{"STALE_READ", "file changed since last read; read it again before patching"}
+	}
+	return nil
+}
+
+func (s *Server) commitStagedPatch(sessionID string, staged []stagedPatchWrite, token *capability.Token) ([]patchFileResult, *toolFailure) {
+	written := make([]stagedPatchWrite, 0, len(staged))
 	for _, st := range staged {
 		if err := workspace.AtomicWrite(st.resolved, []byte(st.after), 0o644); err != nil {
-			for i := len(written) - 1; i >= 0; i-- {
-				prev := written[i]
-				if prev.existed {
-					_ = workspace.AtomicWrite(prev.resolved, prev.orig, 0o644)
-				} else {
-					_ = os.Remove(prev.resolved)
-				}
-			}
-			return okResp(id, map[string]any{
-				"ok":    false,
-				"error": map[string]string{"code": "IO_ERROR", "message": err.Error()},
-			})
+			rollbackPatchWrites(written)
+			return nil, &toolFailure{"IO_ERROR", err.Error()}
 		}
 		written = append(written, st)
 		s.markStepDirtyPath(st.resolved)
-		if s.store != nil && sessionID != "" {
-			obs := map[string]any{
-				"path":        st.resolved,
-				"contentHash": st.afterHash,
-				"size":        len(st.after),
-			}
-			if info, stErr := os.Stat(st.resolved); stErr == nil {
-				obs["mtimeNs"] = info.ModTime().UnixNano()
-			}
-			if p.Token != nil && p.Token.Turn > 0 {
-				obs["turn"] = p.Token.Turn
-			}
-			_, _ = s.store.Append(sessionID, []eventstore.EventInput{
-				{Type: "fs/observed", Data: obs},
-			})
+		s.recordPatchObservation(sessionID, st, token)
+	}
+	return patchResults(staged), nil
+}
+
+func rollbackPatchWrites(written []stagedPatchWrite) {
+	for i := len(written) - 1; i >= 0; i-- {
+		prev := written[i]
+		if prev.existed {
+			_ = workspace.AtomicWrite(prev.resolved, prev.orig, 0o644)
+		} else {
+			_ = os.Remove(prev.resolved)
 		}
+	}
+}
+
+func (s *Server) recordPatchObservation(sessionID string, st stagedPatchWrite, token *capability.Token) {
+	if s.store == nil || sessionID == "" {
+		return
+	}
+	obs := map[string]any{
+		"path":        st.resolved,
+		"contentHash": st.afterHash,
+		"size":        len(st.after),
+	}
+	if info, err := os.Stat(st.resolved); err == nil {
+		obs["mtimeNs"] = info.ModTime().UnixNano()
+	}
+	if token != nil && token.Turn > 0 {
+		obs["turn"] = token.Turn
+	}
+	_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+		{Type: "fs/observed", Data: obs},
+	})
+}
+
+func patchResults(staged []stagedPatchWrite) []patchFileResult {
+	files := make([]patchFileResult, 0, len(staged))
+	for _, st := range staged {
 		files = append(files, patchFileResult{
 			Path:       st.resolved,
 			BeforeHash: st.beforeHash,
@@ -418,10 +437,5 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 			Hunks:      st.hunks,
 		})
 	}
-	res := map[string]any{"ok": true, "files": files}
-	if hookOut := s.runPostToolHooks(sessionID, "patch", targets[0], ""); hookOut != "" {
-		res["hookOutput"] = hookOut
-	}
-	s.fixtures.RecordEffect(key, res)
-	return okResp(id, res)
+	return files
 }

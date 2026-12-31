@@ -264,26 +264,25 @@ func (s *Server) handleNotebookRead(id, rawParams json.RawMessage, sessionID, ke
 	return okResp(id, res)
 }
 
-func (s *Server) handleNotebookWrite(id, rawParams json.RawMessage, sessionID, key string) *rpcResponse {
-	deny := func(code, message string) *rpcResponse {
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": message}})
-	}
-	var p struct {
-		Path     string            `json:"path"`
-		Action   string            `json:"action"`
-		Index    *int              `json:"index"`
-		CellType string            `json:"cellType"`
-		Content  *string           `json:"content"`
-		Token    *capability.Token `json:"token"`
-	}
+type notebookWriteParams struct {
+	Path     string            `json:"path"`
+	Action   string            `json:"action"`
+	Index    *int              `json:"index"`
+	CellType string            `json:"cellType"`
+	Content  *string           `json:"content"`
+	Token    *capability.Token `json:"token"`
+}
+
+func parseNotebookWriteParams(rawParams json.RawMessage) (notebookWriteParams, string, *toolFailure) {
+	var p notebookWriteParams
 	if err := json.Unmarshal(rawParams, &p); err != nil || p.Path == "" {
-		return deny("INVALID_ARGS", "notebook requires path and action")
+		return p, "", &toolFailure{"INVALID_ARGS", "notebook requires path and action"}
 	}
 	if !isNotebookPath(p.Path) {
-		return deny("INVALID_ARGS", "notebook path must end with .ipynb")
+		return p, "", &toolFailure{"INVALID_ARGS", "notebook path must end with .ipynb"}
 	}
 	if p.Index == nil || *p.Index < 0 {
-		return deny("INVALID_ARGS", "notebook edit requires a non-negative index")
+		return p, "", &toolFailure{"INVALID_ARGS", "notebook edit requires a non-negative index"}
 	}
 	content := ""
 	if p.Content != nil {
@@ -292,21 +291,29 @@ func (s *Server) handleNotebookWrite(id, rawParams json.RawMessage, sessionID, k
 	switch p.Action {
 	case "replace_cell":
 		if p.Content == nil {
-			return deny("INVALID_ARGS", "replace_cell requires content")
+			return p, content, &toolFailure{"INVALID_ARGS", "replace_cell requires content"}
 		}
 	case "insert_cell":
 		if p.Content == nil {
-			return deny("INVALID_ARGS", "insert_cell requires content")
+			return p, content, &toolFailure{"INVALID_ARGS", "insert_cell requires content"}
 		}
 		if p.CellType != "code" && p.CellType != "markdown" {
-			return deny("INVALID_ARGS", "insert_cell requires cellType code or markdown")
+			return p, content, &toolFailure{"INVALID_ARGS", "insert_cell requires cellType code or markdown"}
 		}
 	case "delete_cell":
 	default:
-		return deny("INVALID_ARGS", "notebook action must be replace_cell, insert_cell, or delete_cell")
+		return p, content, &toolFailure{"INVALID_ARGS", "notebook action must be replace_cell, insert_cell, or delete_cell"}
 	}
 	if len(content) > NotebookMaxContentBytes {
-		return deny("INVALID_ARGS", fmt.Sprintf("content size %d exceeds notebook limit %d bytes", len(content), NotebookMaxContentBytes))
+		return p, content, &toolFailure{"INVALID_ARGS", fmt.Sprintf("content size %d exceeds notebook limit %d bytes", len(content), NotebookMaxContentBytes)}
+	}
+	return p, content, nil
+}
+
+func (s *Server) handleNotebookWrite(id, rawParams json.RawMessage, sessionID, key string) *rpcResponse {
+	p, content, failure := parseNotebookWriteParams(rawParams)
+	if failure != nil {
+		return failure.response(id)
 	}
 	resolved, err := workspace.ResolvePath(s.roots, p.Path, false)
 	if err != nil {
@@ -314,43 +321,89 @@ func (s *Server) handleNotebookWrite(id, rawParams json.RawMessage, sessionID, k
 		if errors.Is(err, workspace.ErrNotFound) {
 			code = "NOT_FOUND"
 		}
-		return deny(code, err.Error())
+		return toolError(id, code, err.Error())
 	}
 	digest, _, _, _ := s.foldedPolicy(sessionID)
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsWrite", Op: "notebook", Resource: resolved, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return deny("CAPABILITY_DENIED", err.Error())
+		return toolError(id, "CAPABILITY_DENIED", err.Error())
 	}
 	origBytes, err := os.ReadFile(resolved)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return deny("NOT_FOUND", err.Error())
+			return toolError(id, "NOT_FOUND", err.Error())
 		}
-		return deny("IO_ERROR", err.Error())
+		return toolError(id, "IO_ERROR", err.Error())
 	}
-	if s.store != nil && sessionID != "" {
-		curHash := workspace.SHA256Bytes(origBytes)
-		obsHash, found, obsErr := s.store.LatestFsObservedHash(sessionID, resolved)
-		if obsErr != nil {
-			return deny("STORE_ERROR", obsErr.Error())
-		}
-		if !found {
-			return deny("STALE_READ", "notebook must be read before editing")
-		}
-		if obsHash != curHash {
-			return deny("STALE_READ", "notebook changed since last read; read it again before editing")
-		}
+	if failure := s.requireNotebookFreshRead(sessionID, resolved, origBytes); failure != nil {
+		return failure.response(id)
 	}
 	doc, err := parseNotebook(origBytes)
 	if err != nil {
-		return deny("INVALID_ARGS", err.Error())
+		return toolError(id, "INVALID_ARGS", err.Error())
 	}
+	if failure := applyNotebookEdit(doc, p, content); failure != nil {
+		return failure.response(id)
+	}
+	nextBytes, failure := encodeNotebook(doc)
+	if failure != nil {
+		return failure.response(id)
+	}
+	idx := *p.Index
+	nextHash := workspace.SHA256Bytes(nextBytes)
+	res := map[string]any{
+		"ok":          true,
+		"path":        resolved,
+		"action":      p.Action,
+		"index":       idx,
+		"cells":       len(doc.cells),
+		"size":        len(nextBytes),
+		"contentHash": nextHash,
+	}
+	if s.mode == ModeDryRun {
+		res["simulated"] = true
+		s.fixtures.RecordEffect(key, res)
+		return okResp(id, res)
+	}
+	if code, msg := s.runPreToolHooks(sessionID, "write", resolved, ""); code != "" {
+		return toolError(id, code, msg)
+	}
+	if err := workspace.AtomicWrite(resolved, nextBytes, 0o644); err != nil {
+		return toolError(id, "IO_ERROR", err.Error())
+	}
+	s.markStepDirtyPath(resolved)
+	s.recordNotebookObservation(sessionID, resolved, nextHash, len(nextBytes), p.Token)
+	if hookOut := s.runPostToolHooks(sessionID, "write", resolved, ""); hookOut != "" {
+		res["hookOutput"] = hookOut
+	}
+	s.fixtures.RecordEffect(key, res)
+	return okResp(id, res)
+}
+
+func (s *Server) requireNotebookFreshRead(sessionID, resolved string, current []byte) *toolFailure {
+	if s.store == nil || sessionID == "" {
+		return nil
+	}
+	obsHash, found, err := s.store.LatestFsObservedHash(sessionID, resolved)
+	if err != nil {
+		return &toolFailure{"STORE_ERROR", err.Error()}
+	}
+	if !found {
+		return &toolFailure{"STALE_READ", "notebook must be read before editing"}
+	}
+	if obsHash != workspace.SHA256Bytes(current) {
+		return &toolFailure{"STALE_READ", "notebook changed since last read; read it again before editing"}
+	}
+	return nil
+}
+
+func applyNotebookEdit(doc *notebookDoc, p notebookWriteParams, content string) *toolFailure {
 	idx := *p.Index
 	switch p.Action {
 	case "replace_cell":
 		if idx < 0 || idx >= len(doc.cells) {
-			return deny("INVALID_ARGS", fmt.Sprintf("cell index %d out of range (cells=%d)", idx, len(doc.cells)))
+			return &toolFailure{"INVALID_ARGS", fmt.Sprintf("cell index %d out of range (cells=%d)", idx, len(doc.cells))}
 		}
 		cell := doc.cells[idx]
 		srcJSON, _ := json.Marshal(content)
@@ -362,10 +415,10 @@ func (s *Server) handleNotebookWrite(id, rawParams json.RawMessage, sessionID, k
 		doc.cells[idx] = cell
 	case "insert_cell":
 		if len(doc.cells) >= NotebookMaxCells {
-			return deny("INVALID_ARGS", fmt.Sprintf("notebook cell limit %d reached", NotebookMaxCells))
+			return &toolFailure{"INVALID_ARGS", fmt.Sprintf("notebook cell limit %d reached", NotebookMaxCells)}
 		}
 		if idx < 0 || idx > len(doc.cells) {
-			return deny("INVALID_ARGS", fmt.Sprintf("insert index %d out of range (cells=%d)", idx, len(doc.cells)))
+			return &toolFailure{"INVALID_ARGS", fmt.Sprintf("insert index %d out of range (cells=%d)", idx, len(doc.cells))}
 		}
 		ctJSON, _ := json.Marshal(p.CellType)
 		srcJSON, _ := json.Marshal(content)
@@ -385,59 +438,40 @@ func (s *Server) handleNotebookWrite(id, rawParams json.RawMessage, sessionID, k
 		doc.cells = next
 	case "delete_cell":
 		if idx < 0 || idx >= len(doc.cells) {
-			return deny("INVALID_ARGS", fmt.Sprintf("cell index %d out of range (cells=%d)", idx, len(doc.cells)))
+			return &toolFailure{"INVALID_ARGS", fmt.Sprintf("cell index %d out of range (cells=%d)", idx, len(doc.cells))}
 		}
 		doc.cells = append(doc.cells[:idx], doc.cells[idx+1:]...)
 	}
+	return nil
+}
+
+func encodeNotebook(doc *notebookDoc) ([]byte, *toolFailure) {
 	cellsJSON, err := json.Marshal(doc.cells)
 	if err != nil {
-		return deny("IO_ERROR", err.Error())
+		return nil, &toolFailure{"IO_ERROR", err.Error()}
 	}
 	doc.top["cells"] = cellsJSON
 	nextBytes, err := json.MarshalIndent(doc.top, "", "  ")
 	if err != nil {
-		return deny("IO_ERROR", err.Error())
+		return nil, &toolFailure{"IO_ERROR", err.Error()}
 	}
-	nextBytes = append(nextBytes, '\n')
-	nextHash := workspace.SHA256Bytes(nextBytes)
-	res := map[string]any{
-		"ok":          true,
-		"path":        resolved,
-		"action":      p.Action,
-		"index":       idx,
-		"cells":       len(doc.cells),
-		"size":        len(nextBytes),
-		"contentHash": nextHash,
+	return append(nextBytes, '\n'), nil
+}
+
+func (s *Server) recordNotebookObservation(sessionID, resolved, contentHash string, size int, token *capability.Token) {
+	if s.store == nil || sessionID == "" {
+		return
 	}
-	if s.mode == ModeDryRun {
-		res["simulated"] = true
-		s.fixtures.RecordEffect(key, res)
-		return okResp(id, res)
+	var info os.FileInfo
+	if st, err := os.Stat(resolved); err == nil {
+		info = st
 	}
-	if code, msg := s.runPreToolHooks(sessionID, "write", resolved, ""); code != "" {
-		return deny(code, msg)
+	turn := 0
+	if token != nil {
+		turn = token.Turn
 	}
-	if err := workspace.AtomicWrite(resolved, nextBytes, 0o644); err != nil {
-		return deny("IO_ERROR", err.Error())
-	}
-	s.markStepDirtyPath(resolved)
-	if s.store != nil && sessionID != "" {
-		var info os.FileInfo
-		if st, stErr := os.Stat(resolved); stErr == nil {
-			info = st
-		}
-		turn := 0
-		if p.Token != nil {
-			turn = p.Token.Turn
-		}
-		obs := notebookObservedEvent(resolved, nextHash, len(nextBytes), info, turn)
-		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
-			{Type: "fs/observed", Data: obs},
-		})
-	}
-	if hookOut := s.runPostToolHooks(sessionID, "write", resolved, ""); hookOut != "" {
-		res["hookOutput"] = hookOut
-	}
-	s.fixtures.RecordEffect(key, res)
-	return okResp(id, res)
+	obs := notebookObservedEvent(resolved, contentHash, size, info, turn)
+	_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+		{Type: "fs/observed", Data: obs},
+	})
 }

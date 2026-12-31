@@ -26,6 +26,11 @@
 - `host-go/lsp` is a strict zero-internal-dep leaf package (guard `A2`); keep OS helpers local instead of importing `executil`.
 - `host-go/httpapi` must not import `workspace` (guard `A2` transport boundary).
 - macOS Command Line Tools shims ignore `TMPDIR` and write `xcrun_db-*` to `DARWIN_USER_TEMP_DIR`; redirect via `xcrun_db=<canonical shellHome>/xcrun_db` (never relax Seatbelt, never use `xcrun_nocache=1` or `/dev/null`).
+- Go 重构基线：先扫超长函数（`awk` 统计 `^func` 之间行数）与重复模式，再改；沙箱内跑 Go 需 `GOCACHE=/private/tmp/...`，`httptest` 监听本地端口须提权，且只对改动文件跑 `gofmt -l`（仓库有既有未格式化文件）。
+- EHABI 工具错误统一用 `toolError(id, code, message)` + `toolFailure{code,message}`（辅助函数返回 `*toolFailure`，handler 用 `failure.response(id)` 附加 request id），不再复制 `ok:false` 信封。
+- EHABI handler 按固定阶段拆分可保持行为不变：解析/校验 → 解析路径 → 读文件+新鲜度校验 → 暂存(dry-run 可复用) → pre-hook → 提交(含回滚) → 观测记录 → post-hook → fixture；拆分时保留原步骤顺序与错误码/文案。
+- 含定时器/缓冲状态的逻辑（如 SSE delta 合并）抽成独立类型（`httpapi/stream_delta.go` 的 `streamDeltaCoalescer`），用方法替代闭包共享变量，主 handler 只做 select 编排。
+- 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
 - _None._
