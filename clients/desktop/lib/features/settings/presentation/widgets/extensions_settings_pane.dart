@@ -976,17 +976,20 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    dense: true,
-                    title: Text(
-                      tr(context, en: 'Enabled', zh: '启用'),
-                      style: RuyiTextStyles.label.copyWith(
-                        color: palette.textPrimary,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        tr(context, en: 'Enabled', zh: '启用'),
+                        style: RuyiTextStyles.label.copyWith(
+                          color: palette.textPrimary,
+                        ),
                       ),
-                    ),
-                    value: _enabled,
-                    onChanged: (value) => setState(() => _enabled = value),
+                      Switch(
+                        value: _enabled,
+                        onChanged: (value) => setState(() => _enabled = value),
+                      ),
+                    ],
                   ),
                 ],
               ),
