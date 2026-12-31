@@ -23,6 +23,7 @@ import 'custom_provider_dialog.dart';
 
 enum _SettingsSection {
   general,
+  appearance,
   keys,
   updates,
 }
@@ -69,6 +70,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
     final sections = <_SettingsSection>[
       _SettingsSection.general,
+      _SettingsSection.appearance,
       if (widget.onOpenProviderKeys != null) _SettingsSection.keys,
       if (updateCubit != null) _SettingsSection.updates,
     ];
@@ -91,7 +93,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
             width: 720,
-            height: 460,
+            height: 540,
             child: Row(
               children: [
                 _SettingsSidebar(
@@ -117,6 +119,11 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
                           child: switch (_active) {
                             _SettingsSection.general => _GeneralPane(
+                                palette: palette,
+                                state: state,
+                                cubit: cubit,
+                              ),
+                            _SettingsSection.appearance => _AppearancePane(
                                 palette: palette,
                                 state: state,
                                 cubit: cubit,
@@ -180,6 +187,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final l10n = context.l10n;
     return switch (section) {
       _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
+      _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
       _SettingsSection.keys => l10n.providersSection,
       _SettingsSection.updates => l10n.updatesSection,
     };
@@ -240,11 +248,13 @@ class _SettingsSidebar extends StatelessWidget {
                       palette: palette,
                       icon: switch (section) {
                         _SettingsSection.general => RuyiIcons.filters,
+                        _SettingsSection.appearance => RuyiIcons.magic,
                         _SettingsSection.keys => RuyiIcons.plugin,
                         _SettingsSection.updates => RuyiIcons.update,
                       },
                       label: switch (section) {
                         _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
+                        _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
                         _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
                       },
@@ -1378,6 +1388,580 @@ class _UpdatesPane extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _AppearancePane extends StatefulWidget {
+  const _AppearancePane({
+    required this.palette,
+    required this.state,
+    required this.cubit,
+  });
+
+  final RuyiPalette palette;
+  final SettingsState state;
+  final SettingsCubit cubit;
+
+  @override
+  State<_AppearancePane> createState() => _AppearancePaneState();
+}
+
+class _AppearancePaneState extends State<_AppearancePane> {
+  late final TextEditingController _hexCtrl;
+  String? _hexError;
+
+  @override
+  void initState() {
+    super.initState();
+    _hexCtrl = TextEditingController(
+      text: widget.state.themeConfig.customAccentHex ?? '',
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppearancePane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextHex = widget.state.themeConfig.customAccentHex ?? '';
+    if (oldWidget.state.themeConfig.customAccentHex !=
+            widget.state.themeConfig.customAccentHex &&
+        _hexCtrl.text != nextHex) {
+      _hexCtrl.text = nextHex;
+      _hexError = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _hexCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _applyCustomHex() async {
+    final ok = await widget.cubit.setCustomAccentHex(_hexCtrl.text);
+    if (!mounted) return;
+    setState(() {
+      _hexError = ok
+          ? null
+          : tr(context, en: 'Use #RRGGBB format', zh: '请输入 #RRGGBB 格式');
+    });
+  }
+
+  Future<void> _exportJson() async {
+    final payload = widget.state.themeConfig.toPrettyJson();
+    await Clipboard.setData(ClipboardData(text: payload));
+    if (!mounted) return;
+    RuyiToast.show(
+      context,
+      tr(context, en: 'Theme JSON copied to clipboard', zh: '已复制主题 JSON 到剪贴板'),
+      kind: RuyiToastKind.success,
+    );
+  }
+
+  Future<void> _importJson() async {
+    final ctrl = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: widget.palette.bgCanvas,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RuyiRadius.lg),
+          side: BorderSide(color: widget.palette.borderHairline),
+        ),
+        title: Text(
+          tr(ctx, en: 'Import theme JSON', zh: '导入主题 JSON'),
+          style: RuyiTextStyles.title.copyWith(color: widget.palette.textPrimary),
+        ),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: ctrl,
+            maxLines: 7,
+            style: context.monoStyle.copyWith(color: widget.palette.textPrimary),
+            decoration: InputDecoration(
+              hintText: '{\n  "accentPresetId": "indigo",\n  "contrast": "high"\n}',
+              isDense: true,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(ctx.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: Text(tr(ctx, en: 'Import', zh: '导入')),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (raw == null || raw.trim().isEmpty || !mounted) return;
+    try {
+      await widget.cubit.importThemeJson(raw);
+      if (!mounted) return;
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Theme imported', zh: '主题已导入'),
+        kind: RuyiToastKind.success,
+      );
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Invalid JSON: ${e.message}', zh: 'JSON 无效：${e.message}'),
+        kind: RuyiToastKind.error,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final state = widget.state;
+    final config = state.themeConfig;
+    final cubit = widget.cubit;
+    final l10n = context.l10n;
+    final isZh = Localizations.maybeLocaleOf(context)
+            ?.languageCode
+            .toLowerCase()
+            .startsWith('zh') ??
+        false;
+    final brightness = Theme.of(context).brightness;
+    final uiOptions = <String>[
+      '',
+      ...kRuyiUiFontPresets,
+      if (config.uiFontFamily != null &&
+          !kRuyiUiFontPresets.contains(config.uiFontFamily))
+        config.uiFontFamily!,
+    ];
+    final codeOptions = <String>[
+      ...kRuyiCodeFontPresets,
+      if (!kRuyiCodeFontPresets.contains(config.codeFontFamily))
+        config.codeFontFamily,
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ThemePreviewCard(palette: palette, config: config),
+        const SizedBox(height: RuyiSpace.lg),
+        _SettingsCard(
+          palette: palette,
+          children: [
+            _SettingsRow(
+              palette: palette,
+              title: l10n.themeSection,
+              trailing: _CompactSegments<ThemeMode>(
+                palette: palette,
+                value: state.themeMode,
+                items: [
+                  (ThemeMode.system, RuyiIcons.desktop, l10n.themeSystem),
+                  (ThemeMode.light, RuyiIcons.lightMode, l10n.themeLight),
+                  (ThemeMode.dark, RuyiIcons.darkMode, l10n.themeDark),
+                ],
+                onChanged: cubit.setThemeMode,
+              ),
+            ),
+            _SettingsRow(
+              palette: palette,
+              title: tr(context, en: 'Contrast', zh: '对比度'),
+              subtitle: tr(
+                context,
+                en: 'Stronger borders and higher text contrast',
+                zh: '更清晰的边框与更高的文字对比度',
+              ),
+              trailing: _CompactSegments<RuyiContrast>(
+                palette: palette,
+                value: config.contrast,
+                items: [
+                  (RuyiContrast.standard, null, tr(context, en: 'Standard', zh: '标准')),
+                  (RuyiContrast.high, null, tr(context, en: 'High', zh: '高对比')),
+                ],
+                onChanged: cubit.setContrast,
+              ),
+            ),
+            _SettingsRow(
+              palette: palette,
+              title: tr(context, en: 'Reduce motion', zh: '减少动态效果'),
+              subtitle: tr(
+                context,
+                en: 'Disable non-essential animations and page transitions',
+                zh: '禁用非必要的动画与页面切换过渡',
+              ),
+              trailing: Switch(
+                value: config.reduceMotion,
+                onChanged: cubit.setReduceMotion,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: RuyiSpace.lg),
+        _SettingsCard(
+          palette: palette,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(RuyiSpace.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    tr(context, en: 'Accent color', zh: '强调色'),
+                    style: RuyiTextStyles.label.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: RuyiSpace.sm),
+                  Wrap(
+                    spacing: RuyiSpace.sm,
+                    runSpacing: RuyiSpace.sm,
+                    children: [
+                      for (final preset in RuyiAccentPreset.all)
+                        _AccentSwatch(
+                          palette: palette,
+                          color: brightness == Brightness.dark
+                              ? preset.darkAccent
+                              : preset.lightAccent,
+                          label: isZh ? preset.labelZh : preset.labelEn,
+                          selected: config.customAccentHex == null &&
+                              config.accentPresetId == preset.id,
+                          onTap: () => cubit.setAccentPreset(preset.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: RuyiSpace.md),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _hexCtrl,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _applyCustomHex(),
+                          style: context.monoStyle.copyWith(
+                            color: palette.textPrimary,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: tr(context, en: 'Custom hex', zh: '自定义色值'),
+                            hintText: '#2B5B60',
+                            errorText: _hexError,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: RuyiSpace.sm),
+                      OutlinedButton(
+                        onPressed: _applyCustomHex,
+                        child: Text(tr(context, en: 'Apply', zh: '应用')),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: RuyiSpace.lg),
+        _SettingsCard(
+          palette: palette,
+          children: [
+            _SettingsRow(
+              palette: palette,
+              title: tr(context, en: 'UI font', zh: '界面字体'),
+              trailing: DropdownButton<String>(
+                value: config.uiFontFamily ?? '',
+                underline: const SizedBox.shrink(),
+                dropdownColor: palette.bgCanvas,
+                style: RuyiTextStyles.label.copyWith(color: palette.textPrimary),
+                items: [
+                  for (final f in uiOptions)
+                    DropdownMenuItem<String>(
+                      value: f,
+                      child: Text(
+                        f.isEmpty ? tr(context, en: 'System default', zh: '系统默认') : f,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => cubit.setUiFontFamily(v),
+              ),
+            ),
+            _SettingsRow(
+              palette: palette,
+              title: tr(context, en: 'Code font', zh: '代码字体'),
+              trailing: DropdownButton<String>(
+                value: config.codeFontFamily,
+                underline: const SizedBox.shrink(),
+                dropdownColor: palette.bgCanvas,
+                style: context.monoStyle.copyWith(color: palette.textPrimary),
+                items: [
+                  for (final f in codeOptions)
+                    DropdownMenuItem<String>(
+                      value: f,
+                      child: Text(f),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) cubit.setCodeFontFamily(v);
+                },
+              ),
+            ),
+            _SettingsRow(
+              palette: palette,
+              title: tr(context, en: 'Code font size', zh: '代码字号'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: tr(context, en: 'Decrease', zh: '减小'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: config.codeFontSize > RuyiThemeConfig.minCodeFontSize
+                        ? () => cubit.setCodeFontSize(config.codeFontSize - 0.5)
+                        : null,
+                    icon: HugeIcon(
+                      icon: RuyiIcons.chevronLeft,
+                      size: 16,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      '${config.codeFontSize.toStringAsFixed(1)}px',
+                      textAlign: TextAlign.center,
+                      style: RuyiTextStyles.label.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: tr(context, en: 'Increase', zh: '增大'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: config.codeFontSize < RuyiThemeConfig.maxCodeFontSize
+                        ? () => cubit.setCodeFontSize(config.codeFontSize + 0.5)
+                        : null,
+                    icon: HugeIcon(
+                      icon: RuyiIcons.chevronRight,
+                      size: 16,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: RuyiSpace.lg),
+        Wrap(
+          spacing: RuyiSpace.sm,
+          runSpacing: RuyiSpace.sm,
+          children: [
+            OutlinedButton(
+              onPressed: _importJson,
+              child: Text(tr(context, en: 'Import JSON', zh: '导入 JSON')),
+            ),
+            OutlinedButton(
+              onPressed: _exportJson,
+              child: Text(tr(context, en: 'Export JSON', zh: '导出 JSON')),
+            ),
+            TextButton(
+              onPressed: cubit.resetAppearance,
+              child: Text(tr(context, en: 'Reset defaults', zh: '恢复默认')),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _AccentSwatch extends StatelessWidget {
+  const _AccentSwatch({
+    required this.palette,
+    required this.color,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final RuyiPalette palette;
+  final Color color;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? palette.accentSoft : palette.bgCanvas,
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
+            border: Border.all(
+              color: selected ? palette.accent : palette.borderHairline,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: RuyiTextStyles.caption.copyWith(
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemePreviewCard extends StatelessWidget {
+  const _ThemePreviewCard({
+    required this.palette,
+    required this.config,
+  });
+
+  final RuyiPalette palette;
+  final RuyiThemeConfig config;
+
+  @override
+  Widget build(BuildContext context) {
+    final onPrimary = Theme.of(context).colorScheme.onPrimary;
+    return Container(
+      height: 108,
+      decoration: BoxDecoration(
+        color: palette.bgCanvas,
+        borderRadius: BorderRadius.circular(RuyiRadius.lg),
+        border: Border.all(color: palette.borderHairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          Container(
+            width: 88,
+            color: palette.bgSidebar,
+            padding: const EdgeInsets.all(RuyiSpace.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 8,
+                  width: 48,
+                  decoration: BoxDecoration(
+                    color: palette.accent,
+                    borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  height: 6,
+                  width: 64,
+                  decoration: BoxDecoration(
+                    color: palette.borderStrong,
+                    borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  height: 6,
+                  width: 42,
+                  decoration: BoxDecoration(
+                    color: palette.borderHairline,
+                    borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          VerticalDivider(width: 1, color: palette.borderHairline),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(RuyiSpace.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          tr(context, en: 'Live preview', zh: '实时预览'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RuyiTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.accent,
+                          borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                        ),
+                        child: Text(
+                          tr(context, en: 'Primary', zh: '主按钮'),
+                          style: RuyiTextStyles.micro.copyWith(
+                            color: onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.bgCode,
+                      borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                      border: Border.all(color: palette.borderHairline),
+                    ),
+                    child: Text(
+                      'const theme = "${config.codeFontFamily}";',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.monoStyle.copyWith(
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

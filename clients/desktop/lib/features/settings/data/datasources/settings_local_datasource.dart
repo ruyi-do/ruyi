@@ -4,16 +4,20 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../../core/theme/ruyi_theme_config.dart';
+
 class DesktopSettingsData {
   const DesktopSettingsData({
     this.themeMode = ThemeMode.system,
     this.localeCode,
     this.updateChannel = 'stable',
+    this.themeConfig = const RuyiThemeConfig(),
   });
 
   final ThemeMode themeMode;
   final String? localeCode;
   final String updateChannel;
+  final RuyiThemeConfig themeConfig;
 }
 
 /// Persists stateless UI preferences (theme & locale) in desktop_settings.json.
@@ -76,10 +80,15 @@ class SettingsLocalDataSource {
       final validLoc = (loc == 'en' || loc == 'zh') ? loc : null;
       final channelRaw = (raw['updateChannel'] as String?)?.trim();
       final channel = channelRaw == 'preview' ? 'preview' : 'stable';
+      final themeConfigRaw = raw['themeConfig'];
+      final themeConfig = themeConfigRaw is Map
+          ? RuyiThemeConfig.fromJson(Map<String, dynamic>.from(themeConfigRaw))
+          : const RuyiThemeConfig();
       return DesktopSettingsData(
         themeMode: themeMode,
         localeCode: validLoc,
         updateChannel: channel,
+        themeConfig: themeConfig,
       );
     } catch (_) {
       return const DesktopSettingsData();
@@ -97,6 +106,7 @@ class SettingsLocalDataSource {
       },
       'localeCode': data.localeCode,
       'updateChannel': data.updateChannel,
+      'themeConfig': data.themeConfig.toJson(),
     };
     final tmp = File('$settingsFilePath.tmp-$pid');
     await tmp.writeAsString('${const JsonEncoder.withIndent('  ').convert(payload)}\n', flush: true);

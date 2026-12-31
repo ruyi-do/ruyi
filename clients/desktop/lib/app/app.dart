@@ -66,8 +66,8 @@ class RuyiDesktopApp extends StatelessWidget {
             return MaterialApp(
               title: 'Ruyi',
               debugShowCheckedModeBanner: false,
-              theme: buildRuyiLightTheme(),
-              darkTheme: buildRuyiDarkTheme(),
+              theme: buildRuyiLightTheme(config: settings.themeConfig),
+              darkTheme: buildRuyiDarkTheme(config: settings.themeConfig),
               themeMode: settings.themeMode,
               locale: settings.locale,
               localizationsDelegates: const [

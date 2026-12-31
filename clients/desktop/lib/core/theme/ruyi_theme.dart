@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'ruyi_theme_config.dart';
 import 'ruyi_tokens.dart';
 
 export 'ruyi_icons.dart';
+export 'ruyi_theme_config.dart';
 export 'ruyi_tokens.dart';
 
 /// Design tokens for the light macOS workbench palette.
@@ -344,6 +346,9 @@ extension RuyiThemeX on BuildContext {
         overlayColor: const Color(0xFF000000),
       );
 
+  /// User-configured monospace code style (respects code font family and size).
+  TextStyle get monoStyle => tokens.mono;
+
   AppLocalizations get l10n =>
       AppLocalizations.of(this) ?? lookupAppLocalizations(const Locale('en'));
 }
@@ -391,10 +396,19 @@ class _NoTransitionsBuilder extends PageTransitionsBuilder {
 
 ThemeData _buildTheme(
   Brightness brightness,
-  RuyiPalette palette, {
-  bool reduceMotion = false,
+  RuyiPalette basePalette, {
+  RuyiThemeConfig config = const RuyiThemeConfig(),
 }) {
   final isDark = brightness == Brightness.dark;
+  final reduceMotion = config.reduceMotion;
+  final (resolvedAccent, resolvedAccentSoft) = config.resolveAccent(
+    brightness,
+    baseCanvas: basePalette.bgCanvas,
+  );
+  final palette = basePalette.copyWith(
+    accent: resolvedAccent,
+    accentSoft: resolvedAccentSoft,
+  );
   final base = isDark
       ? ThemeData.dark(useMaterial3: true)
       : ThemeData.light(useMaterial3: true);
@@ -454,33 +468,78 @@ ThemeData _buildTheme(
     surfaceTint: Colors.transparent,
   );
 
-  final textTheme = base.textTheme
-      .apply(bodyColor: palette.textPrimary, displayColor: palette.textPrimary)
+  final uiFamily = config.uiFontFamily?.trim();
+  final baseTextTheme = (uiFamily != null && uiFamily.isNotEmpty)
+      ? base.textTheme.apply(
+          fontFamily: uiFamily,
+          bodyColor: palette.textPrimary,
+          displayColor: palette.textPrimary,
+        )
+      : base.textTheme.apply(
+          bodyColor: palette.textPrimary,
+          displayColor: palette.textPrimary,
+        );
+  final textTheme = baseTextTheme
       .copyWith(
-        bodyLarge: RuyiTextStyles.body.copyWith(color: palette.textPrimary),
-        bodyMedium: RuyiTextStyles.body.copyWith(color: palette.textPrimary),
-        bodySmall: RuyiTextStyles.bodySmall.copyWith(color: palette.textSecondary),
-        titleLarge: RuyiTextStyles.section.copyWith(color: palette.textPrimary),
+        bodyLarge: RuyiTextStyles.body.copyWith(
+          color: palette.textPrimary,
+          fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+        ),
+        bodyMedium: RuyiTextStyles.body.copyWith(
+          color: palette.textPrimary,
+          fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+        ),
+        bodySmall: RuyiTextStyles.bodySmall.copyWith(
+          color: palette.textSecondary,
+          fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+        ),
+        titleLarge: RuyiTextStyles.section.copyWith(
+          color: palette.textPrimary,
+          fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+        ),
         titleMedium: const TextStyle(fontSize: 14.5, height: 20 / 14.5, fontWeight: FontWeight.w600)
-            .copyWith(color: palette.textPrimary),
+            .copyWith(
+              color: palette.textPrimary,
+              fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+            ),
         titleSmall: const TextStyle(fontSize: 13, height: 18 / 13, fontWeight: FontWeight.w600)
-            .copyWith(color: palette.textPrimary),
+            .copyWith(
+              color: palette.textPrimary,
+              fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+            ),
         labelLarge: const TextStyle(fontSize: 13, height: 18 / 13, fontWeight: FontWeight.w600)
-            .copyWith(color: palette.textPrimary),
+            .copyWith(
+              color: palette.textPrimary,
+              fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+            ),
         labelMedium: RuyiTextStyles.caption.copyWith(
           color: palette.textSecondary,
           fontWeight: FontWeight.w500,
+          fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
         ),
         labelSmall: const TextStyle(fontSize: 11.5, height: 16 / 11.5, fontWeight: FontWeight.w400)
-            .copyWith(color: palette.textMuted),
+            .copyWith(
+              color: palette.textMuted,
+              fontFamily: uiFamily?.isNotEmpty == true ? uiFamily : null,
+            ),
       );
 
-  final tokens = RuyiTokens.forColors(
+  final baseTokens = RuyiTokens.forColors(
     textPrimary: palette.textPrimary,
     textSecondary: palette.textSecondary,
     textMuted: palette.textMuted,
     overlayColor: isDark ? const Color(0xFF000000) : const Color(0xFF0F172A),
     reduceMotion: reduceMotion,
+  );
+  final tokens = baseTokens.copyWith(
+    mono: baseTokens.mono.copyWith(
+      fontFamily: config.codeFontFamily,
+      fontSize: config.codeFontSize,
+      fontFamilyFallback: <String>[
+        config.codeFontFamily,
+        ...RuyiTextStyles.monoFallback,
+      ],
+    ),
   );
 
   return base.copyWith(
@@ -783,19 +842,33 @@ ThemeData _buildTheme(
 ThemeData buildRuyiLightTheme({
   bool highContrast = false,
   bool reduceMotion = false,
-}) =>
-    _buildTheme(
-      Brightness.light,
-      highContrast ? RuyiPalette.highContrastLight : RuyiPalette.light,
-      reduceMotion: reduceMotion,
-    );
+  RuyiThemeConfig? config,
+}) {
+  final effective = (config ?? const RuyiThemeConfig()).copyWith(
+    contrast: config?.contrast ??
+        (highContrast ? RuyiContrast.high : RuyiContrast.standard),
+    reduceMotion: config?.reduceMotion ?? reduceMotion,
+  );
+  return _buildTheme(
+    Brightness.light,
+    effective.highContrast ? RuyiPalette.highContrastLight : RuyiPalette.light,
+    config: effective,
+  );
+}
 
 ThemeData buildRuyiDarkTheme({
   bool highContrast = false,
   bool reduceMotion = false,
-}) =>
-    _buildTheme(
-      Brightness.dark,
-      highContrast ? RuyiPalette.highContrastDark : RuyiPalette.dark,
-      reduceMotion: reduceMotion,
-    );
+  RuyiThemeConfig? config,
+}) {
+  final effective = (config ?? const RuyiThemeConfig()).copyWith(
+    contrast: config?.contrast ??
+        (highContrast ? RuyiContrast.high : RuyiContrast.standard),
+    reduceMotion: config?.reduceMotion ?? reduceMotion,
+  );
+  return _buildTheme(
+    Brightness.dark,
+    effective.highContrast ? RuyiPalette.highContrastDark : RuyiPalette.dark,
+    config: effective,
+  );
+}
