@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 184/184 tests passing (raw `fontSize:` 1/1 ratchet — `TerminalStyle` only, 0 raw `TextStyle` font sizes in `lib/features/`).
+- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 185/185 tests passing (0 raw `TextStyle` font sizes, 0 raw numeric `BorderRadius.circular`).
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -33,9 +33,10 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- _(All `EV-250`–`EV-264` completed; raw `TextStyle(fontSize: ...)` debt in `lib/features/` is 0, locked at `maxRawFontSizes = 1` for `TerminalStyle`.)_
+- `[EV-266]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_file_viewer.dart` | File viewer hides Copy inside overflow menu | Add one-click Copy header button with inline checkmark confirmation | 中
 
 ## Done
+- `[EV-265]` `clients/desktop/lib/features/workbench/presentation/widgets/session_overview_panel.dart`, `clients/desktop/test/design_tokens_guard_test.dart` | replaced last 2 raw `BorderRadius.circular(2)` with `RuyiRadius.radiusXs`, enriched sparkline tooltip breakdown (`cache`/`in`/`out`), added raw numeric `BorderRadius.circular` guard test; `flutter analyze` + 17/17 tests PASS | feat(desktop)
 - `[EV-264]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_preview_tab.dart` | added URL quick-clear button, copy-URL button with inline checkmark confirmation, and smooth hover chrome on `_NavIconButton`; `flutter analyze` + full `flutter test` (184/184) PASS | feat(desktop)
 - `[EV-263]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector/jobs_tab.dart` | added hairline border + `RuyiTextStyles.micro` on job status pills, `AnimatedContainer` selection elevation + hover tint on cards, and animated inline copy-output checkmark; `flutter analyze` + 20/20 tests PASS | feat(desktop)
 - `[EV-262]` `clients/desktop/lib/features/workbench/presentation/widgets/file_preview_dialog.dart`, `clients/desktop/test/file_preview_dialog_test.dart` | added Markdown Preview/Source toggle reusing line-numbered code viewer, header tint, and animated copy confirmation flash; `flutter analyze` + tests PASS | feat(desktop)

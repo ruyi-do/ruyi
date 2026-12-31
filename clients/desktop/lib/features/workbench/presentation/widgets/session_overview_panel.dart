@@ -769,7 +769,7 @@ class _ContextUsageSection extends StatelessWidget {
                             height: 36,
                             decoration: BoxDecoration(
                               color: palette.bgSubtle.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(2),
+                              borderRadius: RuyiRadius.radiusXs,
                             ),
                           ),
                   ),
@@ -818,14 +818,20 @@ class _TurnMiniBar extends StatelessWidget {
     const trackHeight = 36.0;
     final fillHeight = maxTotal <= 0 ? 0.0 : (total / maxTotal * trackHeight).clamp(3.0, trackHeight);
 
+    final parts = <String>[
+      'T${stats.turnIndex} · ${ComposerBar.formatCompactTokens(total)} tok',
+      if (c > 0) 'cache ${ComposerBar.formatCompactTokens(c)}',
+      if (i > 0) 'in ${ComposerBar.formatCompactTokens(i)}',
+      if (o > 0) 'out ${ComposerBar.formatCompactTokens(o)}',
+    ];
+
     return Tooltip(
-      message:
-          'T${stats.turnIndex} · ${ComposerBar.formatCompactTokens(total)} tokens',
+      message: parts.join(' · '),
       child: Container(
         height: trackHeight,
         decoration: BoxDecoration(
           color: palette.bgSubtle.withValues(alpha: 0.65),
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: RuyiRadius.radiusXs,
         ),
         alignment: Alignment.bottomCenter,
         clipBehavior: Clip.antiAlias,

@@ -71,6 +71,27 @@ void main() {
     );
   });
 
+  test('feature layer contains no raw numeric BorderRadius.circular literals', () {
+    final featuresDir = Directory('lib/features');
+    expect(featuresDir.existsSync(), isTrue);
+    final rawRadius = RegExp(r'BorderRadius\.circular\(\s*\d');
+    final violations = <String>[];
+    for (final entity in featuresDir.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final lines = entity.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        if (rawRadius.hasMatch(lines[i])) {
+          violations.add('${entity.path}:${i + 1}: ${lines[i].trim()}');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: 'Use RuyiRadius tokens instead of raw BorderRadius.circular(N):\n${violations.join('\n')}',
+    );
+  });
+
   test('light and dark themes expose non-null RuyiPalette tokens', () {
     final light = buildRuyiLightTheme();
     final dark = buildRuyiDarkTheme();
