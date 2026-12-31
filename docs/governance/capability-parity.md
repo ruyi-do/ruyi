@@ -25,7 +25,7 @@
 | :--- | :--- | ---: | :--- | :--- |
 | `loop.batch` | 基础工具循环、只读批处理与多工具结算 | 3 | 已实现 | kernel/runtime.blood; kernel/effects.blood |
 | `loop.recovery` | LLM 错误分类、重试、reasoning 修复与上下文超限自动压缩 | 3 | 已实现 | host-go/adapter/adapter.go; host-go/ehabi/llm.go; kernel/effects.blood |
-| `loop.compact` | 上下文压缩与关键状态保留 | 2 | 已实现 | host-go/ehabi/compact.go 128KiB 输入+结构化摘要提示；kernel runtime/projection 摘要统一 role=user；projection_tests 覆盖 |
+| `loop.compact` | 上下文压缩与关键状态保留 | 2 | 已实现 | host-go/ehabi/compact.go 按模型窗口分配摘要输入预算（头尾保留）+ 当前路由模型结构化提示 + 可观测机械兜底；kernel 按真实窗口 token 尾部压缩；runtime/projection 摘要统一 role=user；回归与 live kernel 测试覆盖 |
 | `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 已实现 | kernel plan 工具 + plan/updated 事件（desktop Plan 卡）；plan preset 只读调研；live_kernel_plan_test.go；计划审批依赖用户切换模式 |
 | `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go |
@@ -57,7 +57,7 @@
 | `ctx.agents` | AGENTS.md/CLAUDE.md 项目规则注入 | 2 | 已实现 | host-go/ehabi/systemcontext.go 16KiB 上限 |
 | `ctx.rules` | 分层/子目录 AGENTS.md 与路径级规则 | 1 | 已实现 | host-go/ehabi/systemcontext.go 分层规则 + rules.go 路径级 .ruyi/rules/*.md 匹配并附加到 fs.read 结果 |
 | `ctx.memory` | 跨会话自动记忆与用户偏好学习 | 2 | 已实现 | host-go/ehabi/memory.go project memory; systemcontext project_memory injection; kernel memory tool; live_kernel_memory_test.go |
-| `ctx.compact` | 压缩摘要质量与消息位置规范 | 1 | 已实现 | host-go/ehabi/compact.go 128KiB 输入+结构化提示; kernel/runtime.blood + projection.blood 摘要改 role=user，位置问题已修 |
+| `ctx.compact` | 压缩摘要质量与消息位置规范 | 1 | 已实现 | host-go/ehabi/compact.go 当前路由模型摘要+结构化提示+头尾保留；kernel/runtime.blood + projection.blood 摘要改 role=user，并在 timeline 展示占用/窗口/降级原因 |
 | `ctx.skills` | 技能名称与描述索引注入 | 1 | 已实现 | host-go/ehabi/systemcontext.go buildSkillIndex |
 | `ctx.cache` | 前缀缓存、token 与成本归因 | 1 | 已实现 | host-go/httpapi/server.go 按实际模型计价 |
 | `model.deepseek` | DeepSeek 协议、thinking 档位与视觉 | 2 | 已实现 | host-go/adapter; host-go/provider/registry.go |

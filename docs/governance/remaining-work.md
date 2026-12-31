@@ -32,7 +32,7 @@
 
 - **hooks 生命周期有限**：仅支持 `preTool`/`postTool` 作用于 `write`/`edit`/`patch`/`shell`，未接 UserPromptSubmit、Stop、LLM 调用前后或只读工具；多文件 patch 的 hook payload 只展示首个目标路径；无桌面 hook 配置页；hook 顺序为固定加载顺序，无优先级。
 - **extensions 仅 hook/skill 有运行时**：`tool` 与 `agent` 类型 manifest 仍只做校验预留；`/subagents` 仍是配置校验预览，`subagent` 工具不读取子代理 manifest；扩展安装/启停/删除只有 HTTP API，无桌面安装 UI、市场或签名分发；`skillPath` 仅允许 manifest 目录内。
-- **压缩摘要已改为 user 角色**（详见 [capability-parity.json](./capability-parity.json)），但压缩仍使用 `bytes/4` 估算 token，未接 `calibrate_chars_per_token_x100`；压缩摘要内容质量与真实长会话表现未做在线 eval 校准。
+- **压缩摘要已改为 user 角色**（详见 [capability-parity.json](./capability-parity.json)）；压缩压力与尾部预算使用按 provider usage 校准的 token 估算（初始 4 chars/token），摘要请求携带当前路由模型并在降级时记录 `fallbackReason`；真实长会话的摘要保真度与压缩频率仍待在线 eval 校准。
 
 ### 工具与协议
 

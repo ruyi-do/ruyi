@@ -788,7 +788,7 @@ assistant tool-call 块
 
 - 估算：按路由计费口径的估算器（文本 token ≈ 字符/4 的保守系数，工具 Schema 单独计），在 `Assemble` 前给内核压力值；provider 返回的权威 `usage` 作为锚点校正后续估算（每步校准）。
 - 计账：`TokenUsage`（§4.1）+ 价格表（`input/cacheRead/cacheWrite/output/reasoning` 单价，按模型 profile 配置）；成本归因到 step/turn/会话/系列/冷启动原因。
-- 上下文窗口：`request/context.contextWindow` 来自 Adapter 模型元数据；压力阈值默认 75%（可配），触发 `Compact`。
+- 上下文窗口：`request/context.contextWindow` 来自当前路由模型的 Adapter 元数据；`ehabi.initialize` 与每次 `policy.get` 都返回最新路由的窗口，显式 `--context-window` 仅作为覆盖值，128000 只做未知模型兜底。压力阈值默认 75%（可配），触发 `Compact`。
 
 ### 6.2 大输出外置（写入即外置）
 
@@ -805,8 +805,8 @@ assistant tool-call 块
 ### 6.3 分层压缩
 
 - 触发：`Assemble` 前或 `Settle` 时压力 ≥ 阈值，或 `CONTEXT_WINDOW_EXCEEDED`，或用户 `/compact` 控制项。
-- 选择被压缩区间：从最旧的 surface 节点开始，**永不压缩**当前 system 头节点、最近 N 步保留工作集（含最近一条 user 消息及其之后）、当前在途工具批次相关节点；区间必须连续、以节点边界为准。
-- 生成：优先用辅助低成本路由（thinking off）做摘要，摘要提示词固定且不带工具；摘要结果写成 `compaction/summary` 事件并携带 `surfaceOp: replace {startSeq, endSeq}` 与 `sourceEventSeqs`；摘要内容稳定持久，后续复用。摘要失败或预算不足 → 机械兜底摘要（文件清单 + 最近命令结果 + 未决任务），标 `strategy: mechanical`。
+- 选择被压缩区间：从最旧的 surface 节点开始，**永不压缩**当前 system 头节点、当前在途工具批次相关节点；自动压缩按 token 预算保留近期尾部（最多 15k tokens，且至少保留两条非 system 节点，含最近一条 user 消息及其之后），区间必须连续、以节点边界为准。
+- 生成：摘要请求显式携带当前会话路由模型（`thinking off`、不带工具），路由失败时走配置的回退链；摘要提示词固定并要求输出目标、改动文件、约束、命令与未完成步骤。摘要结果写成 `compaction/summary` 事件并携带 `surfaceOp: replace {startSeq, endSeq}`、`sourceEventSeqs`、`strategy`，以及触发时 token 占用、窗口、阈值、模型或 `fallbackReason` 以便时间线解释；摘要内容稳定持久，后续复用。模型失败或输出为空 → 机械兜底摘要（解析消息文本、工具调用与结果），标 `strategy: mechanical` 并保留降级原因。
 - 摘要之后：首次请求 `startsSeries: true`、`cold_start(reason=series)`；系统提示重建按 DSH 语义（下一次尝试把初始 system 节点替换为当前 instructions）；人类会话视图仍显示原文。
 - 压缩不修改 `request/header.tools` 与静态系统节文本本身；若必须改（例如清理某个运行时 system 节）走 replace 并明确新系列。
 - **验收不变量**：压缩后请求的 `requestHash` 与旧系列不同；`sourceEventSeqs` 覆盖所有被遮罩节点；被遮罩原文仍可经人类投影与 fixture 回放访问。
