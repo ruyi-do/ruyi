@@ -95,8 +95,8 @@
       "category": "loop",
       "name": "Plan 模式、计划审批与只读调研",
       "weight": 2,
-      "status": "partial",
-      "evidence": "plan preset 禁止写与 shell；无计划产出/ExitPlanMode，plan 下无法运行只读 shell"
+      "status": "implemented",
+      "evidence": "kernel plan 工具 + plan/updated 事件（desktop Plan 卡）；plan preset 只读调研；live_kernel_plan_test.go；计划审批依赖用户切换模式"
     },
     {
       "id": "loop.todo",
