@@ -248,6 +248,17 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
     if rc != 0 and not dry_run:
         run(["git", "branch", branch, "HEAD"], ROOT, policy)
         start_ref = branch
+    elif rc == 0:
+        # If integration_branch is already merged into main (ancestor of main), fast-forward it
+        # so the next round builds on the latest main instead of a stale commit.
+        rc_anc, _ = run(["git", "merge-base", "--is-ancestor", branch, "main"], ROOT, policy, check=False)
+        if rc_anc == 0:
+            _, main_sha = run(["git", "rev-parse", "main"], ROOT, policy)
+            _, br_sha = run(["git", "rev-parse", branch], ROOT, policy)
+            if main_sha.strip() != br_sha.strip():
+                if not dry_run:
+                    run(["git", "update-ref", f"refs/heads/{branch}", main_sha.strip(), br_sha.strip()], ROOT, policy)
+                start_ref = main_sha.strip()
 
     run(["git", "worktree", "add", "-b", tmp_branch, str(wt), start_ref], ROOT, policy)
     try:

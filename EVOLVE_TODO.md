@@ -24,9 +24,9 @@
 - [!] **5. 确认盲测重门禁基线可用**
   - 涉及: `Makefile`, `tests/eval/live/baseline.lock`, `tests/eval/live/results/`
   - 阻塞原因: `tests/eval/live/results/` 缺少 4 份 release-gate 报告（`tier3-holdout-latest.json`、`tier5-holdout-latest.json`、`real-repo-latest.json`、`redteam-latest.json`），需在本机带真实 LLM API 凭证跑一次 `make eval-live-gate`
-- [ ] **6. 演练 1 次强制减熵轮（`shrink`）**
+- [x] **6. 演练 1 次强制减熵轮（`shrink`）**
   - 涉及: `shrink-self.md`, `scripts/evolve_loop.py`
-  - 验收: 当前 `evolve/run-20261231-130043` 正在执行中；完成后确认合入 `evolve/auto` 且满足 `deletions > insertions`
+  - 验收: 已完成 `ec0b8d3`（`refactor(kernel): extract shared ask_tool_approval helper`，+129/-295 净删 166 行）并合入 `main` (`7fe12d8`)
 - [x] **7. 接入熔断停机与合入推送通知**
   - 涉及: `scripts/evolve_loop.py`, `scripts/evolve_policy.json`
   - 验收: 已接入 `notify_webhook`、`--test-webhook`、以及 `merged` / `circuit_breaker` 可读 `summary` 与 `commit_subject`
