@@ -10,7 +10,7 @@
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 182/182 tests passing (raw `fontSize:` 8/21 ratchet).
+- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 182/182 tests passing (raw `fontSize:` 1/1 ratchet — `TerminalStyle` only, 0 raw `TextStyle` font sizes in `lib/features/`).
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -33,9 +33,10 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-261]` `[L4]` `clients/desktop/lib/features/auth/presentation/widgets/provider_auth_dialog.dart`, `session_overview_panel.dart`, `connect_host_dialog.dart`, `design_tokens_guard_test.dart` | Final 7 raw `TextStyle(fontSize: ...)` sites & missing Copy Logs action in host connect dialog | Replace with `RuyiTextStyles`/`context.monoStyle`, add Copy Logs button, lock `maxRawFontSizes = 1` (only `TerminalStyle`) | 高
+- _(All `EV-250`–`EV-261` completed; raw `TextStyle(fontSize: ...)` debt in `lib/features/` is now 0, locked at `maxRawFontSizes = 1` for `TerminalStyle`.)_
 
 ## Done
+- `[EV-261]` `clients/desktop/lib/features/auth/presentation/widgets/provider_auth_dialog.dart`, `session_overview_panel.dart`, `connect_host_dialog.dart`, `clients/desktop/test/design_tokens_guard_test.dart` | replaced final 7 raw `TextStyle(fontSize: ...)` sites with `RuyiTextStyles`/`context.monoStyle`, added Copy logs button to `ConnectHostDialog`, locked `maxRawFontSizes = 1`; `flutter analyze` + full `flutter test` (182/182) + `tests/go` PASS | feat(desktop)
 - `[EV-260]` `clients/desktop/lib/features/settings/presentation/widgets/settings_dialog.dart`, `custom_provider_dialog.dart` | replaced remaining 13 raw `TextStyle(fontSize: 12)` button labels with `RuyiTextStyles.label` (raw `fontSize:` 21→8); `flutter analyze` + 16/16 tests PASS | evolve(desktop)
 - `[EV-259]` `clients/desktop/lib/features/workbench/presentation/widgets/composer_bar.dart`, `clients/desktop/test/design_tokens_guard_test.dart` | styled attachment chip & model picker badges with tokens + tabular figures, tightened raw `fontSize:` ratchet 60→21; `flutter analyze` + full `flutter test` (182/182) + `tests/go` PASS | feat(desktop)
 - `[EV-258]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_shell.dart`, `inspector_terminal_tab.dart`, `inspector/review_tab.dart`, `inspector/files_tab.dart` | added active tab elevation & smooth close-button fade/tooltip, wired `TerminalStyle` to `context.monoStyle`, removed 5 raw `fontSize:` styles (29→24); `flutter analyze` + 23/23 tests PASS | feat(desktop)

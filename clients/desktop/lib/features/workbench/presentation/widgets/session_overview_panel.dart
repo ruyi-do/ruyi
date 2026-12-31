@@ -188,7 +188,6 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                               ],
                             ),
                             style: RuyiTextStyles.mono.copyWith(
-                              fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               fontFeatures: const [FontFeature.tabularFigures()],
                             ),
@@ -920,7 +919,6 @@ void _showContextBreakdownDialog(
               Text(
                 ComposerBar.formatCompactTokens(tokens),
                 style: RuyiTextStyles.mono.copyWith(
-                  fontSize: 12,
                   color: palette.textPrimary,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -1083,7 +1081,6 @@ void _showTraceTimelineDialog(BuildContext context, WorkbenchState state) {
                               child: Text(
                                 'T${t.turnIndex}',
                                 style: RuyiTextStyles.mono.copyWith(
-                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
                                   color: palette.textPrimary,
                                   fontFeatures: const [FontFeature.tabularFigures()],

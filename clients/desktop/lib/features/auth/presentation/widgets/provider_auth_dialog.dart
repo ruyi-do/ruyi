@@ -421,7 +421,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                                               ),
                                         label: Text(
                                           _syncing ? l10n.syncingModels : l10n.syncModels,
-                                          style: const TextStyle(fontSize: 12),
+                                          style: RuyiTextStyles.label,
                                         ),
                                         style: OutlinedButton.styleFrom(
                                           visualDensity: VisualDensity.compact,
@@ -674,7 +674,7 @@ class _ProviderCard extends StatelessWidget {
             obscureText: !revealed,
             textInputAction: TextInputAction.done,
             onChanged: (_) => onChanged(),
-            style: const TextStyle(fontSize: 12.5, fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback),
+            style: context.monoStyle.copyWith(color: palette.textPrimary),
             decoration: InputDecoration(
               labelText: keyLabel,
               hintText: keyHint,
@@ -731,7 +731,7 @@ class _ProviderCard extends StatelessWidget {
                         ),
                   label: Text(
                     tr(context, en: 'Test connection', zh: '测试连接'),
-                    style: const TextStyle(fontSize: 12),
+                    style: RuyiTextStyles.label,
                   ),
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,

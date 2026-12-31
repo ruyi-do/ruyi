@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/ui_feedback.dart';
 import '../bloc/host_bloc.dart';
 import '../bloc/host_event.dart';
 import '../bloc/host_state.dart';
@@ -158,6 +160,35 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                                 ),
                               ),
                             ),
+                            Tooltip(
+                              message: tr(context, en: 'Copy logs', zh: '复制日志'),
+                              child: InkWell(
+                                borderRadius: RuyiRadius.radiusXs,
+                                hoverColor: palette.bgHover,
+                                onTap: () {
+                                  final text = logs.reversed
+                                      .take(40)
+                                      .toList()
+                                      .reversed
+                                      .join('\n');
+                                  Clipboard.setData(ClipboardData(text: text));
+                                  RuyiToast.show(
+                                    context,
+                                    l10n.copied,
+                                    kind: RuyiToastKind.success,
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.all(3),
+                                  child: HugeIcon(
+                                    icon: RuyiIcons.copy,
+                                    size: 13,
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                               decoration: BoxDecoration(
@@ -192,7 +223,6 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                             child: SelectableText(
                               logs.reversed.take(40).toList().reversed.join('\n'),
                               style: RuyiTextStyles.mono.copyWith(
-                                fontSize: 11.5,
                                 color: palette.textSecondary,
                               ),
                             ),
