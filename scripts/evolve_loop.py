@@ -10,7 +10,9 @@ Guarantees:
 """
 
 import argparse
+import contextlib
 import datetime
+import fcntl
 import fnmatch
 import json
 import os
@@ -25,7 +27,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 POLICY_PATH = ROOT / "scripts/evolve_policy.json"
 STATE_FILE = ROOT / ".git/evolve-state.json"
+LOCK_FILE = ROOT / ".git/evolve.lock"
 LOG_DIR = ROOT / ".git/evolve-logs"
+
+
+@contextlib.contextmanager
+def acquire_run_lock():
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd = open(LOCK_FILE, "w", encoding="utf-8")
+    try:
+        fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fd.close()
+        sys.exit(f"ALREADY_RUNNING: another evolve_loop instance holds {LOCK_FILE}")
+    try:
+        fd.write(f"{os.getpid()}\n")
+        fd.flush()
+        yield
+    finally:
+        try:
+            fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
+        finally:
+            fd.close()
 
 
 def load_policy() -> dict:
@@ -120,11 +143,12 @@ def has_open_tasks(wt: Path) -> bool:
     match = re.search(r"## Open\s*\n(.*?)(?=\n## |\Z)", text, re.S)
     if not match:
         return False
-    lines = [
-        line.strip()
-        for line in match.group(1).splitlines()
-        if line.strip() and not line.strip().startswith("_None")
-    ]
+    lines = []
+    for raw in match.group(1).splitlines():
+        cleaned = raw.strip().lstrip("-* ").strip()
+        if not cleaned or cleaned.lower().startswith("_none") or cleaned.lower() in {"none", "none.", "(none)"}:
+            continue
+        lines.append(cleaned)
     return len(lines) > 0
 
 
@@ -347,8 +371,9 @@ def main() -> None:
         ok = notify_webhook(policy, "test", {"branch": policy["integration_branch"]})
         print(f"WEBHOOK_TEST: {'OK' if ok else 'FAILED'} ({url})")
         return
-    for _ in range(args.rounds):
-        run_one_round(policy, dry_run=args.dry_run, forced_mode=args.mode, reset_breaker=args.reset_breaker)
+    with acquire_run_lock():
+        for _ in range(args.rounds):
+            run_one_round(policy, dry_run=args.dry_run, forced_mode=args.mode, reset_breaker=args.reset_breaker)
 
 
 if __name__ == "__main__":
