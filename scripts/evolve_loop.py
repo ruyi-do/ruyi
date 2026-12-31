@@ -5,6 +5,7 @@ Guarantees:
 - Hard git worktree isolation (never mutates main or user's working tree).
 - Mechanical diff audit (immutable constitution paths, blast radius, shrink LOC check, trailer check).
 - Process-group timeout kill (prevents orphan LSP/blood/go test subprocesses).
+- Real-time streamed output + live log file + heartbeat progress banners.
 - Path-routed fast/heavy gates wired to Makefile targets.
 - Consecutive-failure and daily-round circuit breakers.
 """
@@ -20,6 +21,8 @@ import re
 import signal
 import subprocess
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,6 +32,31 @@ POLICY_PATH = ROOT / "scripts/evolve_policy.json"
 STATE_FILE = ROOT / ".git/evolve-state.json"
 LOCK_FILE = ROOT / ".git/evolve.lock"
 LOG_DIR = ROOT / ".git/evolve-logs"
+
+
+def now_hms() -> str:
+    return datetime.datetime.now().strftime("%H:%M:%S")
+
+
+def log_stage(stage: str, message: str, log_path: Path | None = None, quiet: bool = False) -> None:
+    line = f"[{now_hms()}] [{stage}] {message}\n"
+    if not quiet:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    if log_path is not None:
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(line)
+            fh.flush()
+
+
+def update_latest_symlink(log_path: Path) -> None:
+    latest = LOG_DIR / "latest.log"
+    try:
+        if latest.is_symlink() or latest.exists():
+            latest.unlink()
+        latest.symlink_to(log_path.name)
+    except OSError:
+        pass
 
 
 @contextlib.contextmanager
@@ -61,30 +89,101 @@ def build_env(policy: dict, extra_env: dict | None = None) -> dict:
     if prefixes:
         env["PATH"] = os.pathsep.join(prefixes + [env.get("PATH", "")])
     env.update(policy.get("env", {}))
+    env.setdefault("PYTHONUNBUFFERED", "1")
     if extra_env:
         env.update(extra_env)
     return env
 
 
-def run(cmd: list[str], cwd: Path, policy: dict, timeout: int = 600, extra_env: dict | None = None, check: bool = True):
+def run(
+    cmd: list[str],
+    cwd: Path,
+    policy: dict,
+    timeout: int = 600,
+    extra_env: dict | None = None,
+    check: bool = True,
+    stream: bool = False,
+    log_path: Path | None = None,
+    label: str = "",
+    heartbeat_sec: int = 30,
+    quiet: bool = False,
+):
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
         env=build_env(policy, extra_env),
         text=True,
+        bufsize=1,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
     )
-    try:
-        out, _ = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
+    if not stream:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.communicate()
-        raise RuntimeError(f"TIMEOUT ({timeout}s): {' '.join(cmd)}")
+            out, _ = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            raise RuntimeError(f"TIMEOUT ({timeout}s): {' '.join(cmd)}")
+        if check and proc.returncode != 0:
+            raise RuntimeError(f"EXIT {proc.returncode}: {' '.join(cmd)}\n{out[-2000:]}")
+        return proc.returncode, out
+
+    chunks: list[str] = []
+    start_t = time.monotonic()
+    last_out_t = [start_t]
+    log_fh = open(log_path, "a", encoding="utf-8") if log_path is not None else None
+
+    def _reader() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            chunks.append(line)
+            last_out_t[0] = time.monotonic()
+            if not quiet:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            if log_fh is not None:
+                log_fh.write(line)
+                log_fh.flush()
+
+    reader = threading.Thread(target=_reader, daemon=True)
+    reader.start()
+
+    try:
+        while True:
+            elapsed = time.monotonic() - start_t
+            remaining = timeout - elapsed
+            if remaining <= 0:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+                reader.join(timeout=2)
+                raise RuntimeError(f"TIMEOUT ({timeout}s): {' '.join(cmd)}")
+            try:
+                proc.wait(timeout=min(remaining, max(1, heartbeat_sec)))
+                break
+            except subprocess.TimeoutExpired:
+                idle = time.monotonic() - last_out_t[0]
+                if idle >= heartbeat_sec:
+                    tag = label or Path(cmd[0]).name
+                    hb = f"[{now_hms()}] [HEARTBEAT] {tag} running... elapsed={int(time.monotonic() - start_t)}s/{timeout}s\n"
+                    if not quiet:
+                        sys.stdout.write(hb)
+                        sys.stdout.flush()
+                    if log_fh is not None:
+                        log_fh.write(hb)
+                        log_fh.flush()
+        reader.join(timeout=5)
+    finally:
+        if log_fh is not None:
+            log_fh.close()
+
+    out = "".join(chunks)
     if check and proc.returncode != 0:
         raise RuntimeError(f"EXIT {proc.returncode}: {' '.join(cmd)}\n{out[-2000:]}")
     return proc.returncode, out
@@ -217,32 +316,56 @@ def audit_diff(wt: Path, base_sha: str, mode: str, policy: dict) -> list[str]:
     return changed
 
 
-def run_gates(wt: Path, changed: list[str], state: dict, mode: str, policy: dict) -> None:
+def run_gates(
+    wt: Path,
+    changed: list[str],
+    state: dict,
+    mode: str,
+    policy: dict,
+    log_path: Path | None = None,
+    quiet: bool = False,
+) -> None:
     if mode == "discover":
         return
     t = policy["gate_timeout_sec"]
-    run(["make", "invariants-test"], wt, policy, timeout=t)
+    gates: list[tuple[list[str], int]] = [(["make", "invariants-test"], t)]
 
     if any(f.startswith("host-go/") for f in changed):
-        run(["make", "host-test"], wt, policy, timeout=t)
+        gates.append((["make", "host-test"], t))
     if any(f.startswith("kernel/") for f in changed):
-        run(["make", "kernel-test", "kernel-integration"], wt, policy, timeout=t)
+        gates.append((["make", "kernel-test", "kernel-integration"], t))
     if any(f.startswith("clients/desktop/") for f in changed):
-        run(["make", "desktop-test"], wt, policy, timeout=t)
+        gates.append((["make", "desktop-test"], t))
 
     need_heavy = (
         any(f.startswith(prefix) for f in changed for prefix in policy["heavy_gate_trigger_prefixes"])
         or state["commits_since_heavy"] + 1 >= policy["heavy_gate_every_n_commits"]
     )
     if need_heavy:
-        run(["make", "eval-live-gate"], wt, policy, timeout=t * 2)
+        gates.append((["make", "eval-live-gate"], t * 2))
+
+    for idx, (cmd, gate_timeout) in enumerate(gates, 1):
+        g_start = time.monotonic()
+        cmd_str = " ".join(cmd)
+        log_stage("GATE", f"({idx}/{len(gates)}) running: {cmd_str}", log_path=log_path, quiet=quiet)
+        run(cmd, wt, policy, timeout=gate_timeout, stream=True, log_path=log_path, label=cmd_str, quiet=quiet)
+        log_stage("GATE", f"({idx}/{len(gates)}) PASS: {cmd_str} ({int(time.monotonic() - g_start)}s)", log_path=log_path, quiet=quiet)
+
+    if need_heavy:
         state["commits_since_heavy"] = 0
     else:
         state["commits_since_heavy"] += 1
 
 
-def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None = None, reset_breaker: bool = False) -> None:
+def run_one_round(
+    policy: dict,
+    dry_run: bool = False,
+    forced_mode: str | None = None,
+    reset_breaker: bool = False,
+    quiet: bool = False,
+) -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
+    round_start = time.monotonic()
     state = load_state()
     if reset_breaker:
         state["consecutive_failures"] = 0
@@ -273,8 +396,6 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
         run(["git", "branch", branch, "HEAD"], ROOT, policy)
         start_ref = branch
     elif rc == 0:
-        # If integration_branch is already merged into main (ancestor of main), fast-forward it
-        # so the next round builds on the latest main instead of a stale commit.
         rc_anc, _ = run(["git", "merge-base", "--is-ancestor", branch, "main"], ROOT, policy, check=False)
         if rc_anc == 0:
             _, main_sha = run(["git", "rev-parse", "main"], ROOT, policy)
@@ -285,6 +406,7 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
                 start_ref = main_sha.strip()
 
     run(["git", "worktree", "add", "-b", tmp_branch, str(wt), start_ref], ROOT, policy)
+    log_path: Path | None = None
     try:
         _, base_sha = run(["git", "rev-parse", "HEAD"], wt, policy)
         base_sha = base_sha.strip()
@@ -294,19 +416,41 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
         if not prompt_path.exists():
             raise RuntimeError(f"MISSING_PROMPT: {prompt_name}")
 
-        print(f"[{ts}] mode={mode} prompt={prompt_name} start_ref={start_ref} base={base_sha[:8]} wt={wt}")
+        if not dry_run:
+            log_path = LOG_DIR / f"{ts}-{mode}.log"
+            log_path.write_text("", encoding="utf-8")
+            update_latest_symlink(log_path)
+
+        log_stage(
+            "1/5 SETUP",
+            f"mode={mode} prompt={prompt_name} base={base_sha[:8]} wt={wt}"
+            + (f" log={log_path.relative_to(ROOT)}" if log_path else ""),
+            log_path=log_path,
+            quiet=quiet,
+        )
         if dry_run:
             rc_inv, _ = run(["make", "invariants-test"], wt, policy, timeout=policy["gate_timeout_sec"], check=False)
-            print(f"[{ts}] DRY_RUN_OK: worktree isolated, prompt readable ({prompt_path.stat().st_size}B), invariants-test rc={rc_inv}")
+            log_stage(
+                "DRY_RUN_OK",
+                f"worktree isolated, prompt readable ({prompt_path.stat().st_size}B), invariants-test rc={rc_inv}",
+                quiet=quiet,
+            )
             return
 
         prompt_text = prompt_path.read_text(encoding="utf-8")
         cmd = [arg.replace("{prompt_text}", prompt_text) for arg in policy["agent_cmd_template"]]
-        _, agent_out = run(cmd, wt, policy, timeout=policy["round_timeout_sec"])
-        (LOG_DIR / f"{ts}-{mode}.log").write_text(agent_out, encoding="utf-8")
+        agent_bin = Path(cmd[0]).name
+        log_stage("2/5 AGENT", f"running {agent_bin} (timeout={policy['round_timeout_sec']}s)...", log_path=log_path, quiet=quiet)
+        a_start = time.monotonic()
+        run(cmd, wt, policy, timeout=policy["round_timeout_sec"], stream=True, log_path=log_path, label=agent_bin, quiet=quiet)
+        log_stage("2/5 AGENT", f"done ({int(time.monotonic() - a_start)}s)", log_path=log_path, quiet=quiet)
 
+        log_stage("3/5 AUDIT", "checking diff, blast radius, and constitution guards...", log_path=log_path, quiet=quiet)
         changed = audit_diff(wt, base_sha, mode, policy)
-        run_gates(wt, changed, state, mode, policy)
+        log_stage("3/5 AUDIT", f"PASS ({len(changed)} files: {', '.join(changed)})", log_path=log_path, quiet=quiet)
+
+        log_stage("4/5 GATES", "starting path-routed verification...", log_path=log_path, quiet=quiet)
+        run_gates(wt, changed, state, mode, policy, log_path=log_path, quiet=quiet)
 
         _, head_sha = run(["git", "rev-parse", "HEAD"], wt, policy)
         head_sha = head_sha.strip()
@@ -329,9 +473,16 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
             "files": changed,
             "summary": f"[ruyi:{mode}] merged {head_sha[:8]} -> {branch} ({len(changed)} files): {commit_subject}",
         })
-        print(f"[{ts}] MERGED {head_sha[:8]} -> {branch} (mode={mode}, files={len(changed)})")
+        log_stage(
+            "5/5 MERGED",
+            f"{head_sha[:8]} -> {branch} (mode={mode}, files={len(changed)}, elapsed={int(time.monotonic() - round_start)}s): {commit_subject}",
+            log_path=log_path,
+            quiet=quiet,
+        )
     except Exception as exc:
         (LOG_DIR / f"{ts}-FAIL.log").write_text(str(exc), encoding="utf-8")
+        if log_path is not None:
+            log_stage("FAILED", str(exc), log_path=log_path, quiet=True)
         if not dry_run:
             state["consecutive_failures"] += 1
             state["daily_rounds"] += 1
@@ -346,7 +497,7 @@ def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None =
                     "error": err_tail,
                     "summary": f"[ruyi] circuit breaker tripped ({state['consecutive_failures']}/{policy['max_consecutive_failures']}) on {branch}: {first_line}",
                 })
-        print(f"[{ts}] FAILED & DISCARDED: {exc}", file=sys.stderr)
+        print(f"[{now_hms()}] [FAILED] DISCARDED ({int(time.monotonic() - round_start)}s): {exc}", file=sys.stderr, flush=True)
         sys.exit(1)
     finally:
         run(["git", "worktree", "remove", "--force", str(wt)], ROOT, policy, check=False)
@@ -360,6 +511,7 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Verify worktree isolation, mode selection, and invariants without calling agent.")
     parser.add_argument("--reset-breaker", action="store_true", help="Reset consecutive failure counter before running.")
     parser.add_argument("--test-webhook", action="store_true", help="Send a single test payload to the configured webhook URL and exit 0.")
+    parser.add_argument("--quiet", action="store_true", help="Write live output only to log files instead of stdout.")
     args = parser.parse_args()
 
     policy = load_policy()
@@ -373,7 +525,13 @@ def main() -> None:
         return
     with acquire_run_lock():
         for _ in range(args.rounds):
-            run_one_round(policy, dry_run=args.dry_run, forced_mode=args.mode, reset_breaker=args.reset_breaker)
+            run_one_round(
+                policy,
+                dry_run=args.dry_run,
+                forced_mode=args.mode,
+                reset_breaker=args.reset_breaker,
+                quiet=args.quiet,
+            )
 
 
 if __name__ == "__main__":

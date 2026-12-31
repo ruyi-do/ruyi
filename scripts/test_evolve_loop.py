@@ -149,6 +149,34 @@ class TestEvolveLoopSafety(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", side_effect=OSError("connection refused")):
             self.assertFalse(evolve_loop.notify_webhook(pol, "circuit_breaker", {"summary": "down"}))
 
+    def test_run_streams_to_log_and_enforces_timeout(self):
+        tmp = Path(tempfile.mkdtemp(prefix="evolve-stream-"))
+        log_file = tmp / "live.log"
+        rc, out = evolve_loop.run(
+            ["python3", "-c", "print('line-1'); print('line-2')"],
+            tmp,
+            self.policy,
+            timeout=10,
+            stream=True,
+            log_path=log_file,
+            quiet=True,
+        )
+        self.assertEqual(rc, 0)
+        self.assertIn("line-1", out)
+        self.assertIn("line-2", log_file.read_text(encoding="utf-8"))
+
+        with self.assertRaisesRegex(RuntimeError, "TIMEOUT"):
+            evolve_loop.run(
+                ["python3", "-c", "import time; time.sleep(5)"],
+                tmp,
+                self.policy,
+                timeout=1,
+                stream=True,
+                log_path=log_file,
+                heartbeat_sec=1,
+                quiet=True,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
