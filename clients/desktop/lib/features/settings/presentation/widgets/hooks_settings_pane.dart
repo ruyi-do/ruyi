@@ -27,6 +27,8 @@ const List<String> kHookEventNames = <String>[
   'postTool',
   'userPromptSubmit',
   'stop',
+  'preLLM',
+  'postLLM',
 ];
 
 bool hookEventUsesTools(String event) =>
@@ -622,6 +624,26 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                               context,
                               en: 'stop · after turn',
                               zh: 'stop · 回合结束后',
+                            ),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'preLLM',
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'preLLM · before model call',
+                              zh: 'preLLM · 模型调用前',
+                            ),
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'postLLM',
+                          child: Text(
+                            tr(
+                              context,
+                              en: 'postLLM · after model call',
+                              zh: 'postLLM · 模型调用后',
                             ),
                           ),
                         ),

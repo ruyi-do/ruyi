@@ -25,7 +25,7 @@
 - [智能体工具：规划、记忆、子代理与任务控制](./user/features/agent-tools.zh.md): todo、memory、job_output/job_input/job_kill、skill、subagent 与 lsp 诊断工具
 - [Notebook 工具（.ipynb）](./user/features/notebook.zh.md): notebook 工具以 read/replace_cell/insert_cell/delete_cell 编辑 Jupyter 单元格，复用 fs.read/fs.write op=notebook，含先读后写、输出清理与大小上限
 - [规划：计划步骤（Plan）与计划模式](./user/features/planning.zh.md): plan 工具发布 plan/updated 结构化步骤并在桌面 Plan 卡片渲染，与 todo 执行清单及只读 plan 模式协作
-- [生命周期钩子（Hooks）](./user/features/hooks.zh.md): 用户级 hooks.json 在工具调用前后、提示词提交前与回合结束时运行受沙箱约束的命令；preTool 阻断工具、postTool 反馈写入 hookOutput、userPromptSubmit 注入上下文或拦截提交、stop 触发续跑
+- [生命周期钩子（Hooks）](./user/features/hooks.zh.md): 用户级 hooks.json 在工具调用前后、提示词提交前、模型调用前后与回合结束时运行受沙箱约束的命令；preTool 阻断工具、postTool 写入 hookOutput、userPromptSubmit 注入上下文或拦截提交、stop 触发续跑、preLLM 阻断模型调用、postLLM 观测
 - [路径作用域项目规则（Path Rules）](./user/features/path-rules.zh.md): 匹配 paths glob 的用户级与工作区级规则追加到 fs.read 结果末尾，单次上限 8 KiB
 - [定时任务（Scheduled Tasks）](./user/features/scheduled-tasks.zh.md): 宿主侧 cron 定时任务、schedules.json 持久化、HTTP CRUD、run-now 与自动创建 real 会话队列投递
 - [校验闸门（Verify Gate）](./user/features/verify-gate.zh.md): 配置 verifyCommand，在模型编辑文件后结束回合前于沙箱运行校验，失败时注入 [verify] 提示并最多重试 2 次

@@ -58,6 +58,18 @@ type hookPayload struct {
 	Turn           uint64   `json:"turn,omitempty"`
 	Reason         string   `json:"reason,omitempty"`
 	StopHookActive *bool    `json:"stopHookActive,omitempty"`
+	EffectID       string   `json:"effectId,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	UsedModel      string   `json:"usedModel,omitempty"`
+	MessageCount   int      `json:"messageCount,omitempty"`
+	ToolCount      int      `json:"toolCount,omitempty"`
+	FinishReason   string   `json:"finishReason,omitempty"`
+	FailureCode    string   `json:"failureCode,omitempty"`
+	InputTokens    int      `json:"inputTokens,omitempty"`
+	OutputTokens   int      `json:"outputTokens,omitempty"`
+	CacheRead      int      `json:"cacheReadTokens,omitempty"`
+	CacheWrite     int      `json:"cacheWriteTokens,omitempty"`
+	DurationMs     int64    `json:"durationMs,omitempty"`
 }
 
 type hookRunResult struct {
@@ -445,6 +457,71 @@ func (s *Server) runStopHooks(sessionID string, turn uint64, reason string, stop
 		}
 	}
 	return false, ""
+}
+
+// runPreLLMHooks executes preLLM hooks before a model request. A non-zero exit
+// blocks the request (HOOK_BLOCKED); execution failures return HOOK_FAILED.
+func (s *Server) runPreLLMHooks(sessionID, effectID, model string, messageCount, toolCount int) (code, message string) {
+	entries := loadHooks(s.hooksWorkspaceRoot())
+	if len(entries) == 0 {
+		return "", ""
+	}
+	payload := hookPayload{
+		Event:        "preLLM",
+		SessionID:    sessionID,
+		EffectID:     effectID,
+		Model:        model,
+		MessageCount: messageCount,
+		ToolCount:    toolCount,
+	}
+	for _, h := range entries {
+		if !hookMatches(h, "preLLM", "") {
+			continue
+		}
+		res, err := s.runHook(h, payload)
+		if err != nil {
+			return "HOOK_FAILED", fmt.Sprintf("preLLM hook failed: %v", err)
+		}
+		if res.ExitCode != 0 {
+			out := strings.TrimSpace(res.Output)
+			if out == "" {
+				out = fmt.Sprintf("hook exited with code %d", res.ExitCode)
+			}
+			return "HOOK_BLOCKED", fmt.Sprintf("preLLM hook blocked request: %s", out)
+		}
+	}
+	return "", ""
+}
+
+// runPostLLMHooks executes postLLM hooks after a model request completes.
+// Hook failures and non-zero exits never affect the model result.
+func (s *Server) runPostLLMHooks(sessionID string, rr routedStreamResult, requestedModel, effectID string) {
+	entries := loadHooks(s.hooksWorkspaceRoot())
+	if len(entries) == 0 {
+		return
+	}
+	ok := rr.OK
+	payload := hookPayload{
+		Event:        "postLLM",
+		SessionID:    sessionID,
+		EffectID:     effectID,
+		Model:        requestedModel,
+		UsedModel:    rr.UsedModel,
+		FinishReason: rr.FinishReason,
+		FailureCode:  rr.FailureCode,
+		InputTokens:  rr.PromptTokens,
+		OutputTokens: rr.OutputTokens,
+		CacheRead:    rr.CacheRead,
+		CacheWrite:   rr.CacheWrite,
+		DurationMs:   rr.DurationMs,
+		OK:           &ok,
+	}
+	for _, h := range entries {
+		if !hookMatches(h, "postLLM", "") {
+			continue
+		}
+		_, _ = s.runHook(h, payload)
+	}
 }
 
 func (s *Server) noteClaimedInput(sourceKind string) {

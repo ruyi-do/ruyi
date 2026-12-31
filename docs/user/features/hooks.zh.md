@@ -48,7 +48,7 @@
 
 字段说明：
 
-- `event`：支持 `preTool`、`postTool`、`userPromptSubmit` 与 `stop`；未知事件会被忽略。
+- `event`：支持 `preTool`、`postTool`、`userPromptSubmit`、`stop`、`preLLM` 与 `postLLM`；未知事件会被忽略。
 - `tools`：仅作用于 `preTool` / `postTool`，支持 `write`、`edit`、`patch`、`shell`、`read`、`list_dir`、`glob`、`grep`、`skill`；省略或为空数组表示对全部九种工具生效。`userPromptSubmit` / `stop` 不接受 `tools`。
 - `command`：交给 `/bin/sh -c` 执行的命令字符串；为空的条目会被忽略。
 - `priority`：可选整数，默认 `0`；数值越大越先执行。同优先级保持配置加载顺序（`hooks.json` → 用户扩展（按 id）→ 工作区扩展（按 id））。`kind: "hook"` 扩展清单的优先级固定为 `0`。
@@ -73,8 +73,10 @@
 - `postTool` 载荷形状相同，并额外包含 `"ok":true`。
 - `userPromptSubmit` 载荷为 `{"event":"userPromptSubmit","sessionId":"ses_...","prompt":"用户原始输入"}`。
 - `stop` 载荷为 `{"event":"stop","sessionId":"ses_...","turn":3,"reason":"completed","stopHookActive":false}`；`stopHookActive` 为 `true` 表示当前回合本身就是由 stop 钩子续跑触发的，钩子可据此避免无限续跑。
+- `preLLM` 载荷为 `{"event":"preLLM","sessionId":"ses_...","effectId":"eff_...","model":"provider/model","messageCount":12,"toolCount":8}`。
+- `postLLM` 载荷额外包含 `usedModel`、`finishReason`、`ok`、`failureCode`、`inputTokens`、`outputTokens`、`cacheReadTokens`、`cacheWriteTokens` 与 `durationMs`（为 0 的字段省略）。
 
-同时设置环境变量 `RUYI_HOOK_EVENT`（`preTool`、`postTool`、`userPromptSubmit` 或 `stop`）与 `RUYI_HOOK_TOOL`（工具事件时为上述九种工具名之一，提示词/回合事件为空），其余环境变量沿用 Shell 工具的精简沙箱环境。
+同时设置环境变量 `RUYI_HOOK_EVENT`（上述六类事件之一）与 `RUYI_HOOK_TOOL`（工具事件时为上述九种工具名之一，其余事件为空），其余环境变量沿用 Shell 工具的精简沙箱环境。
 
 ## preTool：执行前阻断
 
@@ -120,6 +122,15 @@
 - 退出码非 `0`：阻止本回合就此停止，宿主写入一条 `kind: "system"`、`delivery: "queue"`、来源 `source.kind: "stop-hook"` 的输入，文本为钩子输出（为空时使用默认续跑提示），内核下一轮继续执行；续跑回合的 `user/message` 来源记为 `stop-hook`。
 - 为避免失控循环，宿主最多连续接受 3 次由 stop 钩子触发的续跑；达到上限后会放行回合结束。钩子应检查载荷中的 `stopHookActive` 字段决定是否继续。
 - 钩子执行失败或超时不会阻止回合结束。
+
+## preLLM / postLLM：模型调用前后
+
+`preLLM` 在每次真实 `llm.call` 完成能力校验后、向模型服务商发起请求前执行：
+
+- 退出码为 `0`：放行，stdout/stderr 忽略。
+- 退出码非 `0`：阻断本次模型调用，返回 `finishReason: "error"` 与 `failure.code: "HOOK_BLOCKED"`，不会请求服务商；执行失败或超时为 `HOOK_FAILED`。
+
+`postLLM` 在模型调用（含重试与 fallback）结束后执行，用于日志、成本或审计观测；无论退出码如何都不会改变模型结果，stdout/stderr 不会进入对话。dry-run 与 replay 路径不执行 `preLLM` / `postLLM`。
 
 ## 沙箱与限制
 

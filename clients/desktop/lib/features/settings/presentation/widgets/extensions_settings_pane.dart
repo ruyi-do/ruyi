@@ -38,6 +38,8 @@ const List<String> kExtensionHookEvents = <String>[
   'postTool',
   'userPromptSubmit',
   'stop',
+  'preLLM',
+  'postLLM',
 ];
 
 bool _extensionHookEventUsesTools(String event) =>
@@ -1093,6 +1095,26 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                           context,
                           en: 'stop · after turn',
                           zh: 'stop · 回合结束后',
+                        ),
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'preLLM',
+                      child: Text(
+                        tr(
+                          context,
+                          en: 'preLLM · before model call',
+                          zh: 'preLLM · 模型调用前',
+                        ),
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'postLLM',
+                      child: Text(
+                        tr(
+                          context,
+                          en: 'postLLM · after model call',
+                          zh: 'postLLM · 模型调用后',
                         ),
                       ),
                     ),

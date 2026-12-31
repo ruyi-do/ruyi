@@ -38,7 +38,7 @@ void main() {
   });
 
   test('HookConfigEntry supports prompt and stop lifecycle events', () {
-    for (final event in ['userPromptSubmit', 'stop']) {
+    for (final event in ['userPromptSubmit', 'stop', 'preLLM', 'postLLM']) {
       final entry = HookConfigEntry.fromJson(<String, dynamic>{
         'event': event,
         'command': 'exit 0',

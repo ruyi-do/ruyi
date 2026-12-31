@@ -80,7 +80,7 @@ func HookToolAllowed(tool string) bool {
 // shared by hooks.json and hook-kind extension manifests.
 func HookEventAllowed(event string) bool {
 	switch event {
-	case "preTool", "postTool", "userPromptSubmit", "stop":
+	case "preTool", "postTool", "userPromptSubmit", "stop", "preLLM", "postLLM":
 		return true
 	}
 	return false

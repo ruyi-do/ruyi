@@ -21,7 +21,7 @@
 
 ## Hooks
 
-**设置 → Hooks** 管理用户级 `~/.ruyi/hooks.json`：添加/编辑/删除 `preTool`/`postTool`/`userPromptSubmit`/`stop` 钩子；工具类事件可选择工具（留空表示全部工具），全部事件都支持 `priority` 与 Shell 命令；保存后宿主下次生命周期事件即生效。对应 HTTP API 为 `GET /hooks` 与 `PUT /hooks`，行为与限制见[生命周期钩子](../features/hooks.zh.md)。
+**设置 → Hooks** 管理用户级 `~/.ruyi/hooks.json`：添加/编辑/删除 `preTool`/`postTool`/`userPromptSubmit`/`stop`/`preLLM`/`postLLM` 钩子；仅工具类事件可选择工具（留空表示全部工具），全部事件都支持 `priority` 与 Shell 命令；保存后宿主下次生命周期事件即生效。对应 HTTP API 为 `GET /hooks` 与 `PUT /hooks`，行为与限制见[生命周期钩子](../features/hooks.zh.md)。
 
 ## Extensions
 

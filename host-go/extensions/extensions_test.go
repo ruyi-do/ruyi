@@ -69,7 +69,7 @@ func TestHookAndSkillManifestValidation(t *testing.T) {
 	if err := ValidateManifest(validPost); err != nil {
 		t.Fatalf("valid postTool hook manifest rejected: %v", err)
 	}
-	for _, event := range []string{"userPromptSubmit", "stop"} {
+	for _, event := range []string{"userPromptSubmit", "stop", "preLLM", "postLLM"} {
 		validLifecycle := Manifest{ID: "hook-" + strings.ToLower(event), Name: "Lifecycle", Kind: "hook", Enabled: true, Event: event, Command: "exit 0"}
 		if err := ValidateManifest(validLifecycle); err != nil {
 			t.Fatalf("valid %s hook manifest rejected: %v", event, err)
@@ -85,6 +85,7 @@ func TestHookAndSkillManifestValidation(t *testing.T) {
 		"hook_wildcard_tool":  {Manifest{ID: "h4", Name: "H", Kind: "hook", Event: "preTool", Tools: []string{"*"}, Command: "exit 1"}, ErrInvalidSpec},
 		"hook_empty_command":  {Manifest{ID: "h5", Name: "H", Kind: "hook", Event: "preTool", Command: "   "}, ErrInvalidSpec},
 		"hook_stop_tools":     {Manifest{ID: "h7", Name: "H", Kind: "hook", Event: "stop", Tools: []string{"shell"}, Command: "exit 0"}, ErrInvalidSpec},
+		"hook_prellm_tools":   {Manifest{ID: "h8", Name: "H", Kind: "hook", Event: "preLLM", Tools: []string{"write"}, Command: "exit 0"}, ErrInvalidSpec},
 		"skill_missing_path":  {Manifest{ID: "s1", Name: "S", Kind: "skill"}, ErrInvalidSpec},
 		"skill_blank_path":    {Manifest{ID: "s2", Name: "S", Kind: "skill", SkillPath: "  "}, ErrInvalidSpec},
 		"skill_nul_path":      {Manifest{ID: "s3", Name: "S", Kind: "skill", SkillPath: "a\x00b"}, ErrInvalidSpec},
