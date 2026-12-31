@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 START=$SECONDS
 (
   cd "$ROOT/host-go"
-  go test -run='^$' -bench='Benchmark(SSEDataFrames|FrameDecoder|EventStoreAppend|EventStoreReadAfterFull1k|EventStoreReadAfterTail1k|SearchSessionMessagesPage|SearchSessionMessagesPageManySessions|ShadowGitRestore40Files|StreamSSE|StreamReplayHistory|NdjsonDecoder|ResolvePath)' -benchmem -count=1 \
+  go test -run='^$' -bench='Benchmark(SSEDataFrames|FrameDecoder|EventStoreAppend|EventStoreReadAfterFull1k|EventStoreReadAfterTail1k|SearchSessionMessagesPage|SearchSessionMessagesPageManySessions|SearchSessionMessagesPageLargeHistory|ShadowGitRestore40Files|StreamSSE|StreamReplayHistory|NdjsonDecoder|ResolvePath)' -benchmem -count=1 \
     ./mcpclient ./lsp ./eventstore ./snapshot ./adapter ./framing ./workspace ./httpapi
 )
 ELAPSED_MS=$(( (SECONDS - START) * 1000 ))

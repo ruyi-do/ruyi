@@ -39,7 +39,7 @@
 - **MCP `isError` 修复**与**子代理写审批**已补 live kernel 测试（fake MCP/LLM），但未测真实外部服务器与桌面审批卡片。
 - **LSP diagnostics** 未对真实 gopls/pyright 等服务器验证；publishDiagnostics 回退为约 1.5 秒收集窗口，慢服务器可能返回空诊断；pull diagnostics 未做版本协商细节。
 - **Notebook** 不执行 cell、不生成 outputs（替换 code cell 时清空 outputs/execution_count），只做源码级读写；**PDF** 仅支持基础文本抽取，无 OCR（扫描件不可读）、无 CID/ToUnicode 字体映射、无 LZW 等滤镜、无版面重建；PDF 只读不可编辑。
-- **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；接口支持 `limit`/`offset` 分页与 `type=all|user|assistant|tool|title` 过滤，桌面命令面板提供对应筛选与「加载更多消息」，并高亮命中词；SQL 预筛已覆盖 ASCII 与大小写中性 Unicode（中文）查询并加入 2k 事件分页搜索基准（`docs/gates/perf.md`），万级事件大库性能与独立全文索引仍待补。
+- **Session 搜索**：已覆盖用户消息、助手消息、工具结果、工具调用（tool/call 名称与扁平化参数/命令正文）与会话标题；接口支持 `limit`/`offset` 分页与 `type=all|user|assistant|tool|title` 过滤，桌面命令面板提供对应筛选与「加载更多消息」，并高亮命中词；SQL 预筛已覆盖 ASCII 与大小写中性 Unicode（中文）查询并加入 2k 事件分页与 10k 事件单会话基准（ASCII ~19.4 ms / CJK ~13.7 ms，`docs/gates/perf.md`），独立全文索引仍待补。
 
 ### 可观测性、评测与定时任务
 

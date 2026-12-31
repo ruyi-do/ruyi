@@ -639,3 +639,53 @@ func TestSearchSessionMessagesPagePaginationAndTypeFilters(t *testing.T) {
 		t.Fatalf("offset past end = %+v err=%v", empty, err)
 	}
 }
+
+func BenchmarkSearchSessionMessagesPageLargeHistory(b *testing.B) {
+	s, err := Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer s.Close()
+	const sid = "ses_search_large"
+	if _, err := s.OpenSession(sid, []string{"/tmp"}, "real"); err != nil {
+		b.Fatal(err)
+	}
+	base := strings.Repeat("lorem ipsum dolor sit amet ", 32)
+	const total = 10000
+	inputs := make([]EventInput, 0, total)
+	for i := 0; i < total; i++ {
+		text := base + " filler"
+		if i%100 == 0 {
+			text = base + " needle 部署"
+		}
+		inputs = append(inputs, EventInput{
+			Type: "assistant/message",
+			Time: int64(1000 + i),
+			Data: map[string]any{
+				"message": map[string]any{
+					"content": []any{map[string]any{"type": "text", "text": text}},
+				},
+			},
+		})
+	}
+	if _, err := s.Append(sid, inputs); err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"ascii", "needle"},
+		{"cjk", "部署"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := s.SearchSessionMessagesPage(tc.query, SearchSessionOptions{Limit: 20}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
