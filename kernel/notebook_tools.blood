@@ -1,0 +1,103 @@
+namespace ruyi_kernel
+
+// Notebook tool validation and text replacement helpers.
+
+fn notebook_tool_json() -> str {
+    ",{\"name\":\"notebook\",\"description\":\"Read or edit Jupyter .ipynb cells (read, replace_cell, insert_cell, delete_cell)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"action\":{\"type\":\"string\",\"enum\":[\"read\",\"replace_cell\",\"insert_cell\",\"delete_cell\"]},\"index\":{\"type\":\"integer\",\"minimum\":0},\"cellType\":{\"type\":\"string\",\"enum\":[\"code\",\"markdown\"]},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"action\"]}}"
+}
+
+fn notebook_max_content_bytes() -> u64 {
+    204800
+}
+
+/// Validates notebook tool arguments before any capability token is minted.
+fn notebook_args_error(args: NotebookArgs) -> Option<str> {
+    if args.path.len() <= 6 || !args.path.ends_with(".ipynb") {
+        return .Some("notebook path must end with .ipynb".clone())
+    }
+    let action = args.action.clone()
+    if action == "read" {
+        return .None
+    }
+    if action != "replace_cell" && action != "insert_cell" && action != "delete_cell" {
+        return .Some("notebook action must be read, replace_cell, insert_cell, or delete_cell".clone())
+    }
+    match args.index {
+        .Some(_) => {}
+        .None => { return .Some("notebook edit requires a non-negative index".clone()) }
+    }
+    let has_content = match args.content.clone() {
+        .Some(_) => true
+        .None => false
+    }
+    match args.content.clone() {
+        .Some(c) => {
+            if c.len() > notebook_max_content_bytes() {
+                return .Some("notebook content exceeds 200KB limit".clone())
+            }
+        }
+        .None => {}
+    }
+    if action == "replace_cell" && !has_content {
+        return .Some("replace_cell requires content".clone())
+    }
+    if action == "insert_cell" {
+        match args.cellType.clone() {
+            .Some(ct) => {
+                if ct != "code" && ct != "markdown" {
+                    return .Some("insert_cell cellType must be code or markdown".clone())
+                }
+            }
+            .None => { return .Some("insert_cell requires cellType code or markdown".clone()) }
+        }
+        if !has_content {
+            return .Some("insert_cell requires content".clone())
+        }
+    }
+    .None
+}
+
+fn notebook_edit_result_text(path: str, action: str, index: u64, cells: u64) -> str {
+    "notebook ${path}: ${action} at cell ${index} (${cells} cells)"
+}
+
+fn replace_once_text(text: str, old: str, new: str) -> Option<str> {
+    if old.len() == 0 {
+        return .None
+    }
+    let first = text.find(old) ?? return .None
+    let after_first = first + old.len()
+    let tail = text[after_first..]
+    let found_again = tail.find(old) ?? tail.len()
+    if found_again < tail.len() {
+        return .None
+    }
+    let head = text[0..first]
+    .Some("${head}${new}${tail}")
+}
+
+fn replace_all_text(text: str, old: str, new: str) -> Option<str> {
+    if old.len() == 0 {
+        return .None
+    }
+    let initial = text.find(old) ?? text.len()
+    if initial >= text.len() {
+        return .None
+    }
+    let out = ""
+    let rest = text.clone()
+    let guard: u64 = 0
+    let searching = true
+    while searching && guard < 100000 {
+        let idx = rest.find(old) ?? rest.len()
+        if idx >= rest.len() {
+            searching = false
+        } else {
+            out = "${out}${rest[0..idx]}${new}"
+            rest = rest[idx + old.len()..].clone()
+            guard = guard + 1
+        }
+    }
+    .Some("${out}${rest}")
+}
+

@@ -1,0 +1,211 @@
+namespace ruyi_kernel
+
+// Runtime event JSON builders, history formatting, and step snapshot helper.
+
+fn default_system_history_json() -> str {
+    let base = json_escape(base_system_prompt())
+    "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${base}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"${base}\"}]}}"
+}
+
+// The full system history for a session: keep the base prompt in its own static
+// text block so prefix caches can share it across sessions/workspaces, and put
+// host-provided dynamic context (workspace root, OS, AGENTS.md excerpt, skill index)
+// in a separate trailing text block.
+fn system_history_json(system_context: str) -> str {
+    if system_context.len() == 0 {
+        default_system_history_json()
+    } else {
+        let base = json_escape(base_system_prompt())
+        let ctx_esc = json_escape(system_context)
+        "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${base}\"},{\"type\":\"text\",\"text\":\"${ctx_esc}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"${base}\"},{\"name\":\"context\",\"text\":\"${ctx_esc}\"}]}}"
+    }
+}
+
+fn ev_system_message(system_context: str) -> str {
+    "{\"type\":\"system/message\",\"data\":{\"message\":${system_history_json(system_context)},\"source\":{\"kind\":\"system-prompt\"}},\"surfaceOp\":\"append\"}"
+}
+
+fn ev_control_applied(input_id: str, control: str, outcome: str) -> str {
+    "{\"type\":\"control/applied\",\"data\":{\"inputId\":\"${json_escape(input_id)}\",\"control\":\"${json_escape(control)}\",\"outcome\":\"${json_escape(outcome)}\"}}"
+}
+
+fn ev_request_header_with_reason(header_json: str, header_id: str, reason: str) -> str {
+    "{\"type\":\"request/header\",\"data\":{\"header\":${header_json},\"headerId\":\"${json_escape(header_id)}\",\"reason\":\"${json_escape(reason)}\",\"startsSeries\":true}}"
+}
+
+fn ev_request_dispatch(turn: u64, step: u64, header_seq: u64, request_hash: str, series_id: str) -> str {
+    "{\"type\":\"request/dispatch\",\"data\":{\"turn\":${turn},\"step\":${step},\"attempt\":0,\"seriesId\":\"${series_id}\",\"headerSeq\":${header_seq},\"requestHash\":\"${request_hash}\"}}"
+}
+
+fn ev_loop_tripped(rule: str, detail: str, action: str) -> str {
+    let rule_esc = json_escape(rule)
+    let detail_esc = json_escape(detail)
+    let action_esc = json_escape(action)
+    "{\"type\":\"loop/tripped\",\"data\":{\"rule\":\"${rule_esc}\",\"detail\":\"${detail_esc}\",\"action\":\"${action_esc}\"}}"
+}
+
+fn ev_policy_notice(text: str) -> str {
+    let escaped = json_escape(text)
+    "{\"type\":\"user/message\",\"data\":{\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}],\"source\":{\"kind\":\"policy-notice\"}},\"surfaceOp\":\"append\"}"
+}
+
+fn notice_history_json(text: str) -> str {
+    let escaped = json_escape(text)
+    "{\"id\":\"msg_notice\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}]}"
+}
+
+fn ev_compaction_summary(summary: str, replaced_json: str, source_json: str, strategy: str, start_seq: u64, end_seq: u64) -> str {
+    let summary_esc = json_escape(summary)
+    let strategy_esc = json_escape(strategy)
+    "{\"type\":\"compaction/summary\",\"data\":{\"summary\":\"${summary_esc}\",\"replacedSeqs\":${replaced_json},\"sourceEventSeqs\":${source_json},\"strategy\":\"${strategy_esc}\"},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":${start_seq},\"endSeq\":${end_seq}},\"sourceEventSeqs\":${source_json}}"
+}
+
+fn join_history(entries: [str]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < entries.len() {
+        let item = entries[i]
+        if i > 0 {
+            out = "${out},"
+        }
+        out = "${out}${item}"
+        i = i + 1
+    }
+    out
+}
+
+fn entry_texts_json(entries: [str], start: u64, end: u64) -> str {
+    let out = "["
+    let i = start
+    while i <= end {
+        if i > start {
+            out = "${out},"
+        }
+        out = "${out}\"${json_escape(entries[i])}\""
+        i = i + 1
+    }
+    "${out}]"
+}
+
+fn entry_seqs_json(entries: [u64], start: u64, end: u64) -> str {
+    let out = "["
+    let i = start
+    while i <= end {
+        if i > start {
+            out = "${out},"
+        }
+        out = "${out}${entries[i]}"
+        i = i + 1
+    }
+    "${out}]"
+}
+
+fn ev_effect_intent_llm(effect_id: str, request_hash: str) -> str {
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"LLMCall\",\"argsHash\":\"${request_hash}\",\"mode\":\"real\"}}"
+}
+
+fn ev_effect_intent_clock(effect_id: str) -> str {
+    let args_hash = sha256_hex_text("clock.now")
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"ClockNow\",\"argsHash\":\"${args_hash}\",\"mode\":\"real\"}}"
+}
+
+fn ev_effect_intent_fsread(effect_id: str, call_id_escaped: str, args_hash: str, path_escaped: str) -> str {
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"FsRead\",\"callId\":\"${call_id_escaped}\",\"argsHash\":\"${args_hash}\",\"capability\":{\"kind\":\"FsRead\",\"resource\":\"${path_escaped}\",\"write\":false},\"mode\":\"real\"}}"
+}
+
+fn ev_effect_intent_with_token(effect_id: str, kind: str, call_id: str, args_hash: str, token: str) -> str {
+    let call_esc = json_escape(call_id)
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"${kind}\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"mode\":\"real\"}}"
+}
+
+fn ev_effect_intent_with_token_recovery(effect_id: str, kind: str, call_id: str, args_hash: str, token: str, recovery_json: str) -> str {
+    let call_esc = json_escape(call_id)
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"${kind}\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"recovery\":${recovery_json},\"mode\":\"real\"}}"
+}
+
+fn ev_effect_intent_snapshot(effect_id: str, call_id: str, args_hash: str, token: str) -> str {
+    let call_esc = json_escape(call_id)
+    "{\"type\":\"effect/intent\",\"data\":{\"effectId\":\"${effect_id}\",\"kind\":\"Snapshot\",\"callId\":\"${call_esc}\",\"argsHash\":\"${args_hash}\",\"capability\":${token},\"mode\":\"real\"}}"
+}
+
+fn ev_effect_outcome_ok(effect_id: str) -> str {
+    "{\"type\":\"effect/outcome\",\"data\":{\"effectId\":\"${effect_id}\",\"status\":\"ok\"}}"
+}
+
+fn ev_effect_outcome_error(effect_id: str, code: str, message: str) -> str {
+    let code_esc = json_escape(code)
+    let msg_esc = json_escape(message)
+    "{\"type\":\"effect/outcome\",\"data\":{\"effectId\":\"${effect_id}\",\"status\":\"error\",\"error\":{\"code\":\"${code_esc}\",\"message\":\"${msg_esc}\"}}}"
+}
+
+fn provider_from_model(model: str) -> str {
+    let slash = model.find("/") ?? return "deepseek".clone()
+    if slash > 0 { model[0..slash].clone() } else { "deepseek".clone() }
+}
+
+fn ev_assistant_message(message_id: str, model_escaped: str, blocks_json: str, usage: str) -> str {
+    let usage_suffix = if usage.len() > 0 { ",${usage}" } else { "" }
+    let provider = json_escape(provider_from_model(model_escaped))
+    "{\"type\":\"assistant/message\",\"data\":{\"message\":{\"id\":\"${message_id}\",\"role\":\"assistant\",\"provider\":\"${provider}\",\"model\":\"${model_escaped}\",\"content\":${blocks_json}},\"stream\":[]${usage_suffix}},\"surfaceOp\":\"append\"}"
+}
+
+fn ev_assistant_attempt(code: str, message: str) -> str {
+    let code_esc = json_escape(code)
+    let msg_esc = json_escape(message)
+    "{\"type\":\"assistant/attempt\",\"data\":{\"stream\":[],\"failure\":{\"code\":\"${code_esc}\",\"message\":\"${msg_esc}\"}}}"
+}
+
+fn ev_tool_call(turn: u64, step: u64, call_id: str, name: str, arguments_raw: str) -> str {
+    let id_esc = json_escape(call_id)
+    let name_esc = json_escape(name)
+    let args_esc = json_escape(arguments_raw)
+    "{\"type\":\"tool/call\",\"data\":{\"turn\":${turn},\"step\":${step},\"callId\":\"${id_esc}\",\"name\":\"${name_esc}\",\"argumentsRaw\":\"${args_esc}\"}}"
+}
+
+fn ev_tool_result_ok(turn: u64, step: u64, call_id: str, content: str) -> str {
+    let id_esc = json_escape(call_id)
+    let content_esc = json_escape(content)
+    "{\"type\":\"tool/result\",\"data\":{\"turn\":${turn},\"step\":${step},\"callId\":\"${id_esc}\",\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}},\"surfaceOp\":\"append\"}"
+}
+
+fn ev_tool_result_error(turn: u64, step: u64, call_id: str, content: str, code: str) -> str {
+    let id_esc = json_escape(call_id)
+    let content_esc = json_escape(content)
+    let code_esc = json_escape(code)
+    "{\"type\":\"tool/result\",\"data\":{\"turn\":${turn},\"step\":${step},\"callId\":\"${id_esc}\",\"message\":{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}],\"isError\":true},\"error\":{\"name\":\"ToolError\",\"code\":\"${code_esc}\"}},\"surfaceOp\":\"append\"}"
+}
+
+fn tool_result_history(call_id: str, content: str) -> str {
+    let id_esc = json_escape(call_id)
+    let content_esc = json_escape(content)
+    "{\"role\":\"tool-result\",\"toolCallId\":\"${id_esc}\",\"content\":[{\"type\":\"text\",\"text\":\"${content_esc}\"}]}"
+}
+
+fn step_snapshot(session_id: str, workspace_root: str, policy_preset: str, policy_digest: str, turn: u64, step: u64, phase: str, now_ms: u64, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<()> needs { std.sys.Stdio } {
+    eff_counter = eff_counter + 1
+    let eff_id = "eff_snap_${eff_counter}"
+    let call_id = "snapshot_${phase}"
+    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id, "Snapshot", "create", workspace_root, false, policy_preset, policy_digest, now_ms)
+    let args_hash = sha256_hex_text("${phase}:${turn}:${step}")
+    let _ = log_ok(ev_effect_intent_snapshot(eff_id, call_id, args_hash, token.clone()), next_id, mut pending)?
+    next_id = next_id + 1
+    let rpc_id = next_id
+    next_id = next_id + 1
+    let snap = snapshot_create(turn, step, phase, token, rpc_id, mut pending)?
+    if snap.ok {
+        let _ = log_ok(ev_effect_outcome_ok(eff_id), next_id, mut pending)?
+    } else {
+        let code = match snap.error {
+            .Some(err) => err.code.clone()
+            .None => "SNAPSHOT_FAILED"
+        }
+        let message = match snap.error {
+            .Some(err) => err.message.clone()
+            .None => "snapshot create failed"
+        }
+        let _ = log_ok(ev_effect_outcome_error(eff_id, code, message), next_id, mut pending)?
+    }
+    next_id = next_id + 1
+    .Some(())
+}
+

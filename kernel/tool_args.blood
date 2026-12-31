@@ -1,0 +1,168 @@
+namespace ruyi_kernel
+
+// Tool argument schemas and subagent outcome types.
+
+@derive(std.Json)
+struct ReadArgs {
+    path: str
+    offset: Option<u64>
+    limit: Option<u64>
+}
+
+@derive(std.Json)
+struct ListDirArgs {
+    path: str
+    depth: Option<u64>
+}
+
+@derive(std.Json)
+struct GlobArgs {
+    pattern: str
+    path: Option<str>
+}
+
+@derive(std.Json)
+struct GrepArgs {
+    pattern: str
+    path: Option<str>
+    glob: Option<str>
+    caseSensitive: Option<bool>
+    maxResults: Option<u64>
+}
+
+@derive(std.Json)
+struct WriteArgs {
+    path: str
+    content: str
+}
+
+@derive(std.Json)
+struct EditArgs {
+    path: str
+    oldString: str
+    newString: str
+    replaceAll: Option<bool>
+}
+
+@derive(std.Json)
+struct NotebookArgs {
+    path: str
+    action: str
+    index: Option<u64>
+    cellType: Option<str>
+    content: Option<str>
+}
+
+@derive(std.Json)
+struct ShellArgs {
+    command: str
+    workdir: Option<str>
+    timeoutMs: Option<u64>
+    background: Option<bool>
+    pty: Option<bool>
+}
+
+@derive(std.Json)
+struct QuestionArgs {
+    question: str
+    header: Option<str>
+    options: Option<Vec<str>>
+}
+
+@derive(std.Json)
+struct PatchArgs {
+    patch: str
+}
+
+@derive(std.Json)
+struct WebFetchArgs {
+    url: str
+}
+
+@derive(std.Json)
+struct WebSearchArgs {
+    query: str
+    maxResults: Option<u64>
+}
+
+@derive(std.Json)
+struct LspArgs {
+    op: str
+    path: str
+    line: Option<u64>
+    character: Option<u64>
+}
+
+@derive(std.Json)
+struct SkillArgs {
+    name: str
+}
+
+@derive(std.Json)
+struct JobOutputArgs {
+    jobId: str
+    offset: Option<u64>
+    limit: Option<u64>
+}
+
+@derive(std.Json)
+struct JobInputArgs {
+    jobId: str
+    data: str
+}
+
+@derive(std.Json)
+struct JobKillArgs {
+    jobId: str
+}
+
+@derive(std.Json)
+struct TodoItemArgs {
+    content: str
+    status: str
+}
+
+@derive(std.Json)
+struct TodoArgs {
+    todos: Vec<TodoItemArgs>
+}
+
+@derive(std.Json)
+struct PlanStepArgs {
+    content: str
+    status: str
+}
+
+@derive(std.Json)
+struct PlanArgs {
+    steps: Vec<PlanStepArgs>
+    explanation: Option<str>
+}
+
+@derive(std.Json)
+struct GoalArgs {
+    action: str
+    text: Option<str>
+    maxRounds: Option<u64>
+}
+
+@derive(std.Json)
+struct MemoryArgs {
+    action: str
+    content: Option<str>
+}
+
+@derive(std.Json)
+struct SubagentArgs {
+    task: str
+    maxSteps: Option<u64>
+    mode: Option<str>
+}
+
+struct SubagentOutcome {
+    ok: bool
+    code: str
+    text: str
+    wrote: bool
+}
+

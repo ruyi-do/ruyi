@@ -1,0 +1,571 @@
+namespace ruyi_kernel
+
+// Sequential subagent tool execution and bounded child loop.
+
+fn subagent_task_valid(task: str) -> bool {
+    let trimmed = task.trim()
+    trimmed.len() > 0 && task.len() <= 8000
+}
+
+fn subagent_max_steps_valid(steps: u64) -> bool {
+    steps >= 1 && steps <= 16
+}
+
+fn subagent_max_steps(raw: Option<u64>) -> u64 {
+    match raw {
+        .Some(value) => value
+        .None => 8
+    }
+}
+
+fn subagent_mode(raw: Option<str>) -> str {
+    match raw {
+        .Some(value) => value.clone()
+        .None => "read".clone()
+    }
+}
+
+fn subagent_mode_valid(mode: str) -> bool {
+    mode == "read" || mode == "write"
+}
+
+fn subagent_system_prompt(mode: str) -> str {
+    if mode == "write" {
+        return "You are a workspace subagent with write access. Use read, list_dir, glob, grep, and skill to investigate the workspace and write, edit, and patch to modify files. Read a file before editing or patching it, and retry after STALE_READ by reading again. Finish with a concise summary of what changed and what you found."
+    }
+    "You are a read-only research subagent. Use read, list_dir, glob, grep, and skill to investigate the workspace; do not attempt edits, shell, or other tools. Finish with a concise findings report that cites file paths and key facts."
+}
+
+fn subagent_tool_json() -> str {
+    ",{\"name\":\"subagent\",\"description\":\"Delegate a self-contained task to a sequential subagent with its own context; mode read (default) is read-only research using read/list_dir/glob/grep/skill, mode write can also write/edit/patch workspace files; no shell, memory, jobs, todo, plan, or nested subagents; it returns a concise findings or changes summary.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"task\":{\"type\":\"string\",\"description\":\"Self-contained task to research or modify\"},\"maxSteps\":{\"type\":\"integer\",\"description\":\"Maximum child model steps (1-16, default 8)\",\"minimum\":1,\"maximum\":16},\"mode\":{\"type\":\"string\",\"enum\":[\"read\",\"write\"],\"description\":\"read-only research (default) or workspace write/edit/patch\"}},\"required\":[\"task\"]}}"
+}
+
+fn subagent_child_tool_allowed(tool_name: str, mode: str) -> bool {
+    if tool_name == "read" || tool_name == "list_dir" || tool_name == "glob" || tool_name == "grep" || tool_name == "skill" {
+        return true
+    }
+    mode == "write" && (tool_name == "write" || tool_name == "edit" || tool_name == "patch")
+}
+
+fn subagent_disallowed_tool_text(tool_name: str, mode: str) -> str {
+    if mode == "write" {
+        return "tool ${tool_name} is not allowed in write-mode subagent"
+    }
+    "tool ${tool_name} is not allowed in read-only subagent"
+}
+
+fn subagent_child_tools_json(mode: str) -> str {
+    let base = "[${skill_tool_json()},{\"name\":\"read\",\"description\":\"Read UTF-8 file, PDF text, or blob:// range (offset/limit in bytes)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},{\"name\":\"list_dir\",\"description\":\"List directory entries\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},{\"name\":\"glob\",\"description\":\"Find files by glob\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"pattern\"]}},{\"name\":\"grep\",\"description\":\"Regex search file contents\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"glob\":{\"type\":\"string\"},\"caseSensitive\":{\"type\":\"boolean\"},\"maxResults\":{\"type\":\"integer\"}},\"required\":[\"pattern\"]}}"
+    if mode == "write" {
+        return "${base},{\"name\":\"write\",\"description\":\"Write UTF-8 file\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}},{\"name\":\"edit\",\"description\":\"Replace text in file (read first)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"oldString\":{\"type\":\"string\"},\"newString\":{\"type\":\"string\"},\"replaceAll\":{\"type\":\"boolean\"}},\"required\":[\"path\",\"oldString\",\"newString\"]}},{\"name\":\"patch\",\"description\":\"Apply a unified diff patch atomically inside the workspace\",\"parameters\":{\"type\":\"object\",\"properties\":{\"patch\":{\"type\":\"string\"}},\"required\":[\"patch\"]}}]"
+    }
+    "${base}]"
+}
+
+fn subagent_write_result_text(path: str, size: u64, simulated: bool) -> str {
+    if simulated {
+        return "simulated write ${path} (${size}B)"
+    }
+    "wrote ${path} (${size}B)"
+}
+
+fn subagent_edit_result_text(path: str, replacements: u64, simulated: bool) -> str {
+    if simulated {
+        return "simulated edit ${path} (${replacements}x)"
+    }
+    "edited ${path} (${replacements}x)"
+}
+
+fn subagent_patch_result_text(count: u64, simulated: bool) -> str {
+    if simulated {
+        return "simulated patch (${count} file(s)); no files were modified"
+    }
+    "patched ${count} file(s)"
+}
+
+fn subagent_json_field_str(value: std.json.Value, key: str) -> Option<str> {
+    match value {
+        std.json.Value.Object { keys, values } => {
+            let i: u64 = 0
+            while i < keys.len() {
+                let k = keys[i].clone()
+                if k == key {
+                    return match values[i].clone() {
+                        std.json.Value.Str { value } => .Some(value)
+                        _ => .None
+                    }
+                }
+                i = i + 1
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+fn subagent_blocks_text(blocks_json: str) -> str {
+    let parsed = try {
+        std.json.decode_value_bytes(std.bytes.of_str(blocks_json), 512)?
+    } catch {
+        std.json.Bad { .. } => return "".clone()
+    }
+    match parsed {
+        std.json.Value.List { items } => {
+            let slice = items.view_of()
+            let out = "".clone()
+            let i: u64 = 0
+            while i < slice.len() {
+                let block = slice[i].clone()
+                let kind = subagent_json_field_str(block.clone(), "type") ?? ""
+                if kind == "text" {
+                    let text = subagent_json_field_str(block, "text") ?? ""
+                    if text.len() > 0 {
+                        if out.len() > 0 {
+                            out = "${out}\n"
+                        }
+                        out = "${out}${text}"
+                    }
+                }
+                i = i + 1
+            }
+            out
+        }
+        _ => "".clone()
+    }
+}
+
+fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: str, session_id: str, turn: u64, step: u64, workspace_root: str, policy_preset: str, mut policy_digest: str, mut now_ms: u64, write_approval_enabled: bool, mut saved_rules: Vec<LocalRule>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64, mut wrote: bool) -> Option<str> needs { std.sys.Stdio } {
+    if tool_name == "read" {
+        match decode_args<ReadArgs>(arguments_raw) {
+            .Some(args) => {
+                let resolved = resolve_path(workspace_root, args.path)
+                eff_counter = eff_counter + 1
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                let rpc_id = next_id
+                next_id = next_id + 1
+                let read_call_id: Option<str> = if mode == "write" { .Some(call_id.clone()) } else { .None }
+                let read = fs_read_range(resolved, token, read_call_id, args.offset, args.limit, rpc_id, mut pending)?
+                if read.ok {
+                    let content = match read.content {
+                        .Some(value) => value,
+                        .None => "".clone()
+                    }
+                    .Some(content)
+                } else {
+                    let code = match read.error {
+                        .Some(err) => err.code.clone(),
+                        .None => "IO_ERROR".clone()
+                    }
+                    let message = match read.error {
+                        .Some(err) => err.message.clone(),
+                        .None => "read failed".clone()
+                    }
+                    .Some("${code}: ${message}")
+                }
+            }
+            .None => .Some("INVALID_ARGS: read requires a JSON object with a string path".clone())
+        }
+    } else if tool_name == "list_dir" {
+        match decode_args<ListDirArgs>(arguments_raw) {
+            .Some(args) => {
+                let resolved = resolve_path(workspace_root, args.path)
+                eff_counter = eff_counter + 1
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                let rpc_id = next_id
+                next_id = next_id + 1
+                let search = fs_search_call(fs_list_dir_params(resolved, token, .None, args.depth), rpc_id, mut pending)?
+                if search.ok {
+                    .Some(search.content ?? "")
+                } else {
+                    let code = match search.error {
+                        .Some(err) => err.code.clone(),
+                        .None => "IO_ERROR".clone()
+                    }
+                    let message = match search.error {
+                        .Some(err) => err.message.clone(),
+                        .None => "list_dir failed".clone()
+                    }
+                    .Some("${code}: ${message}")
+                }
+            }
+            .None => .Some("INVALID_ARGS: list_dir requires a JSON object with a string path".clone())
+        }
+    } else if tool_name == "glob" {
+        match decode_args<GlobArgs>(arguments_raw) {
+            .Some(args) => {
+                let base = match args.path {
+                    .Some(p) => resolve_path(workspace_root, p),
+                    .None => workspace_root.clone()
+                }
+                eff_counter = eff_counter + 1
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", base.clone(), false, policy_preset, policy_digest, now_ms)
+                let rpc_id = next_id
+                next_id = next_id + 1
+                let search = fs_search_call(fs_glob_params(args.pattern, base, token, .None), rpc_id, mut pending)?
+                if search.ok {
+                    .Some(search.content ?? "")
+                } else {
+                    let code = match search.error {
+                        .Some(err) => err.code.clone(),
+                        .None => "IO_ERROR".clone()
+                    }
+                    let message = match search.error {
+                        .Some(err) => err.message.clone(),
+                        .None => "glob failed".clone()
+                    }
+                    .Some("${code}: ${message}")
+                }
+            }
+            .None => .Some("INVALID_ARGS: glob requires a JSON object with a string pattern".clone())
+        }
+    } else if tool_name == "grep" {
+        match decode_args<GrepArgs>(arguments_raw) {
+            .Some(args) => {
+                let base = match args.path {
+                    .Some(p) => resolve_path(workspace_root, p),
+                    .None => workspace_root.clone()
+                }
+                eff_counter = eff_counter + 1
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "read", base.clone(), false, policy_preset, policy_digest, now_ms)
+                let rpc_id = next_id
+                next_id = next_id + 1
+                let search = fs_search_call(fs_grep_params(args.pattern, base, args.glob ?? "", args.caseSensitive, args.maxResults, token, .None), rpc_id, mut pending)?
+                if search.ok {
+                    .Some(search.content ?? "")
+                } else {
+                    let code = match search.error {
+                        .Some(err) => err.code.clone(),
+                        .None => "IO_ERROR".clone()
+                    }
+                    let message = match search.error {
+                        .Some(err) => err.message.clone(),
+                        .None => "grep failed".clone()
+                    }
+                    .Some("${code}: ${message}")
+                }
+            }
+            .None => .Some("INVALID_ARGS: grep requires a JSON object with a string pattern".clone())
+        }
+    } else if tool_name == "skill" {
+        match decode_args<SkillArgs>(arguments_raw) {
+            .Some(args) => {
+                eff_counter = eff_counter + 1
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, "subtool_${eff_counter}", "FsRead", "skill", skill_resource(args.name.clone()), false, policy_preset, policy_digest, now_ms)
+                let rpc_id = next_id
+                next_id = next_id + 1
+                let loaded = fs_skill_call(args.name.clone(), token, .None, rpc_id, mut pending)?
+                if loaded.ok {
+                    let skill_name = match loaded.name {
+                        .Some(value) => value,
+                        .None => args.name.clone()
+                    }
+                    let content = match loaded.content {
+                        .Some(value) => value,
+                        .None => "".clone()
+                    }
+                    let truncated = loaded.truncated ?? false
+                    .Some(skill_result_text(skill_name, content, truncated))
+                } else {
+                    let code = match loaded.error {
+                        .Some(err) => err.code.clone(),
+                        .None => "IO_ERROR".clone()
+                    }
+                    let message = match loaded.error {
+                        .Some(err) => err.message.clone(),
+                        .None => "skill load failed".clone()
+                    }
+                    .Some("${code}: ${message}")
+                }
+            }
+            .None => .Some("INVALID_ARGS: skill requires a JSON object with a string name".clone())
+        }
+    } else if tool_name == "write" {
+        match decode_args<WriteArgs>(arguments_raw) {
+            .Some(args) => {
+                let resolved = resolve_path(workspace_root, args.path)
+                let permission_ok = true
+                let denied_text = "".clone()
+                if write_approval_required(write_approval_enabled, policy_preset.clone(), saved_rules, "write", resolved.clone()) {
+                    let suggestion = write_suggestion("write", resolved.clone())
+                    let ask_id = next_id
+                    next_id = next_id + 1
+                    let approval = permission_ask(call_id.clone(), tool_name.clone(), "write", resolved.clone(), "write requires approval", suggestion, ask_id, mut pending)?
+                    now_ms = clock_now(next_id, mut pending)?
+                    next_id = next_id + 1
+                    let approval_outcome = approval.outcome.clone()
+                    let approval_rule = approval.savedRule
+                    match approval.policyDigest {
+                        .Some(digest) => { policy_digest = digest.clone() }
+                        .None => {}
+                    }
+                    if approval_outcome == "allowed-once" {
+                        match approval_rule {
+                            .Some(rule) => {
+                                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                            }
+                            .None => {}
+                        }
+                    } else {
+                        permission_ok = false
+                        let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                        denied_text = "${code}: approval outcome ${approval_outcome}"
+                    }
+                }
+                if !permission_ok {
+                    .Some(denied_text)
+                } else {
+                    eff_counter = eff_counter + 1
+                    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "write", resolved.clone(), true, policy_preset, policy_digest, now_ms)
+                    let write_id = next_id
+                    next_id = next_id + 1
+                    let write = fs_write(resolved, args.content.clone(), token, write_id, mut pending)?
+                    if write.ok {
+                        wrote = true
+                        let size = write.size ?? 0
+                        let simulated = write.simulated ?? false
+                        let text = subagent_write_result_text(args.path.clone(), size, simulated)
+                        let hook_text = append_hook_output(text, write.hookOutput)
+                        .Some(hook_text)
+                    } else {
+                        let code = match write.error {
+                            .Some(err) => err.code.clone()
+                            .None => "IO_ERROR".clone()
+                        }
+                        let message = match write.error {
+                            .Some(err) => err.message.clone()
+                            .None => "write failed".clone()
+                        }
+                        .Some("${code}: ${message}")
+                    }
+                }
+            }
+            .None => .Some("INVALID_ARGS: write requires a JSON object with string path and content".clone())
+        }
+    } else if tool_name == "edit" {
+        match decode_args<EditArgs>(arguments_raw) {
+            .Some(args) => {
+                let resolved = resolve_path(workspace_root, args.path)
+                let replace_all = match args.replaceAll {
+                    .Some(value) => value
+                    .None => false
+                }
+                let permission_ok = true
+                let denied_text = "".clone()
+                if write_approval_required(write_approval_enabled, policy_preset.clone(), saved_rules, "edit", resolved.clone()) {
+                    let suggestion = write_suggestion("edit", resolved.clone())
+                    let ask_id = next_id
+                    next_id = next_id + 1
+                    let approval = permission_ask(call_id.clone(), tool_name.clone(), "edit", resolved.clone(), "write requires approval", suggestion, ask_id, mut pending)?
+                    now_ms = clock_now(next_id, mut pending)?
+                    next_id = next_id + 1
+                    let approval_outcome = approval.outcome.clone()
+                    let approval_rule = approval.savedRule
+                    match approval.policyDigest {
+                        .Some(digest) => { policy_digest = digest.clone() }
+                        .None => {}
+                    }
+                    if approval_outcome == "allowed-once" {
+                        match approval_rule {
+                            .Some(rule) => {
+                                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                            }
+                            .None => {}
+                        }
+                    } else {
+                        permission_ok = false
+                        let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                        denied_text = "${code}: approval outcome ${approval_outcome}"
+                    }
+                }
+                if !permission_ok {
+                    .Some(denied_text)
+                } else {
+                    eff_counter = eff_counter + 1
+                    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "edit", resolved.clone(), true, policy_preset, policy_digest, now_ms)
+                    let edit_id = next_id
+                    next_id = next_id + 1
+                    let edit = fs_edit(resolved, args.oldString.clone(), args.newString.clone(), replace_all, token, edit_id, mut pending)?
+                    if edit.ok {
+                        wrote = true
+                        let replacements = edit.replacements ?? 0
+                        let simulated = edit.simulated ?? false
+                        let text = subagent_edit_result_text(args.path.clone(), replacements, simulated)
+                        let hook_text = append_hook_output(text, edit.hookOutput)
+                        .Some(hook_text)
+                    } else {
+                        let code = match edit.error {
+                            .Some(err) => err.code.clone()
+                            .None => "IO_ERROR".clone()
+                        }
+                        let message = match edit.error {
+                            .Some(err) => err.message.clone()
+                            .None => "edit failed".clone()
+                        }
+                        .Some("${code}: ${message}")
+                    }
+                }
+            }
+            .None => .Some("INVALID_ARGS: edit requires a JSON object with string path, oldString and newString".clone())
+        }
+    } else if tool_name == "patch" {
+        match decode_args<PatchArgs>(arguments_raw) {
+            .Some(pargs) => {
+                let targets = patch_target_paths(workspace_root, pargs.patch.clone())
+                let all_targets_allowed = targets.len() > 0
+                let ask_resource = "patch".clone()
+                let suggestion: Option<str> = .None
+                let unmatched_target = false
+                for target in targets {
+                    if !write_rule_allowed(saved_rules, "patch", target.clone()) {
+                        all_targets_allowed = false
+                        if !unmatched_target {
+                            unmatched_target = true
+                            ask_resource = target.clone()
+                            suggestion = write_suggestion("patch", target.clone())
+                        }
+                    }
+                }
+                let permission_ok = true
+                let denied_text = "".clone()
+                if write_approval_enabled && policy_preset != "plan" && !all_targets_allowed {
+                    let ask_id = next_id
+                    next_id = next_id + 1
+                    let approval = permission_ask(call_id.clone(), tool_name.clone(), "patch", ask_resource.clone(), "write requires approval", suggestion, ask_id, mut pending)?
+                    now_ms = clock_now(next_id, mut pending)?
+                    next_id = next_id + 1
+                    let approval_outcome = approval.outcome.clone()
+                    let approval_rule = approval.savedRule
+                    match approval.policyDigest {
+                        .Some(digest) => { policy_digest = digest.clone() }
+                        .None => {}
+                    }
+                    if approval_outcome == "allowed-once" {
+                        match approval_rule {
+                            .Some(rule) => {
+                                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                            }
+                            .None => {}
+                        }
+                    } else {
+                        permission_ok = false
+                        let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                        denied_text = "${code}: approval outcome ${approval_outcome}"
+                    }
+                }
+                if !permission_ok {
+                    .Some(denied_text)
+                } else {
+                    eff_counter = eff_counter + 1
+                    let patch_hash = sha256_hex_text(pargs.patch.clone())
+                    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "patch", patch_hash.clone(), true, policy_preset, policy_digest, now_ms)
+                    let patch_id = next_id
+                    next_id = next_id + 1
+                    let pres = fs_patch(pargs.patch, token, patch_id, mut pending)?
+                    if pres.ok {
+                        wrote = true
+                        let count = match pres.files {
+                            .Some(list) => list.len()
+                            .None => 0
+                        }
+                        let simulated = pres.simulated ?? false
+                        let text = subagent_patch_result_text(count, simulated)
+                        let hook_text = append_hook_output(text, pres.hookOutput)
+                        .Some(hook_text)
+                    } else {
+                        let code = match pres.error {
+                            .Some(err) => err.code.clone()
+                            .None => "PATCH_FAILED".clone()
+                        }
+                        let message = match pres.error {
+                            .Some(err) => err.message.clone()
+                            .None => "patch failed".clone()
+                        }
+                        .Some("${code}: ${message}")
+                    }
+                }
+            }
+            .None => .Some("INVALID_ARGS: patch requires a JSON object with string patch".clone())
+        }
+    } else {
+        .Some(subagent_disallowed_tool_text(tool_name.clone(), mode))
+    }
+}
+
+fn subagent_failure(message: str, wrote: bool) -> SubagentOutcome {
+    SubagentOutcome { ok: false, code: "SUBAGENT_FAILED".clone(), text: message.clone(), wrote: wrote }
+}
+
+fn run_subagent(mode: str, task: str, max_steps: u64, session_id: str, turn: u64, parent_step: u64, config_json: str, workspace_root: str, mut policy_preset: str, mut policy_digest: str, mut now_ms: u64, write_approval_enabled: bool, mut saved_rules: Vec<LocalRule>, mut pending: std.bytes.Bytes, mut next_id: u64, mut eff_counter: u64) -> Option<SubagentOutcome> needs { std.sys.Stdio } {
+    eff_counter = eff_counter + 1
+    let scope = eff_counter
+    let child_messages = Vec.new<str>()
+    let sys_text = json_escape(subagent_system_prompt(mode.clone()))
+    child_messages.push("{\"id\":\"msg_sub_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${sys_text}\"}]}")
+    let task_text = json_escape(task.trim())
+    child_messages.push("{\"id\":\"msg_sub_user\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${task_text}\"}]}")
+    let child_step: u64 = 1
+    let wrote = false
+    while child_step <= max_steps {
+        let effect_id = "sub_${turn}_${parent_step}_${scope}_${child_step}"
+        let messages_json = join_history(child_messages.view_of())
+        let request_json = "{\"config\":${config_json},\"messages\":[${messages_json}],\"tools\":${subagent_child_tools_json(mode.clone())},\"replayPolicy\":\"normal\"}"
+        let llm_id = next_id
+        next_id = next_id + 1
+        let outcome = call_llm(effect_id, request_json, llm_id, mut pending)?
+        let finish_reason = outcome.finish_reason.clone()
+        let blocks_json = outcome.blocks_json.clone()
+        let tool_calls = outcome.tool_calls
+        if finish_reason == "error" || finish_reason == "aborted" {
+            let code = match outcome.failure {
+                .Some(f) => f.code.clone(),
+                .None => "UNKNOWN".clone()
+            }
+            let message = match outcome.failure {
+                .Some(f) => f.message.clone(),
+                .None => "llm.call returned no result".clone()
+            }
+            return .Some(subagent_failure("subagent failed (${code}): ${message}", wrote))
+        }
+        if finish_reason == "stop" && tool_calls.len() == 0 {
+            let text = subagent_blocks_text(blocks_json.clone())
+            return .Some(SubagentOutcome { ok: true, code: "".clone(), text: text, wrote: wrote })
+        }
+        if tool_calls.len() > 0 {
+            let assistant_msg = "{\"id\":\"msg_sub_assistant_${child_step}\",\"role\":\"assistant\",\"content\":${blocks_json}}"
+            child_messages.push(assistant_msg)
+            let policy_id = next_id
+            next_id = next_id + 1
+            let fresh_policy = policy_get(policy_id, mut pending)?
+            policy_preset = fresh_policy.preset ?? policy_preset
+            policy_digest = fresh_policy.policyDigest.clone()
+            saved_rules = local_rules_from(fresh_policy.savedRules)
+            now_ms = clock_now(next_id, mut pending)?
+            next_id = next_id + 1
+            let tc_total = tool_calls.len()
+            let ti: u64 = 0
+            while ti < tc_total {
+                let call = match tool_calls.get_cloned(ti) { .Some(value) => value, .None => return .None }
+                let call_id = call.id.clone()
+                let tool_name = call.name.clone()
+                let arguments_raw = call.argumentsRaw.clone()
+                let child_wrote = false
+                let result_text = "".clone()
+                if subagent_child_tool_allowed(tool_name.clone(), mode.clone()) {
+                    result_text = subagent_exec_tool(tool_name.clone(), arguments_raw.clone(), call_id.clone(), mode.clone(), session_id, turn, parent_step, workspace_root, policy_preset, mut policy_digest, mut now_ms, write_approval_enabled, mut saved_rules, mut pending, mut next_id, mut eff_counter, mut child_wrote)?
+                    if child_wrote {
+                        wrote = true
+                    }
+                } else {
+                    result_text = subagent_disallowed_tool_text(tool_name.clone(), mode.clone())
+                }
+                child_messages.push(tool_result_history(call_id, result_text))
+                ti = ti + 1
+            }
+            child_step = child_step + 1
+        } else {
+            return .Some(subagent_failure("subagent ended without a final answer (finish_reason=${finish_reason})", wrote))
+        }
+    }
+    .Some(subagent_failure("subagent reached the step limit (${max_steps} steps) without a final answer", wrote))
+}
+

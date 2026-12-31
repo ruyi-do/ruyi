@@ -1,0 +1,253 @@
+namespace ruyi_kernel
+
+// Hook output, todo, plan, goal, and memory tool helpers.
+
+/// Appends postTool hook feedback to a tool result's model-facing text. Empty
+/// or missing hook output leaves the text unchanged.
+fn append_hook_output(text: str, hook_output: Option<str>) -> str {
+    match hook_output {
+        .Some(value) => if value.len() > 0 { "${text}\n\n[hooks]\n${value}" } else { text }
+        .None => text
+    }
+}
+
+fn todo_status_valid(status: str) -> bool {
+    status == "pending" || status == "in_progress" || status == "completed"
+}
+
+fn todo_items_valid(todos: [TodoItemArgs]) -> bool {
+    if todos.len() > 50 {
+        return false
+    }
+    let i: u64 = 0
+    while i < todos.len() {
+        let item = todos[i]
+        let content = item.content.trim()
+        if content.len() == 0 || content.len() > 2000 {
+            return false
+        }
+        if !todo_status_valid(item.status.clone()) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+fn todo_event_json(todos: [TodoItemArgs], turn: u64) -> str {
+    let items_json = ""
+    let i: u64 = 0
+    while i < todos.len() {
+        if i > 0 {
+            items_json = "${items_json},"
+        }
+        let item = todos[i]
+        let content_esc = json_escape(item.content.trim())
+        let status_esc = json_escape(item.status.clone())
+        items_json = "${items_json}{\"content\":\"${content_esc}\",\"status\":\"${status_esc}\"}"
+        i = i + 1
+    }
+    "{\"type\":\"todo/updated\",\"data\":{\"todos\":[${items_json}],\"turn\":${turn}}}"
+}
+
+fn todo_result_text(todos: [TodoItemArgs]) -> str {
+    if todos.len() == 0 {
+        return "Todo list cleared (0 items)."
+    }
+    let done: u64 = 0
+    let lines = ""
+    let i: u64 = 0
+    while i < todos.len() {
+        let item = todos[i]
+        let status = item.status.clone()
+        let marker = if status == "completed" {
+            "[x]"
+        } else if status == "in_progress" {
+            "[>]"
+        } else {
+            "[ ]"
+        }
+        if status == "completed" {
+            done = done + 1
+        }
+        let content = item.content.trim()
+        lines = "${lines}\n- ${marker} ${content}"
+        i = i + 1
+    }
+    "Todo list updated (${done}/${todos.len()} completed):${lines}"
+}
+
+fn todo_tool_json() -> str {
+    ",{\"name\":\"todo\",\"description\":\"Track multi-step work with a todo checklist. Each call replaces the full list; keep item statuses current (pending, in_progress, completed) and pass an empty array to clear the list.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"content\":{\"type\":\"string\"},\"status\":{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]}},\"required\":[\"content\",\"status\"]}}},\"required\":[\"todos\"]}}"
+}
+
+fn plan_steps_valid(steps: [PlanStepArgs]) -> bool {
+    if steps.len() > 30 {
+        return false
+    }
+    let i: u64 = 0
+    while i < steps.len() {
+        let item = steps[i]
+        let content = item.content.trim()
+        if content.len() == 0 || content.len() > 2000 {
+            return false
+        }
+        if !todo_status_valid(item.status.clone()) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+fn plan_explanation_valid(explanation: Option<str>) -> bool {
+    match explanation {
+        .Some(value) => value.trim().len() <= 4000
+        .None => true
+    }
+}
+
+fn plan_args_valid(steps: [PlanStepArgs], explanation: Option<str>) -> bool {
+    plan_steps_valid(steps) && plan_explanation_valid(explanation)
+}
+
+fn plan_event_json(steps: [PlanStepArgs], explanation: Option<str>, turn: u64) -> str {
+    let steps_json = ""
+    let i: u64 = 0
+    while i < steps.len() {
+        if i > 0 {
+            steps_json = "${steps_json},"
+        }
+        let item = steps[i]
+        let content_esc = json_escape(item.content.trim())
+        let status_esc = json_escape(item.status.clone())
+        steps_json = "${steps_json}{\"content\":\"${content_esc}\",\"status\":\"${status_esc}\"}"
+        i = i + 1
+    }
+    let explanation_part = match explanation {
+        .Some(value) => {
+            let trimmed = value.trim()
+            if trimmed.len() > 0 {
+                ",\"explanation\":\"${json_escape(trimmed)}\""
+            } else {
+                "".clone()
+            }
+        }
+        .None => "".clone()
+    }
+    "{\"type\":\"plan/updated\",\"data\":{\"steps\":[${steps_json}]${explanation_part},\"turn\":${turn}}}"
+}
+
+fn plan_result_text(steps: [PlanStepArgs]) -> str {
+    if steps.len() == 0 {
+        return "Plan cleared (0 steps)."
+    }
+    let done: u64 = 0
+    let lines = ""
+    let i: u64 = 0
+    while i < steps.len() {
+        let item = steps[i]
+        let status = item.status.clone()
+        let marker = if status == "completed" {
+            "[x]"
+        } else if status == "in_progress" {
+            "[>]"
+        } else {
+            "[ ]"
+        }
+        if status == "completed" {
+            done = done + 1
+        }
+        let content = item.content.trim()
+        lines = "${lines}\n- ${marker} ${content}"
+        i = i + 1
+    }
+    "Plan updated (${done}/${steps.len()} completed):${lines}"
+}
+
+fn plan_tool_json() -> str {
+    ",{\"name\":\"plan\",\"description\":\"Publish or update the structured plan for multi-step work. Each call replaces the full plan; pass an empty steps array to clear it and keep statuses current (pending, in_progress, completed).\",\"parameters\":{\"type\":\"object\",\"properties\":{\"steps\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"content\":{\"type\":\"string\"},\"status\":{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]}},\"required\":[\"content\",\"status\"]}},\"explanation\":{\"type\":\"string\"}},\"required\":[\"steps\"]}}"
+}
+
+fn goal_action_valid(action: str) -> bool {
+    action == "set" || action == "complete" || action == "clear"
+}
+
+fn goal_text_valid(text: str) -> bool {
+    let trimmed = text.trim()
+    trimmed.len() > 0 && trimmed.len() <= 4000
+}
+
+fn goal_resolve_max_rounds(raw: Option<u64>) -> u64 {
+    match raw {
+        .Some(value) => value
+        .None => 5
+    }
+}
+
+fn goal_max_rounds_valid(rounds: u64) -> bool {
+    rounds >= 1 && rounds <= 20
+}
+
+fn goal_args_valid(action: str, text: Option<str>, max_rounds: u64) -> bool {
+    if action == "set" {
+        let value = match text {
+            .Some(inner) => inner
+            .None => "".clone()
+        }
+        return goal_text_valid(value.clone()) && goal_max_rounds_valid(max_rounds)
+    }
+    goal_action_valid(action)
+}
+
+fn goal_event_json(goal: str, active: bool, rounds: u64, max_rounds: u64, turn: u64) -> str {
+    let active_text = if active { "true" } else { "false" }
+    let goal_esc = json_escape(goal)
+    "{\"type\":\"goal/updated\",\"data\":{\"goal\":\"${goal_esc}\",\"active\":${active_text},\"rounds\":${rounds},\"maxRounds\":${max_rounds},\"turn\":${turn}}}"
+}
+
+fn goal_result_text(action: str, goal: str, max_rounds: u64) -> str {
+    if action == "complete" {
+        return "Goal completed."
+    }
+    if action == "clear" {
+        return "Goal cleared."
+    }
+    "Goal set (max ${max_rounds} rounds): ${goal}"
+}
+
+fn goal_continuation_notice(goal: str) -> str {
+    "[goal] Continue working toward the goal: ${goal}. Call the goal tool with action complete when it is done, or action clear to abandon it."
+}
+
+fn goal_should_continue(active: bool, rounds: u64, max_rounds: u64) -> bool {
+    active && rounds < max_rounds
+}
+
+fn goal_tool_json() -> str {
+    ",{\"name\":\"goal\",\"description\":\"Persist a long-running goal across automatic continuation rounds. action set needs text (trimmed non-empty, max 4000 bytes) and optional maxRounds (1-20, default 5); complete marks it done; clear abandons it.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"set\",\"complete\",\"clear\"]},\"text\":{\"type\":\"string\"},\"maxRounds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20}},\"required\":[\"action\"]}}"
+}
+
+fn memory_action_valid(action: str) -> bool {
+    action == "add" || action == "replace" || action == "clear"
+}
+
+fn memory_content_valid(content: str) -> bool {
+    let trimmed = content.trim()
+    trimmed.len() > 0 && trimmed.len() <= 8192
+}
+
+fn memory_result_text(action: str, content: str, size: u64, simulated: bool) -> str {
+    if action == "clear" {
+        return "Memory cleared."
+    }
+    if simulated {
+        return "Simulated memory ${action} (${size} bytes):\n${content}"
+    }
+    "Memory updated (${size} bytes):\n${content}"
+}
+
+fn memory_tool_json() -> str {
+    ",{\"name\":\"memory\",\"description\":\"Save durable user preferences, corrections, and project facts that persist across sessions; use add to append, replace to rewrite, clear to erase\",\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"add\",\"replace\",\"clear\"]},\"content\":{\"type\":\"string\"}},\"required\":[\"action\"]}}"
+}
+
