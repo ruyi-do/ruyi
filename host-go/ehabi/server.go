@@ -107,6 +107,21 @@ type Server struct {
 	hookTimeout       time.Duration
 	turnSourceKind    string
 	stopHookStreak    int
+	kernelPID         int
+}
+
+func (s *Server) setKernelPID(pid int) {
+	s.mu.Lock()
+	s.kernelPID = pid
+	s.mu.Unlock()
+}
+
+// KernelPID returns the OS process id of the Blood kernel connected to this
+// host server, or 0 when no kernel process is attached.
+func (s *Server) KernelPID() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kernelPID
 }
 
 type stepSnapshotState struct {

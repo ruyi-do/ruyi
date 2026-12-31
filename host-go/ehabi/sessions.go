@@ -179,6 +179,15 @@ func (m *SessionManager) GetServer(sessionID string) *Server {
 	return nil
 }
 
+// KernelPID returns the Blood kernel process id for a live session, or 0.
+func (m *SessionManager) KernelPID(sessionID string) int {
+	srv := m.GetServer(sessionID)
+	if srv == nil {
+		return 0
+	}
+	return srv.KernelPID()
+}
+
 func (m *SessionManager) IsLive(sessionID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()

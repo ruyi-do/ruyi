@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -452,6 +454,26 @@ func TestLongSessionEndToEndBaseline(t *testing.T) {
 	h := startLongSessionHarness(t, sid, kernelBin, 0, true, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
 		writeSSEChunks(w, flusher, finalStopChunks())
 	})
+	initDeadline := time.Now().Add(3 * time.Second)
+	kernelPID := 0
+	for time.Now().Before(initDeadline) {
+		srv := h.sm.GetServer(sid)
+		if srv != nil {
+			srv.mu.Lock()
+			initialized := srv.initialized
+			pid := srv.kernelPID
+			srv.mu.Unlock()
+			if initialized && pid != 0 {
+				kernelPID = pid
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if kernelPID == 0 {
+		t.Fatal("kernel did not initialize for long-session baseline")
+	}
+	rssBeforeKB := processRSSKB(kernelPID)
 	base := time.Now().UnixMilli()
 	seed := make([]eventstore.EventInput, 0, seedCount)
 	for i := 0; i < seedCount; i++ {
@@ -482,5 +504,19 @@ func TestLongSessionEndToEndBaseline(t *testing.T) {
 	if len(evs) < seedCount {
 		t.Fatalf("events=%d, want >= %d", len(evs), seedCount)
 	}
-	t.Logf("10k-event long session turn: %v (events=%d, llm-calls=%d)", elapsed, len(evs), len(h.capturedBodies()))
+	rssAfterKB := processRSSKB(kernelPID)
+	t.Logf("10k-event long session turn: %v (events=%d, llm-calls=%d, kernelPid=%d, kernelRSSBeforeKB=%d, kernelRSSAfterKB=%d)",
+		elapsed, len(evs), len(h.capturedBodies()), kernelPID, rssBeforeKB, rssAfterKB)
+}
+
+func processRSSKB(pid int) int64 {
+	if pid <= 0 {
+		return 0
+	}
+	out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return 0
+	}
+	kb, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	return kb
 }

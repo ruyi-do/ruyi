@@ -74,6 +74,8 @@ func RunKernel(ctx context.Context, kernelBinary string, args []string, srv *Ser
 	if err := cmd.Start(); err != nil {
 		return KernelRunResult{}, err
 	}
+	srv.setKernelPID(cmd.Process.Pid)
+	defer srv.setKernelPID(0)
 
 	var writeMu sync.Mutex
 	writeFrame := func(payload any) error {
