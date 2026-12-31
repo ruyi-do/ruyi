@@ -37,10 +37,11 @@ func newAnthropicProtocolTestServer(t *testing.T, handler http.HandlerFunc) *Ser
 	cfgJSON, _ := json.Marshal(map[string]any{
 		"providers": map[string]any{
 			"local": map[string]any{
-				"name":     "Local Anthropic",
-				"baseUrl":  ts.URL,
-				"protocol": "anthropic",
-				"env":      []string{"LOCAL_ANTHROPIC_KEY"},
+				"name":           "Local Anthropic",
+				"baseUrl":        ts.URL,
+				"protocol":       "anthropic",
+				"thinkingFormat": "anthropic-budget",
+				"env":            []string{"LOCAL_ANTHROPIC_KEY"},
 				"models": map[string]any{
 					"claude-mock": map[string]any{
 						"name": "Claude Mock", "contextLimit": 200000, "outputLimit": 16384,
@@ -306,5 +307,117 @@ func TestHandleCompactSummarizeAnthropicProtocol(t *testing.T) {
 	text, _ := block["text"].(string)
 	if block["type"] != "text" || !strings.Contains(text, "structured summary") || !strings.Contains(text, "hello context") {
 		t.Fatalf("unexpected compact prompt text block: %.200s", text)
+	}
+}
+
+func TestHandleLlmCallAnthropicThinkingReplayAndSignature(t *testing.T) {
+	capturedCh := make(chan capturedAnthropicCall, 1)
+	srv := newAnthropicProtocolTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		capturedCh <- capturedAnthropicCall{Method: r.Method, Path: r.URL.Path, APIKey: r.Header.Get("x-api-key"), Version: r.Header.Get("anthropic-version"), Body: body}
+		writeAnthropicTestSSE(w,
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_t1\",\"usage\":{\"input_tokens\":80,\"output_tokens\":1}}}\n\n",
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"step \"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"through\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig_e1\"}}\n\n",
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Answer\"}}\n\n",
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":12}}\n\n",
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+		)
+	})
+	messages := []map[string]any{
+		{"role": "system", "content": "You are a test."},
+		{"role": "user", "content": "continue"},
+		{"role": "assistant", "content": []map[string]any{
+			{"type": "reasoning", "thinking": "prior thought", "signature": "sig_prev"},
+			{"type": "text", "text": "Checking"},
+			{"type": "tool-call", "id": "toolu_p", "name": "read", "argumentsRaw": "{\"path\":\"a.go\"}"},
+		}},
+		{"role": "tool-result", "toolCallId": "toolu_p", "content": []map[string]any{{"type": "text", "text": "package main"}}},
+	}
+	tools := []map[string]any{{
+		"name":        "read",
+		"description": "Read a file",
+		"parameters": map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"path": map[string]any{"type": "string"}},
+		},
+	}}
+	reqJSON, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "llm.call",
+		"params": map[string]any{
+			"effectId": "eff_anthropic_thinking",
+			"request": map[string]any{
+				"config":   map[string]string{"model": "local/claude-mock", "thinkingMode": "high"},
+				"messages": messages,
+				"tools":    tools,
+			},
+		},
+	})
+	resp := srv.Handle(context.Background(), reqJSON)
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("llm.call rpc error: %+v", resp)
+	}
+	res, ok := resp.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected llm.call result type %T", resp.Result)
+	}
+	if res["finishReason"] != "stop" {
+		t.Fatalf("finishReason=%v, want stop (result=%+v)", res["finishReason"], res)
+	}
+	blocksJSON, _ := res["blocksJson"].(string)
+	var blocks []map[string]any
+	if err := json.Unmarshal([]byte(blocksJSON), &blocks); err != nil {
+		t.Fatalf("decode blocksJson: %v (%s)", err, blocksJSON)
+	}
+	sawReasoning, sawText := false, false
+	for _, b := range blocks {
+		switch b["type"] {
+		case "reasoning":
+			if b["thinking"] == "step through" && b["signature"] == "sig_e1" {
+				sawReasoning = true
+			}
+		case "text":
+			if b["text"] == "Answer" {
+				sawText = true
+			}
+		}
+	}
+	if !sawReasoning || !sawText {
+		t.Fatalf("expected reasoning with signature and text in blocksJson: %s", blocksJSON)
+	}
+
+	var captured capturedAnthropicCall
+	select {
+	case captured = <-capturedCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("anthropic endpoint was not called")
+	}
+	body := captured.Body
+	thinkingParam, _ := body["thinking"].(map[string]any)
+	if thinkingParam["type"] != "enabled" || thinkingParam["budget_tokens"] != float64(4096) {
+		t.Fatalf("unexpected thinking param: %#v", body["thinking"])
+	}
+	maxTokens, _ := body["max_tokens"].(float64)
+	if maxTokens <= 4096 {
+		t.Fatalf("max_tokens=%v must exceed thinking budget", body["max_tokens"])
+	}
+	rawMessages, _ := body["messages"].([]any)
+	if len(rawMessages) != 3 {
+		t.Fatalf("expected 3 converted messages, got %d: %+v", len(rawMessages), rawMessages)
+	}
+	assistant, _ := rawMessages[1].(map[string]any)
+	assistantBlocks, _ := assistant["content"].([]any)
+	if len(assistantBlocks) != 3 {
+		t.Fatalf("expected thinking + text + tool_use blocks, got %+v", assistantBlocks)
+	}
+	thinkBlock, _ := assistantBlocks[0].(map[string]any)
+	if thinkBlock["type"] != "thinking" || thinkBlock["thinking"] != "prior thought" || thinkBlock["signature"] != "sig_prev" {
+		t.Fatalf("unexpected replayed thinking block: %+v", thinkBlock)
 	}
 }

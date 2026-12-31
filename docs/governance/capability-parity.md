@@ -62,7 +62,7 @@
 | `ctx.cache` | 前缀缓存、token 与成本归因 | 1 | 已实现 | host-go/httpapi/server.go 按实际模型计价 |
 | `model.deepseek` | DeepSeek 协议、thinking 档位与视觉 | 2 | 已实现 | host-go/adapter; host-go/provider/registry.go |
 | `model.compat` | OpenAI 兼容 provider 与模型发现 | 2 | 已实现 | host-go/adapter /chat/completions; provider discovery |
-| `model.anthropic` | 原生 Anthropic Messages API | 1 | 已实现 | host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6 |
+| `model.anthropic` | 原生 Anthropic Messages API | 1 | 已实现 | host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名 |
 | `model.responses` | 原生 OpenAI Responses API | 1 | 已实现 | host-go/adapter/responses.go /responses streaming; custom provider protocol=responses; ehabi/protocol_llm_test.go |
 | `model.gemini` | 原生 Gemini API | 1 | 已实现 | host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go |
 | `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 | 已实现 | host-go/provider/custom.go ruyi.json 原子持久化；PUT/DELETE /providers/{id} + POST /providers/test；桌面端 CustomProviderDialog 支持增删改与测试连接 |

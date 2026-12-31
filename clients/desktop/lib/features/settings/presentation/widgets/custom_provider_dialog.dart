@@ -406,6 +406,10 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                           value: 'reasoning-effort',
                           child: Text('reasoning_effort'),
                         ),
+                        const DropdownMenuItem(
+                          value: 'anthropic-budget',
+                          child: Text('anthropic thinking budget'),
+                        ),
                       ],
                       onChanged: (v) {
                         if (v != null) setState(() => _thinkingFormat = v);

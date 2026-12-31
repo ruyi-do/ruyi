@@ -57,9 +57,9 @@ func (r *Registry) UpsertCustomProvider(def ProviderDefinition) (ProviderSummary
 		thinking = ThinkingNone
 	}
 	switch thinking {
-	case ThinkingNone, ThinkingDeepSeekObject, ThinkingReasoningEffort:
+	case ThinkingNone, ThinkingDeepSeekObject, ThinkingReasoningEffort, ThinkingAnthropicBudget:
 	default:
-		return ProviderSummary{}, fmt.Errorf("thinkingFormat must be one of none, deepseek-object, reasoning-effort")
+		return ProviderSummary{}, fmt.Errorf("thinkingFormat must be one of none, deepseek-object, reasoning-effort, anthropic-budget")
 	}
 
 	name := strings.TrimSpace(def.Name)

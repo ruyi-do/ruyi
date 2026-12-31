@@ -40,6 +40,7 @@ type routedStreamResult struct {
 	FinishReason string
 	Text         string
 	Reasoning    string
+	Signature    string
 	ToolCalls    []adapter.AssembledToolCall
 	tokenUsage
 	UsedModel    string
@@ -52,6 +53,7 @@ type routedStreamResult struct {
 type attemptOutcome struct {
 	text         string
 	reasoning    string
+	signature    string
 	toolCalls    []adapter.AssembledToolCall
 	usage        tokenUsage
 	finishReason string
@@ -174,6 +176,7 @@ func (s *Server) streamWithRouting(ctx context.Context, req routedStreamRequest)
 				FinishReason: out.finishReason,
 				Text:         out.text,
 				Reasoning:    out.reasoning,
+				Signature:    out.signature,
 				ToolCalls:    out.toolCalls,
 				tokenUsage:   out.usage,
 				UsedModel:    canonicalRef,
@@ -220,7 +223,7 @@ func streamSingleAttempt(
 	messages []adapter.Message,
 	req routedStreamRequest,
 ) attemptOutcome {
-	var textBuf, reasonBuf strings.Builder
+	var textBuf, reasonBuf, signatureBuf strings.Builder
 	out := attemptOutcome{finishReason: "stop"}
 
 	out.err = client.Stream(ctx, modelID, messages, req.ThinkingMode, func(ch adapter.StreamChunk) {
@@ -237,6 +240,9 @@ func streamSingleAttempt(
 			if req.OnDelta != nil {
 				req.OnDelta("text-delta", ch.Text)
 			}
+		}
+		if ch.Signature != "" {
+			signatureBuf.WriteString(ch.Signature)
 		}
 		if ch.FinishReason != "" {
 			out.finishReason = ch.FinishReason
@@ -261,6 +267,7 @@ func streamSingleAttempt(
 
 	out.text = textBuf.String()
 	out.reasoning = reasonBuf.String()
+	out.signature = signatureBuf.String()
 	return out
 }
 

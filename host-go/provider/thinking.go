@@ -8,12 +8,13 @@ package provider
 // take effect — a level must never be accepted and then silently dropped.
 //
 // Levels:
-//   off    -> DeepSeek thinking {type:"disabled"} (thinking is off).
-//   on     -> DeepSeek thinking {type:"enabled"} (thinking on).
-//   low | medium | high | max -> effort-style levels. On a deepseek-object provider
-//                               they enable thinking; on a reasoning_effort provider
-//                               they are passed through verbatim as reasoning_effort.
-//   auto   -> omit the thinking field; let the provider use its own default.
+//
+//	off    -> DeepSeek thinking {type:"disabled"} (thinking is off).
+//	on     -> DeepSeek thinking {type:"enabled"} (thinking on).
+//	low | medium | high | max -> effort-style levels. On a deepseek-object provider
+//	                            they enable thinking; on a reasoning_effort provider
+//	                            they are passed through verbatim as reasoning_effort.
+//	auto   -> omit the thinking field; let the provider use its own default.
 const (
 	ThinkingLevelOff    = "off"
 	ThinkingLevelOn     = "on"
@@ -54,6 +55,9 @@ func ValidThinkingMode(v string) bool {
 type ThinkingDecision struct {
 	Enabled bool
 	Effort  string
+	// BudgetTokens is the extended-thinking budget for wire formats that take
+	// a token budget (ThinkingAnthropicBudget). Zero means unset.
+	BudgetTokens int
 }
 
 // ResolveThinking maps a canonical thinking level onto a provider wire format.
@@ -79,6 +83,21 @@ func ResolveThinking(mode string, format ThinkingFormat) (ThinkingDecision, bool
 		case ThinkingLevelOn:
 			return ThinkingDecision{Enabled: true, Effort: ThinkingLevelHigh}, true
 		case ThinkingLevelOff, ThinkingLevelAuto, "":
+			return ThinkingDecision{}, true
+		}
+	case ThinkingAnthropicBudget:
+		switch mode {
+		case ThinkingLevelOff:
+			return ThinkingDecision{Enabled: false}, true
+		case ThinkingLevelLow:
+			return ThinkingDecision{Enabled: true, BudgetTokens: 1024}, true
+		case ThinkingLevelMedium:
+			return ThinkingDecision{Enabled: true, BudgetTokens: 2048}, true
+		case ThinkingLevelHigh, ThinkingLevelOn:
+			return ThinkingDecision{Enabled: true, BudgetTokens: 4096}, true
+		case ThinkingLevelMax:
+			return ThinkingDecision{Enabled: true, BudgetTokens: 8192}, true
+		case ThinkingLevelAuto, "":
 			return ThinkingDecision{}, true
 		}
 	case ThinkingNone:

@@ -43,6 +43,21 @@ func TestThinkingLevelContract(t *testing.T) {
 		}
 	}
 
+	// anthropic-budget maps levels onto extended-thinking token budgets.
+	wantBudgets := map[string]int{"low": 1024, "medium": 2048, "high": 4096, "on": 4096, "max": 8192}
+	for lv, want := range wantBudgets {
+		dec, ok := ResolveThinking(lv, ThinkingAnthropicBudget)
+		if !ok || !dec.Enabled || dec.BudgetTokens != want {
+			t.Fatalf("anthropic-budget %q must enable thinking with budget %d: %+v %v", lv, want, dec, ok)
+		}
+	}
+	if dec, ok := ResolveThinking("off", ThinkingAnthropicBudget); !ok || dec.Enabled {
+		t.Fatalf("anthropic-budget off should disable thinking: %+v %v", dec, ok)
+	}
+	if dec, ok := ResolveThinking("auto", ThinkingAnthropicBudget); !ok || dec.Enabled || dec.BudgetTokens != 0 {
+		t.Fatalf("anthropic-budget auto should leave thinking unset: %+v %v", dec, ok)
+	}
+
 	// Unknown level on a thinking-capable format must report not-ok (no silent drop).
 	if _, ok := ResolveThinking("turbo", ThinkingDeepSeekObject); ok {
 		t.Fatal("invalid level must not resolve on deepseek-object")

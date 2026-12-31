@@ -95,6 +95,7 @@ type RequestBody struct {
 type StreamChunk struct {
 	Text         string              `json:"text,omitempty"`
 	Reasoning    string              `json:"reasoning,omitempty"`
+	Signature    string              `json:"signature,omitempty"`
 	ToolDeltas   []ToolCallDelta     `json:"toolDeltas,omitempty"`
 	ToolCalls    []AssembledToolCall `json:"toolCalls,omitempty"`
 	FinishReason string              `json:"finishReason,omitempty"`
@@ -257,6 +258,10 @@ func classifyBodyCode(raw string) string {
 	}
 	if (strings.Contains(lower, "reasoning_content") || strings.Contains(lower, "reasoning content")) &&
 		containsAny(lower, "must be passed back", "must pass back", "required", "missing", "must be provided") {
+		return "REASONING_REPLAY_REJECTED"
+	}
+	if strings.Contains(lower, "thinking") &&
+		containsAny(lower, "signature", "must be passed back", "must pass back", "field required", "blocks") {
 		return "REASONING_REPLAY_REJECTED"
 	}
 	return "INVALID_REQUEST"

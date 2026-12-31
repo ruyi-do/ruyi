@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"ruyi.local/host/provider"
 )
 
 type anthropicCapturedRequest struct {
@@ -329,6 +331,97 @@ func TestAnthropicStopReasonMapping(t *testing.T) {
 		if got := mapAnthropicStopReason(in); got != want {
 			t.Fatalf("mapAnthropicStopReason(%q)=%q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestAnthropicExtendedThinkingRequestAndReplay(t *testing.T) {
+	c := &Client{ProviderName: "Anthropic", Protocol: "anthropic", ThinkingFormat: provider.ThinkingAnthropicBudget}
+	messages := []Message{
+		{Role: "user", Content: "investigate"},
+		{Role: "assistant", Content: []any{
+			map[string]any{"type": "reasoning", "thinking": "look at the log", "signature": "sig_1"},
+			map[string]any{"type": "text", "text": "Reading"},
+			map[string]any{"type": "tool-call", "id": "toolu_1", "name": "read", "argumentsRaw": `{"path":"a.go"}`},
+		}},
+		{Role: "tool-result", ToolCallID: "toolu_1", Content: "package main"},
+	}
+
+	body := c.BuildAnthropicBodyWithThinking("claude-sonnet-4-5", messages, "high")
+	if body.Thinking == nil || body.Thinking.Type != "enabled" || body.Thinking.BudgetTokens != 4096 {
+		t.Fatalf("mode high: thinking=%+v, want enabled budget 4096", body.Thinking)
+	}
+	if body.MaxTokens <= body.Thinking.BudgetTokens {
+		t.Fatalf("max_tokens=%d must exceed thinking budget %d", body.MaxTokens, body.Thinking.BudgetTokens)
+	}
+	assistant := body.Messages[1]
+	if len(assistant.Content) != 3 {
+		t.Fatalf("assistant blocks = %+v, want thinking + text + tool_use", assistant.Content)
+	}
+	thinking, _ := assistant.Content[0].(map[string]any)
+	if thinking["type"] != "thinking" || thinking["thinking"] != "look at the log" || thinking["signature"] != "sig_1" {
+		t.Fatalf("unexpected replayed thinking block: %+v", thinking)
+	}
+
+	// With thinking off or auto, the thinking parameter is omitted and prior
+	// reasoning blocks are not replayed (Anthropic rejects them).
+	for _, mode := range []string{"off", "auto", ""} {
+		off := c.BuildAnthropicBodyWithThinking("claude-sonnet-4-5", messages, mode)
+		if off.Thinking != nil {
+			t.Fatalf("mode %q: unexpected thinking param %+v", mode, off.Thinking)
+		}
+		if len(off.Messages[1].Content) != 2 {
+			t.Fatalf("mode %q: reasoning should be omitted, got %+v", mode, off.Messages[1].Content)
+		}
+	}
+
+	// Unsigned reasoning (e.g. replayed from a non-Anthropic provider) is never
+	// sent back as a thinking block.
+	unsigned := []Message{
+		{Role: "user", Content: "hi"},
+		{Role: "assistant", Content: []any{
+			map[string]any{"type": "reasoning", "thinking": "no signature"},
+			map[string]any{"type": "text", "text": "Done"},
+		}},
+	}
+	ub := c.BuildAnthropicBodyWithThinking("claude-sonnet-4-5", unsigned, "high")
+	if len(ub.Messages[1].Content) != 1 || ub.Messages[1].Content[0].(map[string]any)["type"] != "text" {
+		t.Fatalf("unsigned reasoning must be omitted, got %+v", ub.Messages[1].Content)
+	}
+}
+
+func TestAnthropicStreamCapturesThinkingSignature(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeAnthropicSSE(w,
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"think \"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig_a\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"more\"}}\n\n",
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig_b\"}}\n\n",
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n",
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+		)
+	}))
+	defer srv.Close()
+
+	c := &Client{ProviderName: "Anthropic", BaseURL: srv.URL, APIKey: "sk-ant-test", Protocol: "anthropic", ThinkingFormat: provider.ThinkingAnthropicBudget}
+	var reasoning, signature strings.Builder
+	if err := c.Stream(context.Background(), "claude-sonnet-4-5", []Message{{Role: "user", Content: "hi"}}, "high", func(ch StreamChunk) {
+		reasoning.WriteString(ch.Reasoning)
+		signature.WriteString(ch.Signature)
+	}); err != nil {
+		t.Fatalf("Stream failed: %v", err)
+	}
+	if reasoning.String() != "think more" || signature.String() != "sig_asig_b" {
+		t.Fatalf("reasoning=%q signature=%q, want %q / %q", reasoning.String(), signature.String(), "think more", "sig_asig_b")
+	}
+}
+
+func TestAnthropicInvalidThinkingModeIsRejected(t *testing.T) {
+	c := &Client{ProviderName: "Anthropic", BaseURL: "http://127.0.0.1:1", APIKey: "sk-ant-test", Protocol: "anthropic", ThinkingFormat: provider.ThinkingAnthropicBudget}
+	err := c.Stream(context.Background(), "claude-sonnet-4-5", nil, "turbo", func(StreamChunk) {})
+	var se *StreamError
+	if !errors.As(err, &se) || se.Code != "INVALID_REQUEST" || !strings.Contains(se.Message, "thinkingMode") {
+		t.Fatalf("expected INVALID_REQUEST *StreamError for invalid thinkingMode, got %T: %v", err, err)
 	}
 }
 

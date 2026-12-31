@@ -3,8 +3,11 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+
+	"ruyi.local/host/provider"
 )
 
 const (
@@ -19,7 +22,13 @@ type anthropicRequest struct {
 	System    string             `json:"system,omitempty"`
 	Messages  []anthropicMessage `json:"messages"`
 	Tools     []anthropicTool    `json:"tools,omitempty"`
+	Thinking  *anthropicThinking `json:"thinking,omitempty"`
 	Stream    bool               `json:"stream"`
+}
+
+type anthropicThinking struct {
+	Type         string `json:"type"`
+	BudgetTokens int    `json:"budget_tokens,omitempty"`
 }
 
 type anthropicMessage struct {
@@ -40,17 +49,19 @@ type anthropicStreamEvent struct {
 		Usage anthropicUsage `json:"usage"`
 	} `json:"message"`
 	ContentBlock *struct {
-		Type     string          `json:"type"`
-		ID       string          `json:"id"`
-		Name     string          `json:"name"`
-		Text     string          `json:"text"`
-		Thinking string          `json:"thinking"`
-		Input    json.RawMessage `json:"input"`
+		Type      string          `json:"type"`
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		Text      string          `json:"text"`
+		Thinking  string          `json:"thinking"`
+		Signature string          `json:"signature"`
+		Input     json.RawMessage `json:"input"`
 	} `json:"content_block"`
 	Delta *struct {
 		Type        string `json:"type"`
 		Text        string `json:"text"`
 		Thinking    string `json:"thinking"`
+		Signature   string `json:"signature"`
 		PartialJSON string `json:"partial_json"`
 		StopReason  string `json:"stop_reason"`
 	} `json:"delta"`
@@ -190,7 +201,7 @@ func convertAnthropicUserBlocks(m Message) []any {
 	return blocks
 }
 
-func convertAnthropicAssistantBlocks(m Message) []any {
+func convertAnthropicAssistantBlocks(m Message, replayThinking bool) []any {
 	var blocks []any
 	seenToolUse := map[string]bool{}
 	if s, ok := m.Content.(string); ok && s != "" {
@@ -199,6 +210,26 @@ func convertAnthropicAssistantBlocks(m Message) []any {
 	for _, block := range messageBlocks(m.Content) {
 		typ, _ := block["type"].(string)
 		switch typ {
+		case "reasoning":
+			// Anthropic extended thinking requires the exact thinking block and
+			// its signature to be replayed on assistant turns with tool_use.
+			// Blocks without a signature cannot be replayed and are omitted.
+			if !replayThinking {
+				continue
+			}
+			thinking, _ := block["thinking"].(string)
+			if thinking == "" {
+				thinking, _ = block["reasoning"].(string)
+			}
+			signature, _ := block["signature"].(string)
+			if thinking == "" || signature == "" {
+				continue
+			}
+			blocks = append(blocks, map[string]any{
+				"type":      "thinking",
+				"thinking":  thinking,
+				"signature": signature,
+			})
 		case "text":
 			if txt, ok := block["text"].(string); ok && txt != "" {
 				blocks = append(blocks, map[string]any{"type": "text", "text": txt})
@@ -218,7 +249,6 @@ func convertAnthropicAssistantBlocks(m Message) []any {
 			}
 			blocks = append(blocks, anthropicToolUseBlock(id, name, args))
 		}
-		// reasoning/thinking blocks are intentionally omitted for v1.
 	}
 	for _, tc := range m.ToolCalls {
 		if tc.Function.Name == "" {
@@ -255,10 +285,31 @@ func convertAnthropicTools(tools []ToolSchema) []anthropicTool {
 }
 
 func (c *Client) BuildAnthropicBody(model string, messages []Message, tools ...ToolSchema) anthropicRequest {
+	return c.BuildAnthropicBodyWithThinking(model, messages, "", tools...)
+}
+
+// BuildAnthropicBodyWithThinking builds the Messages API request, mapping the
+// canonical thinking level onto Anthropic extended thinking when the client
+// uses ThinkingAnthropicBudget and replaying signed thinking blocks.
+func (c *Client) BuildAnthropicBodyWithThinking(model string, messages []Message, thinkingMode string, tools ...ToolSchema) anthropicRequest {
 	req := anthropicRequest{
 		Model:     model,
 		MaxTokens: c.anthropicMaxTokens(),
 		Stream:    true,
+	}
+	thinkingEnabled := false
+	if c.ThinkingFormat == provider.ThinkingAnthropicBudget {
+		if dec, ok := provider.ResolveThinking(strings.ToLower(strings.TrimSpace(thinkingMode)), c.ThinkingFormat); ok && dec.Enabled {
+			budget := dec.BudgetTokens
+			if budget < 1024 {
+				budget = 1024
+			}
+			req.Thinking = &anthropicThinking{Type: "enabled", BudgetTokens: budget}
+			if req.MaxTokens <= budget {
+				req.MaxTokens = budget + 4096
+			}
+			thinkingEnabled = true
+		}
 	}
 	var systemParts []string
 	lastWasToolResult := false
@@ -285,7 +336,7 @@ func (c *Client) BuildAnthropicBody(model string, messages []Message, tools ...T
 			}
 			lastWasToolResult = true
 		case "assistant":
-			if blocks := convertAnthropicAssistantBlocks(m); len(blocks) > 0 {
+			if blocks := convertAnthropicAssistantBlocks(m, thinkingEnabled); len(blocks) > 0 {
 				req.Messages = append(req.Messages, anthropicMessage{Role: "assistant", Content: blocks})
 				lastWasToolResult = false
 			}
@@ -350,7 +401,12 @@ func (c *Client) streamAnthropic(ctx context.Context, req streamRequest) error {
 	if err := c.ensureAPIKey(); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(c.BuildAnthropicBody(req.model, req.messages, req.tools...))
+	if c.ThinkingFormat == provider.ThinkingAnthropicBudget {
+		if _, ok := provider.ResolveThinking(strings.ToLower(strings.TrimSpace(req.thinkingMode)), c.ThinkingFormat); !ok {
+			return &StreamError{Code: "INVALID_REQUEST", Message: fmt.Sprintf("invalid thinkingMode %q", req.thinkingMode)}
+		}
+	}
+	payload, err := json.Marshal(c.BuildAnthropicBodyWithThinking(req.model, req.messages, req.thinkingMode, req.tools...))
 	if err != nil {
 		return err
 	}
@@ -432,6 +488,7 @@ func emitAnthropicBlockStart(evt anthropicStreamEvent, assembler *ToolCallAssemb
 		chunk.Text = evt.ContentBlock.Text
 	case "thinking":
 		chunk.Reasoning = evt.ContentBlock.Thinking
+		chunk.Signature = evt.ContentBlock.Signature
 	case "tool_use":
 		delta := ToolCallDelta{
 			Index: evt.Index,
@@ -444,7 +501,7 @@ func emitAnthropicBlockStart(evt anthropicStreamEvent, assembler *ToolCallAssemb
 		assembler.Push([]ToolCallDelta{delta})
 		chunk.ToolDeltas = []ToolCallDelta{delta}
 	}
-	if chunk.Text != "" || chunk.Reasoning != "" || len(chunk.ToolDeltas) > 0 {
+	if chunk.Text != "" || chunk.Reasoning != "" || chunk.Signature != "" || len(chunk.ToolDeltas) > 0 {
 		onChunk(chunk)
 	}
 }
@@ -459,6 +516,8 @@ func emitAnthropicBlockDelta(evt anthropicStreamEvent, assembler *ToolCallAssemb
 		chunk.Text = evt.Delta.Text
 	case "thinking_delta":
 		chunk.Reasoning = evt.Delta.Thinking
+	case "signature_delta":
+		chunk.Signature = evt.Delta.Signature
 	case "input_json_delta":
 		if evt.Delta.PartialJSON != "" {
 			delta := ToolCallDelta{Index: evt.Index, ArgumentsRaw: evt.Delta.PartialJSON}
@@ -466,7 +525,7 @@ func emitAnthropicBlockDelta(evt anthropicStreamEvent, assembler *ToolCallAssemb
 			chunk.ToolDeltas = []ToolCallDelta{delta}
 		}
 	}
-	if chunk.Text != "" || chunk.Reasoning != "" || len(chunk.ToolDeltas) > 0 {
+	if chunk.Text != "" || chunk.Reasoning != "" || chunk.Signature != "" || len(chunk.ToolDeltas) > 0 {
 		onChunk(chunk)
 	}
 }

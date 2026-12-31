@@ -24,6 +24,7 @@ type ThinkingFormat string
 const (
 	ThinkingDeepSeekObject  ThinkingFormat = "deepseek-object"
 	ThinkingReasoningEffort ThinkingFormat = "reasoning-effort"
+	ThinkingAnthropicBudget ThinkingFormat = "anthropic-budget"
 	ThinkingNone            ThinkingFormat = "none"
 )
 
@@ -158,7 +159,7 @@ func builtinProviders(getenv func(string) string) map[string]ProviderDefinition 
 		},
 		"anthropic": {
 			ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com",
-			Env: []string{"ANTHROPIC_API_KEY"}, Protocol: "anthropic", ThinkingFormat: ThinkingNone, Source: "builtin", Enabled: &t,
+			Env: []string{"ANTHROPIC_API_KEY"}, Protocol: "anthropic", ThinkingFormat: ThinkingAnthropicBudget, Source: "builtin", Enabled: &t,
 			Models: map[string]ModelDefinition{
 				"claude-opus-5-6":   {ID: "claude-opus-5-6", Name: "Claude Opus 5.6", ContextLimit: 1000000, OutputLimit: 128000, Reasoning: true, ToolCall: true, Vision: true},
 				"claude-sonnet-5-6": {ID: "claude-sonnet-5-6", Name: "Claude Sonnet 5.6", ContextLimit: 1000000, OutputLimit: 128000, Reasoning: true, ToolCall: true, Vision: true},

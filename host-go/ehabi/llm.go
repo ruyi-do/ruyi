@@ -165,7 +165,11 @@ func llmToolSchemas(specs []llmToolSpec) []adapter.ToolSchema {
 func llmSuccessResult(rr routedStreamResult) map[string]any {
 	blocks := []map[string]any{}
 	if rr.Reasoning != "" {
-		blocks = append(blocks, map[string]any{"type": "reasoning", "thinking": rr.Reasoning})
+		reasoning := map[string]any{"type": "reasoning", "thinking": rr.Reasoning}
+		if rr.Signature != "" {
+			reasoning["signature"] = rr.Signature
+		}
+		blocks = append(blocks, reasoning)
 	}
 	if rr.Text != "" {
 		blocks = append(blocks, map[string]any{"type": "text", "text": rr.Text})

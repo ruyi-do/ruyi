@@ -384,7 +384,7 @@
       "name": "原生 Anthropic Messages API",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6"
+      "evidence": "host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名"
     },
     {
       "id": "model.responses",

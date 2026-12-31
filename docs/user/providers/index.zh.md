@@ -35,7 +35,7 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 
 ## Anthropic 原生协议
 
-内置 `anthropic` provider 直接调用 Anthropic Messages API（`POST {baseUrl}/v1/messages`，流式 SSE），认证使用 `ANTHROPIC_API_KEY`、`~/.ruyi/auth.json` 中的 `anthropic` 条目或配置的 `apiKey`，请求头为 `x-api-key` 与 `anthropic-version: 2023-06-01`。内置模型为 `claude-sonnet-5-6` 与 `claude-opus-5-6`，均声明 `vision`、`toolCall` 与 `reasoning`；支持流式文本、工具调用（`tool_use` / `tool_result`）与 base64 图片输入。部署在网关后的自定义 provider 可在 `ruyi.json` 中设置 `"protocol": "anthropic"` 复用同一协议；未设置该字段时仍走 OpenAI 兼容的 `/chat/completions`。模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider，Anthropic 模型来自 `models` 定义。
+内置 `anthropic` provider 直接调用 Anthropic Messages API（`POST {baseUrl}/v1/messages`，流式 SSE），认证使用 `ANTHROPIC_API_KEY`、`~/.ruyi/auth.json` 中的 `anthropic` 条目或配置的 `apiKey`，请求头为 `x-api-key` 与 `anthropic-version: 2023-06-01`。内置模型为 `claude-sonnet-5-6` 与 `claude-opus-5-6`，均声明 `vision`、`toolCall` 与 `reasoning`；支持流式文本、工具调用（`tool_use` / `tool_result`）与 base64 图片输入。内置 provider 使用 `thinkingFormat: "anthropic-budget"`（自定义 Anthropic 网关 provider 需显式设置）：思考档位 `off` 关闭、`low`/`medium`/`high`/`max` 分别映射为 1024/2048/4096/8192 `budget_tokens`（`on` 等同 `high`，`auto` 不下发），并在 `max_tokens` 不超过预算时自动抬高；开启思考时助手历史的 reasoning 块会连同流式返回的 `signature` 原样回放为 `thinking` 块，未签名或关闭思考时不回放。若服务端因 thinking/signature 拒绝历史，宿主归类 `REASONING_REPLAY_REJECTED` 并剥离 reasoning 后重试。部署在网关后的自定义 provider 可在 `ruyi.json` 中设置 `"protocol": "anthropic"` 复用同一协议；未设置该字段时仍走 OpenAI 兼容的 `/chat/completions`。模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider，Anthropic 模型来自 `models` 定义。
 
 ## OpenAI Responses 协议
 
