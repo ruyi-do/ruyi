@@ -820,6 +820,61 @@ func TestServerControlValidation(t *testing.T) {
 	}
 }
 
+func TestServerControlGoalClearAppendsEvent(t *testing.T) {
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("eventstore.Open failed: %v", err)
+	}
+	defer store.Close()
+	srv := New(Options{Store: store, DefaultRoots: []string{"/tmp"}})
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions", strings.NewReader(`{"sessionId":"ses_goalctl"}`)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("seed session failed: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := store.Append("ses_goalctl", []eventstore.EventInput{{
+		Type: "goal/updated",
+		Data: map[string]any{
+			"goal":      "ship the feature",
+			"active":    true,
+			"rounds":    2,
+			"maxRounds": 5,
+			"turn":      1,
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_goalctl/control", strings.NewReader(`{"control":"goal.clear"}`)))
+	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"cleared":true`) {
+		t.Fatalf("goal.clear failed: %d %s", w.Code, w.Body.String())
+	}
+	goal := ehabi.FoldGoal(store, "ses_goalctl")
+	if goal.Active || goal.Text != "" || goal.Rounds != 2 || goal.MaxRounds != 5 {
+		t.Fatalf("folded goal after clear = %+v", goal)
+	}
+
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sessions/ses_goalctl/control", strings.NewReader(`{"control":"goal.clear"}`)))
+	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"cleared":false`) {
+		t.Fatalf("second goal.clear should be idempotent: %d %s", w.Code, w.Body.String())
+	}
+	events, err := store.ReadAfter("ses_goalctl", -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goalEvents := 0
+	for _, ev := range events {
+		if ev.Type == "goal/updated" {
+			goalEvents++
+		}
+	}
+	if goalEvents != 2 {
+		t.Fatalf("goal/updated events = %d, want 2 (set + single clear)", goalEvents)
+	}
+}
+
 func TestServerSessionMetricsNestedContract(t *testing.T) {
 	store, err := eventstore.Open(":memory:")
 	if err != nil {

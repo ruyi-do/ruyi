@@ -1253,6 +1253,20 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                 } else if verify_enabled && edited_in_turn && !verify_retry_budget(verify_attempts) {
                     verify_blocked = true
                 }
+                if is_serve && goal_active {
+                    let goal_refresh_id = next_id
+                    next_id = next_id + 1
+                    match log_read(goal_refresh_id, mut pending) {
+                        .Some(goal_events) => {
+                            let goal_projection = project_log(goal_events)
+                            goal_text = goal_projection.goal_text
+                            goal_active = goal_projection.goal_active
+                            goal_rounds = goal_projection.goal_rounds
+                            goal_max_rounds = goal_projection.goal_max_rounds
+                        }
+                        .None => {}
+                    }
+                }
                 let goal_continue = !verify_retry && !verify_blocked && goal_should_continue(goal_active, goal_rounds, goal_max_rounds)
                 if verify_retry {
                     let _ = step_snapshot(session_id, workspace_root, policy_preset, policy_digest, turn, cur_step, "post", now_ms, mut pending, mut next_id, mut eff_counter)?
@@ -1393,7 +1407,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
 }
 
 fn apply_control(session_id: str, control: str, input_id: str, model_esc: str, route_model_esc: str, mut pending: std.bytes.Bytes, mut next_id: u64) -> Option<()> needs { std.sys.Stdio } {
-    let outcome = if control == "compact" { "acknowledged".clone() } else { "unsupported".clone() }
+    let outcome = if control == "compact" || control == "goal.clear" { "acknowledged".clone() } else { "unsupported".clone() }
     if control == "compact" {
         let policy_id = next_id
         next_id = next_id + 1

@@ -143,6 +143,7 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.session.goal != n.session.goal ||
           p.session.preset != n.session.preset ||
           p.session.planApprovalPending != n.session.planApprovalPending ||
+          p.session.goalClearPending != n.session.goalClearPending ||
           p.showAuditCards != n.showAuditCards ||
           p.session.activeDiff != n.session.activeDiff ||
           p.session.turnRunning != n.session.turnRunning ||
@@ -391,7 +392,10 @@ class _TimelinePaneState extends State<TimelinePane> {
           child: Column(
             children: [
               if (state.session.goal != null)
-                _GoalBanner(goal: state.session.goal!),
+                _GoalBanner(
+                  goal: state.session.goal!,
+                  stopping: state.session.goalClearPending,
+                ),
               Expanded(
                 child: Stack(
                   children: [
@@ -973,9 +977,10 @@ class _TimelinePaneState extends State<TimelinePane> {
 }
 
 class _GoalBanner extends StatelessWidget {
-  const _GoalBanner({required this.goal});
+  const _GoalBanner({required this.goal, this.stopping = false});
 
   final GoalEntity goal;
+  final bool stopping;
 
   @override
   Widget build(BuildContext context) {
@@ -1070,6 +1075,44 @@ class _GoalBanner extends StatelessWidget {
                   ],
                 ),
               ),
+              if (active) ...[
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  key: const ValueKey('goal_stop_btn'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                  onPressed: stopping
+                      ? null
+                      : () => context
+                          .read<WorkbenchBloc>()
+                          .add(const WorkbenchGoalCleared()),
+                  icon: stopping
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.6),
+                        )
+                      : HugeIcon(
+                          icon: RuyiIcons.stop,
+                          size: 13,
+                          color: palette.textSecondary,
+                        ),
+                  label: Text(
+                    stopping
+                        ? tr(context, en: 'Stopping…', zh: '正在停止…')
+                        : tr(context, en: 'Stop goal', zh: '停止目标'),
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

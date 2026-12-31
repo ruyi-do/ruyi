@@ -700,8 +700,8 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "body requires control field")
 		return
 	}
-	if body.Control != "mode.set" && body.Control != "compact" && body.Control != "revert" {
-		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert")
+	if body.Control != "mode.set" && body.Control != "compact" && body.Control != "revert" && body.Control != "goal.clear" {
+		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert, goal.clear")
 		return
 	}
 	if body.Control == "mode.set" {
@@ -716,6 +716,26 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		if body.Approval != "" && body.Approval != "ask" && body.Approval != "never" {
 			writeError(w, http.StatusBadRequest, "INVALID_APPROVAL", "approval must be ask or never")
 			return
+		}
+	}
+	cleared := false
+	if body.Control == "goal.clear" {
+		goal := ehabi.FoldGoal(s.store, ses.SessionID)
+		if goal.Active {
+			if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{
+				Type: "goal/updated",
+				Data: map[string]any{
+					"goal":      "",
+					"active":    false,
+					"rounds":    goal.Rounds,
+					"maxRounds": goal.MaxRounds,
+					"turn":      goal.Turn,
+				},
+			}}); err != nil {
+				writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+				return
+			}
+			cleared = true
 		}
 	}
 	in, dup, err := s.store.AdmitInput(ses.SessionID, "queue", "control", "", body)
@@ -736,5 +756,11 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "inputId": in.InputID, "duplicate": dup, "control": body.Control})
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":        true,
+		"inputId":   in.InputID,
+		"duplicate": dup,
+		"control":   body.Control,
+		"cleared":   cleared,
+	})
 }

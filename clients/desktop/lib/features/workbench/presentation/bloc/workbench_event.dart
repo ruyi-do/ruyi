@@ -116,6 +116,10 @@ final class WorkbenchCompactRequested extends WorkbenchEvent {
   const WorkbenchCompactRequested();
 }
 
+final class WorkbenchGoalCleared extends WorkbenchEvent {
+  const WorkbenchGoalCleared();
+}
+
 final class WorkbenchResumeRequested extends WorkbenchEvent {
   const WorkbenchResumeRequested();
 }

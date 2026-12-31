@@ -70,6 +70,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchModelChanged>(_onModelChanged);
     on<WorkbenchInterruptRequested>(_onInterrupt);
     on<WorkbenchCompactRequested>(_onCompact);
+    on<WorkbenchGoalCleared>(_onGoalCleared);
     on<WorkbenchResumeRequested>(_onResume);
     on<WorkbenchForkRequested>(_onFork);
     on<WorkbenchArchiveSessionRequested>(_onArchiveSession);
@@ -491,6 +492,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       clearStreaming: true,
       clearOptimisticPrompt: true,
       planApprovalPending: false,
+      goalClearPending: false,
     );
     emit(state.copyWith(
       activeSessionId: sid,
@@ -1064,6 +1066,51 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
+    }
+  }
+
+  Future<void> _onGoalCleared(
+    WorkbenchGoalCleared event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    final goal = state.session.goal;
+    if (sid == null ||
+        goal == null ||
+        !goal.active ||
+        state.session.goalClearPending) {
+      return;
+    }
+    emit(state.copyWith(
+      clearError: true,
+      session: state.session.copyWith(goalClearPending: true),
+    ));
+    try {
+      await _repo.clearGoal(sid);
+      if (isClosed) return;
+      if (state.activeSessionId != sid) {
+        final cached = _sessionCache[sid];
+        if (cached != null) {
+          _sessionCache[sid] = cached.copyWith(
+            clearGoal: true,
+            goalClearPending: false,
+          );
+        }
+        return;
+      }
+      emit(state.copyWith(
+        clearError: true,
+        session: state.session.copyWith(
+          clearGoal: true,
+          goalClearPending: false,
+        ),
+      ));
+    } catch (e) {
+      if (isClosed || state.activeSessionId != sid) return;
+      emit(state.copyWith(
+        errorMessage: e.toString(),
+        session: state.session.copyWith(goalClearPending: false),
+      ));
     }
   }
 

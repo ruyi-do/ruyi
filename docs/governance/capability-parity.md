@@ -28,7 +28,7 @@
 | `loop.compact` | 上下文压缩与关键状态保留 | 2 | 已实现 | host-go/ehabi/compact.go 按模型窗口分配摘要输入预算（头尾保留）+ 当前路由模型结构化提示 + 可观测机械兜底；kernel 按真实窗口 token 尾部压缩；runtime/projection 摘要统一 role=user；回归与 live kernel 测试覆盖 |
 | `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 已实现 | kernel plan 工具 + plan/updated 事件（desktop Plan 卡展示步骤状态、explanation 与批准按钮）；plan preset 只读调研；live_kernel_plan_test.go；批准后先写 policy/set=build 再自动续跑 |
 | `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
-| `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go |
+| `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20)且每次续跑前重读目标；桌面目标条提供停止入口 + goal.clear control；live_kernel_goal_test.go 覆盖续跑与中途取消 |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试; live_kernel_verify_test.go |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 只读子循环; live_kernel_subagent_test.go；子工具仅 read/list_dir/glob/grep/skill |
 | `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 已实现 | host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go + subagents_run_test.go |

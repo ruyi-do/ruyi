@@ -209,6 +209,15 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   }
 
   @override
+  Future<void> clearGoal(String sessionId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/control',
+      body: const <String, dynamic>{'control': 'goal.clear'},
+    );
+  }
+
+  @override
   Future<void> prompt(
     String sessionId, {
     required String text,

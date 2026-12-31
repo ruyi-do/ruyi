@@ -29,6 +29,7 @@ abstract interface class WorkbenchRepository {
   Future<void> deleteSession(String sessionId, {bool cleanupWorktree = false});
   Future<void> interruptSession(String sessionId);
   Future<void> compactSession(String sessionId);
+  Future<void> clearGoal(String sessionId);
   Future<void> prompt(
     String sessionId, {
     required String text,

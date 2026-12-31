@@ -235,3 +235,144 @@ func TestRealBloodKernelGoalTool(t *testing.T) {
 		t.Fatalf("turn/end reasons = %v, want [completed]", turnEndReasons)
 	}
 }
+
+// TestRealBloodKernelGoalStopMidTurn verifies that a host-side goal clear event
+// is observed before the kernel decides to auto-continue, so cancelling a goal
+// stops the current turn instead of waiting for maxRounds to run out.
+func TestRealBloodKernelGoalStopMidTurn(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping live goal test", kernelBin)
+	}
+	isolateSkillEnv(t)
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const sid = "ses_goal_stop_live"
+	if _, err := store.OpenSession(sid, []string{root}, ModeReal); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	round := 0
+	var clearErr error
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		mu.Lock()
+		n := round
+		round++
+		mu.Unlock()
+		if n == 1 {
+			_, err := store.Append(sid, []eventstore.EventInput{{
+				Type: "goal/updated",
+				Data: map[string]any{
+					"goal":      "",
+					"active":    false,
+					"rounds":    0,
+					"maxRounds": 5,
+					"turn":      1,
+				},
+			}})
+			mu.Lock()
+			clearErr = err
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		var chunks []string
+		if n == 0 {
+			args, _ := json.Marshal(map[string]any{"action": "set", "text": "ship the feature", "maxRounds": 5})
+			chunks = sseToolCallChunks([][3]string{{"c1", "goal", string(args)}})
+		} else {
+			chunks = []string{
+				"data: {\"choices\":[{\"delta\":{\"content\":\"working\"}}]}\n\n",
+				"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\n",
+				"data: [DONE]\n\n",
+			}
+		}
+		for _, c := range chunks {
+			fmt.Fprint(w, c)
+			flusher.Flush()
+		}
+	}))
+	defer ts.Close()
+
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"local": map[string]any{
+				"name":         "Local Mock",
+				"baseUrl":      ts.URL,
+				"authOptional": true,
+				"models":       map[string]any{"mock-1": map[string]any{"name": "Mock 1"}},
+			},
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		AuthFilePath: "/nonexistent/auth.json",
+		ConfigPaths:  []string{cfgPath},
+		DefaultModel: "local/mock-1",
+	})
+	sm := NewSessionManager(store, reg, snapshot.New(t.TempDir()), kernelBin, "local/mock-1")
+	if err := sm.StartSession(context.Background(), sid, []string{root}, "local/mock-1"); err != nil {
+		t.Fatal(err)
+	}
+	defer sm.StopAll()
+	if _, _, err := store.AdmitInput(sid, "steer", "prompt", "goal-stop", map[string]string{"text": "set a goal and keep working"}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(20 * time.Second)
+	ended := false
+	for time.Now().Before(deadline) {
+		evs, _ := store.ReadAfter(sid, -1)
+		for _, ev := range evs {
+			if ev.Type == "turn/end" {
+				ended = true
+				break
+			}
+		}
+		if ended {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !ended {
+		t.Fatal("goal-cancel turn did not end")
+	}
+	mu.Lock()
+	gotRound := round
+	gotClearErr := clearErr
+	mu.Unlock()
+	if gotClearErr != nil {
+		t.Fatalf("append clear event failed: %v", gotClearErr)
+	}
+	if gotRound != 2 {
+		evs, _ := store.ReadAfter(sid, -1)
+		var compact []string
+		for _, ev := range evs {
+			if ev.Type == "goal/updated" || ev.Type == "turn/start" || ev.Type == "turn/end" {
+				compact = append(compact, fmt.Sprintf("%d:%s:%s", ev.Seq, ev.Type, string(ev.Data)))
+			}
+		}
+		t.Fatalf("LLM rounds = %d, want 2 (set goal then stop without continuation); events=%v", gotRound, compact)
+	}
+	evs, _ := store.ReadAfter(sid, -1)
+	for _, ev := range evs {
+		if strings.Contains(string(ev.Data), "[goal] Continue working") {
+			t.Fatalf("cleared goal still received continuation notice: %s", string(ev.Data))
+		}
+	}
+	goal := FoldGoal(store, sid)
+	if goal.Active || goal.Text != "" {
+		t.Fatalf("goal after mid-turn clear = %+v", goal)
+	}
+}

@@ -200,6 +200,40 @@ void main() {
     await _close(tester, h);
   });
 
+  testWidgets('active goal exposes stop control and clears at host', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'goal/updated', data: {
+        'goal': 'ship the desktop goal banner',
+        'active': true,
+        'rounds': 1,
+        'maxRounds': 5,
+        'turn': 1,
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final stop = find.byKey(const ValueKey('goal_stop_btn'));
+    expect(stop, findsOneWidget);
+    expect(find.text('Stop goal'), findsOneWidget);
+
+    repo.goalClearDelay = const Duration(milliseconds: 100);
+    await tester.tap(stop);
+    await tester.pump();
+    expect(find.text('Stopping…'), findsOneWidget);
+    expect(tester.widget<TextButton>(stop).onPressed, isNull);
+
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    expect(repo.clearGoalCalls, ['ses_tl']);
+    expect(find.text('Goal in progress'), findsNothing);
+    expect(stop, findsNothing);
+    await _close(tester, h);
+  });
+
   testWidgets('plan card renders statuses and approves into build with continuation',
       (tester) async {
     final repo = FakeWorkbenchRepo(

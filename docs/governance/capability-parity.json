@@ -112,7 +112,7 @@
       "name": "应用内 goal 持久化与自动续跑",
       "weight": 1,
       "status": "implemented",
-      "evidence": "kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go"
+      "evidence": "kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20)且每次续跑前重读目标；桌面目标条提供停止入口 + goal.clear control；live_kernel_goal_test.go 覆盖续跑与中途取消"
     },
     {
       "id": "loop.verify",
