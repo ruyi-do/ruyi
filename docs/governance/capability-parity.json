@@ -111,8 +111,8 @@
       "category": "loop",
       "name": "应用内 goal 持久化与自动续跑",
       "weight": 1,
-      "status": "missing",
-      "evidence": "应用无 goal 控制与续跑机制"
+      "status": "implemented",
+      "evidence": "kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go"
     },
     {
       "id": "loop.verify",
@@ -639,8 +639,8 @@
       "category": "eval",
       "name": "公开外部基准（SWE-bench/Terminal-Bench 等）",
       "weight": 2,
-      "status": "partial",
-      "evidence": "仅 Aider Polyglot Go 21 题与小规模自建题"
+      "status": "implemented",
+      "evidence": "tests/eval/external/import_external.py 转换 SWE-bench/Terminal-Bench JSONL 为 live task；24 项 unittest + README"
     },
     {
       "id": "eval.metrics",

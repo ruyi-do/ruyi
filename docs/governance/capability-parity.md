@@ -2,14 +2,14 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：83.2%**（91.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：85.0%**（93.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
 ## 分类得分
 | 分类 | 权重 | 得分 | 覆盖率 |
 | :--- | ---: | ---: | ---: |
-| 任务循环与规划 | 15 | 12.0 | 80.0% |
+| 任务循环与规划 | 15 | 13.0 | 86.7% |
 | 委派、并行与后台作业 | 12 | 8.0 | 66.7% |
 | 工具面与执行 | 15 | 11.0 | 73.3% |
 | 扩展与自动化 | 10 | 8.0 | 80.0% |
@@ -18,7 +18,7 @@
 | 权限与安全 | 10 | 9.5 | 95.0% |
 | 工作区与会话 | 8 | 7.0 | 87.5% |
 | 桌面体验与集成 | 10 | 8.5 | 85.0% |
-| 评测与可观测 | 10 | 8.5 | 85.0% |
+| 评测与可观测 | 10 | 9.5 | 95.0% |
 
 ## 能力清单
 | ID | 能力 | 权重 | 状态 | 证据 / 缺口 |
@@ -28,7 +28,7 @@
 | `loop.compact` | 上下文压缩与关键状态保留 | 2 | 部分 | host-go/ehabi/compact.go 128KiB 输入与结构化提示；摘要仍以 role=system 插入消息中部 |
 | `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 部分 | plan preset 禁止写与 shell；无计划产出/ExitPlanMode，plan 下无法运行只读 shell |
 | `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
-| `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 缺失 | 应用无 goal 控制与续跑机制 |
+| `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试; live_kernel_verify_test.go |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 只读子循环; live_kernel_subagent_test.go；子工具仅 read/list_dir/glob/grep/skill |
 | `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 缺失 | 无子代理运行时与并行写隔离 |
@@ -94,7 +94,7 @@
 | `ui.platform` | 跨平台客户端、IDE 插件、Web/移动与远程 | 1 | 缺失 | 仅 macOS 15+ arm64 桌面端 |
 | `eval.local` | 离线 24 项 oracle 评测 | 2 | 已实现 | tests/eval/tasks.json; make eval |
 | `eval.live` | 在线 LLM 评测、红队与防篡改 | 2 | 已实现 | tests/eval/live; README 在线评测表 |
-| `eval.external` | 公开外部基准（SWE-bench/Terminal-Bench 等） | 2 | 部分 | 仅 Aider Polyglot Go 21 题与小规模自建题 |
+| `eval.external` | 公开外部基准（SWE-bench/Terminal-Bench 等） | 2 | 已实现 | tests/eval/external/import_external.py 转换 SWE-bench/Terminal-Bench JSONL 为 live task；24 项 unittest + README |
 | `eval.metrics` | 会话指标、成本、缓存与延迟 | 1 | 已实现 | host-go/httpapi/server.go handleSessionMetrics |
 | `eval.otel` | 实时 OTel/追踪持续上报 | 1 | 部分 | host-go/httpapi/otel.go 仅按需 JSON 导出 |
 | `eval.gate` | 对比门禁 compare_bench 与回归基线 | 1 | 已实现 | tests/eval/live/compare_bench.py |

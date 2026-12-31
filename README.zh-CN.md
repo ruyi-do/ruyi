@@ -106,7 +106,7 @@ make eval-live            # 24x5 在线 LLM 校准（需要本机 Magpie 网关�
 | :--- | :--- |
 | Go 契约 / 架构守护（`tests/go`） | 通过 |
 | `host-go` 核心包（`executil` / `ehabi` / `httpapi`，`-race` + `go vet`） | 通过 |
-| Blood 内核 check + test | 79/79 通过 |
+| Blood 内核 check + test | 85/85 通过 |
 | Flutter 桌面端 analyze + test | 0 告警，120/120 通过 |
 | 本地 24 项 oracle 评测（`make eval`） | 24/24 通过 |
 | Tier-1 在线校准（`24×5`，`deepseek-v4.1-flash`） | 120/120 通过，Wilson 95% [0.969, 1.0]，缓存命中 70.83%，估算成本 $0.116，p50/p95 10.2s/17.0s |
