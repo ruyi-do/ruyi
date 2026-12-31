@@ -544,30 +544,83 @@ func (c *Client) BuildBody(model string, messages []Message, thinkingMode string
 // "responses" the OpenAI Responses API, and "gemini" the Google Gemini API;
 // every other value uses the OpenAI-compatible /chat/completions endpoint.
 func (c *Client) Stream(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
+	req := streamRequest{
+		model:        model,
+		messages:     messages,
+		thinkingMode: thinkingMode,
+		tools:        tools,
+		onChunk:      onChunk,
+	}
 	switch strings.ToLower(strings.TrimSpace(c.Protocol)) {
 	case "anthropic":
-		return c.streamAnthropic(ctx, model, messages, thinkingMode, onChunk, tools...)
+		return c.streamAnthropic(ctx, req)
 	case "responses":
-		return c.streamResponses(ctx, model, messages, thinkingMode, onChunk, tools...)
+		return c.streamResponses(ctx, req)
 	case "gemini":
-		return c.streamGemini(ctx, model, messages, thinkingMode, onChunk, tools...)
+		return c.streamGemini(ctx, req)
 	default:
-		return c.streamOpenAI(ctx, model, messages, thinkingMode, onChunk, tools...)
+		return c.streamOpenAI(ctx, req)
 	}
 }
 
-func (c *Client) streamOpenAI(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
+// streamRequest bundles the parameters shared by protocol-specific streamers.
+type streamRequest struct {
+	model        string
+	messages     []Message
+	thinkingMode string
+	tools        []ToolSchema
+	onChunk      func(StreamChunk)
+}
+
+var (
+	sseDataPrefix = []byte("data:")
+	sseDoneToken  = []byte("[DONE]")
+)
+
+// forEachSSEData iterates over non-empty SSE "data:" payloads from stream.
+// If stopOnDone is true, encountering "[DONE]" ends iteration without calling handle.
+func forEachSSEData(stream *sseStream, stopOnDone bool, handle func(raw []byte) (stop bool, err error)) (stopped bool, err error) {
+	for stream.Scan() {
+		line := bytes.TrimSpace(stream.scanner.Bytes())
+		if !bytes.HasPrefix(line, sseDataPrefix) {
+			continue
+		}
+		raw := bytes.TrimSpace(line[len(sseDataPrefix):])
+		if len(raw) == 0 {
+			continue
+		}
+		if bytes.Equal(raw, sseDoneToken) {
+			if stopOnDone {
+				return true, nil
+			}
+			continue
+		}
+		stop, err := handle(raw)
+		if err != nil {
+			return false, err
+		}
+		if stop {
+			return true, nil
+		}
+	}
+	if err := stream.Err(); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+func (c *Client) streamOpenAI(ctx context.Context, req streamRequest) error {
 	if err := c.ensureAPIKey(); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(c.BuildBody(model, messages, thinkingMode, tools...))
+	payload, err := json.Marshal(c.BuildBody(req.model, req.messages, req.thinkingMode, req.tools...))
 	if err != nil {
 		return err
 	}
 	endpoint := strings.TrimRight(c.BaseURL, "/") + "/chat/completions"
-	stream, err := c.openStream(ctx, endpoint, payload, func(req *http.Request) {
+	stream, err := c.openStream(ctx, endpoint, payload, func(httpReq *http.Request) {
 		if strings.TrimSpace(c.APIKey) != "" {
-			req.Header.Set("Authorization", "Bearer "+c.APIKey)
+			httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
 		}
 	})
 	if err != nil {
@@ -576,113 +629,109 @@ func (c *Client) streamOpenAI(ctx context.Context, model string, messages []Mess
 	defer stream.Close()
 
 	assembler := NewToolCallAssembler()
-	emittedDone := false
-	dataPrefix := []byte("data:")
-	doneToken := []byte("[DONE]")
-	for stream.Scan() {
-		line := bytes.TrimSpace(stream.scanner.Bytes())
-		if !bytes.HasPrefix(line, dataPrefix) {
-			continue
-		}
-		raw := bytes.TrimSpace(line[len(dataPrefix):])
-		if len(raw) == 0 {
-			continue
-		}
-		if bytes.Equal(raw, doneToken) {
-			emittedDone = true
-			onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
-			return nil
-		}
-		var evt struct {
-			Error   *streamErrorObject `json:"error"`
-			Choices []struct {
-				Delta struct {
-					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-					ToolCalls        []struct {
-						Index    int    `json:"index"`
-						ID       string `json:"id"`
-						Function struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
-						} `json:"function"`
-					} `json:"tool_calls"`
-				} `json:"delta"`
-				FinishReason string `json:"finish_reason"`
-			} `json:"choices"`
-			Usage *struct {
-				PromptTokens         int `json:"prompt_tokens"`
-				CompletionTokens     int `json:"completion_tokens"`
-				PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
-				CacheReadInputTokens int `json:"cache_read_input_tokens"`
-				CachedTokens         int `json:"cached_tokens"`
-				PromptTokensDetails  *struct {
-					CachedTokens int `json:"cached_tokens"`
-				} `json:"prompt_tokens_details"`
-			} `json:"usage"`
-		}
-		if err := json.Unmarshal(raw, &evt); err != nil {
-			continue
-		}
-		if evt.Error != nil {
-			body := evt.Error.classificationText()
-			msg := sanitizeErrorSnippet(strings.TrimSpace(evt.Error.Message), 512)
-			if msg == "" {
-				msg = sanitizeErrorSnippet(strings.TrimSpace(body), 512)
-			}
-			return &StreamError{Code: classifyBodyCode(body), StatusCode: stream.resp.StatusCode, Message: msg}
-		}
-		var chunk StreamChunk
-		hasData := false
-		if len(evt.Choices) > 0 {
-			delta := evt.Choices[0].Delta
-			chunk.Text = delta.Content
-			chunk.Reasoning = delta.ReasoningContent
-			chunk.FinishReason = evt.Choices[0].FinishReason
-			if chunk.Text != "" || chunk.Reasoning != "" || chunk.FinishReason != "" {
-				hasData = true
-			}
-			if len(delta.ToolCalls) > 0 {
-				deltas := make([]ToolCallDelta, 0, len(delta.ToolCalls))
-				for _, tc := range delta.ToolCalls {
-					deltas = append(deltas, ToolCallDelta{
-						Index:        tc.Index,
-						ID:           tc.ID,
-						Name:         tc.Function.Name,
-						ArgumentsRaw: tc.Function.Arguments,
-					})
-				}
-				assembler.Push(deltas)
-				chunk.ToolDeltas = deltas
-				hasData = true
-			}
-		}
-		if evt.Usage != nil {
-			chunk.PromptTokens = evt.Usage.PromptTokens
-			chunk.OutputTokens = evt.Usage.CompletionTokens
-			switch {
-			case evt.Usage.PromptCacheHitTokens > 0:
-				chunk.CacheRead = evt.Usage.PromptCacheHitTokens
-			case evt.Usage.PromptTokensDetails != nil && evt.Usage.PromptTokensDetails.CachedTokens > 0:
-				chunk.CacheRead = evt.Usage.PromptTokensDetails.CachedTokens
-			case evt.Usage.CacheReadInputTokens > 0:
-				chunk.CacheRead = evt.Usage.CacheReadInputTokens
-			case evt.Usage.CachedTokens > 0:
-				chunk.CacheRead = evt.Usage.CachedTokens
-			}
-			if chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 {
-				hasData = true
-			}
-		}
-		if hasData {
-			onChunk(chunk)
-		}
-	}
-	if err := stream.Err(); err != nil {
+	_, err = forEachSSEData(stream, true, func(raw []byte) (bool, error) {
+		return false, handleOpenAIStreamEvent(raw, stream.resp.StatusCode, assembler, req.onChunk)
+	})
+	if err != nil {
 		return err
 	}
-	if !emittedDone {
-		onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
+	req.onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
+	return nil
+}
+
+type openAIStreamEvent struct {
+	Error   *streamErrorObject `json:"error"`
+	Choices []struct {
+		Delta struct {
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
+			ToolCalls        []struct {
+				Index    int    `json:"index"`
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *openAIStreamUsage `json:"usage"`
+}
+
+type openAIStreamUsage struct {
+	PromptTokens         int `json:"prompt_tokens"`
+	CompletionTokens     int `json:"completion_tokens"`
+	PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
+	CacheReadInputTokens int `json:"cache_read_input_tokens"`
+	CachedTokens         int `json:"cached_tokens"`
+	PromptTokensDetails  *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+}
+
+func (u *openAIStreamUsage) applyTo(chunk *StreamChunk) bool {
+	if u == nil {
+		return false
+	}
+	chunk.PromptTokens = u.PromptTokens
+	chunk.OutputTokens = u.CompletionTokens
+	switch {
+	case u.PromptCacheHitTokens > 0:
+		chunk.CacheRead = u.PromptCacheHitTokens
+	case u.PromptTokensDetails != nil && u.PromptTokensDetails.CachedTokens > 0:
+		chunk.CacheRead = u.PromptTokensDetails.CachedTokens
+	case u.CacheReadInputTokens > 0:
+		chunk.CacheRead = u.CacheReadInputTokens
+	case u.CachedTokens > 0:
+		chunk.CacheRead = u.CachedTokens
+	}
+	return chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0
+}
+
+func handleOpenAIStreamEvent(raw []byte, statusCode int, assembler *ToolCallAssembler, onChunk func(StreamChunk)) error {
+	var evt openAIStreamEvent
+	if err := json.Unmarshal(raw, &evt); err != nil {
+		return nil
+	}
+	if evt.Error != nil {
+		body := evt.Error.classificationText()
+		msg := sanitizeErrorSnippet(strings.TrimSpace(evt.Error.Message), 512)
+		if msg == "" {
+			msg = sanitizeErrorSnippet(strings.TrimSpace(body), 512)
+		}
+		return &StreamError{Code: classifyBodyCode(body), StatusCode: statusCode, Message: msg}
+	}
+	var chunk StreamChunk
+	hasData := false
+	if len(evt.Choices) > 0 {
+		delta := evt.Choices[0].Delta
+		chunk.Text = delta.Content
+		chunk.Reasoning = delta.ReasoningContent
+		chunk.FinishReason = evt.Choices[0].FinishReason
+		if chunk.Text != "" || chunk.Reasoning != "" || chunk.FinishReason != "" {
+			hasData = true
+		}
+		if len(delta.ToolCalls) > 0 {
+			deltas := make([]ToolCallDelta, 0, len(delta.ToolCalls))
+			for _, tc := range delta.ToolCalls {
+				deltas = append(deltas, ToolCallDelta{
+					Index:        tc.Index,
+					ID:           tc.ID,
+					Name:         tc.Function.Name,
+					ArgumentsRaw: tc.Function.Arguments,
+				})
+			}
+			assembler.Push(deltas)
+			chunk.ToolDeltas = deltas
+			hasData = true
+		}
+	}
+	if evt.Usage.applyTo(&chunk) {
+		hasData = true
+	}
+	if hasData {
+		onChunk(chunk)
 	}
 	return nil
 }

@@ -1,7 +1,6 @@
 package adapter
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -74,12 +73,14 @@ type geminiError struct {
 	Status  string `json:"status"`
 }
 
+type geminiCandidate struct {
+	Content      *geminiContent `json:"content"`
+	FinishReason string         `json:"finishReason"`
+	Index        int            `json:"index"`
+}
+
 type geminiStreamChunk struct {
-	Candidates []struct {
-		Content      *geminiContent `json:"content"`
-		FinishReason string         `json:"finishReason"`
-		Index        int            `json:"index"`
-	} `json:"candidates"`
+	Candidates     []geminiCandidate `json:"candidates"`
 	PromptFeedback *struct {
 		BlockReason string `json:"blockReason"`
 	} `json:"promptFeedback"`
@@ -303,19 +304,18 @@ func classifyGeminiStreamError(status string, code int, message string) string {
 // {BaseURL}/v1beta/models/{model}:streamGenerateContent?alt=sse and translates
 // Gemini SSE chunks into StreamChunks. Gemini has no tool call ids, so streamed
 // functionCall parts get deterministic synthetic ids call_1, call_2, ...
-func (c *Client) streamGemini(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
-	_ = thinkingMode
+func (c *Client) streamGemini(ctx context.Context, req streamRequest) error {
 	if err := c.ensureAPIKey(); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(c.BuildGeminiBody(model, messages, tools...))
+	payload, err := json.Marshal(c.BuildGeminiBody(req.model, req.messages, req.tools...))
 	if err != nil {
 		return err
 	}
-	endpoint := strings.TrimRight(c.BaseURL, "/") + "/v1beta/models/" + url.PathEscape(strings.TrimSpace(model)) + ":streamGenerateContent?alt=sse"
-	stream, err := c.openStream(ctx, endpoint, payload, func(req *http.Request) {
+	endpoint := strings.TrimRight(c.BaseURL, "/") + "/v1beta/models/" + url.PathEscape(strings.TrimSpace(req.model)) + ":streamGenerateContent?alt=sse"
+	stream, err := c.openStream(ctx, endpoint, payload, func(httpReq *http.Request) {
 		if strings.TrimSpace(c.APIKey) != "" {
-			req.Header.Set("x-goog-api-key", c.APIKey)
+			httpReq.Header.Set("x-goog-api-key", c.APIKey)
 		}
 	})
 	if err != nil {
@@ -325,105 +325,102 @@ func (c *Client) streamGemini(ctx context.Context, model string, messages []Mess
 
 	assembler := NewToolCallAssembler()
 	toolSeq := 0
-	dataPrefix := []byte("data:")
-	doneToken := []byte("[DONE]")
-	for stream.Scan() {
-		line := bytes.TrimSpace(stream.scanner.Bytes())
-		if !bytes.HasPrefix(line, dataPrefix) {
-			continue
-		}
-		raw := bytes.TrimSpace(line[len(dataPrefix):])
-		if len(raw) == 0 || bytes.Equal(raw, doneToken) {
-			continue
-		}
-		var chunk geminiStreamChunk
-		if err := json.Unmarshal(raw, &chunk); err != nil {
-			continue
-		}
-		if chunk.Error != nil {
-			msg := strings.TrimSpace(chunk.Error.Message)
-			if msg == "" {
-				msg = strings.TrimSpace(chunk.Error.Status)
-			}
-			if msg == "" {
-				msg = "gemini stream error"
-			}
-			return &StreamError{
-				Code:       classifyGeminiStreamError(chunk.Error.Status, chunk.Error.Code, msg),
-				StatusCode: stream.resp.StatusCode,
-				Message:    sanitizeErrorSnippet(msg, 512),
-			}
-		}
-		if chunk.PromptFeedback != nil && strings.TrimSpace(chunk.PromptFeedback.BlockReason) != "" {
-			reason := strings.TrimSpace(chunk.PromptFeedback.BlockReason)
-			return &StreamError{
-				Code:       "CONTENT_FILTER",
-				StatusCode: stream.resp.StatusCode,
-				Message:    "gemini prompt blocked: " + sanitizeErrorSnippet(reason, 128),
-			}
-		}
-		var textBuf, reasonBuf strings.Builder
-		var deltas []ToolCallDelta
-		finishReason := ""
-		if len(chunk.Candidates) > 0 {
-			cand := chunk.Candidates[0]
-			if cand.Content != nil {
-				for _, part := range cand.Content.Parts {
-					if part.FunctionCall != nil && part.FunctionCall.Name != "" {
-						toolSeq++
-						id := fmt.Sprintf("call_%d", toolSeq)
-						args := "{}"
-						if part.FunctionCall.Args != nil {
-							if encoded, err := json.Marshal(part.FunctionCall.Args); err == nil {
-								args = string(encoded)
-							}
-						}
-						delta := ToolCallDelta{Index: toolSeq - 1, ID: id, Name: part.FunctionCall.Name, ArgumentsRaw: args}
-						assembler.Push([]ToolCallDelta{delta})
-						deltas = append(deltas, delta)
-						continue
-					}
-					if part.Text != "" {
-						if part.Thought {
-							reasonBuf.WriteString(part.Text)
-						} else {
-							textBuf.WriteString(part.Text)
-						}
-					}
-				}
-			}
-			if cand.FinishReason != "" {
-				finishReason = cand.FinishReason
-			}
-		}
-		if textBuf.Len() > 0 || reasonBuf.Len() > 0 || len(deltas) > 0 {
-			onChunk(StreamChunk{Text: textBuf.String(), Reasoning: reasonBuf.String(), ToolDeltas: deltas})
-		}
-		finish := ""
-		if finishReason != "" {
-			mapped, errCode := mapGeminiFinishReason(finishReason, len(assembler.Result()) > 0)
-			if errCode != "" {
-				return &StreamError{
-					Code:       errCode,
-					StatusCode: stream.resp.StatusCode,
-					Message:    "gemini finish reason: " + sanitizeErrorSnippet(finishReason, 128),
-				}
-			}
-			finish = mapped
-		}
-		usageChunk := StreamChunk{FinishReason: finish}
-		if chunk.UsageMetadata != nil {
-			usageChunk.PromptTokens = chunk.UsageMetadata.PromptTokenCount
-			usageChunk.OutputTokens = chunk.UsageMetadata.CandidatesTokenCount + chunk.UsageMetadata.ThoughtsTokenCount
-			usageChunk.CacheRead = chunk.UsageMetadata.CachedContentTokenCount
-		}
-		if usageChunk.FinishReason != "" || usageChunk.PromptTokens > 0 || usageChunk.OutputTokens > 0 || usageChunk.CacheRead > 0 {
-			onChunk(usageChunk)
-		}
-	}
-	if err := stream.Err(); err != nil {
+	_, err = forEachSSEData(stream, false, func(raw []byte) (bool, error) {
+		return false, handleGeminiStreamChunk(raw, stream.resp.StatusCode, assembler, &toolSeq, req.onChunk)
+	})
+	if err != nil {
 		return err
 	}
-	onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
+	req.onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
 	return nil
+}
+
+func handleGeminiStreamChunk(raw []byte, statusCode int, assembler *ToolCallAssembler, toolSeq *int, onChunk func(StreamChunk)) error {
+	var chunk geminiStreamChunk
+	if err := json.Unmarshal(raw, &chunk); err != nil {
+		return nil
+	}
+	if chunk.Error != nil {
+		msg := strings.TrimSpace(chunk.Error.Message)
+		if msg == "" {
+			msg = strings.TrimSpace(chunk.Error.Status)
+		}
+		if msg == "" {
+			msg = "gemini stream error"
+		}
+		return &StreamError{
+			Code:       classifyGeminiStreamError(chunk.Error.Status, chunk.Error.Code, msg),
+			StatusCode: statusCode,
+			Message:    sanitizeErrorSnippet(msg, 512),
+		}
+	}
+	if chunk.PromptFeedback != nil && strings.TrimSpace(chunk.PromptFeedback.BlockReason) != "" {
+		reason := strings.TrimSpace(chunk.PromptFeedback.BlockReason)
+		return &StreamError{
+			Code:       "CONTENT_FILTER",
+			StatusCode: statusCode,
+			Message:    "gemini prompt blocked: " + sanitizeErrorSnippet(reason, 128),
+		}
+	}
+	finishReason := emitGeminiCandidateParts(chunk.Candidates, assembler, toolSeq, onChunk)
+	finish := ""
+	if finishReason != "" {
+		mapped, errCode := mapGeminiFinishReason(finishReason, len(assembler.Result()) > 0)
+		if errCode != "" {
+			return &StreamError{
+				Code:       errCode,
+				StatusCode: statusCode,
+				Message:    "gemini finish reason: " + sanitizeErrorSnippet(finishReason, 128),
+			}
+		}
+		finish = mapped
+	}
+	usageChunk := StreamChunk{FinishReason: finish}
+	if chunk.UsageMetadata != nil {
+		usageChunk.PromptTokens = chunk.UsageMetadata.PromptTokenCount
+		usageChunk.OutputTokens = chunk.UsageMetadata.CandidatesTokenCount + chunk.UsageMetadata.ThoughtsTokenCount
+		usageChunk.CacheRead = chunk.UsageMetadata.CachedContentTokenCount
+	}
+	if usageChunk.FinishReason != "" || usageChunk.PromptTokens > 0 || usageChunk.OutputTokens > 0 || usageChunk.CacheRead > 0 {
+		onChunk(usageChunk)
+	}
+	return nil
+}
+
+func emitGeminiCandidateParts(candidates []geminiCandidate, assembler *ToolCallAssembler, toolSeq *int, onChunk func(StreamChunk)) string {
+	if len(candidates) == 0 {
+		return ""
+	}
+	cand := candidates[0]
+	var textBuf, reasonBuf strings.Builder
+	var deltas []ToolCallDelta
+	if cand.Content != nil {
+		for _, part := range cand.Content.Parts {
+			if part.FunctionCall != nil && part.FunctionCall.Name != "" {
+				*toolSeq++
+				args := "{}"
+				if part.FunctionCall.Args != nil {
+					if encoded, err := json.Marshal(part.FunctionCall.Args); err == nil {
+						args = string(encoded)
+					}
+				}
+				delta := ToolCallDelta{Index: *toolSeq - 1, ID: fmt.Sprintf("call_%d", *toolSeq), Name: part.FunctionCall.Name, ArgumentsRaw: args}
+				assembler.Push([]ToolCallDelta{delta})
+				deltas = append(deltas, delta)
+				continue
+			}
+			if part.Text == "" {
+				continue
+			}
+			if part.Thought {
+				reasonBuf.WriteString(part.Text)
+			} else {
+				textBuf.WriteString(part.Text)
+			}
+		}
+	}
+	if textBuf.Len() > 0 || reasonBuf.Len() > 0 || len(deltas) > 0 {
+		onChunk(StreamChunk{Text: textBuf.String(), Reasoning: reasonBuf.String(), ToolDeltas: deltas})
+	}
+	return cand.FinishReason
 }

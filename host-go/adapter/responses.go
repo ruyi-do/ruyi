@@ -1,7 +1,6 @@
 package adapter
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -355,19 +354,18 @@ func responsesEventError(statusCode int, evt responsesStreamEvent) *StreamError 
 
 // streamResponses sends a streaming POST to {BaseURL}/responses and translates
 // OpenAI Responses SSE events into StreamChunks.
-func (c *Client) streamResponses(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
-	_ = thinkingMode
+func (c *Client) streamResponses(ctx context.Context, req streamRequest) error {
 	if err := c.ensureAPIKey(); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(c.BuildResponsesBody(model, messages, tools...))
+	payload, err := json.Marshal(c.BuildResponsesBody(req.model, req.messages, req.tools...))
 	if err != nil {
 		return err
 	}
 	endpoint := strings.TrimRight(c.BaseURL, "/") + "/responses"
-	stream, err := c.openStream(ctx, endpoint, payload, func(req *http.Request) {
+	stream, err := c.openStream(ctx, endpoint, payload, func(httpReq *http.Request) {
 		if strings.TrimSpace(c.APIKey) != "" {
-			req.Header.Set("Authorization", "Bearer "+c.APIKey)
+			httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
 		}
 	})
 	if err != nil {
@@ -377,154 +375,151 @@ func (c *Client) streamResponses(ctx context.Context, model string, messages []M
 
 	state := newResponsesStreamState()
 	emittedDone := false
-	dataPrefix := []byte("data:")
-	doneToken := []byte("[DONE]")
-
-	finishResponse := func(resp *responsesStreamResponse, eventType string) error {
-		if resp == nil {
-			resp = &responsesStreamResponse{}
+	_, err = forEachSSEData(stream, false, func(raw []byte) (bool, error) {
+		done, err := handleResponsesStreamEvent(raw, stream.resp.StatusCode, state, req.onChunk)
+		if done {
+			emittedDone = true
 		}
-		status := strings.ToLower(strings.TrimSpace(resp.Status))
-		if status == "" {
-			status = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(eventType, "response.")))
-		}
-		// Some compatible providers only include final tool calls in the
-		// completed/incomplete response output; ingest any not seen yet.
-		for i := range resp.Output {
-			item := resp.Output[i]
-			if item.Type != "function_call" {
-				continue
-			}
-			idx := state.indexFor(item.ID, &i)
-			id := item.CallID
-			if id == "" {
-				id = item.ID
-			}
-			state.pushCallStart(idx, id, item.Name)
-			if !state.argDeltas[idx] && item.Arguments != "" {
-				state.pushArgs(idx, item.Arguments)
-			}
-		}
-		finish := "stop"
-		incomplete := status == "incomplete" || resp.IncompleteDetails != nil
-		if incomplete {
-			reason := ""
-			if resp.IncompleteDetails != nil {
-				reason = strings.ToLower(strings.TrimSpace(resp.IncompleteDetails.Reason))
-			}
-			switch reason {
-			case "max_output_tokens":
-				finish = "length"
-			case "content_filter":
-				return &StreamError{Code: "CONTENT_FILTER", StatusCode: stream.resp.StatusCode, Message: "response incomplete: content_filter"}
-			}
-		} else {
-			switch status {
-			case "failed":
-				return responsesAPIError(stream.resp.StatusCode, resp.Error, "response failed")
-			case "cancelled", "canceled":
-				return &StreamError{Code: "INVALID_REQUEST", StatusCode: stream.resp.StatusCode, Message: "response cancelled"}
-			}
-		}
-		if !incomplete && finish == "stop" && len(state.assembler.Result()) > 0 {
-			finish = "tool_calls"
-		}
-		chunk := StreamChunk{FinishReason: finish}
-		if resp.Usage != nil {
-			chunk.PromptTokens = resp.Usage.InputTokens
-			chunk.OutputTokens = resp.Usage.OutputTokens
-			if resp.Usage.InputTokensDetails != nil {
-				chunk.CacheRead = resp.Usage.InputTokensDetails.CachedTokens
-			}
-		}
-		if chunk.FinishReason != "" || chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 {
-			onChunk(chunk)
-		}
-		emittedDone = true
-		onChunk(StreamChunk{Done: true, ToolCalls: state.assembler.Result()})
-		return nil
-	}
-
-	for stream.Scan() {
-		line := bytes.TrimSpace(stream.scanner.Bytes())
-		if !bytes.HasPrefix(line, dataPrefix) {
-			continue
-		}
-		raw := bytes.TrimSpace(line[len(dataPrefix):])
-		if len(raw) == 0 || bytes.Equal(raw, doneToken) {
-			continue
-		}
-		var evt responsesStreamEvent
-		if err := json.Unmarshal(raw, &evt); err != nil {
-			continue
-		}
-		switch evt.Type {
-		case "response.output_text.delta":
-			if evt.Delta != "" {
-				onChunk(StreamChunk{Text: evt.Delta})
-			}
-		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
-			if evt.Delta != "" {
-				onChunk(StreamChunk{Reasoning: evt.Delta})
-			}
-		case "response.output_item.added":
-			if evt.Item != nil && evt.Item.Type == "function_call" {
-				idx := state.indexFor(evt.Item.ID, evt.OutputIndex)
-				id := evt.Item.CallID
-				if id == "" {
-					id = evt.Item.ID
-				}
-				if delta, ok := state.pushCallStart(idx, id, evt.Item.Name); ok {
-					onChunk(StreamChunk{ToolDeltas: []ToolCallDelta{delta}})
-				}
-			}
-		case "response.function_call_arguments.delta":
-			if evt.Delta != "" {
-				idx := state.indexFor(evt.ItemID, evt.OutputIndex)
-				delta := state.pushArgs(idx, evt.Delta)
-				onChunk(StreamChunk{ToolDeltas: []ToolCallDelta{delta}})
-			}
-		case "response.output_item.done":
-			if evt.Item != nil && evt.Item.Type == "function_call" {
-				idx := state.indexFor(evt.Item.ID, evt.OutputIndex)
-				id := evt.Item.CallID
-				if id == "" {
-					id = evt.Item.ID
-				}
-				var deltas []ToolCallDelta
-				if delta, ok := state.pushCallStart(idx, id, evt.Item.Name); ok {
-					deltas = append(deltas, delta)
-				}
-				if !state.argDeltas[idx] && evt.Item.Arguments != "" {
-					deltas = append(deltas, state.pushArgs(idx, evt.Item.Arguments))
-				}
-				if len(deltas) > 0 {
-					onChunk(StreamChunk{ToolDeltas: deltas})
-				}
-			}
-		case "response.completed", "response.incomplete":
-			if err := finishResponse(evt.Response, evt.Type); err != nil {
-				return err
-			}
-			return nil
-		case "response.failed":
-			if evt.Response != nil {
-				return responsesAPIError(stream.resp.StatusCode, evt.Response.Error, "response failed")
-			}
-			return &StreamError{Code: "INVALID_REQUEST", StatusCode: stream.resp.StatusCode, Message: "response failed"}
-		case "error":
-			return responsesEventError(stream.resp.StatusCode, evt)
-		default:
-			if evt.Error != nil {
-				return responsesAPIError(stream.resp.StatusCode, evt.Error, "responses stream error")
-			}
-		}
-	}
-	if err := stream.Err(); err != nil {
+		return done, err
+	})
+	if err != nil {
 		return err
 	}
 	if !emittedDone {
-		onChunk(StreamChunk{Done: true, ToolCalls: state.assembler.Result()})
+		req.onChunk(StreamChunk{Done: true, ToolCalls: state.assembler.Result()})
 	}
 	return nil
+}
+
+func finishResponsesStream(resp *responsesStreamResponse, eventType string, statusCode int, state *responsesStreamState, onChunk func(StreamChunk)) error {
+	if resp == nil {
+		resp = &responsesStreamResponse{}
+	}
+	status := strings.ToLower(strings.TrimSpace(resp.Status))
+	if status == "" {
+		status = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(eventType, "response.")))
+	}
+	// Some compatible providers only include final tool calls in the
+	// completed/incomplete response output; ingest any not seen yet.
+	for i := range resp.Output {
+		item := resp.Output[i]
+		if item.Type != "function_call" {
+			continue
+		}
+		idx := state.indexFor(item.ID, &i)
+		id := item.CallID
+		if id == "" {
+			id = item.ID
+		}
+		state.pushCallStart(idx, id, item.Name)
+		if !state.argDeltas[idx] && item.Arguments != "" {
+			state.pushArgs(idx, item.Arguments)
+		}
+	}
+	finish := "stop"
+	incomplete := status == "incomplete" || resp.IncompleteDetails != nil
+	if incomplete {
+		reason := ""
+		if resp.IncompleteDetails != nil {
+			reason = strings.ToLower(strings.TrimSpace(resp.IncompleteDetails.Reason))
+		}
+		switch reason {
+		case "max_output_tokens":
+			finish = "length"
+		case "content_filter":
+			return &StreamError{Code: "CONTENT_FILTER", StatusCode: statusCode, Message: "response incomplete: content_filter"}
+		}
+	} else {
+		switch status {
+		case "failed":
+			return responsesAPIError(statusCode, resp.Error, "response failed")
+		case "cancelled", "canceled":
+			return &StreamError{Code: "INVALID_REQUEST", StatusCode: statusCode, Message: "response cancelled"}
+		}
+	}
+	if !incomplete && finish == "stop" && len(state.assembler.Result()) > 0 {
+		finish = "tool_calls"
+	}
+	chunk := StreamChunk{FinishReason: finish}
+	if resp.Usage != nil {
+		chunk.PromptTokens = resp.Usage.InputTokens
+		chunk.OutputTokens = resp.Usage.OutputTokens
+		if resp.Usage.InputTokensDetails != nil {
+			chunk.CacheRead = resp.Usage.InputTokensDetails.CachedTokens
+		}
+	}
+	if chunk.FinishReason != "" || chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 {
+		onChunk(chunk)
+	}
+	onChunk(StreamChunk{Done: true, ToolCalls: state.assembler.Result()})
+	return nil
+}
+
+func handleResponsesStreamEvent(raw []byte, statusCode int, state *responsesStreamState, onChunk func(StreamChunk)) (done bool, err error) {
+	var evt responsesStreamEvent
+	if err := json.Unmarshal(raw, &evt); err != nil {
+		return false, nil
+	}
+	switch evt.Type {
+	case "response.output_text.delta":
+		if evt.Delta != "" {
+			onChunk(StreamChunk{Text: evt.Delta})
+		}
+	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
+		if evt.Delta != "" {
+			onChunk(StreamChunk{Reasoning: evt.Delta})
+		}
+	case "response.output_item.added":
+		if evt.Item != nil && evt.Item.Type == "function_call" {
+			idx := state.indexFor(evt.Item.ID, evt.OutputIndex)
+			id := evt.Item.CallID
+			if id == "" {
+				id = evt.Item.ID
+			}
+			if delta, ok := state.pushCallStart(idx, id, evt.Item.Name); ok {
+				onChunk(StreamChunk{ToolDeltas: []ToolCallDelta{delta}})
+			}
+		}
+	case "response.function_call_arguments.delta":
+		if evt.Delta != "" {
+			idx := state.indexFor(evt.ItemID, evt.OutputIndex)
+			delta := state.pushArgs(idx, evt.Delta)
+			onChunk(StreamChunk{ToolDeltas: []ToolCallDelta{delta}})
+		}
+	case "response.output_item.done":
+		if evt.Item != nil && evt.Item.Type == "function_call" {
+			idx := state.indexFor(evt.Item.ID, evt.OutputIndex)
+			id := evt.Item.CallID
+			if id == "" {
+				id = evt.Item.ID
+			}
+			var deltas []ToolCallDelta
+			if delta, ok := state.pushCallStart(idx, id, evt.Item.Name); ok {
+				deltas = append(deltas, delta)
+			}
+			if !state.argDeltas[idx] && evt.Item.Arguments != "" {
+				deltas = append(deltas, state.pushArgs(idx, evt.Item.Arguments))
+			}
+			if len(deltas) > 0 {
+				onChunk(StreamChunk{ToolDeltas: deltas})
+			}
+		}
+	case "response.completed", "response.incomplete":
+		if err := finishResponsesStream(evt.Response, evt.Type, statusCode, state, onChunk); err != nil {
+			return false, err
+		}
+		return true, nil
+	case "response.failed":
+		if evt.Response != nil {
+			return false, responsesAPIError(statusCode, evt.Response.Error, "response failed")
+		}
+		return false, &StreamError{Code: "INVALID_REQUEST", StatusCode: statusCode, Message: "response failed"}
+	case "error":
+		return false, responsesEventError(statusCode, evt)
+	default:
+		if evt.Error != nil {
+			return false, responsesAPIError(statusCode, evt.Error, "responses stream error")
+		}
+	}
+	return false, nil
 }

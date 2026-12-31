@@ -140,6 +140,20 @@ func (s *Server) RunParallelSubagents(ctx context.Context, sessionID string, req
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 
+	runCfg := subagentRunConfig{
+		sessionID:    sessionID,
+		repoRoot:     repoRoot,
+		modelRef:     modelRef,
+		thinkingMode: thinkingMode,
+		preset:       preset,
+		merge:        req.Merge,
+		policy: subagentPolicyContext{
+			approval:   approval,
+			savedRules: savedRules,
+			approveFn:  req.ApproveFunc,
+		},
+	}
+
 	for i, task := range req.Tasks {
 		i := i
 		task := task
@@ -159,7 +173,7 @@ func (s *Server) RunParallelSubagents(ctx context.Context, sessionID string, req
 				}
 				return
 			}
-			results[i] = s.runOneIsolatedSubagent(ctx, sessionID, repoRoot, modelRef, thinkingMode, preset, approval, savedRules, req.Merge, req.ApproveFunc, task)
+			results[i] = s.runOneIsolatedSubagent(ctx, runCfg, task)
 		}()
 	}
 	wg.Wait()
@@ -173,15 +187,23 @@ func normalizeSubagentMode(raw string) string {
 	return "read"
 }
 
-func (s *Server) runOneIsolatedSubagent(
-	ctx context.Context,
-	sessionID, repoRoot, modelRef, thinkingMode string,
-	preset, approval string,
-	savedRules []PolicyRule,
-	merge bool,
-	approveFn func(context.Context, string, string, string) bool,
-	task SubagentTask,
-) (res SubagentTaskResult) {
+type subagentPolicyContext struct {
+	approval   string
+	savedRules []PolicyRule
+	approveFn  func(context.Context, string, string, string) bool
+}
+
+type subagentRunConfig struct {
+	sessionID    string
+	repoRoot     string
+	modelRef     string
+	thinkingMode string
+	preset       string
+	merge        bool
+	policy       subagentPolicyContext
+}
+
+func (s *Server) runOneIsolatedSubagent(ctx context.Context, cfg subagentRunConfig, task SubagentTask) (res SubagentTaskResult) {
 	mode := normalizeSubagentMode(task.Mode)
 	res = SubagentTaskResult{
 		ID:   task.ID,
@@ -202,13 +224,13 @@ func (s *Server) runOneIsolatedSubagent(
 	}
 
 	// Enforce parent plan preset: write-mode subagents are denied immediately.
-	if mode == "write" && strings.EqualFold(strings.TrimSpace(preset), "plan") {
+	if mode == "write" && strings.EqualFold(strings.TrimSpace(cfg.preset), "plan") {
 		res.Code = "CAPABILITY_DENIED"
 		res.Error = "write-mode subagent is denied while session preset is plan"
 		return res
 	}
 
-	childRoot := repoRoot
+	childRoot := cfg.repoRoot
 	hasWorktree := false
 	if mode == "write" {
 		if s.snapshots == nil {
@@ -216,7 +238,7 @@ func (s *Server) runOneIsolatedSubagent(
 			res.Error = "snapshot/worktree manager is not configured"
 			return res
 		}
-		wt, err := s.snapshots.AddSubagentWorktree(sessionID, task.ID, repoRoot)
+		wt, err := s.snapshots.AddSubagentWorktree(cfg.sessionID, task.ID, cfg.repoRoot)
 		if err != nil {
 			res.Code = "WORKTREE_CREATE_FAILED"
 			res.Error = err.Error()
@@ -230,7 +252,7 @@ func (s *Server) runOneIsolatedSubagent(
 
 	cleanupWorktree := func() {
 		if hasWorktree && !res.CleanedUp {
-			if err := s.snapshots.RemoveSubagentWorktree(sessionID, task.ID, true); err == nil {
+			if err := s.snapshots.RemoveSubagentWorktree(cfg.sessionID, task.ID, true); err == nil {
 				res.CleanedUp = true
 			}
 		}
@@ -241,22 +263,20 @@ func (s *Server) runOneIsolatedSubagent(
 			cleanupWorktree()
 		}
 		s.spillSubagentTranscript(&res, transcript)
-		s.recordSubagentCompletedEvent(sessionID, &res)
+		s.recordSubagentCompletedEvent(cfg.sessionID, &res)
 	}()
 
 	// Run child LLM loop scoped to childRoot.
 	summary, wrote, tel, errCode, err := s.execSubagentLoop(ctx, subagentLoopConfig{
-		sessionID:    sessionID,
+		sessionID:    cfg.sessionID,
 		childRoot:    childRoot,
-		modelRef:     modelRef,
-		thinkingMode: thinkingMode,
+		modelRef:     cfg.modelRef,
+		thinkingMode: cfg.thinkingMode,
 		mode:         mode,
 		taskID:       task.ID,
 		taskText:     taskText,
 		maxSteps:     maxSteps,
-		approval:     approval,
-		savedRules:   savedRules,
-		approveFn:    approveFn,
+		policy:       cfg.policy,
 	})
 	res.Wrote = wrote
 	res.Steps = tel.steps
@@ -275,10 +295,10 @@ func (s *Server) runOneIsolatedSubagent(
 	}
 	res.Text = summary
 
-	if mode == "write" && hasWorktree && merge {
+	if mode == "write" && hasWorktree && cfg.merge {
 		if wrote {
 			s.subagentMergeMu.Lock()
-			mergeRes, mErr := s.snapshots.CommitAndMergeSubagentWorktree(sessionID, task.ID, fmt.Sprintf("subagent(%s): %s", task.ID, truncateLine(taskText, 64)), true)
+			mergeRes, mErr := s.snapshots.CommitAndMergeSubagentWorktree(cfg.sessionID, task.ID, fmt.Sprintf("subagent(%s): %s", task.ID, truncateLine(taskText, 64)), true)
 			s.subagentMergeMu.Unlock()
 			if mErr != nil {
 				res.Code = "WORKTREE_MERGE_FAILED"
@@ -306,9 +326,7 @@ type subagentLoopConfig struct {
 	taskID       string
 	taskText     string
 	maxSteps     int
-	approval     string
-	savedRules   []PolicyRule
-	approveFn    func(context.Context, string, string, string) bool
+	policy       subagentPolicyContext
 }
 
 func (s *Server) execSubagentLoop(ctx context.Context, cfg subagentLoopConfig) (summary string, wrote bool, tel subagentLoopTelemetry, errCode string, err error) {
@@ -389,8 +407,15 @@ func (s *Server) execSubagentLoop(ctx context.Context, cfg subagentLoopConfig) (
 		})
 
 		// Execute each tool call strictly inside childRoot.
+		toolEnv := subagentToolEnv{
+			childRoot: cfg.childRoot,
+			mode:      cfg.mode,
+			taskID:    cfg.taskID,
+			policy:    cfg.policy,
+			observed:  observed,
+		}
 		for _, tc := range rr.ToolCalls {
-			out, didWrite := execSubagentChildTool(ctx, cfg.childRoot, cfg.mode, cfg.taskID, tc.Name, tc.ArgumentsRaw, cfg.approval, cfg.savedRules, cfg.approveFn, observed)
+			out, didWrite := execSubagentChildTool(ctx, toolEnv, tc.Name, tc.ArgumentsRaw)
 			if didWrite {
 				wrote = true
 			}
@@ -468,13 +493,15 @@ func (s *Server) recordSubagentCompletedEvent(sessionID string, res *SubagentTas
 	}
 }
 
-func execSubagentChildTool(
-	ctx context.Context,
-	childRoot, mode, taskID, name, rawArgs, approval string,
-	savedRules []PolicyRule,
-	approveFn func(context.Context, string, string, string) bool,
-	observed map[string]bool,
-) (output string, wrote bool) {
+type subagentToolEnv struct {
+	childRoot string
+	mode      string
+	taskID    string
+	policy    subagentPolicyContext
+	observed  map[string]bool
+}
+
+func execSubagentChildTool(ctx context.Context, env subagentToolEnv, name, rawArgs string) (output string, wrote bool) {
 	switch name {
 	case "read":
 		var a struct {
@@ -483,7 +510,7 @@ func execSubagentChildTool(
 		if err := json.Unmarshal([]byte(rawArgs), &a); err != nil || strings.TrimSpace(a.Path) == "" {
 			return "INVALID_ARGS: read requires path", false
 		}
-		full, rel, err := resolveSubagentPath(childRoot, a.Path)
+		full, rel, err := resolveSubagentPath(env.childRoot, a.Path)
 		if err != nil {
 			return "PATH_DENIED: " + err.Error(), false
 		}
@@ -491,7 +518,7 @@ func execSubagentChildTool(
 		if err != nil {
 			return "READ_ERROR: " + err.Error(), false
 		}
-		observed[rel] = true
+		env.observed[rel] = true
 		return string(data), false
 
 	case "list_dir":
@@ -503,7 +530,7 @@ func execSubagentChildTool(
 		if strings.TrimSpace(target) == "" {
 			target = "."
 		}
-		full, _, err := resolveSubagentPath(childRoot, target)
+		full, _, err := resolveSubagentPath(env.childRoot, target)
 		if err != nil {
 			return "PATH_DENIED: " + err.Error(), false
 		}
@@ -522,7 +549,7 @@ func execSubagentChildTool(
 		return strings.Join(names, "\n"), false
 
 	case "write":
-		if mode != "write" {
+		if env.mode != "write" {
 			return "CAPABILITY_DENIED: write is not allowed in read-only subagent", false
 		}
 		var a struct {
@@ -532,11 +559,11 @@ func execSubagentChildTool(
 		if err := json.Unmarshal([]byte(rawArgs), &a); err != nil || strings.TrimSpace(a.Path) == "" {
 			return "INVALID_ARGS: write requires path and content", false
 		}
-		full, rel, err := resolveSubagentPath(childRoot, a.Path)
+		full, rel, err := resolveSubagentPath(env.childRoot, a.Path)
 		if err != nil {
 			return "PATH_DENIED: " + err.Error(), false
 		}
-		if !subagentWriteAllowed(ctx, taskID, approval, savedRules, "write", rel, approveFn) {
+		if !subagentWriteAllowed(ctx, env.taskID, env.policy, "write", rel) {
 			return "APPROVAL_REQUIRED: write to " + rel + " denied by inherited session policy", false
 		}
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -545,11 +572,11 @@ func execSubagentChildTool(
 		if err := os.WriteFile(full, []byte(a.Content), 0o644); err != nil {
 			return "WRITE_ERROR: " + err.Error(), false
 		}
-		observed[rel] = true
+		env.observed[rel] = true
 		return fmt.Sprintf("wrote %s (%d bytes)", rel, len(a.Content)), true
 
 	case "edit":
-		if mode != "write" {
+		if env.mode != "write" {
 			return "CAPABILITY_DENIED: edit is not allowed in read-only subagent", false
 		}
 		var a struct {
@@ -560,14 +587,14 @@ func execSubagentChildTool(
 		if err := json.Unmarshal([]byte(rawArgs), &a); err != nil || strings.TrimSpace(a.Path) == "" {
 			return "INVALID_ARGS: edit requires path, oldString, newString", false
 		}
-		full, rel, err := resolveSubagentPath(childRoot, a.Path)
+		full, rel, err := resolveSubagentPath(env.childRoot, a.Path)
 		if err != nil {
 			return "PATH_DENIED: " + err.Error(), false
 		}
-		if !observed[rel] {
+		if !env.observed[rel] {
 			return "STALE_READ: read " + rel + " before editing it", false
 		}
-		if !subagentWriteAllowed(ctx, taskID, approval, savedRules, "edit", rel, approveFn) {
+		if !subagentWriteAllowed(ctx, env.taskID, env.policy, "edit", rel) {
 			return "APPROVAL_REQUIRED: edit to " + rel + " denied by inherited session policy", false
 		}
 		raw, err := os.ReadFile(full)
@@ -585,7 +612,7 @@ func execSubagentChildTool(
 		return fmt.Sprintf("edited %s (1 replacement)", rel), true
 
 	default:
-		return fmt.Sprintf("CAPABILITY_DENIED: tool %s is not allowed in %s-mode subagent", name, mode), false
+		return fmt.Sprintf("CAPABILITY_DENIED: tool %s is not allowed in %s-mode subagent", name, env.mode), false
 	}
 }
 
@@ -624,14 +651,13 @@ func resolveSubagentPath(root, raw string) (fullPath, relPath string, err error)
 // (decision priority: explicit deny rule > allow rule > session approval mode).
 func subagentWriteAllowed(
 	ctx context.Context,
-	taskID, approval string,
-	savedRules []PolicyRule,
+	taskID string,
+	policy subagentPolicyContext,
 	action, relPath string,
-	approveFn func(context.Context, string, string, string) bool,
 ) bool {
 	matchedAllow := false
 	matchedAsk := false
-	for _, r := range savedRules {
+	for _, r := range policy.savedRules {
 		if r.Action != "*" && !strings.EqualFold(r.Action, action) && !strings.EqualFold(r.Action, "fs.write") {
 			continue
 		}
@@ -652,22 +678,22 @@ func subagentWriteAllowed(
 		}
 	}
 	if matchedAsk {
-		if approveFn != nil {
-			return approveFn(ctx, taskID, action, relPath)
+		if policy.approveFn != nil {
+			return policy.approveFn(ctx, taskID, action, relPath)
 		}
 		return false
 	}
 	if matchedAllow {
 		return true
 	}
-	switch strings.ToLower(strings.TrimSpace(approval)) {
+	switch strings.ToLower(strings.TrimSpace(policy.approval)) {
 	case "never", "auto", "allow", "allow_all", "allow-all":
 		return true
 	case "deny":
 		return false
 	default:
-		if approveFn != nil {
-			return approveFn(ctx, taskID, action, relPath)
+		if policy.approveFn != nil {
+			return policy.approveFn(ctx, taskID, action, relPath)
 		}
 		return false
 	}

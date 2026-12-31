@@ -1,7 +1,6 @@
 package adapter
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -347,21 +346,20 @@ func classifyAnthropicStreamError(errorType, message string) string {
 
 // streamAnthropic sends a streaming request to {BaseURL}/v1/messages and
 // translates the Anthropic SSE event stream into StreamChunks.
-func (c *Client) streamAnthropic(ctx context.Context, model string, messages []Message, thinkingMode string, onChunk func(StreamChunk), tools ...ToolSchema) error {
-	_ = thinkingMode
+func (c *Client) streamAnthropic(ctx context.Context, req streamRequest) error {
 	if err := c.ensureAPIKey(); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(c.BuildAnthropicBody(model, messages, tools...))
+	payload, err := json.Marshal(c.BuildAnthropicBody(req.model, req.messages, req.tools...))
 	if err != nil {
 		return err
 	}
 	endpoint := strings.TrimRight(c.BaseURL, "/") + "/v1/messages"
-	stream, err := c.openStream(ctx, endpoint, payload, func(req *http.Request) {
+	stream, err := c.openStream(ctx, endpoint, payload, func(httpReq *http.Request) {
 		if strings.TrimSpace(c.APIKey) != "" {
-			req.Header.Set("x-api-key", c.APIKey)
+			httpReq.Header.Set("x-api-key", c.APIKey)
 		}
-		req.Header.Set("anthropic-version", anthropicAPIVersion)
+		httpReq.Header.Set("anthropic-version", anthropicAPIVersion)
 	})
 	if err != nil {
 		return err
@@ -370,119 +368,130 @@ func (c *Client) streamAnthropic(ctx context.Context, model string, messages []M
 
 	assembler := NewToolCallAssembler()
 	emittedDone := false
-	dataPrefix := []byte("data:")
-	for stream.Scan() {
-		line := bytes.TrimSpace(stream.scanner.Bytes())
-		if !bytes.HasPrefix(line, dataPrefix) {
-			continue
-		}
-		raw := bytes.TrimSpace(line[len(dataPrefix):])
-		if len(raw) == 0 {
-			continue
-		}
-		var evt anthropicStreamEvent
-		if err := json.Unmarshal(raw, &evt); err != nil {
-			continue
-		}
-		if evt.Error != nil {
-			classification := strings.TrimSpace(evt.Error.Message + " " + evt.Error.Type)
-			msg := sanitizeErrorSnippet(strings.TrimSpace(evt.Error.Message), 512)
-			if msg == "" {
-				msg = sanitizeErrorSnippet(classification, 512)
-			}
-			return &StreamError{
-				Code:       classifyAnthropicStreamError(evt.Error.Type, evt.Error.Message),
-				StatusCode: stream.resp.StatusCode,
-				Message:    msg,
-			}
-		}
-		switch evt.Type {
-		case "message_start":
-			if evt.Message != nil {
-				chunk := evt.Message.Usage.streamChunk()
-				if chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 || chunk.CacheWrite > 0 {
-					onChunk(chunk)
-				}
-			}
-		case "content_block_start":
-			if evt.ContentBlock == nil {
-				continue
-			}
-			var chunk StreamChunk
-			switch evt.ContentBlock.Type {
-			case "text":
-				chunk.Text = evt.ContentBlock.Text
-			case "thinking":
-				chunk.Reasoning = evt.ContentBlock.Thinking
-			case "tool_use":
-				delta := ToolCallDelta{
-					Index: evt.Index,
-					ID:    evt.ContentBlock.ID,
-					Name:  evt.ContentBlock.Name,
-				}
-				if trimmed := strings.TrimSpace(string(evt.ContentBlock.Input)); trimmed != "" && trimmed != "{}" && trimmed != "null" {
-					delta.ArgumentsRaw = trimmed
-				}
-				assembler.Push([]ToolCallDelta{delta})
-				chunk.ToolDeltas = []ToolCallDelta{delta}
-			}
-			if chunk.Text != "" || chunk.Reasoning != "" || len(chunk.ToolDeltas) > 0 {
-				onChunk(chunk)
-			}
-		case "content_block_delta":
-			if evt.Delta == nil {
-				continue
-			}
-			var chunk StreamChunk
-			switch evt.Delta.Type {
-			case "text_delta":
-				chunk.Text = evt.Delta.Text
-			case "thinking_delta":
-				chunk.Reasoning = evt.Delta.Thinking
-			case "input_json_delta":
-				if evt.Delta.PartialJSON != "" {
-					delta := ToolCallDelta{Index: evt.Index, ArgumentsRaw: evt.Delta.PartialJSON}
-					assembler.Push([]ToolCallDelta{delta})
-					chunk.ToolDeltas = []ToolCallDelta{delta}
-				}
-			}
-			if chunk.Text != "" || chunk.Reasoning != "" || len(chunk.ToolDeltas) > 0 {
-				onChunk(chunk)
-			}
-		case "message_delta":
-			var chunk StreamChunk
-			if evt.Delta != nil && evt.Delta.StopReason != "" {
-				chunk.FinishReason = mapAnthropicStopReason(evt.Delta.StopReason)
-			}
-			if evt.Usage != nil {
-				usageChunk := evt.Usage.streamChunk()
-				if usageChunk.PromptTokens > 0 {
-					chunk.PromptTokens = usageChunk.PromptTokens
-				}
-				if usageChunk.OutputTokens > 0 {
-					chunk.OutputTokens = usageChunk.OutputTokens
-				}
-				if usageChunk.CacheRead > 0 {
-					chunk.CacheRead = usageChunk.CacheRead
-				}
-				if usageChunk.CacheWrite > 0 {
-					chunk.CacheWrite = usageChunk.CacheWrite
-				}
-			}
-			if chunk.FinishReason != "" || chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 || chunk.CacheWrite > 0 {
-				onChunk(chunk)
-			}
-		case "message_stop":
+	_, err = forEachSSEData(stream, false, func(raw []byte) (bool, error) {
+		done, err := handleAnthropicStreamEvent(raw, stream.resp.StatusCode, assembler, req.onChunk)
+		if done {
 			emittedDone = true
-			onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
-			return nil
 		}
-	}
-	if err := stream.Err(); err != nil {
+		return done, err
+	})
+	if err != nil {
 		return err
 	}
 	if !emittedDone {
-		onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
+		req.onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
 	}
 	return nil
+}
+
+func handleAnthropicStreamEvent(raw []byte, statusCode int, assembler *ToolCallAssembler, onChunk func(StreamChunk)) (done bool, err error) {
+	var evt anthropicStreamEvent
+	if err := json.Unmarshal(raw, &evt); err != nil {
+		return false, nil
+	}
+	if evt.Error != nil {
+		classification := strings.TrimSpace(evt.Error.Message + " " + evt.Error.Type)
+		msg := sanitizeErrorSnippet(strings.TrimSpace(evt.Error.Message), 512)
+		if msg == "" {
+			msg = sanitizeErrorSnippet(classification, 512)
+		}
+		return false, &StreamError{
+			Code:       classifyAnthropicStreamError(evt.Error.Type, evt.Error.Message),
+			StatusCode: statusCode,
+			Message:    msg,
+		}
+	}
+	switch evt.Type {
+	case "message_start":
+		if evt.Message != nil {
+			chunk := evt.Message.Usage.streamChunk()
+			if chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 || chunk.CacheWrite > 0 {
+				onChunk(chunk)
+			}
+		}
+	case "content_block_start":
+		emitAnthropicBlockStart(evt, assembler, onChunk)
+	case "content_block_delta":
+		emitAnthropicBlockDelta(evt, assembler, onChunk)
+	case "message_delta":
+		emitAnthropicMessageDelta(evt, onChunk)
+	case "message_stop":
+		onChunk(StreamChunk{Done: true, ToolCalls: assembler.Result()})
+		return true, nil
+	}
+	return false, nil
+}
+
+func emitAnthropicBlockStart(evt anthropicStreamEvent, assembler *ToolCallAssembler, onChunk func(StreamChunk)) {
+	if evt.ContentBlock == nil {
+		return
+	}
+	var chunk StreamChunk
+	switch evt.ContentBlock.Type {
+	case "text":
+		chunk.Text = evt.ContentBlock.Text
+	case "thinking":
+		chunk.Reasoning = evt.ContentBlock.Thinking
+	case "tool_use":
+		delta := ToolCallDelta{
+			Index: evt.Index,
+			ID:    evt.ContentBlock.ID,
+			Name:  evt.ContentBlock.Name,
+		}
+		if trimmed := strings.TrimSpace(string(evt.ContentBlock.Input)); trimmed != "" && trimmed != "{}" && trimmed != "null" {
+			delta.ArgumentsRaw = trimmed
+		}
+		assembler.Push([]ToolCallDelta{delta})
+		chunk.ToolDeltas = []ToolCallDelta{delta}
+	}
+	if chunk.Text != "" || chunk.Reasoning != "" || len(chunk.ToolDeltas) > 0 {
+		onChunk(chunk)
+	}
+}
+
+func emitAnthropicBlockDelta(evt anthropicStreamEvent, assembler *ToolCallAssembler, onChunk func(StreamChunk)) {
+	if evt.Delta == nil {
+		return
+	}
+	var chunk StreamChunk
+	switch evt.Delta.Type {
+	case "text_delta":
+		chunk.Text = evt.Delta.Text
+	case "thinking_delta":
+		chunk.Reasoning = evt.Delta.Thinking
+	case "input_json_delta":
+		if evt.Delta.PartialJSON != "" {
+			delta := ToolCallDelta{Index: evt.Index, ArgumentsRaw: evt.Delta.PartialJSON}
+			assembler.Push([]ToolCallDelta{delta})
+			chunk.ToolDeltas = []ToolCallDelta{delta}
+		}
+	}
+	if chunk.Text != "" || chunk.Reasoning != "" || len(chunk.ToolDeltas) > 0 {
+		onChunk(chunk)
+	}
+}
+
+func emitAnthropicMessageDelta(evt anthropicStreamEvent, onChunk func(StreamChunk)) {
+	var chunk StreamChunk
+	if evt.Delta != nil && evt.Delta.StopReason != "" {
+		chunk.FinishReason = mapAnthropicStopReason(evt.Delta.StopReason)
+	}
+	if evt.Usage != nil {
+		usageChunk := evt.Usage.streamChunk()
+		if usageChunk.PromptTokens > 0 {
+			chunk.PromptTokens = usageChunk.PromptTokens
+		}
+		if usageChunk.OutputTokens > 0 {
+			chunk.OutputTokens = usageChunk.OutputTokens
+		}
+		if usageChunk.CacheRead > 0 {
+			chunk.CacheRead = usageChunk.CacheRead
+		}
+		if usageChunk.CacheWrite > 0 {
+			chunk.CacheWrite = usageChunk.CacheWrite
+		}
+	}
+	if chunk.FinishReason != "" || chunk.PromptTokens > 0 || chunk.OutputTokens > 0 || chunk.CacheRead > 0 || chunk.CacheWrite > 0 {
+		onChunk(chunk)
+	}
 }

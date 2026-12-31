@@ -232,7 +232,7 @@ func TestRunParallelSubagentsCleanupOnFailureAndPlanDenied(t *testing.T) {
 func TestSubagentWritePolicyInheritance(t *testing.T) {
 	ctx := context.Background()
 	// Default ask mode denies without matching allow rule or ApproveFunc.
-	if subagentWriteAllowed(ctx, "t1", "ask", nil, "write", "src/a.go", nil) {
+	if subagentWriteAllowed(ctx, "t1", subagentPolicyContext{approval: "ask"}, "write", "src/a.go") {
 		t.Fatal("ask mode without rule or approveFn must deny")
 	}
 	// Saved allow rule for src/* permits src/a.go but not other/b.go.
@@ -240,18 +240,21 @@ func TestSubagentWritePolicyInheritance(t *testing.T) {
 		{Action: "write", Resource: "src/*", Decision: "allow"},
 		{Action: "write", Resource: "src/secret.go", Decision: "deny"},
 	}
-	if !subagentWriteAllowed(ctx, "t1", "ask", rules, "write", "src/a.go", nil) {
+	if !subagentWriteAllowed(ctx, "t1", subagentPolicyContext{approval: "ask", savedRules: rules}, "write", "src/a.go") {
 		t.Fatal("expected allow rule for src/* to permit src/a.go")
 	}
-	if subagentWriteAllowed(ctx, "t1", "ask", rules, "write", "other/b.go", nil) {
+	if subagentWriteAllowed(ctx, "t1", subagentPolicyContext{approval: "ask", savedRules: rules}, "write", "other/b.go") {
 		t.Fatal("expected unmatched path other/b.go to be denied")
 	}
 	// Explicit deny rule overrides allow rule.
-	if subagentWriteAllowed(ctx, "t1", "auto", rules, "write", "src/secret.go", nil) {
+	if subagentWriteAllowed(ctx, "t1", subagentPolicyContext{approval: "auto", savedRules: rules}, "write", "src/secret.go") {
 		t.Fatal("expected explicit deny rule to override auto and allow rule")
 	}
 	// ApproveFunc resolves ask mode when provided.
-	if !subagentWriteAllowed(ctx, "t1", "ask", nil, "write", "other/b.go", func(context.Context, string, string, string) bool { return true }) {
+	if !subagentWriteAllowed(ctx, "t1", subagentPolicyContext{
+		approval:  "ask",
+		approveFn: func(context.Context, string, string, string) bool { return true },
+	}, "write", "other/b.go") {
 		t.Fatal("expected ApproveFunc=true to allow write")
 	}
 }

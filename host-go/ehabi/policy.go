@@ -30,76 +30,103 @@ func FoldPolicy(store *eventstore.Store, sessionID string, workspaceRoots []stri
 	sort.Strings(roots)
 
 	if store != nil && sessionID != "" {
-		events, err := store.ReadAfter(sessionID, -1)
-		if err == nil {
+		if events, err := store.ReadAfter(sessionID, -1); err == nil {
 			for _, ev := range events {
-				if ev.Type == "policy/set" || ev.Type == "permission/rule-added" || ev.Type == "permission/rule-removed" {
+				if isPolicyEvent(ev.Type) {
 					lastPolicySeq = ev.Seq
 				}
-				var data map[string]any
-				if err := json.Unmarshal(ev.Data, &data); err != nil {
-					continue
-				}
-				switch ev.Type {
-				case "policy/set":
-					k, _ := data["key"].(string)
-					if k == "preset" {
-						if v, ok := data["value"].(string); ok && v != "" {
-							preset = v
-						}
-					} else if k == "approval" {
-						if v, ok := data["value"].(string); ok && (v == "ask" || v == "never") {
-							approval = v
-						}
-					} else if k == "workspace-roots" {
-						if rawList, ok := data["value"].([]any); ok {
-							next := make([]string, 0, len(rawList))
-							allValid := true
-							for _, item := range rawList {
-								s, ok := item.(string)
-								if !ok || s == "" {
-									allValid = false
-									break
-								}
-								next = append(next, s)
-							}
-							if allValid {
-								sort.Strings(next)
-								roots = next
-							}
-						}
-					}
-				case "permission/rule-added":
-					rid, _ := data["ruleId"].(string)
-					act, _ := data["action"].(string)
-					res, _ := data["resource"].(string)
-					dec, _ := data["decision"].(string)
-					if rid != "" && act != "" && res != "" {
-						rulesMap[rid] = PolicyRule{Action: act, Resource: res, RuleID: rid, Decision: dec}
-					}
-				case "permission/rule-removed":
-					if rid, ok := data["ruleId"].(string); ok {
-						delete(rulesMap, rid)
-					}
-				}
+				applyFoldPolicyEvent(ev, &preset, &approval, &roots, rulesMap)
 			}
 		}
 	}
 
-	keys := make([]string, 0, len(rulesMap))
-	for k := range rulesMap {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	rules = make([]PolicyRule, 0, len(keys))
-	for _, k := range keys {
-		rules = append(rules, rulesMap[k])
-	}
+	rules = sortPolicyRules(rulesMap)
 	// Host-owned monotonic revision: any policy-affecting append advances it, so
 	// capability tokens bound to this digest go stale on the next policy change.
 	// The kernel treats the value as opaque.
 	digest = "pol.v2:" + sessionID + ":" + strconv.Itoa(lastPolicySeq)
 	return
+}
+
+func isPolicyEvent(evType string) bool {
+	return evType == "policy/set" || evType == "permission/rule-added" || evType == "permission/rule-removed"
+}
+
+func applyFoldPolicyEvent(ev eventstore.Event, preset, approval *string, roots *[]string, rulesMap map[string]PolicyRule) {
+	var data map[string]any
+	if err := json.Unmarshal(ev.Data, &data); err != nil {
+		return
+	}
+	switch ev.Type {
+	case "policy/set":
+		k, _ := data["key"].(string)
+		applyPolicySetKey(k, data["value"], preset, approval, roots)
+	case "permission/rule-added":
+		applyRuleAdded(data, rulesMap)
+	case "permission/rule-removed":
+		if rid, ok := data["ruleId"].(string); ok {
+			delete(rulesMap, rid)
+		}
+	}
+}
+
+func applyPolicySetKey(key string, rawVal any, preset, approval *string, roots *[]string) {
+	switch key {
+	case "preset":
+		if v, ok := rawVal.(string); ok && v != "" {
+			*preset = v
+		}
+	case "approval":
+		if v, ok := rawVal.(string); ok && (v == "ask" || v == "never") {
+			*approval = v
+		}
+	case "workspace-roots":
+		if next, ok := parseNonEmptyStringSlice(rawVal); ok {
+			sort.Strings(next)
+			*roots = next
+		}
+	}
+}
+
+func parseNonEmptyStringSlice(raw any) ([]string, bool) {
+	rawList, ok := raw.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(rawList))
+	for _, item := range rawList {
+		s, ok := item.(string)
+		if !ok || s == "" {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+func applyRuleAdded(data map[string]any, rulesMap map[string]PolicyRule) bool {
+	rid, _ := data["ruleId"].(string)
+	act, _ := data["action"].(string)
+	res, _ := data["resource"].(string)
+	dec, _ := data["decision"].(string)
+	if rid == "" || act == "" || res == "" {
+		return false
+	}
+	rulesMap[rid] = PolicyRule{Action: act, Resource: res, RuleID: rid, Decision: dec}
+	return true
+}
+
+func sortPolicyRules(rulesMap map[string]PolicyRule) []PolicyRule {
+	keys := make([]string, 0, len(rulesMap))
+	for k := range rulesMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	rules := make([]PolicyRule, 0, len(keys))
+	for _, k := range keys {
+		rules = append(rules, rulesMap[k])
+	}
+	return rules
 }
 
 // marshalNoEscapeHTML matches JS JSON.stringify behavior for <, >, & characters.
@@ -113,15 +140,15 @@ func marshalNoEscapeHTML(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
-// PolicyThinking returns the latest policy/set key "thinking" override, if any.
-func PolicyThinking(store *eventstore.Store, sessionID string) string {
-	thinking := ""
+// latestPolicyString returns the latest policy/set value for key, if non-empty.
+func latestPolicyString(store *eventstore.Store, sessionID, key string) string {
+	val := ""
 	if store == nil || sessionID == "" {
-		return thinking
+		return val
 	}
 	events, err := store.ReadAfter(sessionID, -1)
 	if err != nil {
-		return thinking
+		return val
 	}
 	for _, ev := range events {
 		if ev.Type != "policy/set" {
@@ -131,13 +158,18 @@ func PolicyThinking(store *eventstore.Store, sessionID string) string {
 		if json.Unmarshal(ev.Data, &data) != nil {
 			continue
 		}
-		if key, _ := data["key"].(string); key == "thinking" {
+		if k, _ := data["key"].(string); k == key {
 			if v, ok := data["value"].(string); ok && v != "" {
-				thinking = v
+				val = v
 			}
 		}
 	}
-	return thinking
+	return val
+}
+
+// PolicyThinking returns the latest policy/set key "thinking" override, if any.
+func PolicyThinking(store *eventstore.Store, sessionID string) string {
+	return latestPolicyString(store, sessionID, "thinking")
 }
 
 type policyFoldCache struct {
@@ -154,86 +186,85 @@ type policyFoldCache struct {
 	sortedRules   []PolicyRule
 }
 
+func (c *policyFoldCache) reset(sessionID string) {
+	c.initialized = true
+	c.sessionID = sessionID
+	c.lastSeq = -1
+	c.lastPolicySeq = -1
+	c.preset = "build"
+	c.approval = "ask"
+	c.rulesMap = map[string]PolicyRule{}
+	c.thinking = ""
+	c.route = ""
+	c.digest = "pol.v2:" + sessionID + ":-1"
+	c.sortedRules = []PolicyRule{}
+}
+
+func (c *policyFoldCache) applyEvent(ev eventstore.Event) (rulesDirty bool) {
+	if ev.Seq > c.lastSeq {
+		c.lastSeq = ev.Seq
+	}
+	if isPolicyEvent(ev.Type) {
+		c.lastPolicySeq = ev.Seq
+	}
+	var data map[string]any
+	if json.Unmarshal(ev.Data, &data) != nil {
+		return false
+	}
+	switch ev.Type {
+	case "policy/set":
+		k, _ := data["key"].(string)
+		v, _ := data["value"].(string)
+		c.applyPolicySet(k, v)
+		return false
+	case "permission/rule-added":
+		return applyRuleAdded(data, c.rulesMap)
+	case "permission/rule-removed":
+		if rid, ok := data["ruleId"].(string); ok {
+			delete(c.rulesMap, rid)
+			return true
+		}
+	}
+	return false
+}
+
+func (c *policyFoldCache) applyPolicySet(key, val string) {
+	switch key {
+	case "preset":
+		if val != "" {
+			c.preset = val
+		}
+	case "approval":
+		if val == "ask" || val == "never" {
+			c.approval = val
+		}
+	case "thinking":
+		if val != "" {
+			c.thinking = val
+		}
+	case "route":
+		if val != "" {
+			c.route = val
+		}
+	}
+}
+
 func (s *Server) syncPolicyCacheLocked(sessionID string) (digest, preset, approval string, rules []PolicyRule, thinking, route string) {
 	c := &s.policyCache
 	if !c.initialized || c.sessionID != sessionID {
-		c.initialized = true
-		c.sessionID = sessionID
-		c.lastSeq = -1
-		c.lastPolicySeq = -1
-		c.preset = "build"
-		c.approval = "ask"
-		c.rulesMap = map[string]PolicyRule{}
-		c.thinking = ""
-		c.route = ""
-		c.digest = "pol.v2:" + sessionID + ":-1"
-		c.sortedRules = []PolicyRule{}
+		c.reset(sessionID)
 	}
 	if s.store != nil && sessionID != "" {
-		events, err := s.store.ReadAfter(sessionID, c.lastSeq)
-		if err == nil && len(events) > 0 {
+		if events, err := s.store.ReadAfter(sessionID, c.lastSeq); err == nil && len(events) > 0 {
 			rulesDirty := false
 			for _, ev := range events {
-				if ev.Seq > c.lastSeq {
-					c.lastSeq = ev.Seq
-				}
-				if ev.Type == "policy/set" || ev.Type == "permission/rule-added" || ev.Type == "permission/rule-removed" {
-					c.lastPolicySeq = ev.Seq
-				}
-				var data map[string]any
-				if json.Unmarshal(ev.Data, &data) != nil {
-					continue
-				}
-				switch ev.Type {
-				case "policy/set":
-					k, _ := data["key"].(string)
-					v, _ := data["value"].(string)
-					switch k {
-					case "preset":
-						if v != "" {
-							c.preset = v
-						}
-					case "approval":
-						if v == "ask" || v == "never" {
-							c.approval = v
-						}
-					case "thinking":
-						if v != "" {
-							c.thinking = v
-						}
-					case "route":
-						if v != "" {
-							c.route = v
-						}
-					}
-				case "permission/rule-added":
-					rid, _ := data["ruleId"].(string)
-					act, _ := data["action"].(string)
-					res, _ := data["resource"].(string)
-					dec, _ := data["decision"].(string)
-					if rid != "" && act != "" && res != "" {
-						c.rulesMap[rid] = PolicyRule{Action: act, Resource: res, RuleID: rid, Decision: dec}
-						rulesDirty = true
-					}
-				case "permission/rule-removed":
-					if rid, ok := data["ruleId"].(string); ok {
-						delete(c.rulesMap, rid)
-						rulesDirty = true
-					}
+				if c.applyEvent(ev) {
+					rulesDirty = true
 				}
 			}
 			c.digest = "pol.v2:" + sessionID + ":" + strconv.Itoa(c.lastPolicySeq)
 			if rulesDirty {
-				keys := make([]string, 0, len(c.rulesMap))
-				for k := range c.rulesMap {
-					keys = append(keys, k)
-				}
-				sort.Strings(keys)
-				sorted := make([]PolicyRule, 0, len(keys))
-				for _, k := range keys {
-					sorted = append(sorted, c.rulesMap[k])
-				}
-				c.sortedRules = sorted
+				c.sortedRules = sortPolicyRules(c.rulesMap)
 			}
 		}
 	}
@@ -280,27 +311,5 @@ func verifyThinkingMode(kernelMode string) error {
 
 // PolicyRoute returns the latest route override recorded via policy/set{key:"route"}.
 func PolicyRoute(store *eventstore.Store, sessionID string) string {
-	route := ""
-	if store == nil || sessionID == "" {
-		return route
-	}
-	events, err := store.ReadAfter(sessionID, -1)
-	if err != nil {
-		return route
-	}
-	for _, ev := range events {
-		if ev.Type != "policy/set" {
-			continue
-		}
-		var data map[string]any
-		if json.Unmarshal(ev.Data, &data) != nil {
-			continue
-		}
-		if key, _ := data["key"].(string); key == "route" {
-			if v, ok := data["value"].(string); ok && v != "" {
-				route = v
-			}
-		}
-	}
-	return route
+	return latestPolicyString(store, sessionID, "route")
 }
