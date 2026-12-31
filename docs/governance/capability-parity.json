@@ -255,8 +255,8 @@
       "category": "tools",
       "name": "Jupyter Notebook 与 PDF 读写",
       "weight": 1,
-      "status": "missing",
-      "evidence": "read 仅 UTF-8 文本，无 notebook/PDF 工具"
+      "status": "partial",
+      "evidence": "kernel notebook 工具 + host-go/ehabi/notebook.go read/replace_cell/insert_cell/delete_cell（nbformat 4、read-before-write、DryRun/Replay）；缺 PDF 读写"
     },
     {
       "id": "ext.skills",
@@ -287,8 +287,8 @@
       "category": "ext",
       "name": "扩展/插件运行时与分发",
       "weight": 2,
-      "status": "partial",
-      "evidence": "extensions manifest 校验/加载与 HTTP 列表已有；无执行运行时与分发市场界面"
+      "status": "implemented",
+      "evidence": "extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；tool/agent manifest 仍预留；docs/user/features/extensions-subagents.zh.md"
     },
     {
       "id": "ext.schedule",
