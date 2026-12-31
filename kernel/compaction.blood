@@ -1,7 +1,7 @@
 namespace ruyi_kernel
 
 // Token metering, compaction pressure threshold, and §6.3 range safety invariants.
-// Mirrors host/src/context/token-meter.ts and host/src/session/controls.ts.
+// Mirrors host-go/ehabi/compact.go (and originally token-meter/controls rules).
 
 pub fn default_context_window() -> u64 {
     128000
@@ -228,4 +228,81 @@ pub fn validate_compact_range(
         return CompactRangeCheck.MasksSystemHeader;
     }
     CompactRangeCheck.Ok
+}
+
+pub fn max_compact_prompt_bytes() -> u64 {
+    2 * 1024 * 1024
+}
+
+pub fn min_compact_prompt_bytes() -> u64 {
+    64 * 1024
+}
+
+/// Conservative input byte budget for the summary model's context window,
+/// clamped to [64 KiB, 2 MiB]. Falls back to default_context_window() when 0.
+pub fn compact_prompt_budget_bytes(context_window: u64) -> u64 {
+    let win = if context_window == 0 {
+        default_context_window()
+    } else {
+        context_window
+    };
+    let budget = (win * 165) / 100;
+    if budget < min_compact_prompt_bytes() {
+        min_compact_prompt_bytes()
+    } else if budget > max_compact_prompt_bytes() {
+        max_compact_prompt_bytes()
+    } else {
+        budget
+    }
+}
+
+/// UTF-8 character-boundary-safe prefix truncation by byte length.
+pub fn truncate_utf8_bytes(s: str, max_bytes: u64) -> str {
+    let total = s.len();
+    if total <= max_bytes {
+        return s.clone();
+    }
+    let cut = s.floor_char_boundary(max_bytes);
+    let head: view str = s[0..cut];
+    head.to_owned()
+}
+
+/// UTF-8 character-boundary-safe suffix truncation by byte length.
+pub fn suffix_utf8_bytes(s: str, max_bytes: u64) -> str {
+    let total = s.len();
+    if total <= max_bytes {
+        return s.clone();
+    }
+    let cut = total - max_bytes;
+    while cut < total && !s.is_char_boundary(cut) {
+        cut = cut + 1;
+    }
+    let tail: view str = s[cut..total];
+    tail.to_owned()
+}
+
+/// Join compacted entries with "\n---\n"; when exceeding max_bytes, preserve
+/// 2/5 head and 3/5 tail around an omission marker on UTF-8 char boundaries.
+pub fn compact_prompt_input(texts: [str], max_bytes: u64) -> str {
+    let list = Vec.new<str>();
+    for t in texts {
+        list.push(t.clone());
+    }
+    let joined = std.text.join(list, "\n---\n");
+    if max_bytes == 0 || joined.len() <= max_bytes {
+        return joined;
+    }
+    let omission = "\n\n[... middle context omitted to fit the summary model window ...]\n\n";
+    let omission_len = omission.len();
+    if max_bytes <= omission_len + 2 {
+        return truncate_utf8_bytes(joined, max_bytes);
+    }
+    let available = max_bytes - omission_len;
+    let head_bytes = (available * 2) / 5;
+    let tail_bytes = available - head_bytes;
+    let out = truncate_utf8_bytes(joined.clone(), head_bytes);
+    out.push(omission);
+    let tail = suffix_utf8_bytes(joined, tail_bytes);
+    out.push(tail);
+    out
 }

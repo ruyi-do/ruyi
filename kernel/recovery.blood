@@ -1,7 +1,7 @@
 namespace ruyi_kernel
 
 // Exhaustive crash-recovery reconciliation matrix (§2.4).
-// Mirrors host/src/session/recovery.ts over the closed EffectKind vocabulary so
+// Mirrors host-go/ehabi/recovery.go over the closed EffectKind vocabulary so
 // adding any new EffectKind requires an explicit recovery rule at compile time.
 
 @derive(Copy, Eq, Show)

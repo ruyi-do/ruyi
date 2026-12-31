@@ -1,4 +1,4 @@
-# Kernel (`kernel/` — Blood `0.0.27`)
+# Kernel (`kernel/` — Blood `0.0.28`)
 
 确定性、无副作用的编码 Agent 内核。通过 stdio NDJSON EHABI v1 与唯一 Go 宿主（`host-go/`）通信，所有 OS/网络/磁盘副作用均经单次 Capability Token 授权并由宿主执行。
 
@@ -29,7 +29,6 @@ stateDiagram-v2
 | :--- | :--- | :--- |
 | `loop.blood` | `AgentLoop` 纯状态机（T1–T21 转换、24 步检查点、无每回合步数硬上限） | `loop_tests.blood` |
 | `policy.blood` | 权限优先级引擎（硬规则 / 有序规则 / `savedRule` / `*`/`?` 通配匹配） | `policy_tests.blood` |
-| `policy_fold.blood` | `policy/set` + `permission/rule-added|removed` 策略快照折叠 | `policy_fold_tests.blood` |
 | `effects.blood` | 封闭 `EffectKind` 词表（7 capability + 5 meta）、单次 token 签发/核验/消费 | `effects_tests.blood` |
 | `antiloop.blood` | 调用/失败签名（L1 重复调用 2、L2 重复失败 3 / 无进展 6、L3 步数预算） | `antiloop_tests.blood` |
 | `canonical.blood` | 内核内部确定性 JSON 渲染（消息投影与少量哈希辅助）、`sha256_hex_text`；不承诺跨语言 canonical JSON 兼容 | `canonical_tests.blood` |

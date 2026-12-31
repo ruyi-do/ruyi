@@ -1,6 +1,6 @@
 # host-go
 
-**Sole production Go 1.26 host runtime** (`8,900+` non-test LOC across `14` packages, `95` `-race` test functions, `CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `linux/amd64`, and `linux/arm64`). Uses only the Go standard library plus pure-Go **`modernc.org/sqlite v1.64.0`** for durable, trigger-enforced append-only SQLite storage.
+**Sole production Go 1.26 host runtime** (`32,800+` non-test LOC across `20` packages, `CGO_ENABLED=0` cross-compilable across `darwin/arm64`, `linux/amd64`, and `linux/arm64`). Uses only the Go standard library plus pure-Go **`modernc.org/sqlite v1.64.0`** for durable, trigger-enforced append-only SQLite storage.
 
 > Legacy TS `host/` has been retired to Git tag `archive/ts-host` ([ADR 0003](../docs/adr/0003-dual-host-and-unified-go-cli.md)).
 
@@ -20,7 +20,13 @@
 | `lsp` | `Content-Length` framed stdio decoder/encoder and stdio LSP client wired into `lsp.query` |
 | `snapshot` | Bare shadow-git repo with persistent index, dangling-symlink deletion, pre-`MkdirAll` ancestor confinement, dir replacement |
 | `ehabi` | EHABI v1 NDJSON server (20 RPC methods plus `$/cancelRequest`, 21 handlers total, incl. `log.read` for kernel-side projection reload) and host-owned `policyDigest` revision (`pol.v2:<session>:<lastPolicyEventSeq>`) split into cohesive modules (`server.go`, `policy.go`, `llm.go`, `tools.go`, `brokers.go`, `patch.go`, `compact.go`, `lsp.go`, `mcp.go`, `recovery.go`, `modes.go`, `runner.go`, `sessions.go`) |
-| `httpapi` | `net/http` + SSE server (**78 registered routes**) with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers` (`/reload`), `/models`, `/blobs` (`/gc`), `/sessions` (`DELETE`, `/resume`, `/fork`, `/interrupt`, `/mode`, `/export`, `/metrics`, `/control`, `/rules/{ruleId}/remove`, `/events`, `/prompt`, `/inputs`, `/policy`, `/approvals`, `/questions`, `/snapshots` + `/diff` + `/gc`, `/reverts`, `/revert/stage|commit|cancel`, `/jobs`, `/archive`, `/stream`) |
+| `httpapi` | `net/http` + SSE server (**105 registered handlers**) with Origin CSRF guard, constant-time Bearer auth, `/health`, `/openapi.json`, `/providers` (`/reload`), `/models`, `/blobs` (`/gc`), `/sessions` (`DELETE`, `/resume`, `/fork`, `/interrupt`, `/mode`, `/export`, `/metrics`, `/control`, `/rules/{ruleId}/remove`, `/events`, `/prompt`, `/inputs`, `/policy`, `/approvals`, `/questions`, `/snapshots` + `/diff` + `/gc`, `/reverts`, `/revert/stage|commit|cancel`, `/jobs`, `/archive`, `/stream`) |
+| `mcpclient` | MCP stdio/HTTP client manager and synthetic tool bridge |
+| `skills` | Skill discovery and loading |
+| `extensions` | Extension registry, subagent/attachment specs, and preview helpers |
+| `scheduler` | Cron/schedule persistence and execution scheduling |
+| `teams` | Multi-agent team coordination store and state |
+| `browser` | Browser control wrapper (CDP / URL launcher) |
 | `cmd/ruyi-host` | Standalone daemon entrypoint (`--db`, `--workspace`, `--host`, `--port`, `--token`, `--model`, `--blobs`, `--snapshots`, `--kernel`, `--enable-patch`, `--watch-parent-stdin`) with graceful `SIGINT`/`SIGTERM`/parent-EOF shutdown and smoke test |
 
 ## Verify

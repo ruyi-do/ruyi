@@ -131,3 +131,38 @@ test "select_compaction_range leaves the token-budgeted tail out of the replace 
     let none = select_compaction_range(small_entries.view_of(), small_kinds.view_of(), 128000, 400)
     assert none.start == small_entries.len()
 }
+
+test "compact_prompt_budget_bytes clamps window budget to [64 KiB, 2 MiB]" {
+    assert compact_prompt_budget_bytes(0) == (128000 * 165) / 100
+    assert compact_prompt_budget_bytes(1000) == 64 * 1024
+    assert compact_prompt_budget_bytes(200000) == (200000 * 165) / 100
+    assert compact_prompt_budget_bytes(5000000) == 2 * 1024 * 1024
+}
+
+test "truncate_utf8_bytes and suffix_utf8_bytes stay on UTF-8 char boundaries" {
+    let zh = "你好世界" // 12 bytes, 3 bytes per char
+    assert truncate_utf8_bytes(zh.clone(), 12) == "你好世界"
+    assert truncate_utf8_bytes(zh.clone(), 4) == "你"
+    assert truncate_utf8_bytes(zh.clone(), 6) == "你好"
+    assert suffix_utf8_bytes(zh.clone(), 12) == "你好世界"
+    assert suffix_utf8_bytes(zh.clone(), 4) == "界"
+    assert suffix_utf8_bytes(zh.clone(), 6) == "世界"
+}
+
+test "compact_prompt_input preserves head and tail when over budget" {
+    let parts = Vec.new<str>()
+    parts.push("HEAD_MARKER_aaaaaaaaaaaaaaaaaaaa".clone())
+    parts.push("MIDDLE_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".clone())
+    parts.push("TAIL_MARKER_cccccccccccccccccccc".clone())
+
+    let full = compact_prompt_input(parts.view_of(), 0)
+    assert full.contains("HEAD_MARKER_")
+    assert full.contains("MIDDLE_")
+    assert full.contains("TAIL_MARKER_")
+
+    let trimmed = compact_prompt_input(parts.view_of(), 120)
+    assert trimmed.contains("HEAD_MARKER_")
+    assert trimmed.contains("middle context omitted")
+    assert trimmed.contains("TAIL_MARKER_")
+    assert trimmed.len() <= 120
+}

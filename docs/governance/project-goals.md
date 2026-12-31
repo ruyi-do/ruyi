@@ -58,13 +58,13 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 
 ## 二、各子系统成功度量
 
-### 2.1 确定性内核（`kernel/` — Blood `0.0.27`）
+### 2.1 确定性内核（`kernel/` — Blood `0.0.28`）
 
 - **成功标准**：
   - `AgentLoop` T1–T21 状态机转换正确；每 24 步检查点续跑，不设每回合步数硬上限。
   - 封闭 `EffectKind` 词表与单次 Capability Token 校验无绕过路径。
   - 防死循环规则（重复调用 2 次 → 第 3 次 L1 阻断；连续失败 3 次 / 无进展 6 步 → L2 提问暂停；显式 token/时间预算耗尽 → L3 终止）确定性触发。
-  - `request_hash` 由内核针对确定性请求字节计算，`project_log`、`policy_fold`、`recovery` 与 `protocol/` 契约向量保持一致；`policyDigest` 以宿主返回的不透明 revision 透传。
+  - `request_hash` 由内核针对确定性请求字节计算，`project_log`、`recovery` 与 `protocol/` 契约向量保持一致；`policyDigest` 以宿主返回的不透明 revision 透传。
 - **验证入口**：`make kernel-test`、`make kernel-integration`、`bash probe/run-p0.sh`。
 - **已知缺口**：Linux P0 探针报告待从 CI 归档。
 
