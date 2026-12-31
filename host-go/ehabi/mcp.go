@@ -62,7 +62,7 @@ func (s *Server) handleMcpCall(ctx context.Context, id, rawParams json.RawMessag
 	}, p.Token); err != nil {
 		return okResp(id, map[string]any{
 			"ok":    false,
-			"error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()},
+			"error": map[string]string{"code": "CAPABILITY_DENIED", "message": capabilityErrorMessage(err)},
 		})
 	}
 	if s.mcp == nil {

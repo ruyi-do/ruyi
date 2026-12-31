@@ -258,7 +258,7 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsWrite", Op: "patch", Resource: workspace.SHA256Text(params.Patch), Write: true, PolicyDigest: digest,
 	}, params.Token); err != nil {
-		return toolError(id, "CAPABILITY_DENIED", err.Error())
+		return toolError(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	parsed, err := parseUnifiedPatch(params.Patch)
 	if err != nil || len(parsed) == 0 {

@@ -38,7 +38,7 @@ func (s *Server) handleFsSkill(id json.RawMessage, rawParams json.RawMessage, se
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsRead", Op: "skill", Resource: "skill:" + p.Name, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fail("CAPABILITY_DENIED", err.Error())
+		return fail("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	summary, body, err := skills.ReadBody(firstRoot(s.roots), p.Name)
 	if err != nil {

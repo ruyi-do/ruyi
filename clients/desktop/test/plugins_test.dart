@@ -134,4 +134,36 @@ Body
     await tester.pumpAndSettle();
     expect(find.text('添加服务'), findsWidgets);
   });
+
+  testWidgets('PluginsView back button fits English label without overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(980, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light(useMaterial3: true).copyWith(
+          extensions: const [RuyiPalette.light],
+        ),
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: PluginsView(
+            workspaceRoot: '/tmp/ws',
+            service: const _FakePluginsService(skills: <SkillEntry>[]),
+            onClose: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Back to workbench'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

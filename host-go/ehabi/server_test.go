@@ -716,6 +716,9 @@ while True:
 		if noTokMap["ok"] != false || noTokErr["code"] != "CAPABILITY_DENIED" {
 			t.Fatalf("diagnostics without token must be denied: %+v", noTokResp)
 		}
+		if strings.HasPrefix(noTokErr["message"], "CAPABILITY_DENIED:") {
+			t.Fatalf("capability error message must not duplicate code prefix: %q", noTokErr["message"])
+		}
 		diagTok, _ := json.Marshal(&capability.Token{
 			CapID: "cap_l2", SessionID: "ses_ext", Turn: 1, Step: 3,
 			EffectKind: "LspQuery", Ops: []string{"query"}, Resources: []string{target},

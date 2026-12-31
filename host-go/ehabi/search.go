@@ -85,7 +85,7 @@ func (s *Server) handleFsSearch(id, rawParams json.RawMessage, sessionID, key st
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsRead", Op: "read", Resource: resolved, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fail("CAPABILITY_DENIED", err.Error())
+		return fail("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	root := rootContainingPath(s.roots, resolved)
 	var content string

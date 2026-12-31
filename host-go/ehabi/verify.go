@@ -99,7 +99,7 @@ func (s *Server) handleShellVerify(ctx context.Context, id, rawParams json.RawMe
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "ShellExec", Op: "verify", Resource: verifyResource, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return verifyError(id, "CAPABILITY_DENIED", err.Error(), nil)
+		return verifyError(id, "CAPABILITY_DENIED", capabilityErrorMessage(err), nil)
 	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{

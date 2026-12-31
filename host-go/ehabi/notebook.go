@@ -204,7 +204,7 @@ func (s *Server) handleNotebookRead(id, rawParams json.RawMessage, sessionID, ke
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsRead", Op: "notebook", Resource: resolved, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return deny("CAPABILITY_DENIED", err.Error())
+		return deny("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
@@ -327,7 +327,7 @@ func (s *Server) handleNotebookWrite(id, rawParams json.RawMessage, sessionID, k
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsWrite", Op: "notebook", Resource: resolved, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return toolError(id, "CAPABILITY_DENIED", err.Error())
+		return toolError(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	origBytes, err := os.ReadFile(resolved)
 	if err != nil {

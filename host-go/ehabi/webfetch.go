@@ -491,7 +491,7 @@ func (s *Server) handleWebFetch(id json.RawMessage, rawParams json.RawMessage, s
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "NetFetch", Op: "fetch", Resource: canonical, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fail("CAPABILITY_DENIED", err.Error())
+		return fail("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{

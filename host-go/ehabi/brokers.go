@@ -574,7 +574,7 @@ func (s *Server) handleSnapshotCreate(id, rawParams json.RawMessage, sessionID s
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "Snapshot", Op: "create", Resource: root, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": capabilityErrorMessage(err)}})
 	}
 	snapshotID := randomBrokerID("snap")
 	if s.mode == ModeDryRun {
@@ -684,7 +684,7 @@ func (s *Server) handleSnapshotRestore(id, rawParams json.RawMessage, sessionID 
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "Snapshot", Op: "restore", Resource: p.SnapshotID, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": err.Error()}})
+		return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": "CAPABILITY_DENIED", "message": capabilityErrorMessage(err)}})
 	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{

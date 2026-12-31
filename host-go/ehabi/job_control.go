@@ -37,7 +37,7 @@ func (s *Server) handleShellJob(id json.RawMessage, rawParams json.RawMessage, s
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "ShellExec", Op: op, Resource: p.JobID, Write: write, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return toolError(id, "CAPABILITY_DENIED", err.Error())
+		return toolError(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	if s.mode == ModeDryRun {
 		offset := p.Offset

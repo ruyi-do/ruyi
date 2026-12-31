@@ -39,6 +39,16 @@ func fsErrResp(id json.RawMessage, code, msg string) *rpcResponse {
 	return okResp(id, map[string]any{"ok": false, "error": map[string]string{"code": code, "message": msg}})
 }
 
+// capabilityErrorMessage returns the CheckError detail without duplicating the
+// error code prefix that callers already attach in the RPC error envelope.
+func capabilityErrorMessage(err error) string {
+	var ce *capability.CheckError
+	if errors.As(err, &ce) {
+		return ce.Message
+	}
+	return err.Error()
+}
+
 func shellErrResp(id json.RawMessage, code, msg string) *rpcResponse {
 	return okResp(id, map[string]any{
 		"ok": false, "exitCode": -1, "timedOut": false, "stdout": "", "stderr": msg, "truncated": false,
@@ -114,7 +124,7 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsRead", Op: "read", Resource: resolved, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fsErrResp(id, "CAPABILITY_DENIED", err.Error())
+		return fsErrResp(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
@@ -184,7 +194,7 @@ func (s *Server) handleFsReadBlob(id json.RawMessage, sessionID, key string, p f
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsRead", Op: "read", Resource: p.Path, Write: false, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fsErrResp(id, "CAPABILITY_DENIED", err.Error())
+		return fsErrResp(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	if s.blobs == nil {
 		return fsErrResp(id, "BLOB_UNAVAILABLE", "blob store is not configured")
@@ -281,7 +291,7 @@ func (s *Server) handleFsWrite(id, rawParams json.RawMessage, sessionID string) 
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsWrite", Op: "write", Resource: resolved, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fsErrResp(id, "CAPABILITY_DENIED", err.Error())
+		return fsErrResp(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{
@@ -350,7 +360,7 @@ func (s *Server) handleFsEdit(id, rawParams json.RawMessage, sessionID string) *
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsWrite", Op: "edit", Resource: resolved, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fsErrResp(id, "CAPABILITY_DENIED", err.Error())
+		return fsErrResp(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	origBytes, err := os.ReadFile(resolved)
 	if err != nil {
@@ -456,7 +466,7 @@ func (s *Server) handleShellExec(ctx context.Context, id, rawParams json.RawMess
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "ShellExec", Op: "exec", Resource: p.Command, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return shellErrResp(id, "CAPABILITY_DENIED", err.Error())
+		return shellErrResp(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{

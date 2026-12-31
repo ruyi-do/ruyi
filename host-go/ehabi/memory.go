@@ -181,7 +181,7 @@ func (s *Server) handleMemory(id, rawParams json.RawMessage, sessionID, key stri
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "FsWrite", Op: memoryCapOp, Resource: memoryCapResource, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return deny("CAPABILITY_DENIED", err.Error())
+		return deny("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	root := firstRoot(s.roots)
 	path := MemoryPath(root)

@@ -693,12 +693,15 @@ class _PluginsViewState extends State<PluginsView> {
                                     color: palette.textSecondary,
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    tr(context, en: 'Back to workbench', zh: '返回工作台'),
-                                    style: RuyiTextStyles.bodySmall.copyWith(
-                                      
-                                      fontWeight: FontWeight.w500,
-                                      color: palette.textPrimary,
+                                  Flexible(
+                                    child: Text(
+                                      tr(context, en: 'Back to workbench', zh: '返回工作台'),
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                      style: RuyiTextStyles.bodySmall.copyWith(
+                                        fontWeight: FontWeight.w500,
+                                        color: palette.textPrimary,
+                                      ),
                                     ),
                                   ),
                                 ],

@@ -77,7 +77,7 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 		return okResp(id, llmFailure("INVALID_REQUEST", fmt.Sprintf("unknown provider: %s", parsed.ProviderID)))
 	}
 	if err := s.verifyLlmCapability(sessionID, def.ID+"/"+parsed.ModelID, p.Token); err != nil {
-		return okResp(id, llmFailure("CAPABILITY_DENIED", err.Error()))
+		return okResp(id, llmFailure("CAPABILITY_DENIED", capabilityErrorMessage(err)))
 	}
 	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
 	defer cleanup()
@@ -131,7 +131,7 @@ func (s *Server) verifyLlmCapability(sessionID, resource string, token *capabili
 
 func (s *Server) simulateLlmCall(sessionID, resource, model string, token *capability.Token) (map[string]any, *toolFailure) {
 	if err := s.verifyLlmCapability(sessionID, resource, token); err != nil {
-		return nil, &toolFailure{"CAPABILITY_DENIED", err.Error()}
+		return nil, &toolFailure{"CAPABILITY_DENIED", capabilityErrorMessage(err)}
 	}
 	simText := "[dry-run] simulated llm response for " + model
 	blocksBytes, _ := marshalNoEscapeHTML([]map[string]any{{"type": "text", "text": simText}})

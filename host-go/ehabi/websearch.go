@@ -279,7 +279,7 @@ func (s *Server) handleWebSearch(id json.RawMessage, rawParams json.RawMessage, 
 	if err := s.verifier.VerifyAndConsume(capability.Expectation{
 		SessionID: sessionID, EffectKind: "NetFetch", Op: "search", Resource: "search:" + query, Write: true, PolicyDigest: digest,
 	}, p.Token); err != nil {
-		return fail("CAPABILITY_DENIED", err.Error())
+		return fail("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
 	if s.mode == ModeDryRun {
 		res := map[string]any{
