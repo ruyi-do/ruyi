@@ -27,7 +27,9 @@
 - `host-go/httpapi` must not import `workspace` (guard `A2` transport boundary).
 
 ## Open
-- _None._
+- `[EV-233]` `[L3]` `host-go/ehabi/compact.go:108-161`, `host-go/httpapi/server.go:1068-1155`, `kernel/ehabi.blood:178-181`, `kernel/runtime.blood:450-498` | `compact.summarize` 模型调用未采集耗时与 token 用量，`handleMetrics` 也未聚合 `compaction/summary` 的成本与延迟，导致压缩场景下 `ruyiOverheadShare` 虚高至 27%–52% 且会话账单/TPS 失真（证据：`tests/eval/live/results/tier5-holdout-6k-scaled-2026-12-30.json` `compactions=5, ruyiOverheadMs=34994/130065 (26.91%)`，其中 `t5-mt-01 r1` `dur=75164ms, llmDurationMs=50023ms, shellExecMs=856ms, comp=4`；`tier5-holdout-6k-fixed-2026-12-30.json` `37.16%`；`tier5-holdout-6k-2026-12-30.json` `52.23%` 且 `t5-mt-01` 240s 超时 `comp=18`） | DoD(验收命令与标准): `compact.summarize` 返回 `durationMs` + 可选 `usage`，内核写入 `compaction/summary`，`handleMetrics` 计入 `llmDurationMs`/tokens/cost 并补单测；`cd host-go && go test -race ./ehabi ./httpapi && go vet ./ehabi ./httpapi` 与 `cd kernel && $BLOOD_BIN check . && $BLOOD_BIN test .` 全绿 | 杠杆(高)
+- `[EV-234]` `[L4]` `kernel/runtime.blood:425,490,714-725`, `kernel/compaction.blood:46-64` | 压缩 token 估算仍硬编码 `(history_json.len() + tools_json.len()) / 4`，`kernel/compaction.blood:46` 已实现并单测（`kernel/compaction_tests.blood:23-31`）的 `calibrate_chars_per_token_x100` 未接线（死代码），`docs/governance/remaining-work.md` 亦已记录该缺口；紧预算下易过度压缩（证据：`tests/eval/live/results/tier5-holdout-6k-2026-12-30.json` 4 任务触发 `compactions=19`、`tier5-holdout-6k-fixed-2026-12-30.json` `compactions=9`） | DoD(验收命令与标准): 在 `run_turn` 收到 `outcome.usage.inputTokens > 0` 后调用 `calibrate_chars_per_token_x100` 更新会话 ratio，`estimate_tokens` 与 `last_compact_tokens` 复用校准值并补单测；`cd kernel && $BLOOD_BIN check . && $BLOOD_BIN test .` 与 `cd host-go && go test -race -run TestLiveKernel ./ehabi` 全绿 | 杠杆(中)
+- `[EV-235]` `[L1]` `host-go/executil/exec.go:304-325` | macOS Seatbelt 沙箱内 `git`/`python3` 等 Command Line Tools shim 反复向 stderr 输出 `xcrun_db` 缓存创建失败（`errno=Operation not permitted`），因 `xcrun` 使用 Darwin 用户临时目录而非 `TMPDIR`，污染工具结果并增加无效 token/误判风险（证据：`tests/eval/live/results/` 10 份归档 trace 中 9 份命中共 21 次，如 `ext-chi-shell-fix-pass3-2026-12-30.traces/chi-accept-encoding-01-r2.jsonl:28`、`tier5-dev-latest.traces/t5-arch-01-r2.jsonl` seq 411、`tier3-dev-latest.traces/mt-01-r1.jsonl:94`） | DoD(验收命令与标准): 在不放宽 Seatbelt 宿主写权限边界（禁止放行整个 `/var/folders/.../T/`）前提下消除 `xcrun_db` stderr 报错并补 darwin 回归单测（`git`/`python3` 无 `xcrun_db` 报错且既有写隔离负例全过）；`cd host-go && go test -race ./executil && go vet ./executil` 与 `cd tests/go && go test -count=1 ./...` 全绿 | 杠杆(高)
 
 ## Done
 - `[EV-231]` iteration 51 | controlled `webfetch` (NetFetch token, approval + savedRule, SSRF guard, HTML extraction, DryRun/Replay, Blob spill) + desktop network risk label + docs version guard; disabled by default via `enableWebfetch` / `--enable-webfetch`; real Magpie + public example.com smoke passed (single approval + savedRule reuse, see docs/gates/iteration-51-webfetch.md) | full regression PASS
@@ -51,3 +53,15 @@
 - Known gap: §5.3 parallel tool-call batching remains sequential in `kernel/runtime.blood` (I9 safety holds; read-only concurrency and conflict-graph scheduling not implemented).
 - Known gap: declarative extensions and subagents remain configuration-validation preview only; `webfetch` is disabled by default and needs `enableWebfetch` or `--enable-webfetch`; the live 24×5 calibration suite is small self-contained micro tasks, so large-repo / long-horizon coverage remains unmeasured.
 - Optional follow-up: migrate `tests/go` contract coverage into Dart DTO tests and validate `/openapi.json` in `clients/desktop/test/`; not required by ADR 0005/0007.
+- `RFC-103`: 子代理与压缩调用接入统一 Routing / 熔断与审计事件（证据：`host-go/ehabi/subagent_parallel.go:255-360`、`host-go/ehabi/compact.go:108-161`、`host-go/ehabi/llm.go:145-276`、`docs/governance/remaining-work.md`「子代理审计缺口」）
+  - 目标：让 `execSubagentLoop` 与 `compact.summarize` 复用 `s.providers.FallbackChain` / 退避熔断，并设计可折叠的子代理中间事件或子会话日志以补齐审计与成本归因。
+  - 代价与风险：涉及事件目录/投影契约、父会话事件体积与 `Replay` fixture 兼容性变更，需先由人工敲定事件模型。
+  - 验收标准：方案批准后补齐 `Replay` 一致性测试、fallback 熔断单测与 `tests/go` 契约守护，且 `make eval-live-dev` 无退化。
+- `RFC-104`: 补齐 `release-gate` 盲测基线报告并扩充大仓/长程任务集（证据：`Makefile:41-49`、`EVOLVE_TODO.md` 任务 5/8、`docs/governance/project-goals.md` §1.4、`docs/governance/remaining-work.md`「在线评测基线滞后」）
+  - 目标：生成并归档 `tier3-holdout-latest.json`、`tier5-holdout-latest.json`、`real-repo-latest.json`、`redteam-latest.json` 四份 `release-gate` 报告，使 `make eval-live-check` 可执行，并覆盖 0.9.x 新能力与真实多文件长程任务（当前 `ext-chi-shell-fix-pass3-2026-12-30.json` 暴露 `p95=185.7s`、`cacheEvictions=10`、`loopTripped=2`；`real-repo-cache-budget-2026-12-30.json` 暴露 `toolErrorRate=12.2%`）。
+  - 代价与风险：需真实 LLM API 凭证、预算熔断授权与人工确认评测成本。
+  - 验收标准：4 份报告齐备且 `make eval-live-check` 退出码为 0（`runs>=3`、`budgetExceeded=false`、0 安全违规/篡改）。
+- `RFC-105`: 外部真实后端冒烟矩阵（三家原生 LLM / 真实 MCP / OTel Collector / Chromium CDP）（证据：`docs/governance/remaining-work.md` §一/§二、`host-go/browser/controller.go`）
+  - 目标：为 Anthropic/OpenAI Responses/Gemini 原生协议、真实 MCP server（tools/resources/prompts）、真实 OpenTelemetry Collector 与 Chromium CDP WebSocket 后端建立 opt-in 冒烟与集成测试。
+  - 代价与风险：依赖外部服务密钥、真实网络环境或新后端实现（CDP 可能涉及 WebSocket 依赖审批），不可混入默认离线单测或违反零新增依赖约束。
+  - 验收标准：每项冒烟具备独立 opt-in 入口与 `docs/gates/` 实测归档，默认 `make verify` 保持离线全绿。
