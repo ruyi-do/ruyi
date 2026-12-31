@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -27,11 +28,13 @@ const (
 )
 
 // hookEntry mirrors one entry in $RUYI_HOME/hooks.json. Empty Tools means
-// every supported tool (write, edit, patch, shell).
+// every supported tool (write, edit, patch, shell, read, list_dir, glob,
+// grep, skill). Higher Priority runs first; equal priorities keep load order.
 type hookEntry struct {
-	Event   string   `json:"event"`
-	Tools   []string `json:"tools"`
-	Command string   `json:"command"`
+	Event    string   `json:"event"`
+	Tools    []string `json:"tools"`
+	Command  string   `json:"command"`
+	Priority int      `json:"priority"`
 }
 
 type hookConfig struct {
@@ -40,12 +43,13 @@ type hookConfig struct {
 
 // hookPayload is the deterministic JSON document written to the hook's stdin.
 type hookPayload struct {
-	Event     string `json:"event"`
-	Tool      string `json:"tool"`
-	SessionID string `json:"sessionId"`
-	Path      string `json:"path,omitempty"`
-	Command   string `json:"command,omitempty"`
-	OK        *bool  `json:"ok,omitempty"`
+	Event     string   `json:"event"`
+	Tool      string   `json:"tool"`
+	SessionID string   `json:"sessionId"`
+	Path      string   `json:"path,omitempty"`
+	Paths     []string `json:"paths,omitempty"`
+	Command   string   `json:"command,omitempty"`
+	OK        *bool    `json:"ok,omitempty"`
 }
 
 type hookRunResult struct {
@@ -113,6 +117,9 @@ func loadHooks(workspaceRoot string) []hookEntry {
 	if root := strings.TrimSpace(workspaceRoot); root != "" {
 		out = append(out, loadExtensionHooks(filepath.Join(root, ".ruyi", "extensions"))...)
 	}
+	// Higher priority runs first; equal priorities keep load order (hooks.json,
+	// then user extensions by id, then workspace extensions by id).
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Priority > out[j].Priority })
 	return out
 }
 
@@ -138,13 +145,13 @@ func hookMatches(h hookEntry, event, tool string) bool {
 	return false
 }
 
-func newPreToolPayload(sessionID, tool, path, command string) hookPayload {
-	return hookPayload{Event: "preTool", Tool: tool, SessionID: sessionID, Path: path, Command: command}
+func newPreToolPayload(sessionID, tool, path, command string, paths []string) hookPayload {
+	return hookPayload{Event: "preTool", Tool: tool, SessionID: sessionID, Path: path, Paths: paths, Command: command}
 }
 
-func newPostToolPayload(sessionID, tool, path, command string) hookPayload {
+func newPostToolPayload(sessionID, tool, path, command string, paths []string) hookPayload {
 	ok := true
-	return hookPayload{Event: "postTool", Tool: tool, SessionID: sessionID, Path: path, Command: command, OK: &ok}
+	return hookPayload{Event: "postTool", Tool: tool, SessionID: sessionID, Path: path, Paths: paths, Command: command, OK: &ok}
 }
 
 // capHookOutput bounds hook feedback to hookMaxOutput bytes while keeping valid
@@ -262,11 +269,15 @@ func (s *Server) runHook(h hookEntry, payload hookPayload) (hookRunResult, error
 // non-zero exit or execution failure blocks the tool: non-zero returns
 // HOOK_BLOCKED, execution errors/timeouts return HOOK_FAILED.
 func (s *Server) runPreToolHooks(sessionID, tool, path, command string) (code, message string) {
+	return s.runPreToolHooksWithPaths(sessionID, tool, path, command, nil)
+}
+
+func (s *Server) runPreToolHooksWithPaths(sessionID, tool, path, command string, paths []string) (code, message string) {
 	entries := loadHooks(s.hooksWorkspaceRoot())
 	if len(entries) == 0 {
 		return "", ""
 	}
-	payload := newPreToolPayload(sessionID, tool, path, command)
+	payload := newPreToolPayload(sessionID, tool, path, command, paths)
 	for _, h := range entries {
 		if !hookMatches(h, "preTool", tool) {
 			continue
@@ -290,11 +301,15 @@ func (s *Server) runPreToolHooks(sessionID, tool, path, command string) (code, m
 // output for the model. Hook failures never fail the tool itself; non-zero
 // exits are marked inline with [hook exit N].
 func (s *Server) runPostToolHooks(sessionID, tool, path, command string) string {
+	return s.runPostToolHooksWithPaths(sessionID, tool, path, command, nil)
+}
+
+func (s *Server) runPostToolHooksWithPaths(sessionID, tool, path, command string, paths []string) string {
 	entries := loadHooks(s.hooksWorkspaceRoot())
 	if len(entries) == 0 {
 		return ""
 	}
-	payload := newPostToolPayload(sessionID, tool, path, command)
+	payload := newPostToolPayload(sessionID, tool, path, command, paths)
 	var parts []string
 	for _, h := range entries {
 		if !hookMatches(h, "postTool", tool) {

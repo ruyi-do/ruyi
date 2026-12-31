@@ -1,6 +1,6 @@
 # 生命周期钩子（Hooks）
 
-`ruyi` 支持用户级的工具生命周期钩子：在模型调用文件写入、文件编辑、补丁与 Shell 工具的前后，执行 `$RUYI_HOME/hooks.json` 中配置的 Shell 命令。配置路径遵循统一规则：默认 `~/.ruyi/hooks.json`，设置环境变量 `RUYI_HOME` 后使用该目录下的 `hooks.json`。钩子对该用户的全部会话生效，不按会话区分；每次工具调用都会重新读取配置，修改后无需重启宿主。
+`ruyi` 支持用户级的工具生命周期钩子：在模型调用文件写入、文件编辑、补丁、Shell、只读读取与搜索、Skill 工具的前后，执行 `$RUYI_HOME/hooks.json` 中配置的 Shell 命令。配置路径遵循统一规则：默认 `~/.ruyi/hooks.json`，设置环境变量 `RUYI_HOME` 后使用该目录下的 `hooks.json`。钩子对该用户的全部会话生效，不按会话区分；每次工具调用都会重新读取配置，修改后无需重启宿主。
 
 此外，已启用的 `kind: "hook"` 扩展清单也会作为钩子运行（先于用户扩展与工作区扩展的执行顺序见[扩展与子代理](./extensions-subagents.zh.md)）。
 
@@ -12,6 +12,7 @@
     {
       "event": "preTool",
       "tools": ["shell"],
+      "priority": 100,
       "command": "if grep -q 'rm -rf'; then echo 'rm -rf is blocked by preTool hook' >&2; exit 1; fi"
     },
     {
@@ -31,25 +32,30 @@
 字段说明：
 
 - `event`：仅支持 `preTool` 与 `postTool`；未知事件会被忽略。
-- `tools`：支持 `write`、`edit`、`patch`、`shell`；省略或为空数组表示对全部四种工具生效。
+- `tools`：支持 `write`、`edit`、`patch`、`shell`、`read`、`list_dir`、`glob`、`grep`、`skill`；省略或为空数组表示对全部九种工具生效。
 - `command`：交给 `/bin/sh -c` 执行的命令字符串；为空的条目会被忽略。
+- `priority`：可选整数，默认 `0`；数值越大越先执行。同优先级保持配置加载顺序（`hooks.json` → 用户扩展（按 id）→ 工作区扩展（按 id））。`kind: "hook"` 扩展清单的优先级固定为 `0`。
 - 配置文件缺失、不是合法 JSON 或包含未知事件时都会被安全忽略，不影响工具正常执行。
 
-支持的工具与模型侧工具名的对应关系为：`write` 对应 `fs.write`（仅文件写入，不含 `op=memory` 的项目记忆写入）、`edit` 对应 `fs.edit`、`patch` 对应 `fs.patch`、`shell` 对应 `shell.exec` 的普通命令执行；`job_output`、`job_input`、`job_kill` 与 `memory` 不触发钩子。
+支持的工具与模型侧工具名的对应关系为：`write` 对应 `fs.write`（仅文件写入，不含 `op=memory` 的项目记忆写入）、`edit` 对应 `fs.edit`、`patch` 对应 `fs.patch`、`shell` 对应 `shell.exec` 的普通命令执行、`read` 对应 `fs.read` 的普通文件读取（含 PDF 与 blob 读取）、`list_dir`/`glob`/`grep` 对应 `fs.read` 的同名 `op`、`skill` 对应 `skill` 工具；`job_output`、`job_input`、`job_kill` 与 `memory` 不触发钩子。
+
+只读工具（`read`、`list_dir`、`glob`、`grep`、`skill`）仅在**模型发起的调用**（请求带 `callId`）时触发钩子；宿主内部的预读、恢复读取、上下文注入等不带 `callId` 的调用不会触发。
 
 ## 输入：stdin 与环境变量
 
 钩子命令通过 stdin 收到一个确定性的 JSON 载荷，字段只包含与当前工具相关的部分：
 
 ```json
-{"event":"preTool","tool":"write","sessionId":"ses_...","path":"/abs/path/to/file"}
+{"event":"preTool","tool":"patch","sessionId":"ses_...","path":"/abs/first.go","paths":["/abs/first.go","/abs/second.go"]}
 ```
 
-- 文件类工具（`write`、`edit`、`patch`）携带 `path`，即解析后的绝对路径；`patch` 涉及多个目标文件时取第一个目标路径。
+- 文件类工具（`write`、`edit`、`patch`、`read`）携带 `path`，即解析后的绝对路径；`patch` 涉及多个目标文件时额外携带 `paths` 列出全部目标，`path` 仍为第一个目标。
+- `list_dir` 携带目录绝对路径 `path`；`glob`/`grep` 携带解析后的搜索根目录 `path`（未指定时为主工作区根目录）。
+- `skill` 携带 `path`，格式为 `skill:<name>`。
 - `shell` 携带 `command`，即本次要执行的 Shell 命令字符串。
 - `postTool` 载荷形状相同，并额外包含 `"ok":true`。
 
-同时设置环境变量 `RUYI_HOOK_EVENT`（`preTool` 或 `postTool`）与 `RUYI_HOOK_TOOL`（`write`、`edit`、`patch` 或 `shell`），其余环境变量沿用 Shell 工具的精简沙箱环境。
+同时设置环境变量 `RUYI_HOOK_EVENT`（`preTool` 或 `postTool`）与 `RUYI_HOOK_TOOL`（上述九种工具名之一），其余环境变量沿用 Shell 工具的精简沙箱环境。
 
 ## preTool：执行前阻断
 
@@ -59,7 +65,7 @@
 - 退出码非 `0`：阻断工具调用，工具结果为 `ok:false`，错误码为 `HOOK_BLOCKED`，错误信息形如 `preTool hook blocked <tool>: <钩子输出>`；此时不会写入、修改文件，也不会启动 Shell 进程。
 - 钩子执行失败（例如沙箱不可用）或超过 30 秒超时：同样阻断，错误码为 `HOOK_FAILED`。
 
-多个匹配的 `preTool` 钩子按配置顺序依次执行，遇到第一个阻断即停止。
+多个匹配的 `preTool` 钩子按 `priority` 从高到低（同优先级按加载顺序）依次执行，遇到第一个阻断即停止。只读工具被阻断时同样返回 `ok:false` 与 `HOOK_BLOCKED`/`HOOK_FAILED`，不会读取内容。
 
 ## postTool：执行后反馈
 
@@ -75,7 +81,7 @@
 ```
 
 - 退出码非 `0` 时不会失败，但输出末尾会附加 `[hook exit N]` 标记；钩子超时或执行失败时会附加 `[hook failed: <原因>]`。
-- 多个匹配的 `postTool` 钩子按配置顺序执行，输出按顺序拼接。
+- 多个匹配的 `postTool` 钩子按 `priority` 从高到低（同优先级按加载顺序）执行，输出按顺序拼接。只读工具的 `postTool` 输出挂在结果的 `hookOutput` 字段。
 
 ## 沙箱与限制
 

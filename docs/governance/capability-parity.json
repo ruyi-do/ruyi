@@ -280,7 +280,7 @@
       "name": "生命周期 hooks 与命令拦截",
       "weight": 2,
       "status": "implemented",
-      "evidence": "host-go/ehabi/hooks.go preTool/postTool 沙箱钩子; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md"
+      "evidence": "host-go/ehabi/hooks.go preTool/postTool 覆盖 write/edit/patch/shell/read/list_dir/glob/grep/skill（只读工具仅模型调用带 callId 触发），priority 排序，patch 多路径 paths; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md"
     },
     {
       "id": "ext.plugins",

@@ -93,6 +93,8 @@ func (h *hooksHarness) call(method string, params map[string]any) map[string]any
 		resp = h.srv.handleFsPatch(json.RawMessage("1"), raw, h.sessionID)
 	case "shell.exec":
 		resp = h.srv.handleShellExec(context.Background(), json.RawMessage("1"), raw, h.sessionID)
+	case "fs.read":
+		resp = h.srv.handleFsRead(json.RawMessage("1"), raw, h.sessionID)
 	default:
 		h.t.Fatalf("unsupported method %s", method)
 	}
@@ -128,6 +130,12 @@ func (h *hooksHarness) shell(command string, extra map[string]any) map[string]an
 		params[k] = v
 	}
 	return h.call("shell.exec", params)
+}
+
+func (h *hooksHarness) readToken(op, resource string) *capability.Token {
+	tok := h.token("FsRead", op, resource)
+	tok.Write = false
+	return tok
 }
 
 func hookResultError(res map[string]any) (string, string) {
@@ -594,5 +602,87 @@ func TestExtensionHooksMergeOrderIsDeterministic(t *testing.T) {
 	res := h.write(filepath.Join(h.root, "order.txt"), "ordered")
 	if res["ok"] != true || hookResultOutput(res) != "1\n3\n2\n4" {
 		t.Fatalf("hook merge order = %q, want hooks.json -> user id -> workspace id", hookResultOutput(res))
+	}
+}
+
+func TestHookPriorityOrdersExecutionBeforeLoadOrder(t *testing.T) {
+	h := newHooksHarness(t)
+	h.writeHooks(`{"hooks":[{"event":"postTool","tools":["write"],"command":"printf low"},{"event":"postTool","tools":["write"],"command":"printf high","priority":10},{"event":"postTool","tools":["write"],"command":"printf mid","priority":5}]}`)
+	res := h.write(filepath.Join(h.root, "priority.txt"), "ok")
+	if res["ok"] != true || hookResultOutput(res) != "high\nmid\nlow" {
+		t.Fatalf("priority order = %q, want high -> mid -> low", hookResultOutput(res))
+	}
+}
+
+func TestPatchHookPayloadIncludesAllTargetPaths(t *testing.T) {
+	h := newHooksHarness(t)
+	h.writeHooks(`{"hooks":[{"event":"preTool","tools":["patch"],"command":"cat > patch-payload.json"}]}`)
+	patch := "--- a/first.txt\n+++ b/first.txt\n@@ -0,0 +1 @@\n+one\n--- a/second.txt\n+++ b/second.txt\n@@ -0,0 +1 @@\n+two\n"
+	res := h.patch(patch)
+	if res["ok"] != true {
+		t.Fatalf("patch failed: %+v", res)
+	}
+	raw := readHookFile(t, filepath.Join(h.root, "patch-payload.json"))
+	var payload hookPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatalf("decode patch payload: %v (%s)", err, raw)
+	}
+	first := filepath.Join(h.root, "first.txt")
+	second := filepath.Join(h.root, "second.txt")
+	if payload.Tool != "patch" || payload.Path != first || len(payload.Paths) != 2 || payload.Paths[0] != first || payload.Paths[1] != second {
+		t.Fatalf("patch payload = %+v, want path=first paths=[first second]", payload)
+	}
+}
+
+func TestReadOnlyToolHooksBlockAndAnnotateModelCallsOnly(t *testing.T) {
+	h := newHooksHarness(t)
+	target := filepath.Join(h.root, "read-me.txt")
+	if res := h.write(target, "hello"); res["ok"] != true {
+		t.Fatalf("seed write failed: %+v", res)
+	}
+	writeEhabiSkill(t, h.root, filepath.Join(".agents", "skills", "demo"),
+		"---\nname: demo\ndescription: Demo skill\n---\n\nDemo body\n")
+
+	h.writeHooks(`{"hooks":[{"event":"preTool","tools":["read"],"command":"printf 'read-blocked' >&2; exit 5"}]}`)
+	blocked := h.call("fs.read", map[string]any{"path": target, "callId": "c_read_blocked", "token": h.readToken("read", target)})
+	if blocked["ok"] != false {
+		t.Fatalf("blocked read must fail: %+v", blocked)
+	}
+	code, msg := hookResultError(blocked)
+	if code != "HOOK_BLOCKED" || !strings.Contains(msg, "read-blocked") {
+		t.Fatalf("blocked read error = %q %q", code, msg)
+	}
+
+	h.writeHooks(`{"hooks":[
+		{"event":"postTool","tools":["read"],"command":"printf 'read-note'"},
+		{"event":"postTool","tools":["list_dir"],"command":"cat > listdir-payload.json"},
+		{"event":"postTool","tools":["list_dir"],"command":"printf 'search-note'"},
+		{"event":"postTool","tools":["skill"],"command":"printf 'skill-note'"}
+	]}`)
+	modelRead := h.call("fs.read", map[string]any{"path": target, "callId": "c_model_read", "token": h.readToken("read", target)})
+	if modelRead["ok"] != true || hookResultOutput(modelRead) != "read-note" {
+		t.Fatalf("model read hook output mismatch: %+v", modelRead)
+	}
+	internalRead := h.call("fs.read", map[string]any{"path": target, "token": h.readToken("read", target)})
+	if internalRead["ok"] != true || hookResultOutput(internalRead) != "" {
+		t.Fatalf("internal read (no callId) must not run hooks: %+v", internalRead)
+	}
+
+	listed := h.call("fs.read", map[string]any{"op": "list_dir", "path": h.root, "callId": "c_listdir", "token": h.readToken("read", h.root)})
+	if listed["ok"] != true || hookResultOutput(listed) != "search-note" {
+		t.Fatalf("list_dir hook output mismatch: %+v", listed)
+	}
+	raw := readHookFile(t, filepath.Join(h.root, "listdir-payload.json"))
+	var payload hookPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatalf("decode list_dir payload: %v (%s)", err, raw)
+	}
+	if payload.Event != "postTool" || payload.Tool != "list_dir" || payload.Path != h.root || payload.SessionID != h.sessionID {
+		t.Fatalf("list_dir payload = %+v", payload)
+	}
+
+	skillRes := h.call("fs.read", map[string]any{"op": "skill", "name": "demo", "callId": "c_skill", "token": h.readToken("skill", "skill:demo")})
+	if skillRes["ok"] != true || hookResultOutput(skillRes) != "skill-note" {
+		t.Fatalf("skill hook output mismatch: %+v", skillRes)
 	}
 }

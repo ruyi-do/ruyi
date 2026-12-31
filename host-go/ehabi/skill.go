@@ -40,6 +40,12 @@ func (s *Server) handleFsSkill(id json.RawMessage, rawParams json.RawMessage, se
 	}, p.Token); err != nil {
 		return fail("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
+	hookPath := "skill:" + p.Name
+	if p.CallID != "" {
+		if code, msg := s.runPreToolHooks(sessionID, "skill", hookPath, ""); code != "" {
+			return fail(code, msg)
+		}
+	}
 	summary, body, err := skills.ReadBody(firstRoot(s.roots), p.Name)
 	if err != nil {
 		if errors.Is(err, skills.ErrDisabled) {
@@ -53,6 +59,11 @@ func (s *Server) handleFsSkill(id json.RawMessage, rawParams json.RawMessage, se
 		"name":      summary.Name,
 		"content":   content,
 		"truncated": truncated,
+	}
+	if p.CallID != "" {
+		if out := s.runPostToolHooks(sessionID, "skill", hookPath, ""); out != "" {
+			res["hookOutput"] = out
+		}
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)

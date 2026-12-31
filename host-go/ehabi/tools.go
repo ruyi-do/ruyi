@@ -126,6 +126,11 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	}, p.Token); err != nil {
 		return fsErrResp(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
+	if p.CallID != "" {
+		if code, msg := s.runPreToolHooks(sessionID, "read", resolved, ""); code != "" {
+			return fsErrResp(id, code, msg)
+		}
+	}
 	info, err := os.Stat(resolved)
 	if err != nil {
 		return fsErrResp(id, "NOT_FOUND", err.Error())
@@ -142,7 +147,11 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		return fsErrResp(id, "NOT_FOUND", err.Error())
 	}
 	if isPDF {
-		return s.handleFsReadPDF(id, sessionID, key, resolved, data, info, p)
+		resp := s.handleFsReadPDF(id, sessionID, key, resolved, data, info, p)
+		if p.CallID != "" {
+			resp = s.withPostToolHook(resp, sessionID, "read", resolved)
+		}
+		return resp
 	}
 	contentHash := workspace.SHA256Bytes(data)
 	// Model reads (callId present) record fs/observed for read-before-edit freshness.
@@ -173,6 +182,11 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 	if s.mode == ModeDryRun {
 		res["simulated"] = true
 	}
+	if p.CallID != "" {
+		if out := s.runPostToolHooks(sessionID, "read", resolved, ""); out != "" {
+			res["hookOutput"] = out
+		}
+	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
 }
@@ -196,6 +210,11 @@ func (s *Server) handleFsReadBlob(id json.RawMessage, sessionID, key string, p f
 	}, p.Token); err != nil {
 		return fsErrResp(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
+	if p.CallID != "" {
+		if code, msg := s.runPreToolHooks(sessionID, "read", p.Path, ""); code != "" {
+			return fsErrResp(id, code, msg)
+		}
+	}
 	if s.blobs == nil {
 		return fsErrResp(id, "BLOB_UNAVAILABLE", "blob store is not configured")
 	}
@@ -215,8 +234,28 @@ func (s *Server) handleFsReadBlob(id json.RawMessage, sessionID, key string, p f
 	if s.mode == ModeDryRun {
 		res["simulated"] = true
 	}
+	if p.CallID != "" {
+		if out := s.runPostToolHooks(sessionID, "read", p.Path, ""); out != "" {
+			res["hookOutput"] = out
+		}
+	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)
+}
+
+// withPostToolHook attaches postTool hook output to a successful result.
+func (s *Server) withPostToolHook(resp *rpcResponse, sessionID, tool, path string) *rpcResponse {
+	if resp == nil || resp.Error != nil {
+		return resp
+	}
+	res, ok := resp.Result.(map[string]any)
+	if !ok || res["ok"] != true {
+		return resp
+	}
+	if out := s.runPostToolHooks(sessionID, tool, path, ""); out != "" {
+		res["hookOutput"] = out
+	}
+	return resp
 }
 
 func (s *Server) handleFsReadPDF(id json.RawMessage, sessionID, key, resolved string, data []byte, info os.FileInfo, p fsReadParams) *rpcResponse {

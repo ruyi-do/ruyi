@@ -87,6 +87,11 @@ func (s *Server) handleFsSearch(id, rawParams json.RawMessage, sessionID, key st
 	}, p.Token); err != nil {
 		return fail("CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
+	if p.CallID != "" {
+		if code, msg := s.runPreToolHooks(sessionID, p.Op, resolved, ""); code != "" {
+			return fail(code, msg)
+		}
+	}
 	root := rootContainingPath(s.roots, resolved)
 	var content string
 	var truncated bool
@@ -113,6 +118,11 @@ func (s *Server) handleFsSearch(id, rawParams json.RawMessage, sessionID, key st
 	res := map[string]any{"ok": true, "path": resolved, "content": content, "size": len(content)}
 	if truncated {
 		res["truncated"] = true
+	}
+	if p.CallID != "" {
+		if out := s.runPostToolHooks(sessionID, p.Op, resolved, ""); out != "" {
+			res["hookOutput"] = out
+		}
 	}
 	s.fixtures.RecordEffect(key, res)
 	return okResp(id, res)

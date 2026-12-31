@@ -49,7 +49,7 @@
 | `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 已实现 | kernel notebook 工具（read/replace/insert/delete cell）+ host fs.read 支持 PDF 文本抽取（Flate/ASCII85/ASCIIHex，限 20MiB/64KiB，非 OCR） |
 | `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
 | `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |
-| `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 已实现 | host-go/ehabi/hooks.go preTool/postTool 沙箱钩子; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md |
+| `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 已实现 | host-go/ehabi/hooks.go preTool/postTool 覆盖 write/edit/patch/shell/read/list_dir/glob/grep/skill（只读工具仅模型调用带 callId 触发），priority 排序，patch 多路径 paths; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md |
 | `ext.plugins` | 扩展/插件运行时与分发 | 2 | 已实现 | extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；tool/agent manifest 仍预留；docs/user/features/extensions-subagents.zh.md |
 | `ext.schedule` | 定时任务与自动化触发 | 1 | 已实现 | host-go/scheduler cron + JSON store; httpapi /schedules CRUD/run-now + StartScheduler; docs/user/features/scheduled-tasks.zh.md |
 | `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 已实现 | docs/user/guide/api-integration.zh.md + GET /openapi.json; 会话/提示词/SSE/审批/作业/定时任务端点与 Python 示例 |

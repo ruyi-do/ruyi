@@ -281,7 +281,7 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)
 	}
-	if code, msg := s.runPreToolHooks(sessionID, "patch", targets[0], ""); code != "" {
+	if code, msg := s.runPreToolHooksWithPaths(sessionID, "patch", targets[0], "", targets); code != "" {
 		return toolError(id, code, msg)
 	}
 	files, failure := s.commitStagedPatch(sessionID, staged, params.Token)
@@ -289,7 +289,7 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 		return failure.response(id)
 	}
 	res := map[string]any{"ok": true, "files": files}
-	if hookOut := s.runPostToolHooks(sessionID, "patch", targets[0], ""); hookOut != "" {
+	if hookOut := s.runPostToolHooksWithPaths(sessionID, "patch", targets[0], "", targets); hookOut != "" {
 		res["hookOutput"] = hookOut
 	}
 	s.fixtures.RecordEffect(key, res)
