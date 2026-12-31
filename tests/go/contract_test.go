@@ -214,6 +214,9 @@ func TestContractsCatalogs(t *testing.T) {
 		if op, _ := params["op"].(string); !strings.Contains(op, "websearch") {
 			t.Fatal("methods.json fs.read op missing websearch")
 		}
+		if op, _ := params["op"].(string); !strings.Contains(op, "notebook") {
+			t.Fatal("methods.json fs.read op missing notebook")
+		}
 		for _, f := range []string{"pattern", "glob", "depth", "caseSensitive", "maxResults", "query"} {
 			if _, ok := params[f]; !ok {
 				t.Fatalf("methods.json fs.read params missing %s", f)
@@ -231,6 +234,9 @@ func TestContractsCatalogs(t *testing.T) {
 				t.Fatalf("methods.json fs.read result missing %s for websearch op", f)
 			}
 		}
+		if _, ok := result["cells"]; !ok {
+			t.Fatal("methods.json fs.read result missing cells for notebook op")
+		}
 	} else {
 		t.Fatal("methods.json fs.read entry missing")
 	}
@@ -244,6 +250,17 @@ func TestContractsCatalogs(t *testing.T) {
 		if action, _ := params["action"].(string); !strings.Contains(action, "add") || !strings.Contains(action, "replace") || !strings.Contains(action, "clear") {
 			t.Fatalf("methods.json fs.write params action missing add/replace/clear: %q", action)
 		}
+		if op, _ := params["op"].(string); !strings.Contains(op, "notebook") {
+			t.Fatalf("methods.json fs.write params op missing notebook: %q", op)
+		}
+		if action, _ := params["action"].(string); !strings.Contains(action, "replace_cell") || !strings.Contains(action, "insert_cell") || !strings.Contains(action, "delete_cell") {
+			t.Fatalf("methods.json fs.write params action missing notebook cell actions: %q", action)
+		}
+		for _, f := range []string{"index", "cellType"} {
+			if _, ok := params[f]; !ok {
+				t.Fatalf("methods.json fs.write params missing %s for notebook op", f)
+			}
+		}
 		for _, f := range []string{"callId", "content", "token"} {
 			if _, ok := params[f]; !ok {
 				t.Fatalf("methods.json fs.write params missing %s", f)
@@ -253,6 +270,11 @@ func TestContractsCatalogs(t *testing.T) {
 		for _, f := range []string{"ok", "action", "content", "size", "simulated", "hookOutput", "error"} {
 			if _, ok := result[f]; !ok {
 				t.Fatalf("methods.json fs.write result missing %s", f)
+			}
+		}
+		for _, f := range []string{"cells", "index"} {
+			if _, ok := result[f]; !ok {
+				t.Fatalf("methods.json fs.write result missing %s for notebook op", f)
 			}
 		}
 	} else {

@@ -117,6 +117,7 @@ struct ReadResultJson {
     name: Option<str>
     content: Option<str>
     size: Option<u64>
+    cells: Option<u64>
     error: Option<ReadErrorJson>
     url: Option<str>
     status: Option<u64>
@@ -254,6 +255,9 @@ struct ClockResponse {
 pub struct WriteResultJson {
     pub ok: bool
     pub path: Option<str>
+    pub action: Option<str>
+    pub index: Option<u64>
+    pub cells: Option<u64>
     pub size: Option<u64>
     pub contentHash: Option<str>
     pub error: Option<ReadErrorJson>
@@ -753,6 +757,52 @@ pub fn fs_skill_params(name: str, token_json: str, call_id: Option<str>) -> str 
 /// Blocking skill load multiplexed over fs.read (op=skill).
 pub fn fs_skill_call(name: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
     fs_search_call(fs_skill_params(name, token_json, call_id), id, mut pending)
+}
+
+/// Builds fs.read params for the notebook read op (multiplexed over fs.read).
+pub fn fs_notebook_read_params(path: str, token_json: str, call_id: Option<str>) -> str {
+    let escaped_path = json_escape(path)
+    let call_suffix = match call_id {
+        .Some(cid) => ",\"callId\":\"${json_escape(cid)}\""
+        .None => ""
+    }
+    "{\"op\":\"notebook\",\"path\":\"${escaped_path}\",\"token\":${token_json}${call_suffix}}"
+}
+
+/// Blocking notebook read multiplexed over fs.read (op=notebook).
+pub fn fs_notebook_read(path: str, token_json: str, call_id: Option<str>, id: u64, mut pending: std.bytes.Bytes) -> Option<ReadResultJson> needs { std.sys.Stdio } {
+    fs_search_call(fs_notebook_read_params(path, token_json, call_id), id, mut pending)
+}
+
+/// Builds fs.write params for a notebook cell edit (multiplexed over fs.write).
+pub fn fs_notebook_write_params(path: str, action: str, index: Option<u64>, cell_type: Option<str>, content: Option<str>, token_json: str) -> str {
+    let escaped_path = json_escape(path)
+    let escaped_action = json_escape(action)
+    let idx_suffix = match index {
+        .Some(v) => ",\"index\":${v}"
+        .None => ""
+    }
+    let ct_suffix = match cell_type {
+        .Some(v) => ",\"cellType\":\"${json_escape(v)}\""
+        .None => ""
+    }
+    let content_suffix = match content {
+        .Some(v) => ",\"content\":\"${json_escape(v)}\""
+        .None => ""
+    }
+    "{\"op\":\"notebook\",\"path\":\"${escaped_path}\",\"action\":\"${escaped_action}\",\"token\":${token_json}${idx_suffix}${ct_suffix}${content_suffix}}"
+}
+
+/// Blocking notebook cell edit multiplexed over fs.write (op=notebook).
+pub fn fs_notebook_write(path: str, action: str, index: Option<u64>, cell_type: Option<str>, content: Option<str>, token_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<WriteResultJson> needs { std.sys.Stdio } {
+    let params = fs_notebook_write_params(path, action, index, cell_type, content, token_json)
+    let line = rpc_request("fs.write", params, id, mut pending)?
+    let response: WriteResponse = decode_line<WriteResponse>(line)?
+    if response.id != id {
+        .None
+    } else {
+        .Some(response.result)
+    }
 }
 
 /// Reads responses until every id in `ids` has been received, returning decoded

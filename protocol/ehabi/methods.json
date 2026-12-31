@@ -41,12 +41,12 @@
       "result": { "finishReason": "stop|tool_calls|length|error|aborted", "blocks": "ContentBlock[]", "usage": "TokenUsage?", "failure": "LlmFailure?" }
     },
     "fs.read": {
-      "params": { "path": "string?", "token": "CapabilityToken", "callId": "CallId?", "offset": "number?", "limit": "number?", "op": "read|list_dir|glob|grep|webfetch|websearch|skill?", "name": "string?", "url": "string?", "query": "string?", "pattern": "string?", "glob": "string?", "depth": "number?", "caseSensitive": "boolean?", "maxResults": "number?" },
-      "result": { "ok": "boolean", "path": "string?", "name": "string?", "url": "string?", "status": "number?", "contentType": "string?", "content": "string?", "query": "string?", "results": "{title,url,snippet}[]?", "count": "number?", "size": "number?", "error": "EhabiOpError?", "truncated": "boolean?", "spilled": "boolean?", "blobHash": "string?", "simulated": "boolean?" }
+      "params": { "path": "string?", "token": "CapabilityToken", "callId": "CallId?", "offset": "number?", "limit": "number?", "op": "read|list_dir|glob|grep|webfetch|websearch|skill|notebook?", "name": "string?", "url": "string?", "query": "string?", "pattern": "string?", "glob": "string?", "depth": "number?", "caseSensitive": "boolean?", "maxResults": "number?" },
+      "result": { "ok": "boolean", "path": "string?", "name": "string?", "url": "string?", "status": "number?", "contentType": "string?", "content": "string?", "query": "string?", "results": "{title,url,snippet}[]?", "count": "number?", "size": "number?", "cells": "number?", "error": "EhabiOpError?", "truncated": "boolean?", "spilled": "boolean?", "blobHash": "string?", "simulated": "boolean?" }
     },
     "fs.write": {
-      "params": { "path": "string?", "content": "string?", "token": "CapabilityToken", "callId": "CallId?", "op": "write|memory?", "action": "add|replace|clear?" },
-      "result": { "ok": "boolean", "path": "string?", "action": "string?", "content": "string?", "size": "number?", "contentHash": "string?", "simulated": "boolean?", "hookOutput": "string?", "error": "EhabiOpError?" }
+      "params": { "path": "string?", "content": "string?", "token": "CapabilityToken", "callId": "CallId?", "op": "write|memory|notebook?", "action": "add|replace|clear|replace_cell|insert_cell|delete_cell?", "index": "number?", "cellType": "string?" },
+      "result": { "ok": "boolean", "path": "string?", "action": "string?", "index": "number?", "cells": "number?", "content": "string?", "size": "number?", "contentHash": "string?", "simulated": "boolean?", "hookOutput": "string?", "error": "EhabiOpError?" }
     },
     "fs.edit": {
       "params": { "path": "string", "oldString": "string", "newString": "string", "replaceAll": "boolean?", "token": "CapabilityToken" },

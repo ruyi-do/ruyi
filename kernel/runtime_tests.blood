@@ -850,3 +850,68 @@ test "plan tool schema and base prompt advertise structured planning" {
     assert prompt.contains("structured plan steps")
     assert prompt.contains("multi-step")
 }
+
+fn notebook_test_args(path: str, action: str, index: Option<u64>, cell_type: Option<str>, content: Option<str>) -> NotebookArgs {
+    NotebookArgs { path: path.clone(), action: action.clone(), index: index, cellType: cell_type.clone(), content: content.clone() }
+}
+
+test "notebook args validation, schema, prompt, and helpers are pure-testable" {
+    let parsed = decode_args<NotebookArgs>("{\"path\":\"nb.ipynb\",\"action\":\"read\"}")
+    assert parsed.is_some()
+    let read_args = match parsed {
+        .Some(a) => a
+        .None => notebook_test_args("", "", .None, .None, .None)
+    }
+    assert read_args.path == "nb.ipynb"
+    assert read_args.action == "read"
+    assert notebook_args_error(read_args).is_none()
+    assert decode_args<NotebookArgs>("{\"path\":\"nb.ipynb\",\"action\":\"delete_cell\",\"index\":-1}").is_none()
+    assert decode_args<NotebookArgs>("{\"action\":\"read\"}").is_none()
+    assert decode_args<NotebookArgs>("not json").is_none()
+    assert notebook_args_error(notebook_test_args("note.txt", "read", .None, .None, .None)).is_some()
+    assert notebook_args_error(notebook_test_args(".ipynb", "read", .None, .None, .None)).is_some()
+    assert notebook_args_error(notebook_test_args("", "read", .None, .None, .None)).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "bogus", .None, .None, .None)).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "replace_cell", .Some(0), .None, .Some("x".clone()))).is_none()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "replace_cell", .None, .None, .Some("x".clone()))).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "replace_cell", .Some(0), .None, .None)).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "replace_cell", .Some(0), .None, .Some(std.text.repeat("a", 204801)))).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "replace_cell", .Some(0), .None, .Some(std.text.repeat("a", 204800)))).is_none()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "insert_cell", .Some(0), .Some("code".clone()), .Some("".clone()))).is_none()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "insert_cell", .Some(0), .Some("raw".clone()), .Some("x".clone()))).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "insert_cell", .Some(0), .None, .Some("x".clone()))).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "insert_cell", .Some(0), .Some("markdown".clone()), .None)).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "insert_cell", .None, .Some("markdown".clone()), .Some("x".clone()))).is_some()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "delete_cell", .Some(2), .None, .None)).is_none()
+    assert notebook_args_error(notebook_test_args("nb.ipynb", "delete_cell", .None, .None, .None)).is_some()
+    let schema = notebook_tool_json()
+    assert schema.contains("\"name\":\"notebook\"")
+    assert schema.contains("\"enum\":[\"read\",\"replace_cell\",\"insert_cell\",\"delete_cell\"]")
+    assert schema.contains("\"index\":{\"type\":\"integer\",\"minimum\":0}")
+    assert schema.contains("\"cellType\":{\"type\":\"string\",\"enum\":[\"code\",\"markdown\"]}")
+    assert schema.contains("\"content\":{\"type\":\"string\"}")
+    assert schema.contains("\"required\":[\"path\",\"action\"]")
+    let prompt = base_system_prompt()
+    assert prompt.contains("Use the notebook tool for .ipynb files instead of raw JSON edits.")
+    let read_params = fs_notebook_read_params("dir/nb.ipynb", "{\"capId\":\"cap_1\"}", .Some("c1"))
+    assert read_params.contains("\"op\":\"notebook\"")
+    assert read_params.contains("\"path\":\"dir/nb.ipynb\"")
+    assert read_params.contains("\"callId\":\"c1\"")
+    assert read_params.contains("\"token\":{\"capId\":\"cap_1\"}")
+    let read_no_call = fs_notebook_read_params("nb.ipynb", "{}", .None)
+    assert !read_no_call.contains("\"callId\"")
+    let write_params = fs_notebook_write_params("nb.ipynb", "insert_cell", .Some(2), .Some("code".clone()), .Some("print(\"hi\")".clone()), "{\"capId\":\"cap_2\"}")
+    assert write_params.contains("\"op\":\"notebook\"")
+    assert write_params.contains("\"action\":\"insert_cell\"")
+    assert write_params.contains("\"index\":2")
+    assert write_params.contains("\"cellType\":\"code\"")
+    assert write_params.contains("\"content\":\"print(\\\"hi\\\")\"")
+    assert write_params.contains("\"token\":{\"capId\":\"cap_2\"}")
+    let delete_params = fs_notebook_write_params("nb.ipynb", "delete_cell", .Some(1), .None, .None, "{}")
+    assert delete_params.contains("\"index\":1")
+    assert !delete_params.contains("\"cellType\"")
+    assert !delete_params.contains("\"content\"")
+    assert !delete_params.contains("\"callId\"")
+    assert notebook_edit_result_text("nb.ipynb", "replace_cell", 1, 2) == "notebook nb.ipynb: replace_cell at cell 1 (2 cells)"
+    assert !is_parallel_read_call("notebook", "{\"path\":\"nb.ipynb\",\"action\":\"read\"}")
+}
