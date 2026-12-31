@@ -1263,46 +1263,10 @@ class _AppearancePaneState extends State<_AppearancePane> {
   }
 
   Future<void> _importJson() async {
-    final ctrl = TextEditingController();
     final raw = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: widget.palette.bgCanvas,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(RuyiRadius.lg),
-          side: BorderSide(color: widget.palette.borderHairline),
-        ),
-        title: Text(
-          tr(ctx, en: 'Import theme JSON', zh: '导入主题 JSON'),
-          style: RuyiTextStyles.title.copyWith(color: widget.palette.textPrimary),
-        ),
-        content: SizedBox(
-          width: 420,
-          child: TextField(
-            controller: ctrl,
-            maxLines: 7,
-            style: context.monoStyle.copyWith(color: widget.palette.textPrimary),
-            decoration: InputDecoration(
-              hintText: '{\n  "accentPresetId": "indigo",\n  "contrast": "high"\n}',
-              isDense: true,
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(ctx.l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-            child: Text(tr(ctx, en: 'Import', zh: '导入')),
-          ),
-        ],
-      ),
+      builder: (_) => _ImportThemeJsonDialog(palette: widget.palette),
     );
-    ctrl.dispose();
     if (raw == null || raw.trim().isEmpty || !mounted) return;
     try {
       await widget.cubit.importThemeJson(raw);
@@ -1766,6 +1730,65 @@ class _ThemePreviewCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ImportThemeJsonDialog extends StatefulWidget {
+  const _ImportThemeJsonDialog({required this.palette});
+
+  final RuyiPalette palette;
+
+  @override
+  State<_ImportThemeJsonDialog> createState() => _ImportThemeJsonDialogState();
+}
+
+class _ImportThemeJsonDialogState extends State<_ImportThemeJsonDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: widget.palette.bgCanvas,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(RuyiRadius.lg),
+        side: BorderSide(color: widget.palette.borderHairline),
+      ),
+      title: Text(
+        tr(context, en: 'Import theme JSON', zh: '导入主题 JSON'),
+        style: RuyiTextStyles.title.copyWith(color: widget.palette.textPrimary),
+      ),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          controller: _ctrl,
+          autofocus: true,
+          maxLines: 7,
+          style: context.monoStyle.copyWith(color: widget.palette.textPrimary),
+          decoration: const InputDecoration(
+            hintText: '{\n  "accentPresetId": "indigo",\n  "contrast": "high"\n}',
+            isDense: true,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          child: Text(tr(context, en: 'Import', zh: '导入')),
+        ),
+      ],
     );
   }
 }

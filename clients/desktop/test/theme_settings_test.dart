@@ -171,5 +171,14 @@ void main() {
     expect(find.text('Code font'), findsOneWidget);
     expect(find.text('Import JSON'), findsOneWidget);
     expect(find.text('Export JSON'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Import JSON'));
+    await tester.tap(find.text('Import JSON'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }
