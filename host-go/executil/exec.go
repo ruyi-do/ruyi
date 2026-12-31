@@ -318,6 +318,13 @@ func buildSandboxCmd(ctx context.Context, roots []string, workdir, command, shel
 		cmd := exec.CommandContext(ctx, DefaultSandboxExec, args...)
 		cmd.Dir = workdir
 		envOverrides := map[string]string{"HOME": shellHomeResolved, "TMPDIR": shellHomeResolved}
+		if shellHomeResolved != "" {
+			// Command Line Tools shims (/usr/bin/git, /usr/bin/python3, etc.) ignore
+			// TMPDIR and create xcrun_db-* under DARWIN_USER_TEMP_DIR unless xcrun_db
+			// is set; redirect it into the already-writable ephemeral shellHome so
+			// Seatbelt stays strict.
+			envOverrides["xcrun_db"] = filepath.Join(shellHomeResolved, "xcrun_db")
+		}
 		if goCacheResolved != "" {
 			envOverrides["GOCACHE"] = goCacheResolved
 		}
