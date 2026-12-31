@@ -433,3 +433,54 @@ func TestRealBloodKernelLongHistoryToolTurnsPreserveHistory(t *testing.T) {
 		}
 	}
 }
+
+// TestLongSessionEndToEndBaseline is an opt-in baseline for a 10,000-event
+// session: resume/fold the log, run a mock-model turn (which also exercises
+// compaction on the oversized history), and report wall time. Run with:
+//
+//	RUYI_BENCH_LONG_SESSION=1 go test ./ehabi -run TestLongSessionEndToEndBaseline -v -count=1
+func TestLongSessionEndToEndBaseline(t *testing.T) {
+	if os.Getenv("RUYI_BENCH_LONG_SESSION") != "1" {
+		t.Skip("set RUYI_BENCH_LONG_SESSION=1 to run the long-session baseline")
+	}
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s; skipping long-session baseline", kernelBin)
+	}
+	const sid = "ses_long_session_baseline"
+	const seedCount = 10000
+	h := startLongSessionHarness(t, sid, kernelBin, 0, true, func(h *longSessionHarness, n int, w http.ResponseWriter, flusher http.Flusher) {
+		writeSSEChunks(w, flusher, finalStopChunks())
+	})
+	base := time.Now().UnixMilli()
+	seed := make([]eventstore.EventInput, 0, seedCount)
+	for i := 0; i < seedCount; i++ {
+		seed = append(seed, eventstore.EventInput{
+			Type: "assistant/message",
+			Time: base + int64(i),
+			Data: map[string]any{
+				"message": map[string]any{
+					"id":   fmt.Sprintf("msg_seed_%d", i),
+					"role": "assistant",
+					"content": []map[string]any{{
+						"type": "text",
+						"text": fmt.Sprintf("seeded message %d", i),
+					}},
+				},
+			},
+		})
+	}
+	if _, err := h.store.Append(sid, seed); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, _, err := h.store.AdmitInput(sid, "steer", "prompt", "baseline1", map[string]string{"text": "summarize the session"}); err != nil {
+		t.Fatal(err)
+	}
+	evs := h.waitForTurnEnd(60 * time.Second)
+	elapsed := time.Since(start)
+	if len(evs) < seedCount {
+		t.Fatalf("events=%d, want >= %d", len(evs), seedCount)
+	}
+	t.Logf("10k-event long session turn: %v (events=%d, llm-calls=%d)", elapsed, len(evs), len(h.capturedBodies()))
+}
