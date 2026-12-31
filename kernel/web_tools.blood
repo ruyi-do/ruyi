@@ -1,0 +1,226 @@
+namespace ruyi_kernel
+
+// Web fetch and web search tool execution helpers extracted from run_turn.
+
+fn exec_webfetch_tool(
+    webfetch_enabled: bool,
+    arguments_raw: str,
+    call_id: str,
+    tool_name: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    mut saved_rules: Vec<LocalRule>,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    if !webfetch_enabled {
+        return .Some(ToolExecOutcome {
+            text: "WEBFETCH_DISABLED: webfetch is disabled; set enableWebfetch: true in ruyi.json or start ruyi-host with --enable-webfetch".clone(),
+            ok: false,
+            failure_code: "WEBFETCH_DISABLED".clone(),
+            progress: false,
+        })
+    }
+    match decode_args<WebFetchArgs>(arguments_raw) {
+        .Some(args) => {
+            match canonical_webfetch_url(args.url.clone()) {
+                .Some(canonical_url) => {
+                    if !web_allowed(saved_rules, canonical_url.clone()) {
+                        let suggestion = webfetch_suggestion(canonical_url.clone())
+                        let ask_id = next_id
+                        next_id = next_id + 1
+                        let approval = permission_ask(call_id, tool_name, "webfetch", canonical_url.clone(), "webfetch accesses an external site; returned content is untrusted", suggestion, ask_id, mut pending)?
+                        now_ms = clock_now(next_id, mut pending)?
+                        next_id = next_id + 1
+                        let approval_outcome = approval.outcome.clone()
+                        let approval_rule = approval.savedRule
+                        match approval.policyDigest {
+                            .Some(digest) => { policy_digest = digest.clone() }
+                            .None => {}
+                        }
+                        if approval_outcome == "allowed-once" {
+                            match approval_rule {
+                                .Some(rule) => {
+                                    saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                                }
+                                .None => {}
+                            }
+                        } else {
+                            let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                            return .Some(ToolExecOutcome {
+                                text: "${code}: approval outcome ${approval_outcome}",
+                                ok: false,
+                                failure_code: code.clone(),
+                                progress: false,
+                            })
+                        }
+                    }
+                    eff_counter = eff_counter + 1
+                    let tool_eff = "eff_net_${eff_counter}"
+                    let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "NetFetch", "fetch", canonical_url.clone(), true, policy_preset, policy_digest, now_ms)
+                    let args_hash = sha256_hex_text(arguments_raw)
+                    let _ = log_ok(ev_effect_intent_with_token(tool_eff, "NetFetch", call_id, args_hash, token), next_id, mut pending)?
+                    next_id = next_id + 1
+                    let fetch_id = next_id
+                    next_id = next_id + 1
+                    let fetched = fs_webfetch_call(canonical_url.clone(), token, .Some(call_id.clone()), fetch_id, mut pending)?
+                    if fetched.ok {
+                        let content = match fetched.content {
+                            .Some(value) => value.clone()
+                            .None => "".clone()
+                        }
+                        let final_url = fetched.url ?? canonical_url.clone()
+                        let status = fetched.status ?? 0
+                        let simulated = fetched.simulated ?? false
+                        let text = if simulated {
+                            "simulated webfetch: no network request was made for ${final_url}"
+                        } else {
+                            "fetched ${final_url} (status ${status})\n${untrusted_external_content("webfetch", content)}"
+                        }
+                        let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                        next_id = next_id + 1
+                        .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+                    } else {
+                        let code = match fetched.error {
+                            .Some(err) => err.code.clone()
+                            .None => "WEBFETCH_FAILED".clone()
+                        }
+                        let message = match fetched.error {
+                            .Some(err) => err.message.clone()
+                            .None => "webfetch failed".clone()
+                        }
+                        let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                        next_id = next_id + 1
+                        .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+                    }
+                }
+                .None => .Some(ToolExecOutcome {
+                    text: "INVALID_URL: webfetch requires an absolute http or https URL without userinfo or whitespace".clone(),
+                    ok: false,
+                    failure_code: "INVALID_URL".clone(),
+                    progress: false,
+                })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "webfetch requires a string url".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
+fn exec_websearch_tool(
+    webfetch_enabled: bool,
+    arguments_raw: str,
+    call_id: str,
+    tool_name: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    mut saved_rules: Vec<LocalRule>,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    if !webfetch_enabled {
+        return .Some(ToolExecOutcome {
+            text: "WEBFETCH_DISABLED: websearch is disabled; set enableWebfetch: true in ruyi.json or start ruyi-host with --enable-webfetch".clone(),
+            ok: false,
+            failure_code: "WEBFETCH_DISABLED".clone(),
+            progress: false,
+        })
+    }
+    match decode_args<WebSearchArgs>(arguments_raw) {
+        .Some(args) => {
+            let query = args.query.trim()
+            let max_results_opt = websearch_max_results(args.maxResults)
+            if !valid_websearch_query(query.clone()) || max_results_opt.is_none() {
+                return .Some(ToolExecOutcome {
+                    text: "INVALID_ARGS: websearch requires a non-empty query of at most 512 bytes and maxResults between 1 and 10".clone(),
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+            }
+            let max_results = max_results_opt ?? 5
+            if !websearch_allowed(saved_rules) {
+                let suggestion = websearch_suggestion()
+                let ask_id = next_id
+                next_id = next_id + 1
+                let approval = permission_ask(call_id, tool_name, "websearch", "websearch", "websearch requires approval", suggestion, ask_id, mut pending)?
+                now_ms = clock_now(next_id, mut pending)?
+                next_id = next_id + 1
+                let approval_outcome = approval.outcome.clone()
+                let approval_rule = approval.savedRule
+                match approval.policyDigest {
+                    .Some(digest) => { policy_digest = digest.clone() }
+                    .None => {}
+                }
+                if approval_outcome == "allowed-once" {
+                    match approval_rule {
+                        .Some(rule) => {
+                            saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                        }
+                        .None => {}
+                    }
+                } else {
+                    let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                    return .Some(ToolExecOutcome {
+                        text: "${code}: approval outcome ${approval_outcome}",
+                        ok: false,
+                        failure_code: code.clone(),
+                        progress: false,
+                    })
+                }
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_search_${eff_counter}"
+            let search_resource = "search:${query}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "NetFetch", "search", search_resource, true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "NetFetch", call_id, args_hash, token), next_id, mut pending)?
+            next_id = next_id + 1
+            let search_id = next_id
+            next_id = next_id + 1
+            let searched = fs_websearch_call(query.clone(), max_results, token, .Some(call_id.clone()), search_id, mut pending)?
+            if searched.ok {
+                let raw_text = match searched.content {
+                    .Some(value) => value.clone()
+                    .None => "".clone()
+                }
+                let text = untrusted_external_content("websearch", raw_text)
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match searched.error {
+                    .Some(err) => err.code.clone()
+                    .None => "SEARCH_FAILED".clone()
+                }
+                let message = match searched.error {
+                    .Some(err) => err.message.clone()
+                    .None => "websearch failed".clone()
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "websearch requires a string query".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}

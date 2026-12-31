@@ -1,0 +1,273 @@
+namespace ruyi_kernel
+
+// Read-only workspace and skill tool execution helpers extracted from run_turn.
+
+fn exec_read_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<ReadArgs>(arguments_raw) {
+        .Some(args) => {
+            let resolved = resolve_path(workspace_root, args.path)
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let read_id = next_id
+            next_id = next_id + 1
+            let read = fs_read_range(resolved, token, .Some(call_id.clone()), args.offset, args.limit, read_id, mut pending)?
+            if read.ok {
+                let content = match read.content {
+                    .Some(value) => value,
+                    .None => ""
+                }
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match read.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "IO_ERROR"
+                }
+                let message = match read.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "read failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "read requires a JSON object with a string path".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}
+
+fn exec_list_dir_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<ListDirArgs>(arguments_raw) {
+        .Some(args) => {
+            let resolved = resolve_path(workspace_root, args.path)
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let search_id = next_id
+            next_id = next_id + 1
+            let search = fs_search_call(fs_list_dir_params(resolved, token, .Some(call_id.clone()), args.depth), search_id, mut pending)?
+            if search.ok {
+                let content = match search.content {
+                    .Some(value) => value,
+                    .None => ""
+                }
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match search.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "IO_ERROR"
+                }
+                let message = match search.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "list_dir failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "list_dir requires a JSON object with a string path".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}
+
+fn exec_glob_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<GlobArgs>(arguments_raw) {
+        .Some(args) => {
+            let resolved = match args.path {
+                .Some(p) => resolve_path(workspace_root, p)
+                .None => workspace_root.clone()
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let search_id = next_id
+            next_id = next_id + 1
+            let search = fs_search_call(fs_glob_params(args.pattern, resolved, token, .Some(call_id.clone())), search_id, mut pending)?
+            if search.ok {
+                let content = match search.content {
+                    .Some(value) => value,
+                    .None => ""
+                }
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match search.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "IO_ERROR"
+                }
+                let message = match search.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "glob failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "glob requires a JSON object with a string pattern".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}
+
+fn exec_grep_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<GrepArgs>(arguments_raw) {
+        .Some(args) => {
+            let resolved = match args.path {
+                .Some(p) => resolve_path(workspace_root, p)
+                .None => workspace_root.clone()
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let search_id = next_id
+            next_id = next_id + 1
+            let search = fs_search_call(fs_grep_params(args.pattern, resolved, args.glob ?? "", args.caseSensitive, args.maxResults, token, .Some(call_id.clone())), search_id, mut pending)?
+            if search.ok {
+                let content = match search.content {
+                    .Some(value) => value,
+                    .None => ""
+                }
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match search.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "IO_ERROR"
+                }
+                let message = match search.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "grep failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "grep requires a JSON object with a string pattern".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}
+
+fn exec_skill_tool(
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    policy_digest: str,
+    now_ms: u64,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<SkillArgs>(arguments_raw) {
+        .Some(args) => {
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "skill", skill_resource(args.name.clone()), false, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+            next_id = next_id + 1
+            let skill_id = next_id
+            next_id = next_id + 1
+            let loaded = fs_skill_call(args.name.clone(), token, .Some(call_id.clone()), skill_id, mut pending)?
+            if loaded.ok {
+                let content = match loaded.content {
+                    .Some(value) => value
+                    .None => ""
+                }
+                let skill_name = match loaded.name {
+                    .Some(value) => value
+                    .None => args.name.clone()
+                }
+                let truncated = loaded.truncated ?? false
+                let text = skill_result_text(skill_name, content, truncated)
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match loaded.error {
+                    .Some(err) => err.code.clone()
+                    .None => "IO_ERROR"
+                }
+                let message = match loaded.error {
+                    .Some(err) => err.message.clone()
+                    .None => "skill load failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome { text: "skill requires a JSON object with a string name".clone(), ok: false, failure_code: "INVALID_ARGS".clone(), progress: false })
+    }
+}
