@@ -33,10 +33,10 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-263]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector/jobs_tab.dart` | Job status pills lack hairline border & cards lack hover state; copy-output has no inline checkmark | Add bordered status pills, subtle hover border, and inline copy confirmation | 中
 - `[EV-264]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector_preview_tab.dart` | URL field lacks quick-clear button and copy-URL button | Add clear & copy-URL actions with inline confirmation and smooth hover states | 中
 
 ## Done
+- `[EV-263]` `clients/desktop/lib/features/workbench/presentation/widgets/inspector/jobs_tab.dart` | added hairline border + `RuyiTextStyles.micro` on job status pills, `AnimatedContainer` selection elevation + hover tint on cards, and animated inline copy-output checkmark; `flutter analyze` + 20/20 tests PASS | feat(desktop)
 - `[EV-262]` `clients/desktop/lib/features/workbench/presentation/widgets/file_preview_dialog.dart`, `clients/desktop/test/file_preview_dialog_test.dart` | added Markdown Preview/Source toggle reusing line-numbered code viewer, header tint, and animated copy confirmation flash; `flutter analyze` + tests PASS | feat(desktop)
 - `[EV-261]` `clients/desktop/lib/features/auth/presentation/widgets/provider_auth_dialog.dart`, `session_overview_panel.dart`, `connect_host_dialog.dart`, `clients/desktop/test/design_tokens_guard_test.dart` | replaced final 7 raw `TextStyle(fontSize: ...)` sites with `RuyiTextStyles`/`context.monoStyle`, added Copy logs button to `ConnectHostDialog`, locked `maxRawFontSizes = 1`; `flutter analyze` + full `flutter test` (182/182) + `tests/go` PASS | feat(desktop)
 - `[EV-260]` `clients/desktop/lib/features/settings/presentation/widgets/settings_dialog.dart`, `custom_provider_dialog.dart` | replaced remaining 13 raw `TextStyle(fontSize: 12)` button labels with `RuyiTextStyles.label` (raw `fontSize:` 21→8); `flutter analyze` + 16/16 tests PASS | evolve(desktop)

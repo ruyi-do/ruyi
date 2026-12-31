@@ -11,13 +11,26 @@ class _JobsInspectorState extends State<_JobsInspector> {
   final TextEditingController _stdinCtrl = TextEditingController();
   final ScrollController _outputScroll = ScrollController();
   bool _appendNewline = true;
+  bool _outputCopied = false;
+  Timer? _copyTimer;
   int _lastOutputLength = -1;
 
   @override
   void dispose() {
+    _copyTimer?.cancel();
     _stdinCtrl.dispose();
     _outputScroll.dispose();
     super.dispose();
+  }
+
+  void _copyOutput(String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    RuyiToast.show(context, context.l10n.copied, kind: RuyiToastKind.success);
+    setState(() => _outputCopied = true);
+    _copyTimer?.cancel();
+    _copyTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _outputCopied = false);
+    });
   }
 
   void _sendCustom(String jobId) {
@@ -78,8 +91,9 @@ class _JobsInspectorState extends State<_JobsInspector> {
                           'killed' => tr(context, en: 'killed', zh: '已终止'),
                           _ => job.status,
                         };
-                        return Container(
+                        return AnimatedContainer(
                           key: ValueKey(job.jobId),
+                          duration: RuyiMotion.effective(context, RuyiMotion.instant),
                           margin: const EdgeInsets.only(bottom: RuyiSpace.sm),
                           decoration: BoxDecoration(
                             color: isSelected
@@ -91,9 +105,11 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                   ? palette.accent.withValues(alpha: 0.45)
                                   : palette.borderHairline.withValues(alpha: 0.8),
                             ),
+                            boxShadow: isSelected ? context.tokens.elevationLow : null,
                           ),
                           child: InkWell(
                             borderRadius: RuyiRadius.radiusMd,
+                            hoverColor: palette.bgHover.withValues(alpha: 0.45),
                             onTap: () => context
                                 .read<WorkbenchBloc>()
                                 .add(WorkbenchJobOutputRequested(job.jobId)),
@@ -142,10 +158,13 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                         decoration: BoxDecoration(
                                           color: statusColor.withValues(alpha: 0.12),
                                           borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                                          border: Border.all(
+                                            color: statusColor.withValues(alpha: 0.28),
+                                          ),
                                         ),
                                         child: Text(
                                           statusLabel,
-                                          style: RuyiTextStyles.caption.copyWith(
+                                          style: RuyiTextStyles.micro.copyWith(
                                             fontWeight: FontWeight.w600,
                                             color: statusColor,
                                           ),
@@ -233,25 +252,23 @@ class _JobsInspectorState extends State<_JobsInspector> {
                           ),
                         ),
                         IconButton(
-                          tooltip: l10n.copy,
+                          tooltip: _outputCopied ? l10n.copied : l10n.copy,
                           visualDensity: VisualDensity.compact,
                           constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                           padding: EdgeInsets.zero,
-                          icon: HugeIcon(
-                            icon: RuyiIcons.copy,
-                            size: 13.5,
-                            color: palette.textSecondary,
+                          icon: AnimatedSwitcher(
+                            duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                            child: HugeIcon(
+                              key: ValueKey(_outputCopied),
+                              icon: _outputCopied ? RuyiIcons.check : RuyiIcons.copy,
+                              size: 13.5,
+                              color: _outputCopied
+                                  ? palette.success
+                                  : palette.textSecondary,
+                            ),
                           ),
-                          onPressed: () {
-                            Clipboard.setData(
-                              ClipboardData(text: state.session.activeJobOutput!.content),
-                            );
-                            RuyiToast.show(
-                              context,
-                              l10n.copied,
-                              kind: RuyiToastKind.success,
-                            );
-                          },
+                          onPressed: () =>
+                              _copyOutput(state.session.activeJobOutput!.content),
                         ),
                         if (activeId != null)
                           IconButton(
