@@ -32,32 +32,9 @@ fn exec_webfetch_tool(
                 .Some(canonical_url) => {
                     if !web_allowed(saved_rules, canonical_url.clone()) {
                         let suggestion = webfetch_suggestion(canonical_url.clone())
-                        let ask_id = next_id
-                        next_id = next_id + 1
-                        let approval = permission_ask(call_id, tool_name, "webfetch", canonical_url.clone(), "webfetch accesses an external site; returned content is untrusted", suggestion, ask_id, mut pending)?
-                        now_ms = clock_now(next_id, mut pending)?
-                        next_id = next_id + 1
-                        let approval_outcome = approval.outcome.clone()
-                        let approval_rule = approval.savedRule
-                        match approval.policyDigest {
-                            .Some(digest) => { policy_digest = digest.clone() }
+                        match ask_tool_approval(call_id, tool_name, "webfetch", canonical_url.clone(), "webfetch accesses an external site; returned content is untrusted", suggestion, mut policy_digest, mut now_ms, mut saved_rules, mut pending, mut next_id)? {
+                            .Some(denied) => return .Some(denied),
                             .None => {}
-                        }
-                        if approval_outcome == "allowed-once" {
-                            match approval_rule {
-                                .Some(rule) => {
-                                    saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
-                                }
-                                .None => {}
-                            }
-                        } else {
-                            let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
-                            return .Some(ToolExecOutcome {
-                                text: "${code}: approval outcome ${approval_outcome}",
-                                ok: false,
-                                failure_code: code.clone(),
-                                progress: false,
-                            })
                         }
                     }
                     eff_counter = eff_counter + 1
@@ -155,32 +132,9 @@ fn exec_websearch_tool(
             let max_results = max_results_opt ?? 5
             if !websearch_allowed(saved_rules) {
                 let suggestion = websearch_suggestion()
-                let ask_id = next_id
-                next_id = next_id + 1
-                let approval = permission_ask(call_id, tool_name, "websearch", "websearch", "websearch requires approval", suggestion, ask_id, mut pending)?
-                now_ms = clock_now(next_id, mut pending)?
-                next_id = next_id + 1
-                let approval_outcome = approval.outcome.clone()
-                let approval_rule = approval.savedRule
-                match approval.policyDigest {
-                    .Some(digest) => { policy_digest = digest.clone() }
+                match ask_tool_approval(call_id, tool_name, "websearch", "websearch", "websearch requires approval", suggestion, mut policy_digest, mut now_ms, mut saved_rules, mut pending, mut next_id)? {
+                    .Some(denied) => return .Some(denied),
                     .None => {}
-                }
-                if approval_outcome == "allowed-once" {
-                    match approval_rule {
-                        .Some(rule) => {
-                            saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
-                        }
-                        .None => {}
-                    }
-                } else {
-                    let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
-                    return .Some(ToolExecOutcome {
-                        text: "${code}: approval outcome ${approval_outcome}",
-                        ok: false,
-                        failure_code: code.clone(),
-                        progress: false,
-                    })
                 }
             }
             eff_counter = eff_counter + 1

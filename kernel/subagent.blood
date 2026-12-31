@@ -283,60 +283,35 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
         match decode_args<WriteArgs>(arguments_raw) {
             .Some(args) => {
                 let resolved = resolve_path(workspace_root, args.path)
-                let permission_ok = true
-                let denied_text = "".clone()
                 if write_approval_required(write_approval_enabled, policy_preset.clone(), saved_rules, "write", resolved.clone()) {
                     let suggestion = write_suggestion("write", resolved.clone())
-                    let ask_id = next_id
-                    next_id = next_id + 1
-                    let approval = permission_ask(call_id.clone(), tool_name.clone(), "write", resolved.clone(), "write requires approval", suggestion, ask_id, mut pending)?
-                    now_ms = clock_now(next_id, mut pending)?
-                    next_id = next_id + 1
-                    let approval_outcome = approval.outcome.clone()
-                    let approval_rule = approval.savedRule
-                    match approval.policyDigest {
-                        .Some(digest) => { policy_digest = digest.clone() }
+                    match ask_tool_approval(call_id.clone(), tool_name.clone(), "write", resolved.clone(), "write requires approval", suggestion, mut policy_digest, mut now_ms, mut saved_rules, mut pending, mut next_id)? {
+                        .Some(denied) => return .Some(denied.text),
                         .None => {}
                     }
-                    if approval_outcome == "allowed-once" {
-                        match approval_rule {
-                            .Some(rule) => {
-                                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
-                            }
-                            .None => {}
-                        }
-                    } else {
-                        permission_ok = false
-                        let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
-                        denied_text = "${code}: approval outcome ${approval_outcome}"
-                    }
                 }
-                if !permission_ok {
-                    .Some(denied_text)
+                eff_counter = eff_counter + 1
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "write", resolved.clone(), true, policy_preset, policy_digest, now_ms)
+                let write_id = next_id
+                next_id = next_id + 1
+                let write = fs_write(resolved, args.content.clone(), token, write_id, mut pending)?
+                if write.ok {
+                    wrote = true
+                    let size = write.size ?? 0
+                    let simulated = write.simulated ?? false
+                    let text = subagent_write_result_text(args.path.clone(), size, simulated)
+                    let hook_text = append_hook_output(text, write.hookOutput)
+                    .Some(hook_text)
                 } else {
-                    eff_counter = eff_counter + 1
-                    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "write", resolved.clone(), true, policy_preset, policy_digest, now_ms)
-                    let write_id = next_id
-                    next_id = next_id + 1
-                    let write = fs_write(resolved, args.content.clone(), token, write_id, mut pending)?
-                    if write.ok {
-                        wrote = true
-                        let size = write.size ?? 0
-                        let simulated = write.simulated ?? false
-                        let text = subagent_write_result_text(args.path.clone(), size, simulated)
-                        let hook_text = append_hook_output(text, write.hookOutput)
-                        .Some(hook_text)
-                    } else {
-                        let code = match write.error {
-                            .Some(err) => err.code.clone()
-                            .None => "IO_ERROR".clone()
-                        }
-                        let message = match write.error {
-                            .Some(err) => err.message.clone()
-                            .None => "write failed".clone()
-                        }
-                        .Some("${code}: ${message}")
+                    let code = match write.error {
+                        .Some(err) => err.code.clone()
+                        .None => "IO_ERROR".clone()
                     }
+                    let message = match write.error {
+                        .Some(err) => err.message.clone()
+                        .None => "write failed".clone()
+                    }
+                    .Some("${code}: ${message}")
                 }
             }
             .None => .Some("INVALID_ARGS: write requires a JSON object with string path and content".clone())
@@ -349,60 +324,35 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                     .Some(value) => value
                     .None => false
                 }
-                let permission_ok = true
-                let denied_text = "".clone()
                 if write_approval_required(write_approval_enabled, policy_preset.clone(), saved_rules, "edit", resolved.clone()) {
                     let suggestion = write_suggestion("edit", resolved.clone())
-                    let ask_id = next_id
-                    next_id = next_id + 1
-                    let approval = permission_ask(call_id.clone(), tool_name.clone(), "edit", resolved.clone(), "write requires approval", suggestion, ask_id, mut pending)?
-                    now_ms = clock_now(next_id, mut pending)?
-                    next_id = next_id + 1
-                    let approval_outcome = approval.outcome.clone()
-                    let approval_rule = approval.savedRule
-                    match approval.policyDigest {
-                        .Some(digest) => { policy_digest = digest.clone() }
+                    match ask_tool_approval(call_id.clone(), tool_name.clone(), "edit", resolved.clone(), "write requires approval", suggestion, mut policy_digest, mut now_ms, mut saved_rules, mut pending, mut next_id)? {
+                        .Some(denied) => return .Some(denied.text),
                         .None => {}
                     }
-                    if approval_outcome == "allowed-once" {
-                        match approval_rule {
-                            .Some(rule) => {
-                                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
-                            }
-                            .None => {}
-                        }
-                    } else {
-                        permission_ok = false
-                        let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
-                        denied_text = "${code}: approval outcome ${approval_outcome}"
-                    }
                 }
-                if !permission_ok {
-                    .Some(denied_text)
+                eff_counter = eff_counter + 1
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "edit", resolved.clone(), true, policy_preset, policy_digest, now_ms)
+                let edit_id = next_id
+                next_id = next_id + 1
+                let edit = fs_edit(resolved, args.oldString.clone(), args.newString.clone(), replace_all, token, edit_id, mut pending)?
+                if edit.ok {
+                    wrote = true
+                    let replacements = edit.replacements ?? 0
+                    let simulated = edit.simulated ?? false
+                    let text = subagent_edit_result_text(args.path.clone(), replacements, simulated)
+                    let hook_text = append_hook_output(text, edit.hookOutput)
+                    .Some(hook_text)
                 } else {
-                    eff_counter = eff_counter + 1
-                    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "edit", resolved.clone(), true, policy_preset, policy_digest, now_ms)
-                    let edit_id = next_id
-                    next_id = next_id + 1
-                    let edit = fs_edit(resolved, args.oldString.clone(), args.newString.clone(), replace_all, token, edit_id, mut pending)?
-                    if edit.ok {
-                        wrote = true
-                        let replacements = edit.replacements ?? 0
-                        let simulated = edit.simulated ?? false
-                        let text = subagent_edit_result_text(args.path.clone(), replacements, simulated)
-                        let hook_text = append_hook_output(text, edit.hookOutput)
-                        .Some(hook_text)
-                    } else {
-                        let code = match edit.error {
-                            .Some(err) => err.code.clone()
-                            .None => "IO_ERROR".clone()
-                        }
-                        let message = match edit.error {
-                            .Some(err) => err.message.clone()
-                            .None => "edit failed".clone()
-                        }
-                        .Some("${code}: ${message}")
+                    let code = match edit.error {
+                        .Some(err) => err.code.clone()
+                        .None => "IO_ERROR".clone()
                     }
+                    let message = match edit.error {
+                        .Some(err) => err.message.clone()
+                        .None => "edit failed".clone()
+                    }
+                    .Some("${code}: ${message}")
                 }
             }
             .None => .Some("INVALID_ARGS: edit requires a JSON object with string path, oldString and newString".clone())
@@ -425,63 +375,38 @@ fn subagent_exec_tool(tool_name: str, arguments_raw: str, call_id: str, mode: st
                         }
                     }
                 }
-                let permission_ok = true
-                let denied_text = "".clone()
                 if write_approval_enabled && policy_preset != "plan" && !all_targets_allowed {
-                    let ask_id = next_id
-                    next_id = next_id + 1
-                    let approval = permission_ask(call_id.clone(), tool_name.clone(), "patch", ask_resource.clone(), "write requires approval", suggestion, ask_id, mut pending)?
-                    now_ms = clock_now(next_id, mut pending)?
-                    next_id = next_id + 1
-                    let approval_outcome = approval.outcome.clone()
-                    let approval_rule = approval.savedRule
-                    match approval.policyDigest {
-                        .Some(digest) => { policy_digest = digest.clone() }
+                    match ask_tool_approval(call_id.clone(), tool_name.clone(), "patch", ask_resource.clone(), "write requires approval", suggestion, mut policy_digest, mut now_ms, mut saved_rules, mut pending, mut next_id)? {
+                        .Some(denied) => return .Some(denied.text),
                         .None => {}
                     }
-                    if approval_outcome == "allowed-once" {
-                        match approval_rule {
-                            .Some(rule) => {
-                                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
-                            }
-                            .None => {}
-                        }
-                    } else {
-                        permission_ok = false
-                        let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
-                        denied_text = "${code}: approval outcome ${approval_outcome}"
-                    }
                 }
-                if !permission_ok {
-                    .Some(denied_text)
-                } else {
-                    eff_counter = eff_counter + 1
-                    let patch_hash = sha256_hex_text(pargs.patch.clone())
-                    let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "patch", patch_hash.clone(), true, policy_preset, policy_digest, now_ms)
-                    let patch_id = next_id
-                    next_id = next_id + 1
-                    let pres = fs_patch(pargs.patch, token, patch_id, mut pending)?
-                    if pres.ok {
-                        wrote = true
-                        let count = match pres.files {
-                            .Some(list) => list.len()
-                            .None => 0
-                        }
-                        let simulated = pres.simulated ?? false
-                        let text = subagent_patch_result_text(count, simulated)
-                        let hook_text = append_hook_output(text, pres.hookOutput)
-                        .Some(hook_text)
-                    } else {
-                        let code = match pres.error {
-                            .Some(err) => err.code.clone()
-                            .None => "PATCH_FAILED".clone()
-                        }
-                        let message = match pres.error {
-                            .Some(err) => err.message.clone()
-                            .None => "patch failed".clone()
-                        }
-                        .Some("${code}: ${message}")
+                eff_counter = eff_counter + 1
+                let patch_hash = sha256_hex_text(pargs.patch.clone())
+                let token = token_json("cap_${eff_counter}", session_id, turn, step, call_id.clone(), "FsWrite", "patch", patch_hash.clone(), true, policy_preset, policy_digest, now_ms)
+                let patch_id = next_id
+                next_id = next_id + 1
+                let pres = fs_patch(pargs.patch, token, patch_id, mut pending)?
+                if pres.ok {
+                    wrote = true
+                    let count = match pres.files {
+                        .Some(list) => list.len()
+                        .None => 0
                     }
+                    let simulated = pres.simulated ?? false
+                    let text = subagent_patch_result_text(count, simulated)
+                    let hook_text = append_hook_output(text, pres.hookOutput)
+                    .Some(hook_text)
+                } else {
+                    let code = match pres.error {
+                        .Some(err) => err.code.clone()
+                        .None => "PATCH_FAILED".clone()
+                    }
+                    let message = match pres.error {
+                        .Some(err) => err.message.clone()
+                        .None => "patch failed".clone()
+                    }
+                    .Some("${code}: ${message}")
                 }
             }
             .None => .Some("INVALID_ARGS: patch requires a JSON object with string patch".clone())

@@ -47,6 +47,52 @@ fn record_tool_outcome(
     .Some(())
 }
 
+// Requests host permission, refreshes the wall clock, updates policy_digest and saved_rules,
+// and returns .Some(.None) when allowed or .Some(.Some(denied)) when denied/cancelled.
+// Outer .None propagates stdio/RPC failure via `?`.
+fn ask_tool_approval(
+    call_id: str,
+    tool_name: str,
+    action: str,
+    resource: str,
+    reason: str,
+    suggestion: Option<str>,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    mut saved_rules: Vec<LocalRule>,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+) -> Option<Option<ToolExecOutcome>> needs { std.sys.Stdio } {
+    let ask_id = next_id
+    next_id = next_id + 1
+    let approval = permission_ask(call_id, tool_name, action, resource, reason, suggestion, ask_id, mut pending)?
+    // Waiting on human approval may exceed 60s; refresh clock before issuing capability token.
+    now_ms = clock_now(next_id, mut pending)?
+    next_id = next_id + 1
+    let approval_outcome = approval.outcome.clone()
+    let approval_rule = approval.savedRule
+    match approval.policyDigest {
+        .Some(digest) => { policy_digest = digest.clone() }
+        .None => {}
+    }
+    if approval_outcome == "allowed-once" {
+        match approval_rule {
+            .Some(rule) => {
+                saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+            }
+            .None => {}
+        }
+        return .Some(.None)
+    }
+    let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+    .Some(.Some(ToolExecOutcome {
+        text: "${code}: approval outcome ${approval_outcome}",
+        ok: false,
+        failure_code: code.clone(),
+        progress: false,
+    }))
+}
+
 fn default_system_history_json() -> str {
     let base = json_escape(base_system_prompt())
     "{\"id\":\"msg_sys\",\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"${base}\"}],\"source\":{\"kind\":\"system-prompt\",\"sections\":[{\"name\":\"base\",\"text\":\"${base}\"}]}}"
