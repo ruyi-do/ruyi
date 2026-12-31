@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var probeTransport = &http.Transport{
@@ -149,10 +150,7 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			msg := sanitizeProbeError(err.Error())
-			if apiKey != "" {
-				msg = strings.ReplaceAll(msg, apiKey, "***")
-			}
+			msg := redactProbeKey(sanitizeProbeError(err.Error()), apiKey)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":        false,
 				"message":   msg,
@@ -160,15 +158,22 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		rawBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
+		if readErr != nil && len(rawBody) == 0 {
+			rawBody = []byte(readErr.Error())
+		}
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			count := 0
 			var doc struct {
-				Data []json.RawMessage `json:"data"`
+				Data   []json.RawMessage `json:"data"`
+				Models []json.RawMessage `json:"models"`
 			}
 			if json.Unmarshal(rawBody, &doc) == nil {
 				count = len(doc.Data)
+				if count == 0 {
+					count = len(doc.Models)
+				}
 			}
 			msg := "Connected (HTTP " + http.StatusText(resp.StatusCode) + ")"
 			if count > 0 {
@@ -183,11 +188,8 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lastStatus = resp.StatusCode
-		snippet := strings.TrimSpace(string(rawBody))
-		if len(snippet) > 200 {
-			snippet = snippet[:200]
-		}
-		lastDetail = sanitizeProbeError(snippet)
+		snippet := redactProbeKey(strings.TrimSpace(string(rawBody)), apiKey)
+		lastDetail = sanitizeProbeError(truncateUTF8(snippet, 200))
 		if resp.StatusCode != http.StatusNotFound || i == len(candidates)-1 {
 			break
 		}
@@ -195,11 +197,7 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 	if lastStatus == 0 {
 		lastStatus = http.StatusBadGateway
 	}
-	key := apiKey
-	msg := "HTTP " + strconv.Itoa(lastStatus) + ": " + lastDetail
-	if key != "" {
-		msg = strings.ReplaceAll(msg, key, "***")
-	}
+	msg := redactProbeKey("HTTP "+strconv.Itoa(lastStatus)+": "+lastDetail, apiKey)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        false,
 		"message":   msg,
@@ -220,14 +218,32 @@ func sameBaseURL(candidate, configured string) bool {
 		cu.Fragment == ""
 }
 
+func redactProbeKey(msg, apiKey string) string {
+	if apiKey == "" {
+		return msg
+	}
+	if escaped := url.QueryEscape(apiKey); escaped != apiKey {
+		msg = strings.ReplaceAll(msg, escaped, "***")
+	}
+	return strings.ReplaceAll(msg, apiKey, "***")
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
 func sanitizeProbeError(s string) string {
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.TrimSpace(s)
-	if len(s) > 240 {
-		s = s[:240]
-	}
-	return s
+	return truncateUTF8(s, 240)
 }
 
 func (s *Server) handleRenameSession(w http.ResponseWriter, r *http.Request) {
