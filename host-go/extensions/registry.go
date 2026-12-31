@@ -41,7 +41,8 @@ type Manifest struct {
 	Limits       LimitsOverride `json:"limits,omitempty"`
 
 	// Hook-kind config. Event is preTool or postTool; an empty Tools list
-	// matches every supported tool (write, edit, patch, shell).
+	// matches every supported tool (write, edit, patch, shell, read, list_dir,
+	// glob, grep, skill).
 	Event   string   `json:"event,omitempty"`
 	Tools   []string `json:"tools,omitempty"`
 	Command string   `json:"command,omitempty"`
@@ -66,6 +67,13 @@ var allowedCapabilities = map[string]bool{
 
 var allowedHookTools = map[string]bool{
 	"write": true, "edit": true, "patch": true, "shell": true,
+	"read": true, "list_dir": true, "glob": true, "grep": true, "skill": true,
+}
+
+// HookToolAllowed reports whether tool is one of the lifecycle hook tool names
+// shared by hooks.json and hook-kind extension manifests.
+func HookToolAllowed(tool string) bool {
+	return allowedHookTools[tool]
 }
 
 var sensitivePathSegments = map[string]bool{

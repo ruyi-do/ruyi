@@ -26,6 +26,11 @@ const List<String> kExtensionHookTools = <String>[
   'edit',
   'patch',
   'shell',
+  'read',
+  'list_dir',
+  'glob',
+  'grep',
+  'skill',
 ];
 
 class ExtensionConfigEntry {

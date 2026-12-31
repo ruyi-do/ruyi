@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"ruyi.local/host/extensions"
 	"ruyi.local/host/provider"
 )
 
@@ -17,18 +18,6 @@ const (
 	hooksMaxCommandBytes = 32 * 1024
 	hooksMaxBodyBytes    = 512 * 1024
 )
-
-var hookToolNames = map[string]bool{
-	"write":    true,
-	"edit":     true,
-	"patch":    true,
-	"shell":    true,
-	"read":     true,
-	"list_dir": true,
-	"glob":     true,
-	"grep":     true,
-	"skill":    true,
-}
 
 // HookConfigEntry mirrors one entry in $RUYI_HOME/hooks.json.
 type HookConfigEntry struct {
@@ -68,7 +57,7 @@ func ValidateHooksConfig(entries []HookConfigEntry) error {
 			return fmt.Errorf("hook %d: command exceeds %d bytes", i+1, hooksMaxCommandBytes)
 		}
 		for _, tool := range entry.Tools {
-			if !hookToolNames[tool] {
+			if !extensions.HookToolAllowed(tool) {
 				return fmt.Errorf("hook %d: unsupported tool %q", i+1, tool)
 			}
 		}

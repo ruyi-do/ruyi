@@ -157,7 +157,7 @@ func TestExtensionManagementValidationAndPathSafety(t *testing.T) {
 	// Invalid hook manifests are rejected with a clear code and write nothing.
 	for name, body := range map[string]string{
 		"missing_event": `{"name":"H","kind":"hook","enabled":true,"command":"exit 1"}`,
-		"bad_tool":      `{"name":"H","kind":"hook","enabled":true,"event":"preTool","tools":["read"],"command":"exit 1"}`,
+		"bad_tool":      `{"name":"H","kind":"hook","enabled":true,"event":"preTool","tools":["teleport"],"command":"exit 1"}`,
 		"empty_command": `{"name":"H","kind":"hook","enabled":true,"event":"preTool","command":" "}`,
 		"skill_no_path": `{"name":"S","kind":"skill","enabled":true}`,
 		"unknown_kind":  `{"name":"X","kind":"plugin","enabled":true}`,
@@ -172,7 +172,14 @@ func TestExtensionManagementValidationAndPathSafety(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ruyiHome, "extensions", "bad-ext.json")); !os.IsNotExist(err) {
 		t.Fatalf("invalid manifest must not be written: %v", err)
 	}
-	resp, body := doExtensionRequest(t, http.MethodPut, ts.URL+"/extensions/bad-ext", `{"name":"H","kind":"hook","enabled":true,"event":"preTool","command":"exit 1","limits":{"maxSteps":999}}`)
+	resp, body := doExtensionRequest(t, http.MethodPut, ts.URL+"/extensions/read-hook", `{"name":"Read Hook","kind":"hook","enabled":true,"event":"postTool","tools":["read","list_dir","glob","grep","skill"],"command":"exit 0"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT read-only hook tools = %d %+v", resp.StatusCode, body)
+	}
+	if _, err := os.Stat(filepath.Join(ruyiHome, "extensions", "read-hook.json")); err != nil {
+		t.Fatalf("valid read-only hook manifest not written: %v", err)
+	}
+	resp, body = doExtensionRequest(t, http.MethodPut, ts.URL+"/extensions/bad-ext", `{"name":"H","kind":"hook","enabled":true,"event":"preTool","command":"exit 1","limits":{"maxSteps":999}}`)
 	if resp.StatusCode != http.StatusBadRequest || extensionErrorCode(body) != "HARD_LIMIT_OVERRIDE" {
 		t.Fatalf("PUT hard limit override = %d %+v", resp.StatusCode, body)
 	}
@@ -209,8 +216,10 @@ func TestExtensionManagementValidationAndPathSafety(t *testing.T) {
 		t.Fatalf("path traversal removed outside file: %v", err)
 	}
 	entries, _ := os.ReadDir(filepath.Join(ruyiHome, "extensions"))
-	if len(entries) != 0 {
-		t.Fatalf("rejected ids wrote files under extensions: %+v", entries)
+	for _, entry := range entries {
+		if entry.Name() != "read-hook.json" {
+			t.Fatalf("rejected ids wrote unexpected file under extensions: %s", entry.Name())
+		}
 	}
 }
 

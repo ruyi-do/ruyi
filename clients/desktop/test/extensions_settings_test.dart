@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ruyi_desktop/core/network/ruyi_api_client.dart';
 import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/settings/presentation/widgets/extensions_settings_pane.dart';
+import 'package:ruyi_desktop/features/settings/presentation/widgets/hooks_settings_pane.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
 class _FakeExtensionsClient extends RuyiApiClient {
@@ -67,6 +68,10 @@ class _FakeExtensionsClient extends RuyiApiClient {
 }
 
 void main() {
+  test('extension and hooks settings expose the same supported tools', () {
+    expect(kExtensionHookTools, orderedEquals(kHookToolNames));
+  });
+
   test('ExtensionConfigEntry round-trips hook and skill fields', () {
     final hook = ExtensionConfigEntry.fromJson(const <String, dynamic>{
       'id': 'lint-on-write',

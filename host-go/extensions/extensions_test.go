@@ -57,6 +57,11 @@ func TestHookAndSkillManifestValidation(t *testing.T) {
 	if err := ValidateManifest(validHook); err != nil {
 		t.Fatalf("valid hook manifest rejected: %v", err)
 	}
+	allToolsHook := validHook
+	allToolsHook.Tools = []string{"write", "edit", "patch", "shell", "read", "list_dir", "glob", "grep", "skill"}
+	if err := ValidateManifest(allToolsHook); err != nil {
+		t.Fatalf("hook manifest with all supported tools rejected: %v", err)
+	}
 	validPost := validHook
 	validPost.Event = "postTool"
 	validPost.Tools = nil
@@ -69,7 +74,7 @@ func TestHookAndSkillManifestValidation(t *testing.T) {
 	}{
 		"hook_missing_event":  {Manifest{ID: "h1", Name: "H", Kind: "hook", Command: "exit 1"}, ErrInvalidSpec},
 		"hook_bad_event":      {Manifest{ID: "h2", Name: "H", Kind: "hook", Event: "bogus", Command: "exit 1"}, ErrInvalidSpec},
-		"hook_bad_tool":       {Manifest{ID: "h3", Name: "H", Kind: "hook", Event: "preTool", Tools: []string{"read"}, Command: "exit 1"}, ErrInvalidSpec},
+		"hook_bad_tool":       {Manifest{ID: "h3", Name: "H", Kind: "hook", Event: "preTool", Tools: []string{"teleport"}, Command: "exit 1"}, ErrInvalidSpec},
 		"hook_wildcard_tool":  {Manifest{ID: "h4", Name: "H", Kind: "hook", Event: "preTool", Tools: []string{"*"}, Command: "exit 1"}, ErrInvalidSpec},
 		"hook_empty_command":  {Manifest{ID: "h5", Name: "H", Kind: "hook", Event: "preTool", Command: "   "}, ErrInvalidSpec},
 		"skill_missing_path":  {Manifest{ID: "s1", Name: "S", Kind: "skill"}, ErrInvalidSpec},

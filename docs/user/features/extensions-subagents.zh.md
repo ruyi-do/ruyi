@@ -12,7 +12,7 @@ Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作�
 
 ### Hook 扩展（运行时）
 
-`kind: "hook"` 必填：`event`（`preTool` 或 `postTool`）、`command`（非空 Shell 命令）；可选 `tools`（取值 `write` / `edit` / `patch` / `shell` 的子集，省略或空数组表示所有受支持工具）。扩展 hook 与 `hooks.json` 中的钩子使用相同的沙箱、stdin JSON 负载、`RUYI_HOOK_EVENT` / `RUYI_HOOK_TOOL` 环境变量和输出截断规则：`preTool` 非零退出以 `HOOK_BLOCKED` 阻断工具，`postTool` 输出汇入 `hookOutput`，详见 [生命周期钩子（Hooks）](./hooks.zh.md)。
+`kind: "hook"` 必填：`event`（`preTool` 或 `postTool`）、`command`（非空 Shell 命令）；可选 `tools`（取值 `write` / `edit` / `patch` / `shell` / `read` / `list_dir` / `glob` / `grep` / `skill` 的子集，省略或空数组表示所有受支持工具）。扩展 hook 与 `hooks.json` 中的钩子使用相同的沙箱、stdin JSON 负载、`RUYI_HOOK_EVENT` / `RUYI_HOOK_TOOL` 环境变量和输出截断规则：`preTool` 非零退出以 `HOOK_BLOCKED` 阻断工具，`postTool` 输出汇入 `hookOutput`，详见 [生命周期钩子（Hooks）](./hooks.zh.md)。
 
 ```json
 {
