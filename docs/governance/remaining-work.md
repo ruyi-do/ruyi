@@ -8,7 +8,7 @@
 
 | ID | 能力 | 权重 / 状态 | 缺口 | 下一步与验收 |
 | :--- | :--- | :--- | :--- | :--- |
-| `tools.browser` | 浏览器自动化与 computer use | 2 / 部分 | 已实现受控控制器、URL/SSRF 边界、plan preset 拦截、审计日志与 HTTP API（`host-go/browser`、`host-go/httpapi/browser.go`）；尚待接入真实 Chromium CDP WebSocket 后端与 macOS computer use 安全评估 | 增加无头 Chromium CDP WebSocket `Backend` 并做真实页面端到端冒烟 |
+| `tools.browser` | 浏览器自动化与 computer use | 2 / 部分 | 已实现受控控制器、URL/SSRF 边界、plan preset 拦截、审计日志与 HTTP API（`host-go/browser`、`host-go/httpapi/browser.go`）；已接入纯标准库 WebSocket/CDP 后端（懒启动无头 Chromium，支持 navigate/snapshot/click/type/screenshot/eval，并以真实 Chrome 页面端到端测试覆盖）；尚待 macOS computer use 安全评估 | 设计 computer use 的权限/审批与审计边界后实现并冒烟 |
 | `ui.multi` | 多窗口、项目分组与多任务视图 | 1 / 部分 | 有工作区分组、pin/unread/drafts、多会话摘要流与 Dock 角标；缺独立多窗口、项目级视图与项目级排序/设置 | 评估 Flutter 多窗口能力；验收：至少 2 个独立窗口可并行使用且会话状态互不串扰，项目可分组折叠 |
 | `ui.platform` | 跨平台客户端、IDE 插件、Web/移动与远程 | 1 / 缺失 | 唯一官方客户端 macOS 15+ arm64；无 Windows/Linux 桌面、IDE 插件、Web/移动端或远程控制 | 先评估 Linux host（已有 `bwrap`）与桌面构建/签名成本；验收：Linux 桌面完成会话、审批、回滚并通过契约测试；遵守 ADR 0005，不擅自恢复旧 TUI/CLI/Web-IDE |
 

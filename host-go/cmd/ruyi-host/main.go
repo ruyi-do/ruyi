@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"ruyi.local/host/blob"
+	"ruyi.local/host/browser"
 	"ruyi.local/host/ehabi"
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/extensions"
@@ -231,6 +232,11 @@ func main() {
 		}
 		sessions.MCP = mcpMgr
 	}
+	var browserController *browser.Controller
+	if cdpBackend, err := browser.NewCDPBackend(""); err == nil {
+		defer cdpBackend.Close()
+		browserController = browser.NewController(cdpBackend, false)
+	}
 	handler := httpapi.New(httpapi.Options{
 		ClientToken:  *token,
 		Providers:    reg,
@@ -243,6 +249,7 @@ func main() {
 		Worktrees:    shadowWorktreeService{snaps: snaps},
 		Git:          shadowWorktreeService{snaps: snaps},
 		MCP:          mcpMgr,
+		Browser:      browserController,
 		OTelHeaders:  rtCfg.OtelHeaders,
 		DefaultRoots: []string{ws},
 	})

@@ -45,7 +45,7 @@
 | `tools.websearch` | 内置 Web 搜索 | 1 | 已实现 | host-go/ehabi/websearch.go fs.read op=websearch; kernel websearch tool + approval saved rule; live_kernel_websearch_test.go |
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
 | `tools.media` | 图片附件与多模态输入 | 1 | 已实现 | host-go/ehabi/attachments.go; provider vision |
-| `tools.browser` | 浏览器自动化与 computer use | 2 | 部分 | host-go/browser/controller.go 控制器与 URL/SSRF 边界；GET /sessions/{id}/browser/status + POST /sessions/{id}/browser/action（plan preset 写拦截 + browser/action 审计事件）；待接真实 Chromium CDP WebSocket 传输 |
+| `tools.browser` | 浏览器自动化与 computer use | 2 | 部分 | host-go/browser/controller.go 控制器与 URL/SSRF 边界；GET /sessions/{id}/browser/status + POST /sessions/{id}/browser/action（plan preset 写拦截 + browser/action 审计事件）；host-go/browser/cdp.go 纯标准库 WebSocket/CDP 后端与懒启动无头 Chromium，真实页面端到端测试通过；剩余 macOS computer use 安全评估 |
 | `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 已实现 | kernel notebook 工具（read/replace/insert/delete cell）+ host fs.read 支持 PDF 文本抽取（Flate/ASCII85/ASCIIHex，限 20MiB/64KiB，非 OCR） |
 | `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
 | `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |

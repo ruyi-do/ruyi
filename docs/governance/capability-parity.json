@@ -248,7 +248,7 @@
       "name": "浏览器自动化与 computer use",
       "weight": 2,
       "status": "partial",
-      "evidence": "host-go/browser/controller.go 控制器与 URL/SSRF 边界；GET /sessions/{id}/browser/status + POST /sessions/{id}/browser/action（plan preset 写拦截 + browser/action 审计事件）；待接真实 Chromium CDP WebSocket 传输"
+      "evidence": "host-go/browser/controller.go 控制器与 URL/SSRF 边界；GET /sessions/{id}/browser/status + POST /sessions/{id}/browser/action（plan preset 写拦截 + browser/action 审计事件）；host-go/browser/cdp.go 纯标准库 WebSocket/CDP 后端与懒启动无头 Chromium，真实页面端到端测试通过；剩余 macOS computer use 安全评估"
     },
     {
       "id": "tools.notebook",
