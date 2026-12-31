@@ -145,10 +145,32 @@ fn notice_history_json(text: str) -> str {
     "{\"id\":\"msg_notice\",\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"${escaped}\"}]}"
 }
 
-fn ev_compaction_summary(summary: str, replaced_json: str, source_json: str, strategy: str, start_seq: u64, end_seq: u64) -> str {
+fn ev_compaction_summary(
+    summary: str,
+    replaced_json: str,
+    source_json: str,
+    strategy: str,
+    start_seq: u64,
+    end_seq: u64,
+    duration_ms: Option<u64>,
+    usage: Option<UsageJson>,
+    used_model: Option<str>,
+) -> str {
     let summary_esc = json_escape(summary)
     let strategy_esc = json_escape(strategy)
-    "{\"type\":\"compaction/summary\",\"data\":{\"summary\":\"${summary_esc}\",\"replacedSeqs\":${replaced_json},\"sourceEventSeqs\":${source_json},\"strategy\":\"${strategy_esc}\"},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":${start_seq},\"endSeq\":${end_seq}},\"sourceEventSeqs\":${source_json}}"
+    let duration_suffix = match duration_ms {
+        .Some(ms) => ",\"durationMs\":${ms}"
+        .None => ""
+    }
+    let usage_part = usage_field(usage)
+    let usage_suffix = if usage_part.len() > 0 { ",${usage_part}" } else { "" }
+    let model_suffix = match used_model {
+        .Some(m) => {
+            if m.len() > 0 { ",\"usedModel\":\"${json_escape(m)}\"" } else { "" }
+        }
+        .None => ""
+    }
+    "{\"type\":\"compaction/summary\",\"data\":{\"summary\":\"${summary_esc}\",\"replacedSeqs\":${replaced_json},\"sourceEventSeqs\":${source_json},\"strategy\":\"${strategy_esc}\"${duration_suffix}${usage_suffix}${model_suffix}},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":${start_seq},\"endSeq\":${end_seq}},\"sourceEventSeqs\":${source_json}}"
 }
 
 fn join_history(entries: [str]) -> str {
