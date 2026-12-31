@@ -15,6 +15,8 @@ const (
 	SearchDefaultLimit = 20
 	// SearchMaxLimit caps the number of hits returned by SearchSessionMessages.
 	SearchMaxLimit = 50
+	// SearchMaxOffset caps pagination offsets accepted by search callers.
+	SearchMaxOffset = 1000
 	// SearchMaxQueryBytes is the maximum accepted query length after trimming whitespace.
 	SearchMaxQueryBytes = 200
 	// searchSnippetRunes bounds the plain-text snippet (excluding ellipses).
@@ -34,6 +36,21 @@ type SessionSearchHit struct {
 	Type         string `json:"type"`
 	Role         string `json:"role,omitempty"`
 	Snippet      string `json:"snippet"`
+}
+
+// SearchSessionOptions controls pagination and filtering for session search.
+// Type is one of "", "all", "user", "assistant", "tool", or "title".
+type SearchSessionOptions struct {
+	Limit  int
+	Offset int
+	Type   string
+}
+
+// SearchSessionPage is one page of session search hits.
+type SearchSessionPage struct {
+	Hits       []SessionSearchHit
+	HasMore    bool
+	NextOffset int
 }
 
 type foldedText struct {
@@ -434,62 +451,113 @@ type searchCandidate struct {
 // Snippets are plain text around the match (about 160-200 characters, with
 // ellipses) and never contain raw JSON payloads.
 func (s *Store) SearchSessionMessages(query string, limit int) ([]SessionSearchHit, error) {
+	page, err := s.SearchSessionMessagesPage(query, SearchSessionOptions{Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	return page.Hits, nil
+}
+
+// SearchSessionMessagesPage is the paginated, filterable form of
+// SearchSessionMessages. Type "user" matches user/message, "assistant" matches
+// assistant/message, "tool" matches tool/result and tool/call, and "title"
+// matches only effective session titles; "" or "all" returns everything.
+func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOptions) (SearchSessionPage, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
-		return []SessionSearchHit{}, nil
+		return SearchSessionPage{Hits: []SessionSearchHit{}}, nil
 	}
 	if len(q) > SearchMaxQueryBytes {
-		return nil, ErrQueryTooLong
+		return SearchSessionPage{}, ErrQueryTooLong
 	}
 	if !utf8.ValidString(q) {
 		q = strings.TrimSpace(strings.ToValidUTF8(q, ""))
 		if q == "" {
-			return []SessionSearchHit{}, nil
+			return SearchSessionPage{Hits: []SessionSearchHit{}}, nil
 		}
 	}
-	limit = normalizeSearchLimit(limit)
+	limit := normalizeSearchLimit(opts.Limit)
+	offset := opts.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > SearchMaxOffset {
+		offset = SearchMaxOffset
+	}
+	filter := strings.ToLower(strings.TrimSpace(opts.Type))
+	if filter == "all" {
+		filter = ""
+	}
+	allowedTypes := map[string]bool{}
+	switch filter {
+	case "user":
+		allowedTypes["user/message"] = true
+	case "assistant":
+		allowedTypes["assistant/message"] = true
+	case "tool":
+		allowedTypes["tool/result"] = true
+		allowedTypes["tool/call"] = true
+	case "title":
+	case "":
+	default:
+		filter = ""
+	}
+	titleOnly := filter == "title"
+	includeTitles := filter == "" || titleOnly
+	if filter == "" {
+		allowedTypes = nil
+	}
 	lowerQuery := foldForSearch(q).text
 	queryRunes := utf8.RuneCountInString(lowerQuery)
 
 	sessions, err := s.searchSessions()
 	if err != nil {
-		return nil, err
+		return SearchSessionPage{}, err
 	}
 	sessionByID := make(map[string]searchSessionInfo, len(sessions))
 	titleHits := make([]searchCandidate, 0)
 	titleMatchedSessions := 0
 	for _, info := range sessions {
 		sessionByID[info.id] = info
-		start, _, ok := findQueryMatch(info.title, lowerQuery)
-		if !ok {
-			continue
+		if includeTitles {
+			start, _, ok := findQueryMatch(info.title, lowerQuery)
+			if !ok {
+				continue
+			}
+			titleMatchedSessions++
+			seq, evType, evTime, hasEvent, err := s.newestSearchableEvent(info.id)
+			if err != nil {
+				return SearchSessionPage{}, err
+			}
+			if !hasEvent {
+				seq = -1
+				evType = ""
+				evTime = info.updatedAt
+			}
+			titleHits = append(titleHits, searchCandidate{
+				hit: SessionSearchHit{
+					SessionID:    info.id,
+					SessionTitle: info.title,
+					Seq:          seq,
+					Type:         evType,
+					Role:         searchRoleForType(evType),
+					Snippet:      buildSnippet(info.title, start, start+queryRunes),
+				},
+				time: evTime,
+			})
 		}
-		titleMatchedSessions++
-		seq, evType, evTime, hasEvent, err := s.newestSearchableEvent(info.id)
-		if err != nil {
-			return nil, err
-		}
-		if !hasEvent {
-			seq = -1
-			evType = ""
-			evTime = info.updatedAt
-		}
-		titleHits = append(titleHits, searchCandidate{
-			hit: SessionSearchHit{
-				SessionID:    info.id,
-				SessionTitle: info.title,
-				Seq:          seq,
-				Type:         evType,
-				Role:         searchRoleForType(evType),
-				Snippet:      buildSnippet(info.title, start, start+queryRunes),
-			},
-			time: evTime,
-		})
 	}
 
-	textHits, err := s.collectTextHits(lowerQuery, limit+titleMatchedSessions, sessionByID)
-	if err != nil {
-		return nil, err
+	textHits := make([]searchCandidate, 0)
+	if !titleOnly {
+		maxTextHits := limit + offset + 1
+		if filter == "" {
+			maxTextHits += titleMatchedSessions
+		}
+		textHits, err = s.collectTextHits(lowerQuery, maxTextHits, sessionByID, allowedTypes)
+		if err != nil {
+			return SearchSessionPage{}, err
+		}
 	}
 
 	byKey := make(map[string]searchCandidate, len(titleHits)+len(textHits))
@@ -515,14 +583,19 @@ func (s *Store) SearchSessionMessages(query string, limit int) ([]SessionSearchH
 		}
 		return merged[i].hit.SessionID < merged[j].hit.SessionID
 	})
-	if len(merged) > limit {
-		merged = merged[:limit]
+	start := offset
+	if start > len(merged) {
+		start = len(merged)
 	}
-	hits := make([]SessionSearchHit, len(merged))
-	for i, c := range merged {
+	end := start + limit
+	if end > len(merged) {
+		end = len(merged)
+	}
+	hits := make([]SessionSearchHit, end-start)
+	for i, c := range merged[start:end] {
 		hits[i] = c.hit
 	}
-	return hits, nil
+	return SearchSessionPage{Hits: hits, HasMore: len(merged) > end, NextOffset: end}, nil
 }
 
 // collectTextHits decodes candidate message payloads in newest-first order and
@@ -530,7 +603,7 @@ func (s *Store) SearchSessionMessages(query string, limit int) ([]SessionSearchH
 // with instr(lower(payload_json), lower(?)) (which treats % and _ literally);
 // other queries scan message events so Unicode case folding and JSON escaping
 // cannot hide a match.
-func (s *Store) collectTextHits(lowerQuery string, maxHits int, sessions map[string]searchSessionInfo) ([]searchCandidate, error) {
+func (s *Store) collectTextHits(lowerQuery string, maxHits int, sessions map[string]searchSessionInfo, allowedTypes map[string]bool) ([]searchCandidate, error) {
 	if maxHits <= 0 {
 		maxHits = SearchDefaultLimit
 	}
@@ -538,6 +611,22 @@ func (s *Store) collectTextHits(lowerQuery string, maxHits int, sessions map[str
 		FROM event e
 		WHERE e.type IN ('user/message', 'assistant/message', 'tool/result', 'tool/call')`
 	var args []any
+	if len(allowedTypes) > 0 {
+		types := make([]string, 0, len(allowedTypes))
+		for eventType := range allowedTypes {
+			types = append(types, eventType)
+		}
+		sort.Strings(types)
+		query += ` AND e.type IN (`
+		for i, eventType := range types {
+			if i > 0 {
+				query += `, `
+			}
+			query += `?`
+			args = append(args, eventType)
+		}
+		query += `)`
+	}
 	if payloadPrefilterable(lowerQuery) {
 		query += ` AND instr(lower(e.payload_json), ?) > 0`
 		args = append(args, lowerQuery)

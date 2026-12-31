@@ -79,7 +79,7 @@
 | `ws.log` | 追加式 SQLite 事件日志与崩溃恢复 | 1 | 已实现 | host-go/eventstore/store.go; host-go/ehabi/recovery.go |
 | `ws.worktree` | Worktree 隔离、提交与合并 | 1 | 已实现 | host-go/httpapi worktree routes; clients/desktop |
 | `ws.diff` | Shadow-Git 快照、Diff、Hunk 回滚与两段式 Revert | 1 | 已实现 | host-go/snapshot; host-go/httpapi hunk_revert.go |
-| `ws.search` | 全局与会话内搜索 | 1 | 已实现 | GET /sessions/search（eventstore SearchSessionMessages 全文匹配用户/助手/工具结果与会话标题）+ 侧栏会话过滤 + 命令面板会话/工作区文件/消息全文搜索 |
+| `ws.search` | 全局与会话内搜索 | 1 | 已实现 | GET /sessions/search（eventstore SearchSessionMessagesPage 全文匹配用户/助手/工具结果与会话标题，支持 limit/offset 分页与 user/assistant/tool/title 过滤）+ 侧栏会话过滤 + 命令面板会话/工作区文件/消息全文搜索与按类型筛选加载更多 |
 | `ws.concurrent` | 多会话并发运行与后台焦点保持 | 1 | 已实现 | desktop sessionSummaries SSE 为所有会话跟踪 turnRunning/pendingApprovals/pendingQuestions/lastError；unread 与 Dock 角标；多会话后台状态可见 |
 | `ws.git` | Git 状态、Commit 与分支操作 | 1 | 已实现 | host-go/httpapi git_commit.go |
 | `ui.desktop` | 原生 macOS Flutter 工作台 | 1 | 已实现 | clients/desktop |
@@ -87,7 +87,7 @@
 | `ui.terminal` | 终端与 Jobs 面板 | 1 | 已实现 | clients/desktop inspector_terminal_tab |
 | `ui.diff` | Diff、检查器与文件预览 | 1 | 已实现 | clients/desktop inspector_pane; diff_parser |
 | `ui.settings` | Provider/Skills/MCP 设置与本地化 | 1 | 已实现 | Provider Keys/Settings 对话框、Plugins 视图管理 Skills/MCP、中英本地化；自定义 provider 仍走 ruyi.json |
-| `ui.search` | 命令面板与全局搜索 | 1 | 已实现 | clients/desktop command palette (_CommandPaletteDialog: actions/sessions/workspace files) + sidebar search/filter; Cmd+K |
+| `ui.search` | 命令面板与全局搜索 | 1 | 已实现 | clients/desktop command palette (_CommandPaletteDialog: actions/sessions/workspace files，消息搜索分页与类型筛选) + sidebar search/filter; Cmd+K |
 | `ui.notify` | 通知、Dock、菜单栏与系统集成 | 1 | 已实现 | macOS UNUserNotificationCenter postNotification + Dock badge (setDockBadge) + flashDock wired in workbench_bloc |
 | `ui.dist` | 签名、公证、自动更新与分发 | 1 | 已实现 | clients/desktop/lib/features/updater GitHub Release 更新检查/下载/.sha256 校验; 正式 release tag 强制 Developer ID 签名与公证，缺凭据失败; 打包脚本签名/公证/staple/spctl; 更新器替换前校验 codesign 与 Team ID |
 | `ui.multi` | 多窗口、项目分组与多任务视图 | 1 | 部分 | 侧栏按工作区分组、会话 pin/unread/drafts 与多会话摘要流；缺独立多窗口与项目级视图 |

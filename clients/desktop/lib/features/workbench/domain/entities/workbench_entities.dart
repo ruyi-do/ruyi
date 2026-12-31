@@ -924,6 +924,22 @@ class SessionSearchHitEntity extends Equatable {
   List<Object?> get props => [sessionId, sessionTitle, seq, type, snippet];
 }
 
+/// One page of session search hits plus pagination metadata.
+class SessionSearchPageEntity extends Equatable {
+  const SessionSearchPageEntity({
+    this.hits = const <SessionSearchHitEntity>[],
+    this.hasMore = false,
+    this.nextOffset = 0,
+  });
+
+  final List<SessionSearchHitEntity> hits;
+  final bool hasMore;
+  final int nextOffset;
+
+  @override
+  List<Object?> get props => [hits, hasMore, nextOffset];
+}
+
 class GitStatusFileEntity extends Equatable {
   const GitStatusFileEntity({
     required this.path,

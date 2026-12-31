@@ -561,29 +561,55 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     String query, {
     int limit = 20,
   }) async {
+    final page = await searchSessionMessagesPage(query, limit: limit);
+    return page.hits;
+  }
+
+  @override
+  Future<SessionSearchPageEntity> searchSessionMessagesPage(
+    String query, {
+    int limit = 20,
+    int offset = 0,
+    String? type,
+  }) async {
     final q = query.trim();
-    if (q.isEmpty) return const <SessionSearchHitEntity>[];
-    final qs = 'q=${Uri.encodeQueryComponent(q)}&limit=$limit';
+    if (q.isEmpty) return const SessionSearchPageEntity();
+    final params = <String, String>{
+      'q': q,
+      'limit': '$limit',
+      'offset': '$offset',
+      if (type != null && type.isNotEmpty && type != 'all') 'type': type,
+    };
+    final qs = params.entries
+        .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}')
+        .join('&');
     final data = await _apiManager.requireClient().requestJson(
           'GET',
           '/sessions/search?$qs',
         );
     final raw = data['results'];
-    if (raw is! List) return const <SessionSearchHitEntity>[];
-    return raw
-        .whereType<Map>()
-        .map((e) {
-          final seq = e['seq'];
-          return SessionSearchHitEntity(
-            sessionId: e['sessionId'] is String ? e['sessionId'] as String : '',
-            sessionTitle: e['sessionTitle'] is String ? e['sessionTitle'] as String : '',
-            seq: seq is num ? seq.toInt() : -1,
-            type: e['type'] is String ? e['type'] as String : '',
-            snippet: e['snippet'] is String ? e['snippet'] as String : '',
-          );
-        })
-        .where((h) => h.sessionId.isNotEmpty)
-        .toList(growable: false);
+    final hits = raw is! List
+        ? const <SessionSearchHitEntity>[]
+        : raw
+            .whereType<Map>()
+            .map((e) {
+              final seq = e['seq'];
+              return SessionSearchHitEntity(
+                sessionId: e['sessionId'] is String ? e['sessionId'] as String : '',
+                sessionTitle: e['sessionTitle'] is String ? e['sessionTitle'] as String : '',
+                seq: seq is num ? seq.toInt() : -1,
+                type: e['type'] is String ? e['type'] as String : '',
+                snippet: e['snippet'] is String ? e['snippet'] as String : '',
+              );
+            })
+            .where((h) => h.sessionId.isNotEmpty)
+            .toList(growable: false);
+    final nextOffset = data['nextOffset'];
+    return SessionSearchPageEntity(
+      hits: hits,
+      hasMore: data['hasMore'] == true,
+      nextOffset: nextOffset is num ? nextOffset.toInt() : offset + hits.length,
+    );
   }
 
   @override

@@ -89,6 +89,12 @@ abstract interface class WorkbenchRepository {
   Stream<List<SessionSummaryEntity>> subscribeSummaries();
   Future<List<WorkspaceFileEntity>> listWorkspaceFiles({String? root, String? query, int limit = 40});
   Future<List<SessionSearchHitEntity>> searchSessionMessages(String query, {int limit = 20});
+  Future<SessionSearchPageEntity> searchSessionMessagesPage(
+    String query, {
+    int limit = 20,
+    int offset = 0,
+    String? type,
+  });
   Future<void> createWorkspaceFile({String? root, required String path, bool isDir = false, String content = ''});
   Future<void> writeWorkspaceFile({String? root, required String path, required String content});
   Future<void> renameWorkspaceFile({String? root, required String from, required String to});

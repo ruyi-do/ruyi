@@ -2208,6 +2208,10 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   List<SessionSearchHitEntity> _messageHits = const <SessionSearchHitEntity>[];
   Timer? _messageTimer;
   int _messageSeq = 0;
+  String _messageFilter = 'all';
+  bool _messageHasMore = false;
+  int _messageNextOffset = 0;
+  bool _messageLoadingMore = false;
 
   @override
   void initState() {
@@ -2227,27 +2231,21 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
 
   void _onQueryChanged(String value) {
     _rowKeys.clear();
+    _fileTimer?.cancel();
+    _messageTimer?.cancel();
+    _fileSeq++;
+    _messageSeq++;
     setState(() {
       _query = value;
       _active = 0;
+      _files = const <WorkspaceFileEntity>[];
+      _messageHits = const <SessionSearchHitEntity>[];
+      _messageHasMore = false;
+      _messageNextOffset = 0;
+      _messageLoadingMore = false;
     });
-    _fileTimer?.cancel();
-    _messageTimer?.cancel();
     final q = value.trim();
-    void clearHits() {
-      // Bump both sequence counters so in-flight responses from an earlier
-      // query cannot repopulate the palette after the query changed/cleared.
-      _fileSeq++;
-      _messageSeq++;
-      if (_files.isEmpty && _messageHits.isEmpty) return;
-      setState(() {
-        _files = const <WorkspaceFileEntity>[];
-        _messageHits = const <SessionSearchHitEntity>[];
-      });
-    }
-
     if (q.isEmpty || !sl.isRegistered<WorkbenchRepository>()) {
-      clearHits();
       return;
     }
     final repo = sl<WorkbenchRepository>();
@@ -2267,24 +2265,93 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         debugPrint('workspace file search failed: $e');
       }
     });
-    if (q.length < 2) {
-      _messageSeq++;
-      if (_messageHits.isNotEmpty) {
-        setState(() => _messageHits = const <SessionSearchHitEntity>[]);
-      }
-      return;
+    if (q.length >= 2) {
+      _scheduleMessageSearch(q, repo);
     }
+  }
+
+  void _scheduleMessageSearch(String q, WorkbenchRepository repo) {
+    _messageTimer?.cancel();
     _messageTimer = Timer(const Duration(milliseconds: 120), () async {
       final seq = ++_messageSeq;
       try {
-        final res = await repo.searchSessionMessages(q, limit: 20);
+        final page = await repo.searchSessionMessagesPage(
+          q,
+          limit: 20,
+          offset: 0,
+          type: _messageFilter == 'all' ? null : _messageFilter,
+        );
         if (!mounted || seq != _messageSeq) return;
-        setState(() => _messageHits = res);
+        setState(() {
+          _messageHits = page.hits;
+          _messageHasMore = page.hasMore;
+          _messageNextOffset = page.nextOffset;
+          _messageLoadingMore = false;
+        });
       } catch (_) {
         if (!mounted || seq != _messageSeq) return;
-        setState(() => _messageHits = const <SessionSearchHitEntity>[]);
+        setState(() {
+          _messageHits = const <SessionSearchHitEntity>[];
+          _messageHasMore = false;
+          _messageNextOffset = 0;
+          _messageLoadingMore = false;
+        });
       }
     });
+  }
+
+  void _setMessageFilter(String filter) {
+    if (_messageFilter == filter) return;
+    _messageTimer?.cancel();
+    _messageSeq++;
+    _rowKeys.clear();
+    setState(() {
+      _messageFilter = filter;
+      _active = 0;
+      _messageHits = const <SessionSearchHitEntity>[];
+      _messageHasMore = false;
+      _messageNextOffset = 0;
+      _messageLoadingMore = false;
+    });
+    final q = _query.trim();
+    if (q.length >= 2 && sl.isRegistered<WorkbenchRepository>()) {
+      _scheduleMessageSearch(q, sl<WorkbenchRepository>());
+    }
+  }
+
+  Future<void> _loadMoreMessages() async {
+    if (_messageLoadingMore || !_messageHasMore) return;
+    final q = _query.trim();
+    if (q.length < 2 || !sl.isRegistered<WorkbenchRepository>()) return;
+    final seq = _messageSeq;
+    setState(() => _messageLoadingMore = true);
+    try {
+      final page = await sl<WorkbenchRepository>().searchSessionMessagesPage(
+            q,
+            limit: 20,
+            offset: _messageNextOffset,
+            type: _messageFilter == 'all' ? null : _messageFilter,
+          );
+      if (!mounted || seq != _messageSeq) return;
+      setState(() {
+        final seen = <String>{
+          for (final hit in _messageHits) '${hit.sessionId}\u0000${hit.seq}',
+        };
+        final merged = <SessionSearchHitEntity>[..._messageHits];
+        for (final hit in page.hits) {
+          if (seen.add('${hit.sessionId}\u0000${hit.seq}')) {
+            merged.add(hit);
+          }
+        }
+        _messageHits = merged;
+        _messageHasMore = page.hasMore;
+        _messageNextOffset = page.nextOffset;
+        _messageLoadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _messageSeq) return;
+      setState(() => _messageLoadingMore = false);
+    }
   }
 
   List<List<dynamic>> _messageHitIcon(String type) {
@@ -2461,6 +2528,18 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
             icon: RuyiIcons.sparkles,
             run: () => widget.onInsertPrompt('/${sk.name} '),
           ),
+    ];
+    final q = _query.trim().toLowerCase();
+    final matched = q.isEmpty
+        ? entries
+        : entries
+            .where((e) =>
+                e.label.toLowerCase().contains(q) ||
+                e.hint.toLowerCase().contains(q) ||
+                e.section.toLowerCase().contains(q))
+            .toList(growable: false);
+    return <_PaletteEntry>[
+      ...matched,
       for (final f in _files)
         _PaletteEntry(
           section: tr(context, en: 'Files', zh: '文件'),
@@ -2480,14 +2559,6 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           run: () => widget.wbBloc.add(WorkbenchSelectSessionRequested(m.sessionId)),
         ),
     ];
-    final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return entries;
-    return entries
-        .where((e) =>
-            e.label.toLowerCase().contains(q) ||
-            e.hint.toLowerCase().contains(q) ||
-            e.section.toLowerCase().contains(q))
-        .toList(growable: false);
   }
 
   KeyEventResult _handleKey(WorkbenchState wbState, KeyEvent event) {
@@ -2724,6 +2795,48 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
               ),
             ),
             const Divider(height: 1),
+            if (_query.trim().length >= 2)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                decoration: BoxDecoration(
+                  color: palette.bgSubtle.withValues(alpha: 0.45),
+                  border: Border(
+                    bottom: BorderSide(color: palette.borderHairline),
+                  ),
+                ),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    _PaletteFilterChip(
+                      label: tr(context, en: 'All', zh: '全部'),
+                      selected: _messageFilter == 'all',
+                      onTap: () => _setMessageFilter('all'),
+                    ),
+                    _PaletteFilterChip(
+                      label: tr(context, en: 'User', zh: '用户'),
+                      selected: _messageFilter == 'user',
+                      onTap: () => _setMessageFilter('user'),
+                    ),
+                    _PaletteFilterChip(
+                      label: tr(context, en: 'Assistant', zh: '助手'),
+                      selected: _messageFilter == 'assistant',
+                      onTap: () => _setMessageFilter('assistant'),
+                    ),
+                    _PaletteFilterChip(
+                      label: tr(context, en: 'Tools', zh: '工具'),
+                      selected: _messageFilter == 'tool',
+                      onTap: () => _setMessageFilter('tool'),
+                    ),
+                    _PaletteFilterChip(
+                      label: tr(context, en: 'Titles', zh: '标题'),
+                      selected: _messageFilter == 'title',
+                      onTap: () => _setMessageFilter('title'),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: rows.isEmpty
                   ? Center(
@@ -2738,7 +2851,90 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                       children: rows,
                     ),
             ),
+            if (_query.trim().length >= 2 &&
+                (_messageHasMore || _messageLoadingMore)) ...[
+              const Divider(height: 1),
+              SizedBox(
+                height: 38,
+                child: TextButton.icon(
+                  key: const ValueKey('load-more-message-hits'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  onPressed: _messageLoadingMore ? null : _loadMoreMessages,
+                  icon: _messageLoadingMore
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.6),
+                        )
+                      : HugeIcon(
+                          icon: RuyiIcons.chevronDown,
+                          size: 14,
+                          color: palette.textSecondary,
+                        ),
+                  label: Text(
+                    _messageLoadingMore
+                        ? tr(context, en: 'Loading messages…', zh: '正在加载消息…')
+                        : tr(context, en: 'Load more messages', zh: '加载更多消息'),
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PaletteFilterChip extends StatelessWidget {
+  const _PaletteFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? palette.accent.withValues(alpha: 0.14)
+            : palette.bgCanvas,
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(RuyiRadius.sm),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+              border: Border.all(
+                color: selected
+                    ? palette.accent.withValues(alpha: 0.55)
+                    : palette.borderHairline,
+              ),
+            ),
+            child: Text(
+              label,
+              style: RuyiTextStyles.micro.copyWith(
+                color: selected ? palette.accent : palette.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
         ),
       ),
     );

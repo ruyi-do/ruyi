@@ -457,3 +457,89 @@ func TestSearchSessionMessagesMatchesToolCallsByNameAndArguments(t *testing.T) {
 		t.Fatalf("structured arguments search = %+v err=%v", editHits, err)
 	}
 }
+
+func TestSearchSessionMessagesPagePaginationAndTypeFilters(t *testing.T) {
+	s := openSearchTestStore(t)
+	mustOpenSearchSession(t, s, "ses_filter", "Deploy needle notes")
+	mustAppendSearchEvents(t, s, "ses_filter",
+		EventInput{Type: "user/message", Time: 1000, Data: map[string]any{"text": "needle u0"}},
+		EventInput{Type: "assistant/message", Time: 1100, Data: map[string]any{
+			"message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": "needle a1"}}},
+		}},
+		EventInput{Type: "tool/call", Time: 1200, Data: map[string]any{
+			"name": "shell", "argumentsRaw": `{"command":"echo needle"}`,
+		}},
+		EventInput{Type: "tool/result", Time: 1300, Data: map[string]any{
+			"message": map[string]any{"role": "tool-result", "content": []any{map[string]any{"type": "text", "text": "needle t3"}}},
+		}},
+		EventInput{Type: "user/message", Time: 1400, Data: map[string]any{"text": "needle u4"}},
+		EventInput{Type: "assistant/message", Time: 1500, Data: map[string]any{
+			"message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": "needle a5"}}},
+		}},
+	)
+
+	var all []SessionSearchHit
+	for offset := 0; ; {
+		page, err := s.SearchSessionMessagesPage("needle", SearchSessionOptions{Limit: 2, Offset: offset})
+		if err != nil {
+			t.Fatalf("page offset=%d: %v", offset, err)
+		}
+		all = append(all, page.Hits...)
+		if page.NextOffset != offset+len(page.Hits) {
+			t.Fatalf("nextOffset = %d, want %d", page.NextOffset, offset+len(page.Hits))
+		}
+		if !page.HasMore {
+			break
+		}
+		offset = page.NextOffset
+	}
+	if len(all) != 6 {
+		t.Fatalf("paged hits = %d, want 6: %+v", len(all), all)
+	}
+	seen := map[string]bool{}
+	for i, hit := range all {
+		key := fmt.Sprintf("%s/%d", hit.SessionID, hit.Seq)
+		if seen[key] {
+			t.Fatalf("duplicate hit across pages: %s", key)
+		}
+		seen[key] = true
+		if i > 0 && hit.Seq >= all[i-1].Seq {
+			t.Fatalf("hits not newest-first: %+v", all)
+		}
+	}
+
+	for _, tc := range []struct {
+		kind string
+		seqs []int
+	}{
+		{"user", []int{4, 0}},
+		{"assistant", []int{5, 1}},
+		{"tool", []int{3, 2}},
+	} {
+		page, err := s.SearchSessionMessagesPage("needle", SearchSessionOptions{Limit: 20, Type: tc.kind})
+		if err != nil {
+			t.Fatalf("filter %s: %v", tc.kind, err)
+		}
+		if len(page.Hits) != len(tc.seqs) {
+			t.Fatalf("filter %s hits = %+v, want seqs %v", tc.kind, page.Hits, tc.seqs)
+		}
+		for i, seq := range tc.seqs {
+			if page.Hits[i].Seq != seq {
+				t.Fatalf("filter %s hit[%d] seq = %d, want %d", tc.kind, i, page.Hits[i].Seq, seq)
+			}
+		}
+	}
+
+	titlePage, err := s.SearchSessionMessagesPage("needle", SearchSessionOptions{Limit: 20, Type: "title"})
+	if err != nil {
+		t.Fatalf("title filter: %v", err)
+	}
+	if len(titlePage.Hits) != 1 || titlePage.Hits[0].Snippet != "Deploy needle notes" || !strings.Contains(titlePage.Hits[0].Type, "assistant") {
+		t.Fatalf("title filter hits = %+v", titlePage.Hits)
+	}
+
+	empty, err := s.SearchSessionMessagesPage("needle", SearchSessionOptions{Limit: 20, Offset: 999})
+	if err != nil || len(empty.Hits) != 0 || empty.HasMore || empty.NextOffset != 6 {
+		t.Fatalf("offset past end = %+v err=%v", empty, err)
+	}
+}

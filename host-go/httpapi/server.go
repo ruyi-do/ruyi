@@ -392,7 +392,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions":                                     map[string]any{"get": map[string]string{"summary": "List sessions"}, "post": map[string]string{"summary": "Create session"}},
 			"/sessions/summary":                             map[string]any{"get": map[string]string{"summary": "List lightweight session summaries"}},
 			"/sessions/summary/stream":                      map[string]any{"get": map[string]string{"summary": "SSE stream of session summary updates"}},
-			"/sessions/search":                              map[string]any{"get": map[string]string{"summary": "Full-text search across session messages and titles"}},
+			"/sessions/search":                              map[string]any{"get": map[string]string{"summary": "Paginated full-text search across session messages and titles with user/assistant/tool/title filters"}},
 			"/sessions/{id}":                                map[string]any{"get": map[string]string{"summary": "Get session summary"}, "delete": map[string]string{"summary": "Delete session safely"}},
 			"/sessions/{id}/archive":                        map[string]any{"post": map[string]string{"summary": "Archive or unarchive session"}},
 			"/worktrees":                                    map[string]any{"get": map[string]string{"summary": "List managed session worktrees"}},

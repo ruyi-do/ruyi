@@ -47,8 +47,8 @@
 
 ## 命令面板全文搜索
 
-在桌面端按 `⌘K` 打开命令面板后输入至少 2 个字符，除了会话、工作区文件与操作命令外，还会搜索所有会话的消息正文（用户消息、助手回复、工具结果与工具调用的名称/参数命令）以及会话标题。命中结果按时间倒序出现在「消息命中」（Messages）分组中（最多 20 条，可滚动），匹配片段高亮命中词并展示会话标题；用方向键或点击选中即可切换到对应会话。
+在桌面端按 `⌘K` 打开命令面板后输入至少 2 个字符，除了会话、工作区文件与操作命令外，还会搜索所有会话的消息正文（用户消息、助手回复、工具结果与工具调用的名称/参数命令）以及会话标题。命中结果按时间倒序出现在「消息命中」（Messages）分组中，匹配片段高亮命中词并展示会话标题；用方向键或点击选中即可切换到对应会话。消息搜索提供「全部 / 用户 / 助手 / 工具 / 标题」筛选，并可通过底部「加载更多消息」继续翻页。
 
-- 搜索由宿主完成，接口为 `GET /sessions/search?q=<query>&limit=20`：`q` 必填（去除首尾空白后不能为空、必须是有效 UTF-8 且不超过 200 字节，否则返回 `400 INVALID_QUERY`）；`limit` 默认 20 并夹取到 1–50，非整数返回 `400 INVALID_LIMIT`。
-- 匹配不区分大小写，`%`、`_` 等通配符按字面字符匹配。返回 `{results, query, count}`，每条结果为 `{sessionId, sessionTitle, seq, type, role?, snippet}`；`snippet` 是匹配位置附近约 180 个 Unicode 字符的纯文本片段（超出时带 `…`），不含原始事件 JSON。
+- 搜索由宿主完成，接口为 `GET /sessions/search?q=<query>&limit=20&offset=0&type=all`：`q` 必填（去除首尾空白后不能为空、必须是有效 UTF-8 且不超过 200 字节，否则返回 `400 INVALID_QUERY`）；`limit` 默认 20 并夹取到 1–50，非整数返回 `400 INVALID_LIMIT`；`offset` 默认 0 并夹取到 0–1000，非整数返回 `400 INVALID_OFFSET`；`type` 可选 `all`、`user`、`assistant`、`tool`（工具结果与工具调用）或 `title`，其他值返回 `400 INVALID_TYPE`。
+- 匹配不区分大小写，`%`、`_` 等通配符按字面字符匹配。返回 `{results, query, count, limit, offset, nextOffset, hasMore, type}`，每条结果为 `{sessionId, sessionTitle, seq, type, role?, snippet}`；`snippet` 是匹配位置附近约 180 个 Unicode 字符的纯文本片段（超出时带 `…`），不含原始事件 JSON。`hasMore` 表示当前页之后是否还有结果，`nextOffset` 是下一页应传入的偏移量。
 - 结果按事件时间倒序、同时间按 `seq` 倒序排列。标题命中锚定到该会话最新的消息事件（没有消息事件时 `seq` 为 `-1`、`type` 为空）；同一事件同时命中标题与正文时只返回一条并优先展示正文片段。
