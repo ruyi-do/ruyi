@@ -1005,40 +1005,49 @@ test "mcp tool isError classification and error text are pure-testable" {
     assert mcp_tool_error_text("   ") == "MCP_TOOL_ERROR"
 }
 
-test "ev_compaction_summary persists optional durationMs, usage, and usedModel" {
-    let full_raw = "{\"summary\":\"kept facts\",\"strategy\":\"model\",\"durationMs\":420,\"usage\":{\"inputTokens\":1000,\"cacheReadTokens\":200,\"cacheWriteTokens\":50,\"outputTokens\":80,\"reasoningTokens\":10,\"totalTokens\":1080},\"usedModel\":\"deepseek/deepseek-chat\"}"
-    let full = decode_args<CompactSummaryResultJson>(full_raw) ?? CompactSummaryResultJson { summary: "".clone(), strategy: "".clone(), durationMs: .None, usage: .None, usedModel: .None }
+test "ev_compaction_summary persists optional durationMs, usage, usedModel, and diagnostics" {
+    let full_raw = "{\"summary\":\"kept facts\",\"strategy\":\"model\",\"durationMs\":420,\"usage\":{\"inputTokens\":1000,\"cacheReadTokens\":200,\"cacheWriteTokens\":50,\"outputTokens\":80,\"reasoningTokens\":10,\"totalTokens\":1080},\"usedModel\":\"deepseek/deepseek-chat\",\"fallbackReason\":\"provider down\"}"
+    let full = decode_args<CompactSummaryResultJson>(full_raw) ?? CompactSummaryResultJson { summary: "".clone(), strategy: "".clone(), durationMs: .None, usage: .None, usedModel: .None, fallbackReason: .None }
     assert full.summary == "kept facts"
     assert full.strategy == "model"
     assert full.durationMs == .Some(420)
     assert full.usedModel == .Some("deepseek/deepseek-chat")
-    let full_ev = ev_compaction_summary(full.summary, "[2,3]", "[2,3]", full.strategy, 2, 3, full.durationMs, full.usage, full.usedModel)
+    assert full.fallbackReason == .Some("provider down")
+    let full_ev = ev_compaction_summary(full.summary, "[2,3]", "[2,3]", full.strategy, 2, 3, full.durationMs, full.usage, full.usedModel, full.fallbackReason, .Some(128000), .Some(97000), .Some(96000))
     assert full_ev.contains("\"type\":\"compaction/summary\"")
     assert full_ev.contains("\"durationMs\":420")
     assert full_ev.contains("\"usage\":{\"inputTokens\":1000,\"cacheReadTokens\":200,\"cacheWriteTokens\":50,\"outputTokens\":80,\"reasoningTokens\":10,\"totalTokens\":1080}")
     assert full_ev.contains("\"usedModel\":\"deepseek/deepseek-chat\"")
+    assert full_ev.contains("\"fallbackReason\":\"provider down\"")
+    assert full_ev.contains("\"contextWindow\":128000")
+    assert full_ev.contains("\"beforeTokens\":97000")
+    assert full_ev.contains("\"thresholdTokens\":96000")
     assert full_ev.contains("\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":2,\"endSeq\":3}")
     assert full_ev.contains("\"sourceEventSeqs\":[2,3]")
 
     let legacy_raw = "{\"summary\":\"old\",\"strategy\":\"mechanical\"}"
-    let legacy = decode_args<CompactSummaryResultJson>(legacy_raw) ?? CompactSummaryResultJson { summary: "".clone(), strategy: "".clone(), durationMs: .Some(1), usage: .None, usedModel: .Some("x".clone()) }
+    let legacy = decode_args<CompactSummaryResultJson>(legacy_raw) ?? CompactSummaryResultJson { summary: "".clone(), strategy: "".clone(), durationMs: .Some(1), usage: .None, usedModel: .Some("x".clone()), fallbackReason: .Some("x".clone()) }
     assert legacy.summary == "old"
     assert legacy.strategy == "mechanical"
     assert legacy.durationMs.is_none()
     assert legacy.usage.is_none()
     assert legacy.usedModel.is_none()
-    let legacy_ev = ev_compaction_summary(legacy.summary, "[1]", "[1]", legacy.strategy, 1, 1, legacy.durationMs, legacy.usage, legacy.usedModel)
+    assert legacy.fallbackReason.is_none()
+    let legacy_ev = ev_compaction_summary(legacy.summary, "[1]", "[1]", legacy.strategy, 1, 1, legacy.durationMs, legacy.usage, legacy.usedModel, legacy.fallbackReason, .None, .None, .None)
     assert !legacy_ev.contains("\"durationMs\"")
     assert !legacy_ev.contains("\"usage\"")
     assert !legacy_ev.contains("\"usedModel\"")
+    assert !legacy_ev.contains("\"fallbackReason\"")
+    assert !legacy_ev.contains("\"contextWindow\"")
 
-    let zero_ev = ev_compaction_summary("s", "[1]", "[1]", "mechanical", 1, 1, .Some(0), .None, .Some("".clone()))
+    let zero_ev = ev_compaction_summary("s", "[1]", "[1]", "mechanical", 1, 1, .Some(0), .None, .Some("".clone()), .None, .None, .None, .None)
     assert zero_ev.contains("\"durationMs\":0")
     assert !zero_ev.contains("\"usage\"")
     assert !zero_ev.contains("\"usedModel\"")
 
-    let esc_ev = ev_compaction_summary("s", "[1]", "[1]", "model", 1, 1, .Some(5), .None, .Some("prov/m\"1".clone()))
+    let esc_ev = ev_compaction_summary("s", "[1]", "[1]", "model", 1, 1, .Some(5), .None, .Some("prov/m\"1".clone()), .Some("bad\"reason".clone()), .None, .None, .None)
     assert esc_ev.contains("\"usedModel\":\"prov/m\\\"1\"")
+    assert esc_ev.contains("\"fallbackReason\":\"bad\\\"reason\"")
 }
 
 test "request header records changeReason and cache hashes; rejected approval guides model to stop retrying" {

@@ -484,32 +484,19 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
         // Compaction pressure (T4/T12): replace old assistant/tool nodes when >=75% of the window.
         if state.phase is .Assemble {
             let estimate_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
-            let threshold_tokens = context_window * 3 / 4
+            let threshold_tokens = compaction_threshold_tokens(context_window, default_compaction_threshold_pct())
             let entry_count = entry_jsons.len()
-            let compact_start: u64 = entry_count
-            let compact_end: u64 = 0
-            let tail_keep: u64 = if entry_count >= 7 { 4 } else { 2 }
-            if entry_count >= 5 {
-                let scan: u64 = 0
-                while scan + tail_keep < entry_count {
-                    let kind = entry_kinds.get(scan) ?? ""
-                    if scan >= 1 && (kind == "assistant" || kind == "tool") {
-                        if compact_start == entry_count {
-                            compact_start = scan
-                        }
-                        compact_end = scan
-                    }
-                    scan = scan + 1
-                }
-            }
+            let range = select_compaction_range(entry_jsons.view_of(), entry_kinds.view_of(), context_window, chars_per_token_x100)
+            let compact_start = range.start
+            let compact_end = range.end
             let raw_cooldown = context_window / 4
             let cooldown_tokens = if raw_cooldown > 512 { raw_cooldown } else { 512 }
             let can_compact = compact_count == 0 || estimate_tokens >= last_compact_tokens + cooldown_tokens
-            if estimate_tokens >= threshold_tokens && compact_start < entry_count && can_compact {
+            if estimate_tokens >= threshold_tokens && compact_start < entry_count && compact_start <= compact_end && can_compact {
                 let texts_json = entry_texts_json(entry_jsons.view_of(), compact_start, compact_end)
                 let compact_id = next_id
                 next_id = next_id + 1
-                match compact_summarize(texts_json, compact_id, mut pending) {
+                match compact_summarize(texts_json, active_model_esc.clone(), compact_id, mut pending) {
                     .Some(result) => {
                         let compacting = advance(state, Signal.PressureHigh)?
                         state = compacting.state
@@ -518,7 +505,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                         let seqs_json = entry_seqs_json(entry_seqs.view_of(), compact_start, compact_end)
                         let summary = result.summary.clone()
                         let strategy = result.strategy.clone()
-                        let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone()), next_id, mut pending)?
+                        let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone(), result.fallbackReason.clone(), .Some(context_window), .Some(estimate_tokens), .Some(threshold_tokens)), next_id, mut pending)?
                         next_id = next_id + 1
                         let next_jsons = Vec.new<str>()
                         let next_seqs = Vec.new<u64>()
@@ -670,27 +657,14 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
             let recovered_compact = false
             if finish_reason == "error" && llm_retries < 2 && (disp is .Compact) {
                 let entry_count = entry_jsons.len()
-                let tail_keep: u64 = if entry_count >= 7 { 4 } else { 2 }
-                let compact_start: u64 = entry_count
-                let compact_end: u64 = 0
-                if entry_count >= 5 {
-                    let scan: u64 = 0
-                    while scan + tail_keep < entry_count {
-                        let kind = entry_kinds.get(scan) ?? ""
-                        if scan >= 1 && (kind == "assistant" || kind == "tool") {
-                            if compact_start == entry_count {
-                                compact_start = scan
-                            }
-                            compact_end = scan
-                        }
-                        scan = scan + 1
-                    }
-                }
-                if compact_start < entry_count {
+                let range = select_compaction_range(entry_jsons.view_of(), entry_kinds.view_of(), context_window, chars_per_token_x100)
+                let compact_start = range.start
+                let compact_end = range.end
+                if compact_start < entry_count && compact_start <= compact_end {
                     let texts_json = entry_texts_json(entry_jsons.view_of(), compact_start, compact_end)
                     let compact_id = next_id
                     next_id = next_id + 1
-                    match compact_summarize(texts_json, compact_id, mut pending) {
+                    match compact_summarize(texts_json, active_model_esc.clone(), compact_id, mut pending) {
                         .Some(result) => {
                             llm_retries = llm_retries + 1
                             let recover = advance(state, Signal.ThinkFailed)?
@@ -701,7 +675,9 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                             let seqs_json = entry_seqs_json(entry_seqs.view_of(), compact_start, compact_end)
                             let summary = result.summary.clone()
                             let strategy = result.strategy.clone()
-                            let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone()), next_id, mut pending)?
+                            let recovery_tokens = estimate_tokens_calibrated(history_json.len() + tools_json.len(), chars_per_token_x100)
+                            let recovery_threshold = compaction_threshold_tokens(context_window, default_compaction_threshold_pct())
+                            let compact_seq = log_one(ev_compaction_summary(summary.clone(), seqs_json.clone(), seqs_json.clone(), strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone(), result.fallbackReason.clone(), .Some(context_window), .Some(recovery_tokens), .Some(recovery_threshold)), next_id, mut pending)?
                             next_id = next_id + 1
                             let next_jsons = Vec.new<str>()
                             let next_seqs = Vec.new<u64>()
@@ -1420,19 +1396,33 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
     .Some(())
 }
 
-fn apply_control(session_id: str, control: str, input_id: str, mut pending: std.bytes.Bytes, mut next_id: u64) -> Option<()> needs { std.sys.Stdio } {
+fn apply_control(session_id: str, control: str, input_id: str, model_esc: str, route_model_esc: str, mut pending: std.bytes.Bytes, mut next_id: u64) -> Option<()> needs { std.sys.Stdio } {
     let outcome = if control == "compact" { "acknowledged".clone() } else { "unsupported".clone() }
     if control == "compact" {
+        let policy_id = next_id
+        next_id = next_id + 1
+        let policy = policy_get(policy_id, mut pending)?
+        let active_model_esc = match policy.route {
+            .Some(r) => if r.len() > 0 { json_escape(r) } else if route_model_esc.len() > 0 { route_model_esc.clone() } else { model_esc.clone() }
+            .None => if route_model_esc.len() > 0 { route_model_esc.clone() } else { model_esc.clone() }
+        }
         let read_id = next_id
         next_id = next_id + 1
         let events = log_read(read_id, mut pending)?
         let projection = project_log(events)
         let nodes = projection.nodes
         let model_count: u64 = 0
+        let total_chars: u64 = 0
         for node in nodes {
+            total_chars = total_chars + node.json.len()
             if node.kind != "system" {
                 model_count = model_count + 1
             }
+        }
+        let manual_before_tokens = estimate_tokens_calibrated(total_chars, 400)
+        let live_window: Option<u64> = match policy.contextWindow {
+            .Some(w) => if w > 0 { .Some(w) } else { .None }
+            .None => .None
         }
         let start_idx: i64 = -1
         let end_idx: i64 = -1
@@ -1471,9 +1461,9 @@ fn apply_control(session_id: str, control: str, input_id: str, mut pending: std.
                 let seqs_json = entry_seqs_json(seqs.view_of(), 0, seqs.len() - 1)
                 let compact_id = next_id
                 next_id = next_id + 1
-                match compact_summarize(texts_json, compact_id, mut pending) {
+                match compact_summarize(texts_json, active_model_esc.clone(), compact_id, mut pending) {
                     .Some(result) => {
-                        let _ = log_one(ev_compaction_summary(result.summary.clone(), seqs_json.clone(), seqs_json, result.strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone()), next_id, mut pending)?
+                        let _ = log_one(ev_compaction_summary(result.summary.clone(), seqs_json.clone(), seqs_json, result.strategy.clone(), first_seq, last_seq, result.durationMs, result.usage, result.usedModel.clone(), result.fallbackReason.clone(), live_window, .Some(manual_before_tokens), .None), next_id, mut pending)?
                         next_id = next_id + 1
                         outcome = "compacted".clone()
                     }
@@ -1493,7 +1483,7 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
     let pending = std.bytes.Bytes.new()
     let init = initialize_handshake(session_id, mut pending)?
     let model_esc = json_escape(model)
-    let initial_route_esc = match init.result.route {
+    let route_model_esc = match init.result.route {
         .Some(r) => json_escape(r)
         .None => "".clone()
     }
@@ -1533,7 +1523,15 @@ fn runtime_exec(session_id: str, prompt: str, model: str) -> Option<()> needs { 
         .Some(t) => if t.len() > 0 { t.clone() } else { "auto".clone() }
         .None => "auto".clone()
     }
-    run_turn(session_id, model_esc, initial_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
+    let live_route_esc = match policy.route {
+        .Some(r) => if r.len() > 0 { json_escape(r) } else { route_model_esc.clone() }
+        .None => route_model_esc.clone()
+    }
+    let live_context_window = match policy.contextWindow {
+        .Some(w) => if w > 0 { w } else { context_window }
+        .None => context_window
+    }
+    run_turn(session_id, model_esc, live_route_esc, thinking_mode, workspace_root, mut policy_preset, mut policy_digest, mut approval_policy, 1, live_context_window, turn_token_budget, turn_time_budget_ms, patch_enabled, lsp_enabled, webfetch_enabled, verify_enabled, write_approval_enabled, mcp_tools, system_context, false, .None, .None, "user", "user", prompt, attachments_empty, mut pending, mut next_id, mut eff_counter, mut saved_rules)
 }
 
 fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio } {
@@ -1585,7 +1583,7 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
             .Some(input) => {
                 if input.kind == "control" {
                     let control = input.control.clone() ?? ""
-                    let _ = apply_control(session_id, control, input.inputId.clone(), mut pending, mut next_id)?
+                    let _ = apply_control(session_id, control, input.inputId.clone(), model_esc.clone(), route_model_esc.clone(), mut pending, mut next_id)?
                 } else {
                     turn = turn + 1
                     // Safe step boundary: refresh folded policy + saved rules before the turn.
@@ -1602,6 +1600,10 @@ fn serve_exec(session_id: str, model: str) -> Option<()> needs { std.sys.Stdio }
                     route_model_esc = match policy.route {
                         .Some(r) => json_escape(r)
                         .None => route_model_esc.clone()
+                    }
+                    context_window = match policy.contextWindow {
+                        .Some(w) => if w > 0 { w } else { context_window }
+                        .None => context_window
                     }
                     thinking_mode = match policy.thinking {
                         .Some(t) => if t.len() > 0 { t.clone() } else { "auto".clone() }

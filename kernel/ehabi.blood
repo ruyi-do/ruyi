@@ -153,6 +153,7 @@ pub struct PolicyStateJson {
     pub savedRules: Option<Vec<SavedRuleJson>>
     pub route: Option<str>
     pub thinking: Option<str>
+    pub contextWindow: Option<u64>
 }
 
 @derive(std.Json)
@@ -184,6 +185,7 @@ pub struct CompactSummaryResultJson {
     pub durationMs: Option<u64>
     pub usage: Option<UsageJson>
     pub usedModel: Option<str>
+    pub fallbackReason: Option<str>
 }
 
 @derive(std.Json)
@@ -826,8 +828,8 @@ pub fn permission_ask(call_id: str, tool_name: str, action: str, resource: str, 
     }
 }
 
-pub fn compact_summarize(texts_json: str, id: u64, mut pending: std.bytes.Bytes) -> Option<CompactSummaryResultJson> needs { std.sys.Stdio } {
-    let params = "{\"texts\":${texts_json}}"
+pub fn compact_summarize(texts_json: str, model_json_esc: str, id: u64, mut pending: std.bytes.Bytes) -> Option<CompactSummaryResultJson> needs { std.sys.Stdio } {
+    let params = "{\"texts\":${texts_json},\"model\":\"${model_json_esc}\"}"
     let line = rpc_request("compact.summarize", params, id, mut pending)?
     let response: CompactSummaryResponse = decode_line<CompactSummaryResponse>(line)?
     if response.id != id {

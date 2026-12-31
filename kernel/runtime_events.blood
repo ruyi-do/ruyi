@@ -163,6 +163,10 @@ fn ev_compaction_summary(
     duration_ms: Option<u64>,
     usage: Option<UsageJson>,
     used_model: Option<str>,
+    fallback_reason: Option<str>,
+    context_window: Option<u64>,
+    before_tokens: Option<u64>,
+    threshold_tokens: Option<u64>,
 ) -> str {
     let summary_esc = json_escape(summary)
     let strategy_esc = json_escape(strategy)
@@ -178,7 +182,25 @@ fn ev_compaction_summary(
         }
         .None => ""
     }
-    "{\"type\":\"compaction/summary\",\"data\":{\"summary\":\"${summary_esc}\",\"replacedSeqs\":${replaced_json},\"sourceEventSeqs\":${source_json},\"strategy\":\"${strategy_esc}\"${duration_suffix}${usage_suffix}${model_suffix}},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":${start_seq},\"endSeq\":${end_seq}},\"sourceEventSeqs\":${source_json}}"
+    let fallback_suffix = match fallback_reason {
+        .Some(reason) => {
+            if reason.len() > 0 { ",\"fallbackReason\":\"${json_escape(reason)}\"" } else { "" }
+        }
+        .None => ""
+    }
+    let window_suffix = match context_window {
+        .Some(value) => ",\"contextWindow\":${value}"
+        .None => ""
+    }
+    let before_suffix = match before_tokens {
+        .Some(value) => ",\"beforeTokens\":${value}"
+        .None => ""
+    }
+    let threshold_suffix = match threshold_tokens {
+        .Some(value) => ",\"thresholdTokens\":${value}"
+        .None => ""
+    }
+    "{\"type\":\"compaction/summary\",\"data\":{\"summary\":\"${summary_esc}\",\"replacedSeqs\":${replaced_json},\"sourceEventSeqs\":${source_json},\"strategy\":\"${strategy_esc}\"${duration_suffix}${usage_suffix}${model_suffix}${fallback_suffix}${window_suffix}${before_suffix}${threshold_suffix}},\"surfaceOp\":{\"op\":\"replace\",\"startSeq\":${start_seq},\"endSeq\":${end_seq}},\"sourceEventSeqs\":${source_json}}"
 }
 
 fn join_history(entries: [str]) -> str {

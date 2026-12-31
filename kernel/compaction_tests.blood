@@ -51,3 +51,59 @@ test "compaction range invariants reject empty, inverted, and system-header-mask
     assert validate_compact_range(2, 5, true, 3, 3) == CompactRangeCheck.MasksSystemHeader
     assert validate_compact_range(0, 5, false, 0, 3) == CompactRangeCheck.Ok
 }
+
+test "compaction tail budget follows the real context window" {
+    assert compaction_tail_budget_tokens(128000) == 15000
+    assert compaction_tail_budget_tokens(1000000) == 15000
+    assert compaction_tail_budget_tokens(64000) == 15000
+    assert compaction_tail_budget_tokens(32000) == 8000
+    assert compaction_tail_budget_tokens(8000) == 4000
+}
+
+test "compaction tail start keeps recent tokens and at least two entries" {
+    let entries = Vec.new<str>()
+    let kinds = Vec.new<str>()
+    entries.push("{\"role\":\"system\"}".clone())
+    kinds.push("system".clone())
+    let i: u64 = 0
+    while i < 5 {
+        entries.push(std.text.repeat("a", 4000))
+        kinds.push(if i % 2 == 0 { "assistant".clone() } else { "tool".clone() })
+        i = i + 1
+    }
+    // 5 entries x 1000 estimated tokens; a 3000-token budget keeps 3 entries.
+    assert compaction_tail_start(entries.view_of(), kinds.view_of(), 3000, 400) == 3
+    // Even a tiny budget keeps the two newest entries verbatim.
+    assert compaction_tail_start(entries.view_of(), kinds.view_of(), 1, 400) == 4
+}
+
+test "select_compaction_range leaves the token-budgeted tail out of the replace span" {
+    let entries = Vec.new<str>()
+    let kinds = Vec.new<str>()
+    entries.push("sys".clone())
+    kinds.push("system".clone())
+    entries.push("user".clone())
+    kinds.push("user".clone())
+    let i: u64 = 0
+    while i < 10 {
+        entries.push(std.text.repeat("x", 12000))
+        kinds.push(if i % 2 == 0 { "assistant".clone() } else { "tool".clone() })
+        i = i + 1
+    }
+    let range = select_compaction_range(entries.view_of(), kinds.view_of(), 64000, 400)
+    assert range.start == 2
+    // Each entry is 3000 estimated tokens. 15k keeps the newest 5 entries
+    // (indices 7..11); the last compactable entry before that tail is index 6.
+    assert range.end == 6
+
+    let small_entries = Vec.new<str>()
+    let small_kinds = Vec.new<str>()
+    small_entries.push("sys".clone())
+    small_kinds.push("system".clone())
+    small_entries.push("user".clone())
+    small_kinds.push("user".clone())
+    small_entries.push("assistant".clone())
+    small_kinds.push("assistant".clone())
+    let none = select_compaction_range(small_entries.view_of(), small_kinds.view_of(), 128000, 400)
+    assert none.start == small_entries.len()
+}
