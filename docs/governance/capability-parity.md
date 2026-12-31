@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：91.8%**（101.0 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：92.3%**（101.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -11,7 +11,7 @@
 | :--- | ---: | ---: | ---: |
 | 任务循环与规划 | 15 | 14.0 | 93.3% |
 | 委派、并行与后台作业 | 12 | 9.0 | 75.0% |
-| 工具面与执行 | 15 | 12.5 | 83.3% |
+| 工具面与执行 | 15 | 13.0 | 86.7% |
 | 扩展与自动化 | 10 | 10.0 | 100.0% |
 | 上下文与记忆 | 10 | 10.0 | 100.0% |
 | 模型与 provider | 10 | 9.0 | 90.0% |
@@ -46,7 +46,7 @@
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
 | `tools.media` | 图片附件与多模态输入 | 1 | 已实现 | host-go/ehabi/attachments.go; provider vision |
 | `tools.browser` | 浏览器自动化与 computer use | 2 | 缺失 | 无浏览器/桌面控制工具 |
-| `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 部分 | kernel notebook 工具 + host-go/ehabi/notebook.go read/replace_cell/insert_cell/delete_cell（nbformat 4、read-before-write、DryRun/Replay）；缺 PDF 读写 |
+| `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 已实现 | kernel notebook 工具（read/replace/insert/delete cell）+ host fs.read 支持 PDF 文本抽取（Flate/ASCII85/ASCIIHex，限 20MiB/64KiB，非 OCR） |
 | `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
 | `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |
 | `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 已实现 | host-go/ehabi/hooks.go preTool/postTool 沙箱钩子; kernel append hookOutput; live_kernel_hooks_test.go; docs/user/features/hooks.zh.md |
