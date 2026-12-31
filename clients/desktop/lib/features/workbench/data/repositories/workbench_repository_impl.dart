@@ -3,6 +3,17 @@ import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
 import '../models/workbench_dtos.dart';
 
+List<T> _decodeList<T>(
+  Object? value,
+  T Function(Map<String, dynamic>) decode,
+) {
+  final raw = value as List<dynamic>? ?? const [];
+  return raw
+      .whereType<Map>()
+      .map((item) => decode(Map<String, dynamic>.from(item)))
+      .toList(growable: false);
+}
+
 class WorkbenchRepositoryImpl implements WorkbenchRepository {
   WorkbenchRepositoryImpl({required this._apiManager});
 
@@ -11,13 +22,12 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   @override
   Future<({String defaultModel, List<ProviderEntity> providers})> listProviders() async {
     final data = await _apiManager.requireClient().requestJson('GET', '/providers');
-    final raw = data['providers'] as List<dynamic>? ?? const [];
     return (
       defaultModel: (data['defaultModel'] as String?) ?? '',
-      providers: raw
-          .whereType<Map>()
-          .map((e) => WorkbenchDtos.providerFromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false),
+      providers: _decodeList(
+        data['providers'],
+        WorkbenchDtos.providerFromJson,
+      ),
     );
   }
 
@@ -27,13 +37,9 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
         ? '?provider=${Uri.encodeQueryComponent(provider)}'
         : '';
     final data = await _apiManager.requireClient().requestJson('GET', '/models$q');
-    final raw = data['models'] as List<dynamic>? ?? const [];
     return (
       defaultModel: (data['defaultModel'] as String?) ?? '',
-      models: raw
-          .whereType<Map>()
-          .map((e) => WorkbenchDtos.modelFromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false),
+      models: _decodeList(data['models'], WorkbenchDtos.modelFromJson),
     );
   }
 
@@ -42,11 +48,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     final data = await _apiManager
         .requireClient()
         .requestJson('GET', '/sessions?includeArchived=true');
-    final raw = data['sessions'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.sessionFromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
+    return _decodeList(data['sessions'], WorkbenchDtos.sessionFromJson);
   }
 
   @override
@@ -88,11 +90,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   @override
   Future<List<WorktreeStatusEntity>> listWorktrees() async {
     final data = await _apiManager.requireClient().requestJson('GET', '/worktrees');
-    final raw = data['worktrees'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.worktreeStatusFromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
+    return _decodeList(data['worktrees'], WorkbenchDtos.worktreeStatusFromJson);
   }
 
   @override
@@ -281,11 +279,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
       'GET',
       '/sessions/${Uri.encodeComponent(sessionId)}/approvals',
     );
-    final raw = data['approvals'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.approvalFromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
+    return _decodeList(data['approvals'], WorkbenchDtos.approvalFromJson);
   }
 
   @override
@@ -311,11 +305,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
       'GET',
       '/sessions/${Uri.encodeComponent(sessionId)}/questions',
     );
-    final raw = data['questions'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.questionFromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
+    return _decodeList(data['questions'], WorkbenchDtos.questionFromJson);
   }
 
   @override
@@ -333,11 +323,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
       'GET',
       '/sessions/${Uri.encodeComponent(sessionId)}/snapshots',
     );
-    final raw = data['snapshots'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.snapshotFromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
+    return _decodeList(data['snapshots'], WorkbenchDtos.snapshotFromJson);
   }
 
   @override
@@ -368,11 +354,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
       'GET',
       '/sessions/${Uri.encodeComponent(sessionId)}/reverts',
     );
-    final raw = data['reverts'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.revertFromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
+    return _decodeList(data['reverts'], WorkbenchDtos.revertFromJson);
   }
 
   @override
@@ -435,11 +417,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
       'GET',
       '/sessions/${Uri.encodeComponent(sessionId)}/jobs',
     );
-    final raw = data['jobs'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.jobFromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
+    return _decodeList(data['jobs'], WorkbenchDtos.jobFromJson);
   }
 
   @override
@@ -517,10 +495,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
   Stream<List<SessionSummaryEntity>> subscribeSummaries() {
     return _apiManager.requireClient().subscribeSummariesRaw().map((frame) {
       if (frame.event == 'summary.snapshot') {
-        final raw = frame.data['summaries'] as List<dynamic>? ?? const [];
-        return raw
-            .whereType<Map>()
-            .map((e) => _summaryFromJson(Map<String, dynamic>.from(e)))
+        return _decodeList(frame.data['summaries'], _summaryFromJson)
             .where((s) => s.sessionId.isNotEmpty)
             .toList(growable: false);
       }
@@ -795,10 +770,7 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
     final data = await _apiManager
         .requireClient()
         .requestJson('GET', '/skills$qs');
-    final raw = data['skills'] as List<dynamic>? ?? const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => WorkbenchDtos.skillFromJson(Map<String, dynamic>.from(e)))
+    return _decodeList(data['skills'], WorkbenchDtos.skillFromJson)
         .where((s) => s.name.isNotEmpty)
         .toList(growable: false);
   }

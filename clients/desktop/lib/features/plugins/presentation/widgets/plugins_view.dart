@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,13 +77,11 @@ class _PluginsViewState extends State<PluginsView> {
 
   Future<void> _reload() async {
     setState(() => _loading = true);
-    final results = await Future.wait<Object>([
+    final (skills, servers) = await (
       widget.service.loadSkills(workspaceRoot: widget.workspaceRoot),
       widget.service.loadMcpServers(),
-    ]);
+    ).wait;
     if (!mounted) return;
-    final skills = results[0] as List<SkillEntry>;
-    final servers = results[1] as List<McpServerEntry>;
     var runtimeAttached = false;
     final statusMap = <String, McpServerStatusEntity>{};
     if (sl.isRegistered<WorkbenchRepository>()) {

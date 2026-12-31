@@ -12,11 +12,26 @@ class DiffLine extends Equatable {
   List<Object?> get props => [kind, text];
 }
 
+class NumberedDiffLine extends Equatable {
+  const NumberedDiffLine({
+    required this.line,
+    this.oldNumber,
+    this.newNumber,
+  });
+
+  final DiffLine line;
+  final int? oldNumber;
+  final int? newNumber;
+
+  @override
+  List<Object?> get props => [line, oldNumber, newNumber];
+}
+
 class SplitDiffRow extends Equatable {
   const SplitDiffRow({this.left, this.right, this.isHunk = false});
 
-  final DiffLine? left;
-  final DiffLine? right;
+  final NumberedDiffLine? left;
+  final NumberedDiffLine? right;
   final bool isHunk;
 
   @override
@@ -32,10 +47,46 @@ class DiffFileSection extends Equatable {
   int get addedCount => lines.where((l) => l.kind == DiffLineKind.added).length;
   int get removedCount => lines.where((l) => l.kind == DiffLineKind.removed).length;
 
+  List<NumberedDiffLine> get numberedLines {
+    final out = <NumberedDiffLine>[];
+    var oldNumber = 0;
+    var newNumber = 0;
+    final hunkHeader = RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
+
+    for (final line in lines) {
+      switch (line.kind) {
+        case DiffLineKind.hunk:
+          final match = hunkHeader.firstMatch(line.text);
+          if (match != null) {
+            oldNumber = int.tryParse(match.group(1) ?? '') ?? 0;
+            newNumber = int.tryParse(match.group(2) ?? '') ?? 0;
+          }
+          out.add(NumberedDiffLine(line: line));
+        case DiffLineKind.fileHeader:
+          out.add(NumberedDiffLine(line: line));
+        case DiffLineKind.removed:
+          out.add(NumberedDiffLine(line: line, oldNumber: oldNumber));
+          oldNumber += 1;
+        case DiffLineKind.added:
+          out.add(NumberedDiffLine(line: line, newNumber: newNumber));
+          newNumber += 1;
+        case DiffLineKind.context:
+          out.add(NumberedDiffLine(
+            line: line,
+            oldNumber: oldNumber,
+            newNumber: newNumber,
+          ));
+          oldNumber += 1;
+          newNumber += 1;
+      }
+    }
+    return out;
+  }
+
   List<SplitDiffRow> toSplitRows() {
     final rows = <SplitDiffRow>[];
-    final removedBuf = <DiffLine>[];
-    final addedBuf = <DiffLine>[];
+    final removedBuf = <NumberedDiffLine>[];
+    final addedBuf = <NumberedDiffLine>[];
 
     void flushPending() {
       final count = removedBuf.length > addedBuf.length ? removedBuf.length : addedBuf.length;
@@ -49,20 +100,20 @@ class DiffFileSection extends Equatable {
       addedBuf.clear();
     }
 
-    for (final line in lines) {
-      switch (line.kind) {
+    for (final numbered in numberedLines) {
+      switch (numbered.line.kind) {
         case DiffLineKind.fileHeader:
           continue;
         case DiffLineKind.hunk:
           flushPending();
-          rows.add(SplitDiffRow(left: line, right: line, isHunk: true));
+          rows.add(SplitDiffRow(left: numbered, right: numbered, isHunk: true));
         case DiffLineKind.removed:
-          removedBuf.add(line);
+          removedBuf.add(numbered);
         case DiffLineKind.added:
-          addedBuf.add(line);
+          addedBuf.add(numbered);
         case DiffLineKind.context:
           flushPending();
-          rows.add(SplitDiffRow(left: line, right: line));
+          rows.add(SplitDiffRow(left: numbered, right: numbered));
       }
     }
     flushPending();

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ruyi_desktop/core/network/ruyi_api_client.dart';
@@ -15,6 +16,7 @@ import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_re
 import 'package:ruyi_desktop/features/workbench/domain/usecases/event_projector.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
 
 class _FakeRepo implements WorkbenchRepository {
   _FakeRepo({List<SessionEntity>? sessions, this.promptError, this.kernelAvailable = true})
@@ -72,6 +74,18 @@ class _FakeRepo implements WorkbenchRepository {
 
   @override
   Future<void> resumeSession(String sessionId) async {}
+
+  @override
+  Future<void> deleteSession(String sessionId, {bool cleanupWorktree = false}) async {
+    sessions.removeWhere((session) => session.sessionId == sessionId);
+  }
+
+  @override
+  Future<void> archiveSession(
+    String sessionId, {
+    bool archived = true,
+    bool cleanupWorktree = false,
+  }) async {}
 
   @override
   Future<PolicyEntity> getPolicy(String sessionId) async => const PolicyEntity(
@@ -315,6 +329,58 @@ void main() {
   });
 
   group('WorkbenchBloc trust fixes', () {
+    blocTest<WorkbenchBloc, WorkbenchState>(
+      'deleting the active session clears its scoped view',
+      build: () => WorkbenchBloc(repository: _FakeRepo()),
+      seed: () => const WorkbenchState(
+        connected: true,
+        activeSessionId: 'ses_demo',
+        cards: [
+          TimelineCard(
+            seq: 1,
+            kind: TimelineCardKind.assistant,
+            title: 'Assistant',
+            body: 'hello',
+          ),
+        ],
+        snapshots: [
+          SnapshotEntity(
+            snapshotId: 'snap_1',
+            sessionId: 'ses_demo',
+            turn: 1,
+            step: 1,
+            phase: 'pre',
+            repoOid: 'oid_1',
+          ),
+        ],
+        activeDiff: SnapshotDiffEntity(
+          fromSnapshotId: 'snap_1',
+          toSnapshotId: 'snap_2',
+          paths: ['a.txt'],
+          diff: 'diff',
+          truncated: false,
+        ),
+        stagedRevertSeq: 1,
+        lastPreSnapId: 'snap_1',
+        lastPreSnapSeq: 1,
+        streamingText: 'partial',
+      ),
+      act: (bloc) async {
+        bloc.add(const WorkbenchDeleteSessionRequested('ses_demo'));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      },
+      verify: (bloc) {
+        expect(bloc.state.activeSessionId, isNull);
+        expect(bloc.state.cards, isEmpty);
+        expect(bloc.state.snapshots, isEmpty);
+        expect(bloc.state.activeDiff, isNull);
+        expect(bloc.state.stagedRevertSeq, isNull);
+        expect(bloc.state.lastPreSnapId, isNull);
+        expect(bloc.state.lastPreSnapSeq, isNull);
+        expect(bloc.state.streamingText, isEmpty);
+      },
+    );
+
     test('prompt failure keeps draft text and maps 503 to kernel unavailable', () async {
       final repo = _FakeRepo(
         promptError: const RuyiApiException(

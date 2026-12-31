@@ -351,9 +351,13 @@ void main() {
     final split = sections.single.toSplitRows();
     expect(split.length, 3);
     expect(split[0].isHunk, true);
-    expect(split[1].left?.text, '-old');
-    expect(split[1].right?.text, '+new');
-    expect(split[2].left?.text, ' unchanged');
+    expect(split[1].left?.line.text, '-old');
+    expect(split[1].left?.oldNumber, 1);
+    expect(split[1].right?.line.text, '+new');
+    expect(split[1].right?.newNumber, 1);
+    expect(split[2].left?.line.text, ' unchanged');
+    expect(split[2].left?.oldNumber, 2);
+    expect(split[2].left?.newNumber, 2);
   });
 
   blocTest<WorkbenchBloc, WorkbenchState>(

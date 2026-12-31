@@ -140,6 +140,8 @@ void main() {
     expect(find.text('1 file changed'), findsOneWidget);
     expect(find.text('+1'), findsOneWidget);
     expect(find.text('-1'), findsOneWidget);
+    expect(find.text('41'), findsOneWidget);
+    expect(find.text('71'), findsOneWidget);
     await tester.tap(find.text('Split'));
     await tester.pump();
     expect(find.text('-oldLine'), findsOneWidget);
@@ -649,7 +651,7 @@ class _TestRepo implements WorkbenchRepository {
         fromSnapshotId: 'snap_1',
         toSnapshotId: 'snap_2',
         paths: ['a.dart'],
-        diff: 'diff --git a/a.dart b/a.dart\n--- a/a.dart\n+++ b/a.dart\n@@ -1 +1 @@\n-oldLine\n+newLine',
+        diff: 'diff --git a/a.dart b/a.dart\n--- a/a.dart\n+++ b/a.dart\n@@ -41 +71 @@\n-oldLine\n+newLine',
         truncated: false,
       );
 

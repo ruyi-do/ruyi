@@ -546,7 +546,15 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) async {
     if (state.activeSessionId != sessionId) return;
     try {
-      final results = await Future.wait<dynamic>(<Future<dynamic>>[
+      final (
+        policy,
+        approvals,
+        questions,
+        snapshots,
+        reverts,
+        jobs,
+        metrics,
+      ) = await (
         _repo.getPolicy(sessionId),
         _repo.listApprovals(sessionId),
         _repo.listQuestions(sessionId),
@@ -554,16 +562,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         _repo.listReverts(sessionId),
         _repo.listJobs(sessionId),
         _repo.getMetrics(sessionId),
-      ]);
+      ).wait;
       if (state.activeSessionId != sessionId) return;
-
-      final pol = results[0] as PolicyEntity;
-      final approvals = results[1] as List<ApprovalEntity>;
-      final questions = results[2] as List<QuestionEntity>;
-      final snapshots = results[3] as List<SnapshotEntity>;
-      final reverts = results[4] as List<RevertEntity>;
-      final jobs = results[5] as List<JobEntity>;
-      final metrics = results[6] as MetricsEntity;
 
       int? staged;
       for (final rv in reverts) {
@@ -593,13 +593,13 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         ),
       ));
       emit(state.copyWith(
-        preset: pol.preset,
-        approvalPolicy: pol.approval,
-        policyDigest: pol.policyDigest,
-        activeModel: pol.route.isNotEmpty
-            ? pol.route
+        preset: policy.preset,
+        approvalPolicy: policy.approval,
+        policyDigest: policy.policyDigest,
+        activeModel: policy.route.isNotEmpty
+            ? policy.route
             : (state.defaultModel.isNotEmpty ? state.defaultModel : state.activeModel),
-        savedRules: pol.savedRules,
+        savedRules: policy.savedRules,
         pendingApprovals: approvals,
         pendingQuestions: questions,
         snapshots: snapshots,
@@ -1103,6 +1103,35 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     }
   }
 
+  Future<void> _clearActiveSessionView(
+    String sessionId,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    await _cancelStream();
+    ++_selectToken;
+    unawaited(MacosBridge.setDockBadge(
+      _globalPendingCount(activeSessionId: sessionId, activePending: 0),
+    ));
+    emit(state.copyWith(
+      clearActiveSession: true,
+      cards: const [],
+      pendingApprovals: const [],
+      pendingQuestions: const [],
+      savedRules: const [],
+      snapshots: const [],
+      clearActiveDiff: true,
+      reverts: const [],
+      clearStagedRevertSeq: true,
+      clearLastPreSnapId: true,
+      clearLastPreSnapSeq: true,
+      jobs: const [],
+      clearActiveJobId: true,
+      clearActiveJobOutput: true,
+      clearMetrics: true,
+      clearStreaming: true,
+    ));
+  }
+
   Future<void> _onArchiveSession(
     WorkbenchArchiveSessionRequested event,
     Emitter<WorkbenchState> emit,
@@ -1116,29 +1145,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       if (event.archived &&
           !state.showArchived &&
           state.activeSessionId == event.sessionId) {
-        await _cancelStream();
-        ++_selectToken;
-        unawaited(MacosBridge.setDockBadge(
-          _globalPendingCount(activeSessionId: event.sessionId, activePending: 0),
-        ));
-        emit(state.copyWith(
-          clearActiveSession: true,
-          cards: const [],
-          pendingApprovals: const [],
-          pendingQuestions: const [],
-          savedRules: const [],
-          snapshots: const [],
-          clearActiveDiff: true,
-          reverts: const [],
-          clearStagedRevertSeq: true,
-          clearLastPreSnapId: true,
-          clearLastPreSnapSeq: true,
-          jobs: const [],
-          clearActiveJobId: true,
-          clearActiveJobOutput: true,
-          clearMetrics: true,
-          clearStreaming: true,
-        ));
+        await _clearActiveSessionView(event.sessionId, emit);
       }
       await _refreshCatalogAndSessions(emit);
     } catch (e) {
@@ -1153,29 +1160,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       await _repo.deleteSession(event.sessionId, cleanupWorktree: event.cleanupWorktree);
       if (state.activeSessionId == event.sessionId) {
-        await _cancelStream();
-        ++_selectToken;
-        unawaited(MacosBridge.setDockBadge(
-          _globalPendingCount(activeSessionId: event.sessionId, activePending: 0),
-        ));
-        emit(state.copyWith(
-          clearActiveSession: true,
-          cards: const [],
-          pendingApprovals: const [],
-          pendingQuestions: const [],
-          savedRules: const [],
-          snapshots: const [],
-          clearActiveDiff: true,
-          reverts: const [],
-          clearStagedRevertSeq: true,
-          clearLastPreSnapId: true,
-          clearLastPreSnapSeq: true,
-          jobs: const [],
-          clearActiveJobId: true,
-          clearActiveJobOutput: true,
-          clearMetrics: true,
-          clearStreaming: true,
-        ));
+        await _clearActiveSessionView(event.sessionId, emit);
       }
       await _refreshCatalogAndSessions(emit);
     } catch (e) {

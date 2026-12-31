@@ -1385,45 +1385,6 @@ class _DiffFilterPillState extends State<_DiffFilterPill> {
   }
 }
 
-class _NumberedDiffLine {
-  const _NumberedDiffLine(this.line, this.oldNo, this.newNo);
-
-  final DiffLine line;
-  final int? oldNo;
-  final int? newNo;
-}
-
-List<_NumberedDiffLine> _numberDiffLines(List<DiffLine> lines) {
-  final out = <_NumberedDiffLine>[];
-  var oldNo = 0;
-  var newNo = 0;
-  final hunkRe = RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
-  for (final line in lines) {
-    switch (line.kind) {
-      case DiffLineKind.hunk:
-        final m = hunkRe.firstMatch(line.text);
-        if (m != null) {
-          oldNo = int.tryParse(m.group(1) ?? '') ?? 0;
-          newNo = int.tryParse(m.group(2) ?? '') ?? 0;
-        }
-        out.add(_NumberedDiffLine(line, null, null));
-      case DiffLineKind.fileHeader:
-        out.add(_NumberedDiffLine(line, null, null));
-      case DiffLineKind.removed:
-        out.add(_NumberedDiffLine(line, oldNo, null));
-        oldNo += 1;
-      case DiffLineKind.added:
-        out.add(_NumberedDiffLine(line, null, newNo));
-        newNo += 1;
-      case DiffLineKind.context:
-        out.add(_NumberedDiffLine(line, oldNo, newNo));
-        oldNo += 1;
-        newNo += 1;
-    }
-  }
-  return out;
-}
-
 class _DiffFileCard extends StatefulWidget {
   const _DiffFileCard({
     super.key,
@@ -1499,10 +1460,10 @@ class _DiffFileCardState extends State<_DiffFileCard> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final sec = widget.section;
-    final numbered = _numberDiffLines(sec.lines);
+    final numbered = sec.numberedLines;
     var firstLineNo = 1;
     for (final nl in numbered) {
-      final n = nl.newNo ?? nl.oldNo;
+      final n = nl.newNumber ?? nl.oldNumber;
       if (n != null) {
         firstLineNo = n;
         break;
@@ -1692,7 +1653,6 @@ class _DiffFileCardState extends State<_DiffFileCard> {
               child: widget.splitMode
                   ? _SplitDiffView(
                       section: sec,
-                      numbered: numbered,
                       onCommand: widget.onAddComment,
                     )
                   : SelectionArea(
@@ -1702,8 +1662,8 @@ class _DiffFileCardState extends State<_DiffFileCard> {
                           for (var i = 0; i < visibleLines.length; i++)
                             _DiffLineRow(
                               line: visibleLines[i].line,
-                              oldNo: visibleLines[i].oldNo,
-                              newNo: visibleLines[i].newNo,
+                              oldNo: visibleLines[i].oldNumber,
+                              newNo: visibleLines[i].newNumber,
                               onComment: visibleLines[i].line.kind == DiffLineKind.hunk
                                   ? () => widget.onAddComment(
                                         int.tryParse(
@@ -1814,102 +1774,50 @@ class _DiffFileCardState extends State<_DiffFileCard> {
 class _SplitDiffView extends StatelessWidget {
   const _SplitDiffView({
     required this.section,
-    required this.numbered,
     required this.onCommand,
   });
 
   final DiffFileSection section;
-  final List<_NumberedDiffLine> numbered;
   final ValueChanged<int?> onCommand;
 
   @override
   Widget build(BuildContext context) {
     final rows = <Widget>[];
-    final removedBuf = <_NumberedDiffLine>[];
-    final addedBuf = <_NumberedDiffLine>[];
 
-    void flushPending() {
-      final count = removedBuf.length > addedBuf.length
-          ? removedBuf.length
-          : addedBuf.length;
-      for (var i = 0; i < count; i++) {
-        final left = i < removedBuf.length ? removedBuf[i] : null;
-        final right = i < addedBuf.length ? addedBuf[i] : null;
-        rows.add(Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: left != null
-                  ? _DiffLineRow(
-                      line: left.line,
-                      oldNo: left.oldNo,
-                      newNo: left.newNo,
-                    )
-                  : const SizedBox(height: 18),
+    Widget buildCell(NumberedDiffLine? numbered) {
+      if (numbered == null) return const SizedBox(height: 18);
+      return _DiffLineRow(
+        line: numbered.line,
+        oldNo: numbered.oldNumber,
+        newNo: numbered.newNumber,
+      );
+    }
+
+    for (final row in section.toSplitRows()) {
+      if (row.isHunk) {
+        final line = row.left!.line;
+        rows.add(_DiffLineRow(
+          line: line,
+          onComment: () => onCommand(
+            int.tryParse(
+              RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)')
+                      .firstMatch(line.text)
+                      ?.group(1) ??
+                  '',
             ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: right != null
-                  ? _DiffLineRow(
-                      line: right.line,
-                      oldNo: right.oldNo,
-                      newNo: right.newNo,
-                    )
-                  : const SizedBox(height: 18),
-            ),
-          ],
+          ),
         ));
+        continue;
       }
-      removedBuf.clear();
-      addedBuf.clear();
+      rows.add(Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: buildCell(row.left)),
+          const SizedBox(width: 4),
+          Expanded(child: buildCell(row.right)),
+        ],
+      ));
     }
-
-    for (final nl in numbered) {
-      switch (nl.line.kind) {
-        case DiffLineKind.fileHeader:
-          continue;
-        case DiffLineKind.hunk:
-          flushPending();
-          rows.add(_DiffLineRow(
-            line: nl.line,
-            onComment: () => onCommand(
-              int.tryParse(
-                RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)')
-                        .firstMatch(nl.line.text)
-                        ?.group(1) ??
-                    '',
-              ),
-            ),
-          ));
-        case DiffLineKind.removed:
-          removedBuf.add(nl);
-        case DiffLineKind.added:
-          addedBuf.add(nl);
-        case DiffLineKind.context:
-          flushPending();
-          rows.add(Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _DiffLineRow(
-                  line: nl.line,
-                  oldNo: nl.oldNo,
-                  newNo: nl.newNo,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: _DiffLineRow(
-                  line: nl.line,
-                  oldNo: nl.oldNo,
-                  newNo: nl.newNo,
-                ),
-              ),
-            ],
-          ));
-      }
-    }
-    flushPending();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: SizedBox(
