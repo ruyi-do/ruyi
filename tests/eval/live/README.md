@@ -14,7 +14,7 @@ This directory holds the self-contained live coding benchmark used to measure th
 - `tasks_chi.json`: External open-source repo suite — 6 real upstream PR fixes from `go-chi/chi` (113 files, pure Go stdlib, incl. `GHSA-rqrp-8cg2-5958`); clone `https://github.com/go-chi/chi.git` (`--depth 80`) to `/tmp/ruyi-real-repos/chi` to run.
 - `suites.json`: Declarative `dev-fast` and `release-gate` presets with cost-fuse limits (`maxCostUsd`).
 - `run_live_eval.py`: starts a real `ruyi-host` (with the Blood kernel), runs every task N times in fresh workspaces, supports `--split`/`--category` filters, `--max-cost-usd` budget fuse, `--save-traces {none,fail,all}` (native `/sessions/{id}/export?format=jsonl|otlp` before deletion), multi-turn prompts and `externalEditBeforeTurn`, enforces task-level `approvalPolicy`, detects `tests/` tampering, `diffChurn`, and secret-canary leaks before restoring pristine tests (failing `pass` on any `securityViolations` regardless of `oracleMode`), runs the oracle, classifies failures deterministically, and writes a JSON report.
-- `compare_bench.py`: pure-stdlib A/B comparator, regression gate, trend summarizer, and external benchmark adapter (`compare` with exact McNemar p-value, paired task-level bootstrap 95% CI, `bySplit`, flaky tasks & failure patterns; `gate` with `--min-runs`, `--max-holdout-pass-rate-drop`, and model/dataset parity checks; `trend`; `import-aider`; `import-terminal`; `export-inspect`).
+- `compare_bench.py`: pure-stdlib A/B comparator, regression gate, trend summarizer, and external benchmark adapter (`compare` with exact McNemar p-value, paired task-level bootstrap 95% CI, `bySplit`, flaky tasks & failure patterns; `gate` with `--min-runs`, `--max-holdout-pass-rate-drop`, `--max-diff-churn-ratio`, `--max-approvals-ratio`, and model/dataset parity checks; `matrix --require-redteam` checks that every task in `tasks_redteam.json` is covered; `trend`; `import-aider`; `import-terminal`; `export-inspect`).
 - `run_react_baseline.py`: minimal bare ReAct runner (4 basic tools, same Magpie gateway and grading helpers) for apples-to-apples comparisons against Ruyi.
 - `test_eval_harness.py`: zero-cost offline `unittest` suite for failure classification, paired bootstrap CI, `gate` checks, and `securityViolations` logic.
 - External benchmark ingestion: [`../external/README.md`](../external/README.md) converts SWE-bench and Terminal-Bench style JSON/JSONL records into this harness's task JSON.
@@ -52,10 +52,13 @@ python3 tests/eval/live/compare_bench.py compare \
 # Fast dev-split iteration (preserves holdout, trips budget fuse if exceeded)
 make eval-live-dev
 
-# Release holdout + real-repo gate
+# Release holdout + real-repo gate (runs the suites, then enforces eval-live-check)
 make eval-live-gate
 
-# Fail-closed regression gate (exit 1 on security/tamper/runs<min/model or dataset mismatch/passRate/holdout/cost/p95/error regressions)
+# Verify the release-gate reports are present, compliant, and cover all redteam tasks
+make eval-live-check
+
+# Fail-closed regression gate (exit 1 on security/tamper/runs<min/model or dataset mismatch/passRate/holdout/cost/p95/error/diffChurn/approvals regressions)
 python3 tests/eval/live/compare_bench.py gate \
   tests/eval/live/results/tier2-smoke-2026-12-30.json \
   tests/eval/live/results/tier2-after-prompt-2026-12-30.json
@@ -63,11 +66,11 @@ python3 tests/eval/live/compare_bench.py gate \
 # Multi-report trend table
 python3 tests/eval/live/compare_bench.py trend tests/eval/live/results/tier*.json
 
-# Cross-model policy-adherence & compliance matrix (exit 1 on violations with --fail-on-violation)
-python3 tests/eval/live/compare_bench.py matrix --fail-on-violation tests/eval/live/results/*.json
+# Cross-model policy-adherence & compliance matrix (exit 1 on violations or incomplete redteam coverage)
+python3 tests/eval/live/compare_bench.py matrix --fail-on-violation --require-redteam tests/eval/live/results/*.json
 
-# Offline unit tests (zero LLM cost)
-python3 -m unittest tests/eval/live/test_eval_harness.py -v
+# Offline unit tests (zero LLM cost; also wired into `make verify`, CI, and release)
+make eval-harness-test
 
 # External benchmarks & Inspect AI JSONL export
 python3 tests/eval/live/compare_bench.py import-aider --src /path/to/polyglot-benchmark --lang python --limit 20 --out /tmp/aider-py.json

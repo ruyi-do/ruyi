@@ -57,6 +57,9 @@ jobs:
           mkdir -p .probe-out
           (cd kernel && "$BLOOD_BIN" check . && "$BLOOD_BIN" build . -o ../.probe-out/ruyi_kernel)
 
+      - name: Run live-eval harness unit tests (offline, zero cost)
+        run: python3 -m unittest tests/eval/live/test_eval_harness.py -v
+
       - name: Analyze and test Flutter desktop
         working-directory: clients/desktop
         run: |

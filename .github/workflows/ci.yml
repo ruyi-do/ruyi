@@ -46,6 +46,9 @@ jobs:
       - name: Run Go contract, invariant, architecture, and principle tests
         run: cd tests/go && go test -count=1 ./...
 
+      - name: Run live-eval harness unit tests (offline, zero cost)
+        run: python3 -m unittest tests/eval/live/test_eval_harness.py -v
+
       - name: Run local eval oracle suite (24 tasks)
         run: cd tests/go && go run ./cmd/ruyi-eval
 

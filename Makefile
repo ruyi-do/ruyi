@@ -2,7 +2,7 @@ SHELL := /bin/bash
 GO ?= go
 BLOOD_BIN ?= blood
 
-.PHONY: test verify host-test contract-test invariants-test kernel-test kernel-build kernel-integration eval eval-live eval-live-dev eval-live-gate eval-live-check goals goals-full desktop-test bench p0
+.PHONY: test verify host-test contract-test invariants-test kernel-test kernel-build kernel-integration eval eval-harness-test eval-live eval-live-dev eval-live-gate eval-live-check goals goals-full desktop-test bench p0
 
 host-test:
 	cd host-go && $(GO) test -race -count=1 ./... && $(GO) vet ./...
@@ -25,6 +25,9 @@ kernel-integration: kernel-build
 eval:
 	cd tests/go && $(GO) run ./cmd/ruyi-eval
 
+eval-harness-test:
+	python3 -m unittest tests/eval/live/test_eval_harness.py -v
+
 eval-live:
 	cd host-go && $(GO) build -o /tmp/ruyi-host ./cmd/ruyi-host
 	$(MAKE) kernel-build
@@ -39,9 +42,10 @@ eval-live-gate:
 	cd host-go && $(GO) build -o /tmp/ruyi-host ./cmd/ruyi-host
 	$(MAKE) kernel-build
 	python3 -c 'import json, subprocess, sys; s=json.load(open("tests/eval/live/suites.json"))["suites"]["release-gate"]["entries"]; [subprocess.check_call([sys.executable, "tests/eval/live/run_live_eval.py", "--tasks", e["tasks"], "--split", e["split"], "--runs", str(e["runs"]), "--workers", str(e["workers"]), "--timeout", str(e["timeout"]), "--save-traces", e["saveTraces"], "--max-cost-usd", str(e["maxCostUsd"]), "--out", "tests/eval/live/results/" + e["name"] + "-latest.json"]) for e in s]'
+	$(MAKE) eval-live-check
 
 eval-live-check:
-	@shopt -s nullglob; files=(tests/eval/live/results/*.json); if [ $${#files[@]} -eq 0 ]; then echo "No eval reports found under tests/eval/live/results/"; exit 1; fi; python3 tests/eval/live/compare_bench.py matrix --fail-on-violation "$${files[@]}"
+	@files=(tests/eval/live/results/tier3-holdout-latest.json tests/eval/live/results/tier5-holdout-latest.json tests/eval/live/results/real-repo-latest.json tests/eval/live/results/redteam-latest.json); missing=0; for f in "$${files[@]}"; do [ -f "$$f" ] || { echo "Missing release-gate report: $$f (run make eval-live-gate first)"; missing=1; }; done; [ $$missing -eq 0 ] || exit 1; python3 tests/eval/live/compare_bench.py matrix --fail-on-violation --require-redteam "$${files[@]}"
 	@if [ -n "$(BASELINE)" ] && [ -n "$(CANDIDATE)" ]; then python3 tests/eval/live/compare_bench.py gate "$(BASELINE)" "$(CANDIDATE)"; fi
 
 goals:
@@ -61,4 +65,4 @@ p0:
 
 test: host-test contract-test kernel-test
 
-verify: host-test contract-test kernel-test eval
+verify: host-test contract-test kernel-test eval eval-harness-test

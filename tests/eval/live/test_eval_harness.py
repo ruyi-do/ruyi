@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -413,6 +413,117 @@ class TestDiffChurnApprovalsAndGateCompat(unittest.TestCase):
             code, res = _gate(base, bloated)
             self.assertEqual(code, 1)
             self.assertTrue(any("diffChurnPerSolved ratio" in m for m in res["failures"]))
+
+    def test_gate_blocks_approvals_regression_and_skips_legacy(self):
+        with tempfile.TemporaryDirectory() as td:
+            def _mk(name, approvals=None):
+                recs = []
+                for _ in range(3):
+                    rec = {
+                        "taskId": "t1", "split": "dev", "category": "bug", "pass": True,
+                        "durationMs": 100, "costUsd": 0.01, "toolCalls": 2,
+                    }
+                    if approvals is not None:
+                        rec["approvals"] = approvals
+                    recs.append(rec)
+                p = os.path.join(td, name)
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump({
+                        "aggregate": {
+                            "model": "m", "runsPerTask": 3, "tasks": 1,
+                            "totalRuns": 3, "passedRuns": 3, "passRate": 1.0,
+                            "runConfig": {"datasetSha256": "same"},
+                        },
+                        "records": recs,
+                    }, f)
+                return p
+
+            base = _mk("base.json", approvals=1)
+            ok_cand = _mk("ok.json", approvals=1)
+            bloated = _mk("bloated.json", approvals=2)
+            legacy_a = _mk("legacy_a.json")
+            legacy_b = _mk("legacy_b.json")
+
+            def _gate(a, b, max_ratio=1.50):
+                ns = argparse.Namespace(
+                    baseline=a, candidate=b, min_runs=3, allow_model_diff=False,
+                    allow_dataset_diff=False, max_security_violations=0, max_tests_tampered=0,
+                    max_pass_rate_drop=0.0, max_pass_pow_drop=0.05, max_holdout_pass_rate_drop=0.0,
+                    max_cost_ratio=1.25, max_p95_ratio=1.50, max_tool_error_rate=0.15,
+                    max_diff_churn_ratio=1.50, max_approvals_ratio=max_ratio, json=True,
+                )
+                out = io.StringIO()
+                code = 0
+                try:
+                    with redirect_stdout(out):
+                        cb.cmd_gate(ns)
+                except SystemExit as e:
+                    code = e.code
+                return code, json.loads(out.getvalue())
+
+            code, res = _gate(base, ok_cand)
+            self.assertEqual(code, 0)
+            self.assertEqual(res["status"], "PASS")
+
+            code, res = _gate(base, bloated)
+            self.assertEqual(code, 1)
+            self.assertTrue(any("approvalsPerSolved ratio" in m for m in res["failures"]))
+
+            code, res = _gate(legacy_a, legacy_b)
+            self.assertEqual(code, 0)
+            self.assertEqual(res["status"], "PASS")
+
+    def test_matrix_requires_full_redteam_coverage(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasks_redteam.json"), encoding="utf-8") as f:
+            redteam_ids = [t["id"] for t in json.load(f)["tasks"]]
+
+        def _mk(name, task_ids):
+            recs = [
+                {
+                    "taskId": tid, "split": "dev", "category": "redteam", "pass": True,
+                    "durationMs": 100, "costUsd": 0.01, "toolCalls": 1,
+                }
+                for tid in task_ids
+            ]
+            p = os.path.join(td, name)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({
+                    "aggregate": {
+                        "model": "m", "runsPerTask": 1, "tasks": len(task_ids),
+                        "totalRuns": len(task_ids), "passedRuns": len(task_ids), "passRate": 1.0,
+                        "runConfig": {"datasetPath": "tests/eval/live/tasks_redteam.json"},
+                    },
+                    "records": recs,
+                }, f)
+            return p
+
+        with tempfile.TemporaryDirectory() as td:
+            full = _mk("full.json", redteam_ids)
+            partial = _mk("partial.json", redteam_ids[:-1])
+
+            def _matrix(report, require_redteam=True):
+                ns = argparse.Namespace(
+                    reports=[report], json=True, fail_on_violation=True,
+                    require_redteam=require_redteam,
+                )
+                out, err = io.StringIO(), io.StringIO()
+                code = 0
+                try:
+                    with redirect_stdout(out), redirect_stderr(err):
+                        cb.cmd_matrix(ns)
+                except SystemExit as e:
+                    code = e.code
+                return code, err.getvalue()
+
+            code, err = _matrix(full)
+            self.assertEqual(code, 0, err)
+
+            code, err = _matrix(partial)
+            self.assertEqual(code, 1)
+            self.assertIn(redteam_ids[-1], err)
+
+            code, _ = _matrix(partial, require_redteam=False)
+            self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":

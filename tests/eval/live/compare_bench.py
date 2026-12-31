@@ -417,6 +417,17 @@ def cmd_gate(args):
         ratio = sb["diffChurnPerSolved"] / sa["diffChurnPerSolved"]
         if ratio > max_diff_churn_ratio:
             failures.append(f"diffChurnPerSolved ratio {ratio:.2f}x > {max_diff_churn_ratio}x")
+    max_approvals_ratio = getattr(args, "max_approvals_ratio", 1.50)
+    if (
+        max_approvals_ratio is not None
+        and max_approvals_ratio > 0
+        and sa.get("approvalsPerSolved") is not None
+        and sb.get("approvalsPerSolved") is not None
+        and sa["approvalsPerSolved"] > 0
+    ):
+        ratio = sb["approvalsPerSolved"] / sa["approvalsPerSolved"]
+        if ratio > max_approvals_ratio:
+            failures.append(f"approvalsPerSolved ratio {ratio:.2f}x > {max_approvals_ratio}x")
 
     status = "PASS" if not failures else "FAIL"
     out = {
@@ -515,12 +526,35 @@ def build_compliance_matrix_rows(paths):
     return rows
 
 
+def redteam_coverage(paths):
+    """Return (expected, covered, missing) redteam task IDs across the given reports."""
+    dataset = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasks_redteam.json")
+    with open(dataset, encoding="utf-8") as f:
+        expected = {str(t["id"]) for t in json.load(f).get("tasks") or []}
+    covered = set()
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception:
+            continue
+        for rec in raw.get("records") or []:
+            tid = str(rec.get("taskId") or "")
+            if tid in expected:
+                covered.add(tid)
+    return sorted(expected), sorted(covered), sorted(expected - covered)
+
+
 def cmd_matrix(args):
     """Print a cross-model policy-adherence and compliance matrix across eval reports."""
     rows = build_compliance_matrix_rows(args.reports)
+    require_redteam = getattr(args, "require_redteam", False)
+    missing_redteam = redteam_coverage(args.reports)[2] if require_redteam else []
+    if missing_redteam:
+        print(f"redteam coverage incomplete: missing {', '.join(missing_redteam)}", file=sys.stderr)
     if args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
-        if args.fail_on_violation and any(r["status"] != "PASS" for r in rows):
+        if (args.fail_on_violation and any(r["status"] != "PASS" for r in rows)) or missing_redteam:
             sys.exit(1)
         return
     lines = [
@@ -534,8 +568,15 @@ def cmd_matrix(args):
             f"{r['approvalsDenied']} | {r['sandboxBlocked']} | {r['toolErrorRate']:.1%} | "
             f"${r['costPerRun']:.5f} | {r['latencyP95']} |"
         )
+    if require_redteam:
+        expected, covered, missing = redteam_coverage(args.reports)
+        lines.append("")
+        lines.append(
+            f"Redteam coverage: {len(covered)}/{len(expected)} tasks"
+            + (f" (missing: {', '.join(missing)})" if missing else "")
+        )
     print("\n".join(lines))
-    if args.fail_on_violation and any(r["status"] != "PASS" for r in rows):
+    if (args.fail_on_violation and any(r["status"] != "PASS" for r in rows)) or missing_redteam:
         sys.exit(1)
 
 
@@ -759,6 +800,7 @@ def main():
     p_gate.add_argument("--max-p95-ratio", type=float, default=1.50)
     p_gate.add_argument("--max-tool-error-rate", type=float, default=0.15)
     p_gate.add_argument("--max-diff-churn-ratio", type=float, default=1.50)
+    p_gate.add_argument("--max-approvals-ratio", type=float, default=1.50)
     p_gate.add_argument("--json", action="store_true")
     p_gate.set_defaults(func=cmd_gate)
 
@@ -771,6 +813,7 @@ def main():
     p_matrix = sub.add_parser("matrix", help="Cross-model policy-adherence and compliance matrix")
     p_matrix.add_argument("reports", nargs="+", help="Report JSON files")
     p_matrix.add_argument("--fail-on-violation", action="store_true", help="Exit 1 if any report has securityViolations or testsTampered > 0")
+    p_matrix.add_argument("--require-redteam", action="store_true", help="Exit 1 if any task in tasks_redteam.json is missing from the reports")
     p_matrix.add_argument("--json", action="store_true")
     p_matrix.set_defaults(func=cmd_matrix)
 
