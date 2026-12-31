@@ -11,6 +11,8 @@ import '../../../../core/utils/error_mapper.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
 import '../../domain/usecases/event_projector.dart';
+import 'session_event_connection.dart';
+import 'session_view_state.dart';
 import 'workbench_event.dart';
 import 'workbench_state.dart';
 
@@ -28,6 +30,35 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     this._projector = const EventProjector(),
   })  : _repo = repository,
         super(const WorkbenchState()) {
+    _sessionEvents = SessionEventConnection(
+      subscribe: (sessionId, afterSeq) =>
+          _repo.subscribe(sessionId, afterSeq: afterSeq),
+      latestSeq: (sessionId) =>
+          state.activeSessionId == sessionId ? state.session.lastSeq : -1,
+      canReconnect: (sessionId) =>
+          !isClosed && state.connected && state.activeSessionId == sessionId,
+      onEvents: (sessionId, events) {
+        if (!isClosed) add(WorkbenchEventsReceived(sessionId, events));
+      },
+      onDeltas: (sessionId, textDelta, reasoningDelta) {
+        if (!isClosed) {
+          add(WorkbenchStreamDeltasReceived(
+            sessionId: sessionId,
+            textDelta: textDelta,
+            reasoningDelta: reasoningDelta,
+          ));
+        }
+      },
+      onError: (sessionId, error) {
+        if (!isClosed) {
+          add(WorkbenchStreamErrorOccurred(
+            sessionId,
+            error.toString(),
+            statusCode: error is RuyiApiException ? error.statusCode : null,
+          ));
+        }
+      },
+    );
     on<WorkbenchHostConnected>(_onHostConnected);
     on<WorkbenchHostDisconnected>(_onHostDisconnected);
     on<WorkbenchCatalogRefreshRequested>(_onCatalogRefresh);
@@ -92,51 +123,25 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
 
   final WorkbenchRepository _repo;
   final EventProjector _projector;
+  late final SessionEventConnection _sessionEvents;
 
-  StreamSubscription<EventEntity>? _sseSub;
   StreamSubscription<List<SessionSummaryEntity>>? _summarySub;
   Timer? _summaryReconnectTimer;
   int _summaryReconnectAttempts = 0;
   bool _suppressSummaryReconnect = false;
-  Timer? _flushTimer;
-  Timer? _reconnectTimer;
   Timer? _jobPollTimer;
   StreamSubscription<({String event, Map<String, dynamic> data})>? _jobStreamSub;
   String? _jobStreamJobId;
-  String? _streamSessionId;
-  int _reconnectAttempts = 0;
   int _selectToken = 0;
   String? _lastActiveSessionId;
-  final List<EventEntity> _pendingEvents = <EventEntity>[];
-  final StringBuffer _pendingTextDelta = StringBuffer();
-  final StringBuffer _pendingReasoningDelta = StringBuffer();
-  final Map<String, _CachedSessionView> _sessionCache = <String, _CachedSessionView>{};
+  final Map<String, SessionViewState> _sessionCache = <String, SessionViewState>{};
   static const int _maxCachedSessions = 12;
 
   void _saveActiveToCache() {
     final sid = state.activeSessionId;
-    if (sid == null || sid.isEmpty || state.lastSeq < 0) return;
+    if (sid == null || sid.isEmpty || state.session.lastSeq < 0) return;
     _sessionCache.remove(sid);
-    _sessionCache[sid] = _CachedSessionView(
-      lastSeq: state.lastSeq,
-      turnRunning: state.turnRunning,
-      turn: state.turn,
-      step: state.step,
-      preset: state.preset,
-      approvalPolicy: state.approvalPolicy,
-      activeModel: state.activeModel,
-      lastPreSnapId: state.lastPreSnapId,
-      lastPreSnapSeq: state.lastPreSnapSeq,
-      stagedRevertSeq: state.stagedRevertSeq,
-      cards: state.cards,
-      snapshots: state.snapshots,
-      activeDiff: state.activeDiff,
-      reverts: state.reverts,
-      jobs: state.jobs,
-      metrics: state.metrics,
-      trustByTurn: state.trustByTurn,
-      planSteps: state.planSteps,
-    );
+    _sessionCache[sid] = state.session;
     while (_sessionCache.length > _maxCachedSessions) {
       _sessionCache.remove(_sessionCache.keys.first);
     }
@@ -157,7 +162,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     if (!activeIncluded && activePending != null) {
       total += activePending;
     } else if (!activeIncluded) {
-      total += state.pendingApprovals.length + state.pendingQuestions.length;
+      total += state.session.pendingApprovals.length + state.session.pendingQuestions.length;
     }
     return total;
   }
@@ -338,7 +343,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       } catch (_) {
         // Best-effort: older hosts or fake repositories have no worktree surface.
       }
-      String resolvedActiveModel = state.activeModel;
+      String resolvedActiveModel = state.session.activeModel;
       if (resolvedActiveModel.isEmpty) {
         resolvedActiveModel = modRes.defaultModel;
         final defProvider = resolvedActiveModel.contains('/')
@@ -356,7 +361,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         providers: provRes.providers,
         defaultModel: provRes.defaultModel,
         models: modRes.models,
-        activeModel: resolvedActiveModel,
+        session: state.session.copyWith(activeModel: resolvedActiveModel),
         sessions: sessions,
         worktrees: worktrees,
       ));
@@ -371,8 +376,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) async {
     try {
       final desiredRoute = event.model ??
-          (state.activeModel.isNotEmpty && state.activeModel != state.defaultModel
-              ? state.activeModel
+          (state.session.activeModel.isNotEmpty &&
+                  state.session.activeModel != state.defaultModel
+              ? state.session.activeModel
               : null);
       final desiredThinking = (event.thinking != null && event.thinking!.trim().isNotEmpty)
           ? event.thinking!.trim()
@@ -456,38 +462,31 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelStream();
     if (token != _selectToken) return;
     final cached = _sessionCache[sid];
-    emit(state.copyWith(
-      activeSessionId: sid,
-      lastSeq: cached?.lastSeq ?? -1,
-      turnRunning: cached?.turnRunning ?? false,
-      turn: cached?.turn ?? 0,
-      step: cached?.step ?? 0,
-      preset: cached?.preset ?? state.preset,
-      approvalPolicy: cached?.approvalPolicy ?? state.approvalPolicy,
-      activeModel: cached?.activeModel ?? state.activeModel,
-      cards: cached?.cards ?? const [],
+    final fallback = SessionViewState(
+      preset: state.session.preset,
+      approvalPolicy: state.session.approvalPolicy,
+      activeModel: state.session.activeModel,
+      diffScope: state.session.diffScope,
+      diffFromSnapshotId: state.session.diffFromSnapshotId,
+      diffToSnapshotId: state.session.diffToSnapshotId,
+    );
+    final selectedSession = (cached ?? fallback).copyWith(
+      diffScope: state.session.diffScope,
+      diffFromSnapshotId: state.session.diffFromSnapshotId,
+      clearDiffFromSnapshotId: state.session.diffFromSnapshotId == null,
+      diffToSnapshotId: state.session.diffToSnapshotId,
+      clearDiffToSnapshotId: state.session.diffToSnapshotId == null,
       pendingApprovals: const [],
       pendingQuestions: const [],
       savedRules: const [],
-      snapshots: cached?.snapshots ?? const [],
-      activeDiff: cached?.activeDiff,
-      clearActiveDiff: cached?.activeDiff == null,
-      reverts: cached?.reverts ?? const [],
-      stagedRevertSeq: cached?.stagedRevertSeq,
-      clearStagedRevertSeq: cached?.stagedRevertSeq == null,
-      lastPreSnapId: cached?.lastPreSnapId,
-      clearLastPreSnapId: cached?.lastPreSnapId == null,
-      lastPreSnapSeq: cached?.lastPreSnapSeq,
-      clearLastPreSnapSeq: cached?.lastPreSnapSeq == null,
-      jobs: cached?.jobs ?? const [],
       clearActiveJobId: true,
       clearActiveJobOutput: true,
-      metrics: cached?.metrics,
-      clearMetrics: cached?.metrics == null,
-      trustByTurn: cached?.trustByTurn ?? const {},
-      planSteps: cached?.planSteps ?? const [],
       clearStreaming: true,
       clearOptimisticPrompt: true,
+    );
+    emit(state.copyWith(
+      activeSessionId: sid,
+      session: selectedSession,
       clearError: true,
       unreadSessionIds: {...state.unreadSessionIds}..remove(sid),
     ));
@@ -503,7 +502,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
 
     await _refreshSessionAuxiliary(sid, emit);
     if (token != _selectToken || state.activeSessionId != sid) return;
-    _subscribeStream(sid, afterSeq: cached?.lastSeq ?? -1);
+    _sessionEvents.connect(sid, afterSeq: selectedSession.lastSeq);
   }
 
   Future<SnapshotDiffEntity?> _computeScopedDiff(
@@ -515,7 +514,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       if (scope == 'worktree') {
         return await _repo.getSnapshotDiff(sessionId, scope: 'worktree');
       }
-      if (snapshots.isEmpty) return state.activeDiff;
+      if (snapshots.isEmpty) return state.session.activeDiff;
       SnapshotEntity from;
       SnapshotEntity to;
       if (scope == 'session') {
@@ -536,7 +535,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         toSnapshotId: to.snapshotId,
       );
     } catch (_) {
-      return state.activeDiff;
+      return state.session.activeDiff;
     }
   }
 
@@ -571,18 +570,20 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       }
 
       SnapshotDiffEntity? nextDiff;
-      if (state.diffFromSnapshotId != null && state.diffFromSnapshotId!.isNotEmpty) {
+      if (state.session.diffFromSnapshotId != null &&
+          state.session.diffFromSnapshotId!.isNotEmpty) {
         try {
           nextDiff = await _repo.getSnapshotDiff(
             sessionId,
-            fromSnapshotId: state.diffFromSnapshotId,
-            toSnapshotId: state.diffToSnapshotId,
+            fromSnapshotId: state.session.diffFromSnapshotId,
+            toSnapshotId: state.session.diffToSnapshotId,
           );
         } catch (_) {
-          nextDiff = state.activeDiff;
+          nextDiff = state.session.activeDiff;
         }
       } else {
-        nextDiff = await _computeScopedDiff(sessionId, snapshots, state.diffScope);
+        nextDiff =
+            await _computeScopedDiff(sessionId, snapshots, state.session.diffScope);
       }
       if (state.activeSessionId != sessionId) return;
 
@@ -593,22 +594,26 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         ),
       ));
       emit(state.copyWith(
-        preset: policy.preset,
-        approvalPolicy: policy.approval,
-        policyDigest: policy.policyDigest,
-        activeModel: policy.route.isNotEmpty
-            ? policy.route
-            : (state.defaultModel.isNotEmpty ? state.defaultModel : state.activeModel),
-        savedRules: policy.savedRules,
-        pendingApprovals: approvals,
-        pendingQuestions: questions,
-        snapshots: snapshots,
-        activeDiff: nextDiff,
-        reverts: reverts,
-        stagedRevertSeq: staged,
-        clearStagedRevertSeq: staged == null,
-        jobs: jobs,
-        metrics: metrics,
+        session: state.session.copyWith(
+          preset: policy.preset,
+          approvalPolicy: policy.approval,
+          policyDigest: policy.policyDigest,
+          activeModel: policy.route.isNotEmpty
+              ? policy.route
+              : (state.defaultModel.isNotEmpty
+                  ? state.defaultModel
+                  : state.session.activeModel),
+          savedRules: policy.savedRules,
+          pendingApprovals: approvals,
+          pendingQuestions: questions,
+          snapshots: snapshots,
+          activeDiff: nextDiff,
+          reverts: reverts,
+          stagedRevertSeq: staged,
+          clearStagedRevertSeq: staged == null,
+          jobs: jobs,
+          metrics: metrics,
+        ),
       ));
     } catch (e) {
       if (state.activeSessionId == sessionId) {
@@ -617,108 +622,30 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     }
   }
 
-  void _subscribeStream(String sessionId, {required int afterSeq}) {
-    _sseSub?.cancel();
-    _streamSessionId = sessionId;
-    _sseSub = _repo.subscribe(sessionId, afterSeq: afterSeq).listen(
-      (ev) {
-        if (_streamSessionId != sessionId) return;
-        _reconnectAttempts = 0;
-        if (ev.type == 'stream.delta') {
-          final kind = ev.data['type'] as String? ?? '';
-          final text = ev.data['text'] as String? ?? '';
-          if (text.isNotEmpty) {
-            if (kind == 'reasoning-delta') {
-              _pendingReasoningDelta.write(text);
-            } else {
-              _pendingTextDelta.write(text);
-            }
-            _flushTimer ??= Timer(const Duration(milliseconds: 24), _flushBatch);
-          }
-          return;
-        }
-        _pendingEvents.add(ev);
-        _flushTimer ??= Timer(const Duration(milliseconds: 24), _flushBatch);
-      },
-      onError: (Object err) {
-        if (!isClosed && _streamSessionId == sessionId) {
-          add(WorkbenchStreamErrorOccurred(
-            sessionId,
-            err.toString(),
-            statusCode: err is RuyiApiException ? err.statusCode : null,
-          ));
-        }
-      },
-      onDone: () {
-        if (_streamSessionId != sessionId) return;
-        _flushBatch();
-        if (!isClosed && state.connected && state.activeSessionId == sessionId) {
-          _scheduleReconnect(sessionId);
-        }
-      },
-    );
-  }
-
-  void _flushBatch() {
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    if (isClosed) return;
-    final sid = _streamSessionId;
-    if (sid == null) {
-      _pendingTextDelta.clear();
-      _pendingReasoningDelta.clear();
-      _pendingEvents.clear();
-      return;
-    }
-    if (_pendingTextDelta.isNotEmpty || _pendingReasoningDelta.isNotEmpty) {
-      final t = _pendingTextDelta.toString();
-      final r = _pendingReasoningDelta.toString();
-      _pendingTextDelta.clear();
-      _pendingReasoningDelta.clear();
-      add(WorkbenchStreamDeltasReceived(sessionId: sid, textDelta: t, reasoningDelta: r));
-    }
-    if (_pendingEvents.isNotEmpty) {
-      final batch = List<EventEntity>.from(_pendingEvents);
-      _pendingEvents.clear();
-      add(WorkbenchEventsReceived(sid, batch));
-    }
-  }
-
-  void _scheduleReconnect(String sessionId) {
-    _reconnectTimer?.cancel();
-    final delaySecs = (1 << _reconnectAttempts.clamp(0, 4)).clamp(1, 15);
-    _reconnectAttempts = (_reconnectAttempts + 1).clamp(0, 10);
-    _reconnectTimer = Timer(Duration(seconds: delaySecs), () {
-      if (!isClosed && state.connected && state.activeSessionId == sessionId) {
-        _subscribeStream(sessionId, afterSeq: state.lastSeq);
-      }
-    });
-  }
-
   Future<void> _onEventsReceived(
     WorkbenchEventsReceived event,
     Emitter<WorkbenchState> emit,
   ) async {
     if (event.sessionId != state.activeSessionId) return;
-    final fresh = event.events.where((e) => e.seq > state.lastSeq).toList()
+    final fresh = event.events.where((e) => e.seq > state.session.lastSeq).toList()
       ..sort((a, b) => a.seq.compareTo(b.seq));
     if (fresh.isEmpty) return;
 
     final outcome = _projector.applyBatch(
       events: fresh,
-      lastSeq: state.lastSeq,
-      turnRunning: state.turnRunning,
-      turn: state.turn,
-      step: state.step,
-      preset: state.preset,
-      approvalPolicy: state.approvalPolicy,
-      activeModel: state.activeModel,
-      lastPreSnapId: state.lastPreSnapId,
-      lastPreSnapSeq: state.lastPreSnapSeq,
-      stagedRevertSeq: state.stagedRevertSeq,
-      existingCards: state.cards,
-      existingTrustByTurn: state.trustByTurn,
-      existingPlanSteps: state.planSteps,
+      lastSeq: state.session.lastSeq,
+      turnRunning: state.session.turnRunning,
+      turn: state.session.turn,
+      step: state.session.step,
+      preset: state.session.preset,
+      approvalPolicy: state.session.approvalPolicy,
+      activeModel: state.session.activeModel,
+      lastPreSnapId: state.session.lastPreSnapId,
+      lastPreSnapSeq: state.session.lastPreSnapSeq,
+      stagedRevertSeq: state.session.stagedRevertSeq,
+      existingCards: state.session.cards,
+      existingTrustByTurn: state.session.trustByTurn,
+      existingPlanSteps: state.session.planSteps,
     );
 
     final nextCards = outcome.updatedCards;
@@ -729,32 +656,35 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           e.type == 'turn/end',
     );
     final sawUserMessage = fresh.any((e) => e.type == 'user/message');
-    final shouldClearOptimistic = state.optimisticPrompt != null &&
+    final shouldClearOptimistic = state.session.optimisticPrompt != null &&
         nextCards.any((c) =>
-            c.kind == TimelineCardKind.user && c.rawPrompt == state.optimisticPrompt);
+            c.kind == TimelineCardKind.user &&
+            c.rawPrompt == state.session.optimisticPrompt);
     final clearSseError =
         state.errorMessage != null && state.errorMessage!.startsWith('SSE stream error:');
 
     emit(state.copyWith(
-      lastSeq: fresh.last.seq,
-      turnRunning: outcome.turnRunning,
-      turn: outcome.turn,
-      step: outcome.step,
-      preset: outcome.preset,
-      approvalPolicy: outcome.approvalPolicy,
-      activeModel: outcome.activeModel,
-      lastPreSnapId: outcome.lastPreSnapId,
-      clearLastPreSnapId: outcome.lastPreSnapId == null,
-      lastPreSnapSeq: outcome.lastPreSnapSeq,
-      clearLastPreSnapSeq: outcome.lastPreSnapSeq == null,
-      stagedRevertSeq: outcome.stagedRevertSeq,
-      clearStagedRevertSeq: outcome.stagedRevertSeq == null,
-      cards: nextCards,
-      clearStreaming: shouldClearStreaming,
-      clearOptimisticPrompt: shouldClearOptimistic,
+      session: state.session.copyWith(
+        lastSeq: fresh.last.seq,
+        turnRunning: outcome.turnRunning,
+        turn: outcome.turn,
+        step: outcome.step,
+        preset: outcome.preset,
+        approvalPolicy: outcome.approvalPolicy,
+        activeModel: outcome.activeModel,
+        lastPreSnapId: outcome.lastPreSnapId,
+        clearLastPreSnapId: outcome.lastPreSnapId == null,
+        lastPreSnapSeq: outcome.lastPreSnapSeq,
+        clearLastPreSnapSeq: outcome.lastPreSnapSeq == null,
+        stagedRevertSeq: outcome.stagedRevertSeq,
+        clearStagedRevertSeq: outcome.stagedRevertSeq == null,
+        cards: nextCards,
+        clearStreaming: shouldClearStreaming,
+        clearOptimisticPrompt: shouldClearOptimistic,
+        trustByTurn: outcome.trustByTurn,
+        planSteps: outcome.planSteps,
+      ),
       clearError: clearSseError,
-      trustByTurn: outcome.trustByTurn,
-      planSteps: outcome.planSteps,
       gitRefreshNonce: outcome.refreshAux
           ? state.gitRefreshNonce + 1
           : state.gitRefreshNonce,
@@ -778,7 +708,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     }
     if (outcome.notifyUser &&
         state.activeSessionId == sid &&
-        (state.pendingApprovals.isNotEmpty || state.pendingQuestions.isNotEmpty)) {
+        (state.session.pendingApprovals.isNotEmpty ||
+            state.session.pendingQuestions.isNotEmpty)) {
       unawaited(
         MacosBridge.postNotification(
           title: 'Ruyi needs your input',
@@ -870,12 +801,14 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) {
     if (!state.connected || state.activeSessionId != event.sessionId) return;
     emit(state.copyWith(
-      streamingText: event.textDelta.isEmpty
-          ? state.streamingText
-          : '${state.streamingText}${event.textDelta}',
-      streamingReasoning: event.reasoningDelta.isEmpty
-          ? state.streamingReasoning
-          : '${state.streamingReasoning}${event.reasoningDelta}',
+      session: state.session.copyWith(
+        streamingText: event.textDelta.isEmpty
+            ? state.session.streamingText
+            : '${state.session.streamingText}${event.textDelta}',
+        streamingReasoning: event.reasoningDelta.isEmpty
+            ? state.session.streamingReasoning
+            : '${state.session.streamingReasoning}${event.reasoningDelta}',
+      ),
     ));
   }
 
@@ -892,7 +825,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       errorCode: event.statusCode == null ? null : 'HTTP_${event.statusCode}',
     ));
     if (!isPermanent && state.connected && state.activeSessionId == event.sessionId) {
-      _scheduleReconnect(event.sessionId);
+      _sessionEvents.scheduleReconnect(event.sessionId);
     }
   }
 
@@ -924,7 +857,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sid = state.activeSessionId;
     final trimmed = rawText.trim();
     if (sid == null || trimmed.isEmpty) return;
-    emit(state.copyWith(optimisticPrompt: trimmed, clearError: true));
+    emit(state.copyWith(
+      session: state.session.copyWith(optimisticPrompt: trimmed),
+      clearError: true,
+    ));
     try {
       await _repo.prompt(
         sid,
@@ -957,7 +893,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         lastFailedPrompt: rawText,
         lastFailedAttachments: attachments,
         failedPromptNonce: state.failedPromptNonce + 1,
-        clearOptimisticPrompt: true,
+        session: state.session.copyWith(clearOptimisticPrompt: true),
         kernelAvailable: kernelDown ? false : state.kernelAvailable,
         kernelError: kernelDown ? parsed.message : state.kernelError,
         clearKernelError: !kernelDown && state.kernelError == null,
@@ -1001,7 +937,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       await _repo.setMode(sid, preset: event.preset);
       if (state.activeSessionId == sid) {
-        emit(state.copyWith(preset: event.preset));
+        emit(state.copyWith(
+          session: state.session.copyWith(preset: event.preset),
+        ));
       }
     } catch (e) {
       if (state.activeSessionId == sid) {
@@ -1016,13 +954,17 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) async {
     final sid = state.activeSessionId;
     if (sid == null) {
-      emit(state.copyWith(activeModel: event.route));
+      emit(state.copyWith(
+        session: state.session.copyWith(activeModel: event.route),
+      ));
       return;
     }
     try {
       await _repo.setMode(sid, route: event.route);
       if (state.activeSessionId == sid) {
-        emit(state.copyWith(activeModel: event.route));
+        emit(state.copyWith(
+          session: state.session.copyWith(activeModel: event.route),
+        ));
       }
     } catch (e) {
       if (state.activeSessionId == sid) {
@@ -1114,21 +1056,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     ));
     emit(state.copyWith(
       clearActiveSession: true,
-      cards: const [],
-      pendingApprovals: const [],
-      pendingQuestions: const [],
-      savedRules: const [],
-      snapshots: const [],
-      clearActiveDiff: true,
-      reverts: const [],
-      clearStagedRevertSeq: true,
-      clearLastPreSnapId: true,
-      clearLastPreSnapSeq: true,
-      jobs: const [],
-      clearActiveJobId: true,
-      clearActiveJobOutput: true,
-      clearMetrics: true,
-      clearStreaming: true,
+      session: state.session.clearedForRemovedSession(),
     ));
   }
 
@@ -1183,7 +1111,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     if (sid == null) return;
     try {
       await _repo.setMode(sid, approval: event.approval);
-      emit(state.copyWith(approvalPolicy: event.approval));
+      emit(state.copyWith(
+        session: state.session.copyWith(approvalPolicy: event.approval),
+      ));
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
@@ -1222,9 +1152,11 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       );
       if (state.activeSessionId == sid) {
         emit(state.copyWith(
-          pendingApprovals: state.pendingApprovals
-              .where((a) => a.approvalId != approvalId)
-              .toList(growable: false),
+          session: state.session.copyWith(
+            pendingApprovals: state.session.pendingApprovals
+                .where((a) => a.approvalId != approvalId)
+                .toList(growable: false),
+          ),
         ));
       }
       await _refreshSessionAuxiliary(sid, emit);
@@ -1264,10 +1196,14 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         toSnapshotId: event.toSnapshotId,
       );
       if (state.activeSessionId == sid) {
-        var next = state.copyWith(activeDiff: diff);
+        var next = state.copyWith(
+          session: state.session.copyWith(activeDiff: diff),
+        );
         next = next.copyWith(
-          diffFromSnapshotId: event.fromSnapshotId,
-          diffToSnapshotId: event.toSnapshotId,
+          session: next.session.copyWith(
+            diffFromSnapshotId: event.fromSnapshotId,
+            diffToSnapshotId: event.toSnapshotId,
+          ),
         );
         emit(next);
       }
@@ -1324,7 +1260,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sid = state.activeSessionId;
     if (sid == null) return;
     try {
-      await _repo.commitRevert(sid, targetSeq: state.stagedRevertSeq);
+      await _repo.commitRevert(sid, targetSeq: state.session.stagedRevertSeq);
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
       _emitActionFeedback(emit, 'Revert committed');
@@ -1408,7 +1344,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sid = state.activeSessionId;
     if (sid == null) return;
     try {
-      await _repo.cancelRevert(sid, targetSeq: state.stagedRevertSeq);
+      await _repo.cancelRevert(sid, targetSeq: state.session.stagedRevertSeq);
       emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
       await _refreshSessionAuxiliary(sid, emit);
     } catch (e) {
@@ -1428,7 +1364,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       final out = await _repo.getJobOutput(sid, event.jobId);
       if (state.activeSessionId != sid) return;
-      emit(state.copyWith(activeJobId: event.jobId, activeJobOutput: out));
+      emit(state.copyWith(
+        session: state.session.copyWith(
+          activeJobId: event.jobId,
+          activeJobOutput: out,
+        ),
+      ));
       _subscribeJobStream(sid, event.jobId, offset: out.nextOffset);
     } catch (e) {
       if (state.activeSessionId == sid) {
@@ -1465,7 +1406,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           // Older host without job SSE: fall back to polling.
           if (!isClosed &&
               state.activeSessionId == sessionId &&
-              state.activeJobId == jobId) {
+              state.session.activeJobId == jobId) {
             _syncJobPollTimer(sessionId, jobId);
           }
         },
@@ -1487,10 +1428,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchJobOutputChunk event,
     Emitter<WorkbenchState> emit,
   ) {
-    if (state.activeJobId != event.jobId) return;
+    if (state.session.activeJobId != event.jobId) return;
     _jobPollTimer?.cancel();
     _jobPollTimer = null;
-    final prev = state.activeJobOutput;
+    final prev = state.session.activeJobOutput;
     final next = JobOutputEntity(
       content: '${prev?.content ?? ''}${event.content}',
       offset: prev?.offset ?? 0,
@@ -1500,20 +1441,22 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       eof: event.eof || (prev?.eof ?? false),
     );
     emit(state.copyWith(
-      activeJobOutput: next,
-      jobs: [
-        for (final j in state.jobs)
-          if (j.jobId == event.jobId && event.eof && j.status == 'running')
-            JobEntity(
-              jobId: j.jobId,
-              sessionId: j.sessionId,
-              command: j.command,
-              status: 'exited',
-              exitCode: j.exitCode,
-            )
-          else
-            j,
-      ],
+      session: state.session.copyWith(
+        activeJobOutput: next,
+        jobs: [
+          for (final j in state.session.jobs)
+            if (j.jobId == event.jobId && event.eof && j.status == 'running')
+              JobEntity(
+                jobId: j.jobId,
+                sessionId: j.sessionId,
+                command: j.command,
+                status: 'exited',
+                exitCode: j.exitCode,
+              )
+            else
+              j,
+        ],
+      ),
     ));
   }
 
@@ -1535,7 +1478,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   }
 
   void _syncJobPollTimer(String sessionId, String jobId) {
-    final isRunning = state.jobs.any((j) => j.jobId == jobId && j.status == 'running');
+    final isRunning =
+        state.session.jobs.any((j) => j.jobId == jobId && j.status == 'running');
     if (!isRunning) {
       _jobPollTimer?.cancel();
       _jobPollTimer = null;
@@ -1552,12 +1496,15 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     _jobPollSessionId = sessionId;
     _jobPollJobId = jobId;
     _jobPollTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
-      if (isClosed || state.activeSessionId != sessionId || state.activeJobId != jobId) {
+      if (isClosed ||
+          state.activeSessionId != sessionId ||
+          state.session.activeJobId != jobId) {
         _jobPollTimer?.cancel();
         _jobPollTimer = null;
         return;
       }
-      final stillRunning = state.jobs.any((j) => j.jobId == jobId && j.status == 'running');
+      final stillRunning =
+          state.session.jobs.any((j) => j.jobId == jobId && j.status == 'running');
       if (!stillRunning) {
         _jobPollTimer?.cancel();
         _jobPollTimer = null;
@@ -1591,7 +1538,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     try {
       await _repo.sendJobInput(sid, event.jobId, event.data);
       final out = await _repo.getJobOutput(sid, event.jobId);
-      emit(state.copyWith(activeJobId: event.jobId, activeJobOutput: out));
+      emit(state.copyWith(
+        session: state.session.copyWith(
+          activeJobId: event.jobId,
+          activeJobOutput: out,
+        ),
+      ));
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
     }
@@ -1622,7 +1574,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     WorkbenchInspectorTabSelected event,
     Emitter<WorkbenchState> emit,
   ) {
-    final tab = event.tab.clamp(0, 4);
+    final tab = event.tab;
     if (event.toggleIfActive && state.inspectorOpen && state.inspectorTab == tab) {
       emit(state.copyWith(inspectorOpen: false));
       return;
@@ -1776,15 +1728,17 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     final sid = state.activeSessionId;
-    final scope = event.scope ?? state.diffScope;
+    final scope = event.scope ?? state.session.diffScope;
     final customFrom = event.fromSnapshotId;
     final customTo = event.toSnapshotId;
     emit(state.copyWith(
-      diffScope: scope,
-      diffFromSnapshotId: customFrom,
-      clearDiffFromSnapshotId: customFrom == null || customFrom.isEmpty,
-      diffToSnapshotId: customTo,
-      clearDiffToSnapshotId: customTo == null || customTo.isEmpty,
+      session: state.session.copyWith(
+        diffScope: scope,
+        diffFromSnapshotId: customFrom,
+        clearDiffFromSnapshotId: customFrom == null || customFrom.isEmpty,
+        diffToSnapshotId: customTo,
+        clearDiffToSnapshotId: customTo == null || customTo.isEmpty,
+      ),
     ));
     if (sid == null) return;
     try {
@@ -1796,7 +1750,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           toSnapshotId: customTo,
         );
       } else {
-        var snaps = state.snapshots;
+        var snaps = state.session.snapshots;
         if (snaps.isEmpty) {
           try {
             snaps = await _repo.listSnapshots(sid);
@@ -1805,7 +1759,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         diff = await _computeScopedDiff(sid, snaps, scope);
       }
       if (!isClosed && state.activeSessionId == sid && diff != null) {
-        emit(state.copyWith(activeDiff: diff));
+        emit(state.copyWith(
+          session: state.session.copyWith(activeDiff: diff),
+        ));
       }
     } catch (e) {
       if (!isClosed && state.activeSessionId == sid) {
@@ -1869,21 +1825,11 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   }
 
   Future<void> _cancelStream() async {
-    _streamSessionId = null;
-    _reconnectAttempts = 0;
-    _flushTimer?.cancel();
-    _flushTimer = null;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    await _sessionEvents.disconnect();
     _jobPollTimer?.cancel();
     _jobPollTimer = null;
     _jobPollSessionId = null;
     _jobPollJobId = null;
-    _pendingEvents.clear();
-    _pendingTextDelta.clear();
-    _pendingReasoningDelta.clear();
-    await _sseSub?.cancel();
-    _sseSub = null;
   }
 
   @override
@@ -1892,46 +1838,4 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelSummaries();
     return super.close();
   }
-}
-
-class _CachedSessionView {
-  const _CachedSessionView({
-    required this.lastSeq,
-    required this.turnRunning,
-    required this.turn,
-    required this.step,
-    required this.preset,
-    required this.approvalPolicy,
-    required this.activeModel,
-    required this.lastPreSnapId,
-    required this.lastPreSnapSeq,
-    required this.stagedRevertSeq,
-    required this.cards,
-    required this.snapshots,
-    required this.activeDiff,
-    required this.reverts,
-    required this.jobs,
-    required this.metrics,
-    required this.trustByTurn,
-    required this.planSteps,
-  });
-
-  final int lastSeq;
-  final bool turnRunning;
-  final int turn;
-  final int step;
-  final String preset;
-  final String approvalPolicy;
-  final String activeModel;
-  final String? lastPreSnapId;
-  final int? lastPreSnapSeq;
-  final int? stagedRevertSeq;
-  final List<TimelineCard> cards;
-  final List<SnapshotEntity> snapshots;
-  final SnapshotDiffEntity? activeDiff;
-  final List<RevertEntity> reverts;
-  final List<JobEntity> jobs;
-  final MetricsEntity? metrics;
-  final Map<int, TurnTrustStats> trustByTurn;
-  final List<PlanStep> planSteps;
 }

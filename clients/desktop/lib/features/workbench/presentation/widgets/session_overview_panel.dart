@@ -15,8 +15,10 @@ import '../../domain/repositories/workbench_repository.dart';
 import '../../domain/usecases/diff_parser.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
+import '../bloc/inspector_tab.dart';
 import '../bloc/workbench_state.dart';
 import 'composer_bar.dart';
+import 'inspector_tab_spec.dart';
 
 /// Shared session overview & tool launcher content.
 ///
@@ -30,9 +32,7 @@ class SessionOverviewContent extends StatefulWidget {
     this.compact = false,
   });
 
-  /// Tab indices match [InspectorPane]:
-  /// 1 = Diff (Review), 2 = Terminal, 3 = Files, 4 = Browser (Preview).
-  final ValueChanged<int> onSelectTab;
+  final ValueChanged<InspectorTabKind> onSelectTab;
   final bool showHeader;
   final bool compact;
 
@@ -86,10 +86,10 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
   /// Extracts skill names actually referenced/invoked in the current session.
   List<String> _extractUsedSkills(WorkbenchState state) {
     final knownSkills = state.skills.map((s) => s.name.trim()).where((s) => s.isNotEmpty).toList();
-    if (knownSkills.isEmpty && state.cards.isEmpty) return const [];
+    if (knownSkills.isEmpty && state.session.cards.isEmpty) return const [];
     final used = <String>{};
     final skillCmdRe = RegExp(r'(?:^|\s)/([a-zA-Z0-9][a-zA-Z0-9_-]{1,40})\b');
-    for (final card in state.cards) {
+    for (final card in state.session.cards) {
       final title = card.title.toLowerCase();
       final body = card.body;
       if (card.kind.name == 'user') {
@@ -122,7 +122,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
 
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       builder: (context, state) {
-        final diff = state.activeDiff;
+        final diff = state.session.activeDiff;
         final sections = diff == null
             ? const <DiffFileSection>[]
             : _parser.parseSections(diff.diff);
@@ -143,6 +143,10 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
         final hostLabel = hostState.endpoint == null
             ? l10n.disconnected
             : (hostState.endpoint!.managed ? l10n.localLabel : l10n.remoteLabel);
+        final reviewSpec = inspectorTabSpec(context, InspectorTabKind.review);
+        final filesSpec = inspectorTabSpec(context, InspectorTabKind.files);
+        final terminalSpec = inspectorTabSpec(context, InspectorTabKind.terminal);
+        final browserSpec = inspectorTabSpec(context, InspectorTabKind.browser);
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -166,8 +170,8 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                 children: [
                   _LauncherRow(
                     key: const ValueKey('overview_entry_diff'),
-                    icon: RuyiIcons.fileDiff,
-                    label: tr(context, en: 'Review', zh: '审查'),
+                    icon: reviewSpec.icon,
+                    label: reviewSpec.label,
                     trailing: (sections.isNotEmpty)
                         ? Text.rich(
                             TextSpan(
@@ -199,25 +203,25 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                                 ),
                               )
                             : null),
-                    onTap: () => widget.onSelectTab(1),
+                    onTap: () => widget.onSelectTab(InspectorTabKind.review),
                   ),
                   _LauncherRow(
                     key: const ValueKey('overview_entry_files'),
-                    icon: RuyiIcons.file,
-                    label: tr(context, en: 'Files', zh: '文件'),
-                    onTap: () => widget.onSelectTab(3),
+                    icon: filesSpec.icon,
+                    label: filesSpec.label,
+                    onTap: () => widget.onSelectTab(InspectorTabKind.files),
                   ),
                   _LauncherRow(
                     key: const ValueKey('overview_entry_terminal'),
-                    icon: RuyiIcons.shell,
-                    label: tr(context, en: 'Terminal', zh: '终端'),
-                    onTap: () => widget.onSelectTab(2),
+                    icon: terminalSpec.icon,
+                    label: terminalSpec.label,
+                    onTap: () => widget.onSelectTab(InspectorTabKind.terminal),
                   ),
                   _LauncherRow(
                     key: const ValueKey('overview_entry_browser'),
-                    icon: RuyiIcons.browser,
-                    label: tr(context, en: 'Browser', zh: '浏览器'),
-                    onTap: () => widget.onSelectTab(4),
+                    icon: browserSpec.icon,
+                    label: browserSpec.label,
+                    onTap: () => widget.onSelectTab(InspectorTabKind.browser),
                   ),
                 ],
               ),
@@ -239,14 +243,14 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (state.jobs.isNotEmpty) ...[
+                      if (state.session.jobs.isNotEmpty) ...[
                         const SizedBox(width: 6),
-                        _CountBadge(count: state.jobs.length),
+                        _CountBadge(count: state.session.jobs.length),
                       ],
                     ],
                   ),
                   const SizedBox(height: 6),
-                  if (state.jobs.isEmpty)
+                  if (state.session.jobs.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
@@ -255,14 +259,14 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       ),
                     )
                   else ...[
-                    for (final job in state.jobs.take(3))
+                    for (final job in state.session.jobs.take(3))
                       InkWell(
                         borderRadius: RuyiRadius.radiusSm,
                         onTap: () {
                           context
                               .read<WorkbenchBloc>()
                               .add(WorkbenchJobOutputRequested(job.jobId));
-                          widget.onSelectTab(2);
+                          widget.onSelectTab(InspectorTabKind.terminal);
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
@@ -292,7 +296,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                       ),
                     InkWell(
                       borderRadius: RuyiRadius.radiusSm,
-                      onTap: () => widget.onSelectTab(2),
+                      onTap: () => widget.onSelectTab(InspectorTabKind.terminal),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
                         child: Text(
@@ -521,12 +525,12 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                             ),
                           ),
                         ),
-                        if (state.activeModel.isNotEmpty)
+                        if (state.session.activeModel.isNotEmpty)
                           Flexible(
                             child: Text(
-                              state.activeModel.contains('/')
-                                  ? state.activeModel.split('/').last
-                                  : state.activeModel,
+                              state.session.activeModel.contains('/')
+                                  ? state.session.activeModel.split('/').last
+                                  : state.session.activeModel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.right,
@@ -571,7 +575,7 @@ class _ContextUsageSection extends StatelessWidget {
     final palette = context.palette;
     ModelEntity? currentModel;
     for (final m in state.models) {
-      if (m.id == state.activeModel) {
+      if (m.id == state.session.activeModel) {
         currentModel = m;
         break;
       }
@@ -579,7 +583,7 @@ class _ContextUsageSection extends StatelessWidget {
     final contextLimit = (currentModel != null && currentModel.contextLimit > 0)
         ? currentModel.contextLimit
         : 128000;
-    final metrics = state.metrics;
+    final metrics = state.session.metrics;
     final contextTokens = (metrics?.contextTokens ?? 0) > 0
         ? metrics!.contextTokens
         : (metrics?.inputTokens ?? 0);
@@ -604,18 +608,20 @@ class _ContextUsageSection extends StatelessWidget {
     }
     final pct = ((contextTokens / totalForBar) * 100).clamp(0.0, 100.0);
 
-    final turnKeys = state.trustByTurn.keys.toList()..sort();
+    final turnKeys = state.session.trustByTurn.keys.toList()..sort();
     final recentKeys =
         turnKeys.length > 16 ? turnKeys.sublist(turnKeys.length - 16) : turnKeys;
     var maxTurnTotal = 1;
     for (final k in recentKeys) {
-      final t = state.trustByTurn[k]!;
+      final t = state.session.trustByTurn[k]!;
       final sum = (t.inputTokens ?? 0) + (t.outputTokens ?? 0) + (t.cacheReadTokens ?? 0);
       if (sum > maxTurnTotal) maxTurnTotal = sum;
     }
 
     final toolCount = metrics?.toolResults ?? 0;
-    final turnCount = (metrics?.turns ?? 0) > state.turn ? metrics!.turns : state.turn;
+    final turnCount = (metrics?.turns ?? 0) > state.session.turn
+        ? metrics!.turns
+        : state.session.turn;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -757,7 +763,7 @@ class _ContextUsageSection extends StatelessWidget {
                   Expanded(
                     child: i < recentKeys.length
                         ? _TurnMiniBar(
-                            stats: state.trustByTurn[recentKeys[i]]!,
+                            stats: state.session.trustByTurn[recentKeys[i]]!,
                             maxTotal: maxTurnTotal,
                           )
                         : Container(
@@ -886,7 +892,7 @@ void _showContextBreakdownDialog(
 }) {
   final remaining = (contextLimit - contextTokens).clamp(0, contextLimit);
   final cumulativeTotal = cacheTokens + inputOnly + outputTokens;
-  final metrics = state.metrics;
+  final metrics = state.session.metrics;
   showDialog<void>(
     context: context,
     builder: (ctx) {
@@ -1025,7 +1031,7 @@ void _showContextBreakdownDialog(
 }
 
 void _showTraceTimelineDialog(BuildContext context, WorkbenchState state) {
-  final keys = state.trustByTurn.keys.toList()..sort();
+  final keys = state.session.trustByTurn.keys.toList()..sort();
   final reversed = keys.reversed.toList(growable: false);
 
   showDialog<void>(
@@ -1050,7 +1056,7 @@ void _showTraceTimelineDialog(BuildContext context, WorkbenchState state) {
                         Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.6)),
                     itemBuilder: (_, idx) {
                       final key = reversed[idx];
-                      final t = state.trustByTurn[key]!;
+                      final t = state.session.trustByTurn[key]!;
                       final inT = t.inputTokens ?? 0;
                       final outT = t.outputTokens ?? 0;
                       final cacheT = t.cacheReadTokens ?? 0;

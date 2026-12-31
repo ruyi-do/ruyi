@@ -14,6 +14,7 @@ import '../../../host_connection/presentation/bloc/host_state.dart';
 import '../../domain/entities/workbench_entities.dart';
 import 'session_overview_panel.dart';
 import 'worktree_branch_badge.dart';
+import '../bloc/inspector_tab.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -111,7 +112,7 @@ class TopToolbar extends StatelessWidget {
                           prev.activeSessionId != next.activeSessionId ||
                           prev.sessions != next.sessions ||
                           prev.worktrees != next.worktrees ||
-                          prev.turnRunning != next.turnRunning ||
+                          prev.session.turnRunning != next.session.turnRunning ||
                           prev.showAuditCards != next.showAuditCards,
                       builder: (context, wbState) {
                         SessionEntity? activeSession;
@@ -191,7 +192,7 @@ class TopToolbar extends StatelessWidget {
                                 worktree: wbState.worktrees[activeSession.sessionId]!,
                               ),
                             ],
-                            if (wbState.turnRunning) ...[
+                            if (wbState.session.turnRunning) ...[
                               const SizedBox(width: 8),
                               const SizedBox(
                                 width: 12,
@@ -557,9 +558,9 @@ class TopToolbar extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   if (!pluginsOpen)
-                    BlocSelector<WorkbenchBloc, WorkbenchState, ({bool open, int tab})>(
-                    selector: (s) => (open: s.inspectorOpen, tab: s.inspectorTab),
-                    builder: (context, inspector) {
+                    BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
+                    selector: (s) => s.inspectorOpen,
+                    builder: (context, inspectorOpen) {
                       final bloc = context.read<WorkbenchBloc>();
                       return Row(
                         mainAxisSize: MainAxisSize.min,
@@ -573,7 +574,7 @@ class TopToolbar extends StatelessWidget {
                           _HeaderIconBtn(
                             tooltip: l10n.toggleInspector,
                             icon: RuyiIcons.inspector,
-                            active: inspector.open,
+                            active: inspectorOpen,
                             onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
                           ),
                         ],
@@ -593,7 +594,7 @@ class TopToolbar extends StatelessWidget {
 class _SessionPanelButton extends StatelessWidget {
   const _SessionPanelButton({required this.onSelectTab});
 
-  final ValueChanged<int> onSelectTab;
+  final ValueChanged<InspectorTabKind> onSelectTab;
 
   @override
   Widget build(BuildContext context) {
@@ -654,7 +655,7 @@ class _SessionPanelButton extends StatelessWidget {
 class _PopoverWrapper extends StatelessWidget {
   const _PopoverWrapper({required this.onSelectTab});
 
-  final ValueChanged<int> onSelectTab;
+  final ValueChanged<InspectorTabKind> onSelectTab;
 
   @override
   Widget build(BuildContext context) {

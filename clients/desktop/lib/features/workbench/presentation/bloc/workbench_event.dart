@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../domain/entities/workbench_entities.dart';
+import 'inspector_tab.dart';
 
 sealed class WorkbenchEvent extends Equatable {
   const WorkbenchEvent();
@@ -310,7 +311,7 @@ final class WorkbenchInspectorToggled extends WorkbenchEvent {
 final class WorkbenchInspectorTabSelected extends WorkbenchEvent {
   const WorkbenchInspectorTabSelected(this.tab, {this.toggleIfActive = false});
 
-  final int tab;
+  final InspectorTabKind tab;
   final bool toggleIfActive;
 
   @override

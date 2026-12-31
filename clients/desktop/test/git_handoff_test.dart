@@ -13,6 +13,7 @@ import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entiti
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/inspector_tab.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
@@ -268,7 +269,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    wbBloc.add(const WorkbenchInspectorTabSelected(1));
+    wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.review));
     await tester.pumpAndSettle();
 
     expect(find.text('Commit changes'), findsOneWidget);
@@ -341,7 +342,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    wbBloc.add(const WorkbenchInspectorTabSelected(3));
+    wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.files));
     await tester.pumpAndSettle();
 
     expect(find.text('Files'), findsOneWidget);

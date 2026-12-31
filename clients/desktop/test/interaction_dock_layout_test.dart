@@ -5,6 +5,7 @@ import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/session_view_state.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/interaction_dock.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
@@ -32,7 +33,9 @@ void main() {
       createdAt: 0,
     );
     final bloc = _StubWorkbenchBloc(
-      const WorkbenchState(pendingApprovals: [approval]),
+      const WorkbenchState(
+        session: SessionViewState(pendingApprovals: [approval]),
+      ),
     );
     addTearDown(bloc.close);
 

@@ -176,7 +176,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
           pState.connected != nState.connected ||
           pState.sessions != nState.sessions ||
           pState.activeSessionId != nState.activeSessionId ||
-          pState.turnRunning != nState.turnRunning ||
+          pState.session.turnRunning != nState.session.turnRunning ||
           pState.showArchived != nState.showArchived ||
           pState.sessionSummaries != nState.sessionSummaries ||
           pState.worktrees != nState.worktrees ||
@@ -189,7 +189,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
 
         final visibleSessions = state.sessions.where((s) {
           if (!state.showArchived && s.archivedAt != null) return false;
-          final running = (s.sessionId == state.activeSessionId && state.turnRunning) ||
+          final running = (s.sessionId == state.activeSessionId && state.session.turnRunning) ||
               (state.sessionSummaries[s.sessionId]?.turnRunning == true);
           if (_filter == _SessionListFilter.running && !running) return false;
           if (_filter == _SessionListFilter.unread &&
@@ -486,7 +486,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                   workspacePath: entry.key,
                                   sessions: entry.value,
                                   activeSessionId: state.activeSessionId,
-                                  turnRunning: state.turnRunning,
+                                  turnRunning: state.session.turnRunning,
                                   sessionSummaries: state.sessionSummaries,
                                   worktrees: state.worktrees,
                                   pinnedSessionIds: state.pinnedSessionIds,

@@ -6,6 +6,7 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../../../updater/presentation/cubit/update_state.dart';
+import '../bloc/inspector_tab.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_state.dart';
 
@@ -13,7 +14,6 @@ class IconRail extends StatelessWidget {
   const IconRail({
     super.key,
     required this.sidebarOpen,
-    required this.inspectorTab,
     required this.onToggleSidebar,
     required this.onSelectInspectorTab,
     this.onFocusPending,
@@ -23,9 +23,8 @@ class IconRail extends StatelessWidget {
   });
 
   final bool sidebarOpen;
-  final int inspectorTab;
   final VoidCallback onToggleSidebar;
-  final ValueChanged<int> onSelectInspectorTab;
+  final ValueChanged<InspectorTabKind> onSelectInspectorTab;
   final VoidCallback? onFocusPending;
   final bool pluginsActive;
   final VoidCallback? onOpenPlugins;
@@ -37,14 +36,15 @@ class IconRail extends StatelessWidget {
     final l10n = context.l10n;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
-          p.pendingApprovals != n.pendingApprovals ||
-          p.pendingQuestions != n.pendingQuestions ||
+          p.session.pendingApprovals != n.session.pendingApprovals ||
+          p.session.pendingQuestions != n.session.pendingQuestions ||
           p.sessionSummaries != n.sessionSummaries ||
           p.activeSessionId != n.activeSessionId ||
           p.providers != n.providers ||
-          p.activeModel != n.activeModel,
+          p.session.activeModel != n.session.activeModel,
       builder: (context, state) {
-        final activePending = state.pendingApprovals.length + state.pendingQuestions.length;
+        final activePending =
+            state.session.pendingApprovals.length + state.session.pendingQuestions.length;
         var backgroundPending = 0;
         for (final entry in state.sessionSummaries.entries) {
           if (entry.key != state.activeSessionId) {
@@ -99,7 +99,8 @@ class IconRail extends StatelessWidget {
                   child: Tooltip(
                     message: l10n.pendingInteractionsTooltip(pendingCount),
                     child: InkWell(
-                      onTap: onFocusPending ?? () => onSelectInspectorTab(0),
+                      onTap: onFocusPending ??
+                          () => onSelectInspectorTab(InspectorTabKind.overview),
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
                         width: 26,

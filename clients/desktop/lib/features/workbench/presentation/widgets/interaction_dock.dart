@@ -22,10 +22,10 @@ class InteractionDock extends StatelessWidget {
     final palette = context.palette;
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
       buildWhen: (p, n) =>
-          p.pendingApprovals != n.pendingApprovals ||
-          p.pendingQuestions != n.pendingQuestions,
+          p.session.pendingApprovals != n.session.pendingApprovals ||
+          p.session.pendingQuestions != n.session.pendingQuestions,
       builder: (context, state) {
-        if (state.pendingApprovals.isEmpty && state.pendingQuestions.isEmpty) {
+        if (state.session.pendingApprovals.isEmpty && state.session.pendingQuestions.isEmpty) {
           return const SizedBox.shrink();
         }
         return Container(
@@ -52,7 +52,7 @@ class InteractionDock extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (state.pendingApprovals.isNotEmpty)
+                      if (state.session.pendingApprovals.isNotEmpty)
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
@@ -107,9 +107,9 @@ class InteractionDock extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final a in state.pendingApprovals)
+                            for (final a in state.session.pendingApprovals)
                               _ApprovalCard(key: ValueKey(a.approvalId), approval: a),
-                            for (final q in state.pendingQuestions)
+                            for (final q in state.session.pendingQuestions)
                               _QuestionPromptRow(key: ValueKey(q.questionId), question: q),
                           ],
                         ),

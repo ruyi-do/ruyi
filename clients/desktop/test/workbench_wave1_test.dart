@@ -17,6 +17,7 @@ import 'package:ruyi_desktop/features/workbench/domain/usecases/event_projector.
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/session_view_state.dart';
 
 class _FakeRepo implements WorkbenchRepository {
   _FakeRepo({List<SessionEntity>? sessions, this.promptError, this.kernelAvailable = true})
@@ -329,41 +330,138 @@ void main() {
   });
 
   group('WorkbenchBloc trust fixes', () {
+    test('session views are isolated and restored from the active-session cache', () async {
+      final repo = _FakeRepo(
+        sessions: const [
+          SessionEntity(
+            sessionId: 'ses_a',
+            workspaceRoots: ['/tmp/ws'],
+            createdAt: 1000,
+            updatedAt: 2000,
+            mode: 'real',
+            title: 'Session A',
+          ),
+          SessionEntity(
+            sessionId: 'ses_b',
+            workspaceRoots: ['/tmp/ws'],
+            createdAt: 1001,
+            updatedAt: 2001,
+            mode: 'real',
+            title: 'Session B',
+          ),
+        ],
+      );
+      final bloc = WorkbenchBloc(repository: repo);
+      addTearDown(bloc.close);
+
+      bloc.add(const WorkbenchHostConnected());
+      await _settle();
+      expect(bloc.state.activeSessionId, 'ses_a');
+
+      bloc.add(const WorkbenchEventsReceived('ses_a', [
+        EventEntity(seq: 0, time: 1, type: 'user/message', data: {'text': 'from A'}),
+      ]));
+      await _settle();
+      expect(bloc.state.session.cards.single.body, 'from A');
+
+      bloc.add(const WorkbenchSelectSessionRequested('ses_b'));
+      await _settle();
+      expect(bloc.state.activeSessionId, 'ses_b');
+      expect(bloc.state.session.cards, isEmpty);
+
+      bloc.add(const WorkbenchEventsReceived('ses_b', [
+        EventEntity(seq: 0, time: 2, type: 'user/message', data: {'text': 'from B'}),
+      ]));
+      await _settle();
+      expect(bloc.state.session.cards.single.body, 'from B');
+
+      bloc.add(const WorkbenchSelectSessionRequested('ses_a'));
+      await _settle();
+      expect(bloc.state.activeSessionId, 'ses_a');
+      expect(bloc.state.session.cards.single.body, 'from A');
+    });
+
+    test('event batches ignore duplicates and events for another session', () async {
+      final repo = _FakeRepo(
+        sessions: const [
+          SessionEntity(
+            sessionId: 'ses_a',
+            workspaceRoots: ['/tmp/ws'],
+            createdAt: 1000,
+            updatedAt: 2000,
+            mode: 'real',
+            title: 'Session A',
+          ),
+          SessionEntity(
+            sessionId: 'ses_b',
+            workspaceRoots: ['/tmp/ws'],
+            createdAt: 1001,
+            updatedAt: 2001,
+            mode: 'real',
+            title: 'Session B',
+          ),
+        ],
+      );
+      final bloc = WorkbenchBloc(repository: repo);
+      addTearDown(bloc.close);
+
+      bloc.add(const WorkbenchHostConnected());
+      await _settle();
+      bloc.add(const WorkbenchEventsReceived('ses_a', [
+        EventEntity(seq: 0, time: 1, type: 'user/message', data: {'text': 'first'}),
+      ]));
+      await _settle();
+      bloc.add(const WorkbenchEventsReceived('ses_a', [
+        EventEntity(seq: 0, time: 2, type: 'user/message', data: {'text': 'duplicate'}),
+      ]));
+      await _settle();
+      bloc.add(const WorkbenchEventsReceived('ses_b', [
+        EventEntity(seq: 1, time: 3, type: 'user/message', data: {'text': 'wrong session'}),
+      ]));
+      await _settle();
+
+      expect(bloc.state.session.lastSeq, 0);
+      expect(bloc.state.session.cards, hasLength(1));
+      expect(bloc.state.session.cards.single.body, 'first');
+    });
+
     blocTest<WorkbenchBloc, WorkbenchState>(
       'deleting the active session clears its scoped view',
       build: () => WorkbenchBloc(repository: _FakeRepo()),
       seed: () => const WorkbenchState(
         connected: true,
         activeSessionId: 'ses_demo',
-        cards: [
-          TimelineCard(
-            seq: 1,
-            kind: TimelineCardKind.assistant,
-            title: 'Assistant',
-            body: 'hello',
+        session: SessionViewState(
+          cards: [
+            TimelineCard(
+              seq: 1,
+              kind: TimelineCardKind.assistant,
+              title: 'Assistant',
+              body: 'hello',
+            ),
+          ],
+          snapshots: [
+            SnapshotEntity(
+              snapshotId: 'snap_1',
+              sessionId: 'ses_demo',
+              turn: 1,
+              step: 1,
+              phase: 'pre',
+              repoOid: 'oid_1',
+            ),
+          ],
+          activeDiff: SnapshotDiffEntity(
+            fromSnapshotId: 'snap_1',
+            toSnapshotId: 'snap_2',
+            paths: ['a.txt'],
+            diff: 'diff',
+            truncated: false,
           ),
-        ],
-        snapshots: [
-          SnapshotEntity(
-            snapshotId: 'snap_1',
-            sessionId: 'ses_demo',
-            turn: 1,
-            step: 1,
-            phase: 'pre',
-            repoOid: 'oid_1',
-          ),
-        ],
-        activeDiff: SnapshotDiffEntity(
-          fromSnapshotId: 'snap_1',
-          toSnapshotId: 'snap_2',
-          paths: ['a.txt'],
-          diff: 'diff',
-          truncated: false,
+          stagedRevertSeq: 1,
+          lastPreSnapId: 'snap_1',
+          lastPreSnapSeq: 1,
+          streamingText: 'partial',
         ),
-        stagedRevertSeq: 1,
-        lastPreSnapId: 'snap_1',
-        lastPreSnapSeq: 1,
-        streamingText: 'partial',
       ),
       act: (bloc) async {
         bloc.add(const WorkbenchDeleteSessionRequested('ses_demo'));
@@ -371,13 +469,13 @@ void main() {
       },
       verify: (bloc) {
         expect(bloc.state.activeSessionId, isNull);
-        expect(bloc.state.cards, isEmpty);
-        expect(bloc.state.snapshots, isEmpty);
-        expect(bloc.state.activeDiff, isNull);
-        expect(bloc.state.stagedRevertSeq, isNull);
-        expect(bloc.state.lastPreSnapId, isNull);
-        expect(bloc.state.lastPreSnapSeq, isNull);
-        expect(bloc.state.streamingText, isEmpty);
+        expect(bloc.state.session.cards, isEmpty);
+        expect(bloc.state.session.snapshots, isEmpty);
+        expect(bloc.state.session.activeDiff, isNull);
+        expect(bloc.state.session.stagedRevertSeq, isNull);
+        expect(bloc.state.session.lastPreSnapId, isNull);
+        expect(bloc.state.session.lastPreSnapSeq, isNull);
+        expect(bloc.state.session.streamingText, isEmpty);
       },
     );
 
@@ -399,7 +497,7 @@ void main() {
       expect(bloc.state.failedPromptNonce, 1);
       expect(bloc.state.errorCode, 'KERNEL_UNAVAILABLE');
       expect(bloc.state.kernelAvailable, isFalse);
-      expect(bloc.state.cards, isEmpty);
+      expect(bloc.state.session.cards, isEmpty);
 
       // Retry succeeds and records history.
       repo.promptError = null;
@@ -490,8 +588,8 @@ void main() {
 
       bloc.add(const WorkbenchJobOutputRequested('job_1'));
       await _settle();
-      expect(bloc.state.activeJobId, 'job_1');
-      expect(bloc.state.activeJobOutput?.content, 'hello ');
+      expect(bloc.state.session.activeJobId, 'job_1');
+      expect(bloc.state.session.activeJobOutput?.content, 'hello ');
 
       controller.add((
         event: 'output',
@@ -505,9 +603,9 @@ void main() {
         },
       ));
       await _settle();
-      expect(bloc.state.activeJobOutput?.content, 'hello world');
-      expect(bloc.state.activeJobOutput?.eof, isTrue);
-      expect(bloc.state.jobs.first.status, 'exited');
+      expect(bloc.state.session.activeJobOutput?.content, 'hello world');
+      expect(bloc.state.session.activeJobOutput?.eof, isTrue);
+      expect(bloc.state.session.jobs.first.status, 'exited');
       await bloc.close();
     });
 

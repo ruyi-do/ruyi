@@ -33,9 +33,9 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final jobsCount = context.select<WorkbenchBloc, int>((b) => b.state.jobs.length);
+    final jobsCount = context.select<WorkbenchBloc, int>((b) => b.state.session.jobs.length);
     final runningJobsCount = context.select<WorkbenchBloc, int>(
-      (b) => b.state.jobs.where((j) => j.status == 'running').length,
+      (b) => b.state.session.jobs.where((j) => j.status == 'running').length,
     );
     return Column(
       children: [

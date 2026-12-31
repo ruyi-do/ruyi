@@ -662,15 +662,15 @@ class _ComposerBarState extends State<ComposerBar> {
       buildWhen: (pState, nState) =>
           pState.connected != nState.connected ||
           pState.activeSessionId != nState.activeSessionId ||
-          pState.turnRunning != nState.turnRunning ||
-          pState.turn != nState.turn ||
-          pState.step != nState.step ||
-          pState.preset != nState.preset ||
-          pState.approvalPolicy != nState.approvalPolicy ||
+          pState.session.turnRunning != nState.session.turnRunning ||
+          pState.session.turn != nState.session.turn ||
+          pState.session.step != nState.session.step ||
+          pState.session.preset != nState.session.preset ||
+          pState.session.approvalPolicy != nState.session.approvalPolicy ||
           pState.thinkingLevel != nState.thinkingLevel ||
           pState.models != nState.models ||
-          pState.activeModel != nState.activeModel ||
-          pState.metrics != nState.metrics ||
+          pState.session.activeModel != nState.session.activeModel ||
+          pState.session.metrics != nState.session.metrics ||
           pState.skills != nState.skills ||
           pState.gitStatus != nState.gitStatus ||
           pState.failedPromptNonce != nState.failedPromptNonce ||
@@ -752,7 +752,7 @@ class _ComposerBarState extends State<ComposerBar> {
 
         ModelEntity? currentModel;
         for (final m in state.models) {
-          if (m.id == state.activeModel) {
+          if (m.id == state.session.activeModel) {
             currentModel = m;
             break;
           }
@@ -760,14 +760,18 @@ class _ComposerBarState extends State<ComposerBar> {
         final contextLimit = (currentModel != null && currentModel.contextLimit > 0)
             ? currentModel.contextLimit
             : 128000;
-        final metrics = state.metrics;
+        final metrics = state.session.metrics;
         final contextTokens = (metrics?.contextTokens ?? 0) > 0
             ? metrics!.contextTokens
             : (metrics?.inputTokens ?? 0);
         final usageRatio = (contextTokens / contextLimit).clamp(0.0, 1.0);
         final usagePct = (usageRatio * 100).round();
-        final turnsCount = (metrics?.turns ?? 0) > state.turn ? metrics!.turns : state.turn;
-        final stepsCount = (metrics?.steps ?? 0) > state.step ? metrics!.steps : state.step;
+        final turnsCount = (metrics?.turns ?? 0) > state.session.turn
+            ? metrics!.turns
+            : state.session.turn;
+        final stepsCount = (metrics?.steps ?? 0) > state.session.step
+            ? metrics!.steps
+            : state.session.step;
         final tpsValue = metrics?.tps ?? 0.0;
         final tpsText = tpsValue > 0
             ? '${tpsValue >= 100 ? tpsValue.round() : tpsValue.toStringAsFixed(1)} tok/s'
@@ -1044,7 +1048,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 en: 'Edit files and run tools',
                                                 zh: '编辑文件并执行工具',
                                               ),
-                                              selected: state.preset != 'plan',
+                                              selected: state.session.preset != 'plan',
                                             ),
                                             _PopoverItem(
                                               value: 'preset:plan',
@@ -1055,7 +1059,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 en: 'Read-only planning mode',
                                                 zh: '只读分析与规划方案',
                                               ),
-                                              selected: state.preset == 'plan',
+                                              selected: state.session.preset == 'plan',
                                             ),
                                             const _PopoverDivider(),
                                             _PopoverHeader(
@@ -1070,7 +1074,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 en: 'Confirm before sensitive ops',
                                                 zh: '敏感操作前先询问确认',
                                               ),
-                                              selected: state.approvalPolicy != 'never',
+                                              selected: state.session.approvalPolicy != 'never',
                                             ),
                                             _PopoverItem(
                                               value: 'approval:never',
@@ -1085,7 +1089,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                 en: 'Approval-required actions are rejected without prompting',
                                                 zh: '需审批的操作会直接拒绝，不弹窗',
                                               ),
-                                              selected: state.approvalPolicy == 'never',
+                                              selected: state.session.approvalPolicy == 'never',
                                             ),
                                           ],
                                           onSelected: (val) {
@@ -1122,7 +1126,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   const SizedBox(width: 4),
                                                   Flexible(
                                                     child: Text(
-                                                      '${state.preset == 'plan' ? 'plan' : 'build'} · ${state.approvalPolicy == 'never' ? tr(context, en: 'deny', zh: '不询问') : tr(context, en: 'ask', zh: '询问')}',
+                                                      '${state.session.preset == 'plan' ? 'plan' : 'build'} · ${state.session.approvalPolicy == 'never' ? tr(context, en: 'deny', zh: '不询问') : tr(context, en: 'ask', zh: '询问')}',
                                                       maxLines: 1,
                                                       overflow: TextOverflow.ellipsis,
                                                       style: TextStyle(
@@ -1225,8 +1229,9 @@ class _ComposerBarState extends State<ComposerBar> {
                                           Flexible(
                                             child: _ModelPickerButton(
                                               models: state.models,
-                                              activeModelId: state.models.any((e) => e.id == state.activeModel)
-                                                  ? state.activeModel
+                                              activeModelId: state.models.any(
+                                                      (e) => e.id == state.session.activeModel)
+                                                  ? state.session.activeModel
                                                   : state.models.first.id,
                                               tooltip: l10n.selectModel,
                                               onSelected: (val) => context
@@ -1234,14 +1239,14 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   .add(WorkbenchModelChanged(val)),
                                             ),
                                           )
-                                        else if (state.activeModel.isNotEmpty)
+                                        else if (state.session.activeModel.isNotEmpty)
                                           Flexible(
                                             child: ConstrainedBox(
                                               constraints: const BoxConstraints(maxWidth: 160),
                                               child: Padding(
                                                 padding: const EdgeInsets.only(right: 4),
                                                 child: Text(
-                                                  state.activeModel,
+                                                  state.session.activeModel,
                                                   overflow: TextOverflow.ellipsis,
                                                   maxLines: 1,
                                                   style: TextStyle(
@@ -1347,7 +1352,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              if (state.turnRunning) ...[
+                              if (state.session.turnRunning) ...[
                                 Tooltip(
                                   message: l10n.stopTurn,
                                   child: InkWell(
@@ -1608,7 +1613,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                     enabledSkillsCount:
                                         state.skills.where((s) => s.enabled).length,
                                     canCompact: state.activeSessionId != null &&
-                                        !state.turnRunning &&
+                                        !state.session.turnRunning &&
                                         state.connected,
                                     onCompact: () => context
                                         .read<WorkbenchBloc>()

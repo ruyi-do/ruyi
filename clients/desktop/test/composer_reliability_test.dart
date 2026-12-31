@@ -13,6 +13,7 @@ import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entiti
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/inspector_tab.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/composer_bar.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
@@ -241,6 +242,98 @@ void main() {
     await _tearDownHarness(tester, h);
   });
 
+  testWidgets('inspector shell routes to Review, Files, and Jobs', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pumpWorkbench(tester, repo);
+
+    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));
+    await tester.pumpAndSettle();
+    expect(find.text('Snapshot history'), findsOneWidget);
+    expect(find.text('Commit changes'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overview_entry_files')));
+    await tester.pumpAndSettle();
+    expect(find.text('Filter files…'), findsOneWidget);
+    expect(find.text('No matching files'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overview_entry_terminal')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jobs'));
+    await tester.pumpAndSettle();
+    expect(find.text('No background jobs'), findsOneWidget);
+
+    await _tearDownHarness(tester, h);
+  });
+
+  testWidgets('inspector closes the active tab to a neighbor and syncs external selection',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pumpWorkbench(tester, repo);
+
+    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('inspector_new_tab_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('overview_entry_files')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inspector_open_tab_2')), findsOneWidget);
+    expect(find.text('Filter files…'), findsOneWidget);
+
+    final closeFiles = find.descendant(
+      of: find.byKey(const ValueKey('inspector_open_tab_2')),
+      matching: find.byType(InkWell),
+    );
+    expect(closeFiles, findsOneWidget);
+    await tester.tap(closeFiles);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inspector_open_tab_2')), findsNothing);
+    expect(find.text('Snapshot history'), findsOneWidget);
+
+    h.wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.files));
+    await tester.pumpAndSettle();
+    expect(find.text('Filter files…'), findsOneWidget);
+
+    await _tearDownHarness(tester, h);
+  });
+
+  testWidgets('inspector replaces a blank tab and reuses an existing tab', (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pumpWorkbench(tester, repo);
+    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inspector_open_tab_1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('inspector_new_tab_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inspector_open_tab_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview_entry_files')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('overview_entry_files')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inspector_open_tab_2')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('inspector_new_tab_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inspector_open_tab_3')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('overview_entry_files')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inspector_open_tab_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('inspector_open_tab_3')), findsNothing);
+
+    await _tearDownHarness(tester, h);
+  });
+
   testWidgets('sidebar New Session opens the configuration dialog', (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);
     final h = await _pumpWorkbench(tester, repo);
@@ -286,7 +379,7 @@ void main() {
       workspaceFiles: const [WorkspaceFileEntity(path: 'README.md', name: 'README.md')],
     );
     final h = await _pumpWorkbench(tester, repo);
-    h.wbBloc.add(const WorkbenchInspectorTabSelected(3));
+    h.wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.files));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     await tester.pump(const Duration(milliseconds: 80));

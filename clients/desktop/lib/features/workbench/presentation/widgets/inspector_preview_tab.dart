@@ -101,14 +101,14 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
   List<String> _detectLocalUrls(BuildContext context) {
     final key = context.select<WorkbenchBloc, String>((b) {
       final found = <String>{};
-      final output = b.state.activeJobOutput?.content ?? '';
+      final output = b.state.session.activeJobOutput?.content ?? '';
       for (final m in _localUrlRe.allMatches(output)) {
         final url = m.group(0);
         if (url != null) found.add(url.replaceAll('0.0.0.0', 'localhost'));
         if (found.length >= 4) break;
       }
       if (found.length < 4) {
-        for (final card in b.state.cards.reversed.take(8)) {
+        for (final card in b.state.session.cards.reversed.take(8)) {
           for (final m in _localUrlRe.allMatches(card.body)) {
             final url = m.group(0);
             if (url != null) found.add(url.replaceAll('0.0.0.0', 'localhost'));

@@ -372,7 +372,7 @@ void main() {
     verify: (bloc) {
       expect(bloc.state.showArchived, true);
       expect(bloc.state.activeSessionId, 'ses_1');
-      expect(bloc.state.activeJobOutput?.content, 'echo ls\n');
+      expect(bloc.state.session.activeJobOutput?.content, 'echo ls\n');
     },
   );
 

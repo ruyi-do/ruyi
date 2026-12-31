@@ -29,10 +29,11 @@ import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
+import '../bloc/inspector_tab.dart';
 import '../bloc/workbench_state.dart';
 import '../widgets/composer_bar.dart';
 import '../widgets/icon_rail.dart';
-import '../widgets/inspector_pane.dart';
+import '../widgets/inspector_shell.dart';
 import '../widgets/interaction_dock.dart';
 import '../widgets/sessions_sidebar.dart';
 import '../widgets/timeline_pane.dart';
@@ -190,7 +191,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, open: nextOpen));
   }
 
-  void _openInspectorTab(int tab) {
+  void _openInspectorTab(InspectorTabKind tab) {
     final wb = context.read<WorkbenchBloc>();
     wb.add(WorkbenchInspectorTabSelected(tab));
     unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, tab: tab, open: true));
@@ -198,13 +199,15 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
 
   Future<void> _saveInspectorSessionPrefs(
     String? sessionId, {
-    int? tab,
+    InspectorTabKind? tab,
     bool? open,
   }) async {
     if (sessionId == null || sessionId.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (tab != null) await prefs.setInt('ruyi_inspector_tab_$sessionId', tab);
+      if (tab != null) {
+        await prefs.setInt('ruyi_inspector_tab_$sessionId', tab.index);
+      }
       if (open != null) await prefs.setBool('ruyi_inspector_open_$sessionId', open);
     } catch (_) {}
   }
@@ -215,9 +218,11 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       if (!mounted) return;
       final wb = context.read<WorkbenchBloc>();
       if (wb.state.activeSessionId != sessionId) return;
-      final savedTab = prefs.getInt('ruyi_inspector_tab_$sessionId');
+      final savedTab = InspectorTabKind.fromStorage(
+        prefs.getInt('ruyi_inspector_tab_$sessionId'),
+      );
       final savedOpen = prefs.getBool('ruyi_inspector_open_$sessionId');
-      if (savedTab != null && savedTab >= 0 && savedTab <= 4 && savedTab != wb.state.inspectorTab) {
+      if (savedTab != null && savedTab != wb.state.inspectorTab) {
         wb.add(WorkbenchInspectorTabSelected(savedTab));
       }
       if (savedOpen != null && savedOpen != wb.state.inspectorOpen) {
@@ -305,7 +310,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         initialMode: initialMode ?? 'real',
         initialWorktree: initialWorktree,
         models: wb.state.models,
-        activeModel: wb.state.activeModel,
+        activeModel: wb.state.session.activeModel,
         thinkingLevel: wb.state.thinkingLevel,
       ),
     );
@@ -436,7 +441,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       ..writeln()
       ..writeln('- session: `$sid`')
       ..writeln('- exported: ${DateTime.now().toIso8601String()}')
-      ..writeln('- model: `${state.activeModel}` · preset: `${state.preset}` · approval: `${state.approvalPolicy}`')
+      ..writeln('- model: `${state.session.activeModel}` · preset: `${state.session.preset}` · approval: `${state.session.approvalPolicy}`')
       ..writeln();
     for (final card in state.visibleCards) {
       switch (card.kind) {
@@ -447,7 +452,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
             ..writeln(card.body)
             ..writeln();
         case TimelineCardKind.assistant:
-          final trust = card.turnIndex != null ? state.trustByTurn[card.turnIndex!] : null;
+          final trust =
+              card.turnIndex != null ? state.session.trustByTurn[card.turnIndex!] : null;
           buffer.writeln('## Assistant');
           if (trust != null) {
             final meta = <String>[
@@ -630,7 +636,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     }
     final wb = context.read<WorkbenchBloc>();
     final s = wb.state;
-    if (s.pendingApprovals.isNotEmpty || s.pendingQuestions.isNotEmpty) {
+    if (s.session.pendingApprovals.isNotEmpty ||
+        s.session.pendingQuestions.isNotEmpty) {
       // Current session already has pending interactions visible in InteractionDock.
       if (s.inspectorOpen) {
         wb.add(const WorkbenchInspectorToggled());
@@ -815,15 +822,15 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
         child: CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
             const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
-                _openInspectorTab(0),
+                _openInspectorTab(InspectorTabKind.overview),
             const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
-                _openInspectorTab(1),
+                _openInspectorTab(InspectorTabKind.review),
             const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
-                _openInspectorTab(2),
+                _openInspectorTab(InspectorTabKind.terminal),
             const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
-                _openInspectorTab(3),
+                _openInspectorTab(InspectorTabKind.files),
             const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
-                _openInspectorTab(4),
+                _openInspectorTab(InspectorTabKind.browser),
             const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () {
               if (activeSessionId != null) {
                 setState(() => _timelineSearchOpen = !_timelineSearchOpen);
@@ -842,7 +849,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
             const SingleActivator(LogicalKeyboardKey.slash, meta: true): () =>
                 _showShortcutsHelp(),
             const SingleActivator(LogicalKeyboardKey.keyA, alt: true): () {
-              final pending = wbBloc.state.pendingApprovals;
+              final pending = wbBloc.state.session.pendingApprovals;
               if (pending.isNotEmpty) {
                 wbBloc.add(WorkbenchApprovalResponded(
                   approval: pending.first,
@@ -851,7 +858,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
               }
             },
             const SingleActivator(LogicalKeyboardKey.keyA, alt: true, shift: true): () {
-              final pending = wbBloc.state.pendingApprovals;
+              final pending = wbBloc.state.session.pendingApprovals;
               if (pending.isNotEmpty) {
                 wbBloc.add(WorkbenchApprovalResponded(
                   approval: pending.first,
@@ -861,7 +868,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
               }
             },
             const SingleActivator(LogicalKeyboardKey.keyD, alt: true): () {
-              final pending = wbBloc.state.pendingApprovals;
+              final pending = wbBloc.state.session.pendingApprovals;
               if (pending.isNotEmpty) {
                 wbBloc.add(WorkbenchApprovalResponded(
                   approval: pending.first,
@@ -895,12 +902,11 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                   children: [
                     IconRail(
                       sidebarOpen: _sidebarOpen,
-                      inspectorTab: context.select((WorkbenchBloc b) => b.state.inspectorTab),
                       pluginsActive: _pluginsOpen,
                       onToggleSidebar: _onChatRailPressed,
-                      onSelectInspectorTab: (idx) {
+                      onSelectInspectorTab: (tab) {
                         setState(() => _pluginsOpen = false);
-                        _openInspectorTab(idx);
+                        _openInspectorTab(tab);
                       },
                       onFocusPending: _focusPendingInteraction,
                       onOpenPlugins: _openPluginsView,
@@ -985,8 +991,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                   builder: (context) {
                                     final hasPending = context.select(
                                       (WorkbenchBloc b) =>
-                                          b.state.pendingApprovals.isNotEmpty ||
-                                          b.state.pendingQuestions.isNotEmpty,
+                                          b.state.session.pendingApprovals.isNotEmpty ||
+                                          b.state.session.pendingQuestions.isNotEmpty,
                                     );
                                     return LayoutBuilder(
                                       builder: (context, constraints) {
@@ -1000,7 +1006,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                             Expanded(
                                               child: TimelinePane(
                                                 scrollController: _timelineScroll,
-                                                onOpenDiffTab: () => _openInspectorTab(1),
+                                                onOpenDiffTab: () =>
+                                                    _openInspectorTab(InspectorTabKind.review),
                                                 onQuickPrompt: _submitQuickPrompt,
                                                 searchOpen: _timelineSearchOpen,
                                                 onCloseSearch: () =>
@@ -1027,7 +1034,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                   },
                                 ),
                               ),
-                              BlocSelector<WorkbenchBloc, WorkbenchState, ({bool open, int tab})>(
+                              BlocSelector<WorkbenchBloc, WorkbenchState,
+                                  ({bool open, InspectorTabKind tab})>(
                                 selector: (s) => (
                                   open: s.inspectorOpen && s.activeSessionId != null,
                                   tab: s.inspectorTab,
@@ -1118,7 +1126,7 @@ class _MissingAuthBanner extends StatelessWidget {
       buildWhen: (p, n) =>
           p.connected != n.connected ||
           p.providers != n.providers ||
-          p.activeModel != n.activeModel,
+          p.session.activeModel != n.session.activeModel,
       builder: (context, state) {
         if (!state.connected || state.providers.isEmpty) {
           return const SizedBox.shrink();
@@ -1258,13 +1266,13 @@ class _ModeBanner extends StatelessWidget {
           prev.connected != next.connected ||
           prev.activeSessionId != next.activeSessionId ||
           prev.sessions != next.sessions ||
-          prev.preset != next.preset ||
-          prev.approvalPolicy != next.approvalPolicy ||
+          prev.session.preset != next.session.preset ||
+          prev.session.approvalPolicy != next.session.approvalPolicy ||
           prev.thinkingLevel != next.thinkingLevel ||
           prev.kernelAvailable != next.kernelAvailable ||
           prev.summaryStreamConnected != next.summaryStreamConnected ||
           prev.showAuditCards != next.showAuditCards ||
-          prev.turnRunning != next.turnRunning,
+          prev.session.turnRunning != next.session.turnRunning,
       builder: (context, state) {
         if (!state.connected) return const SizedBox.shrink();
         String mode = 'real';
@@ -1992,7 +2000,7 @@ class _CommandPaletteDialog extends StatefulWidget {
   final WorkbenchBloc wbBloc;
   final HostBloc hostBloc;
   final VoidCallback onToggleSidebar;
-  final ValueChanged<int> onOpenInspectorTab;
+  final ValueChanged<InspectorTabKind> onOpenInspectorTab;
   final VoidCallback onOpenAuth;
   final VoidCallback onOpenHost;
   final VoidCallback onOpenSettings;
@@ -2161,35 +2169,35 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         label: l10n.openOverviewCmd,
         hint: '⌘1',
         icon: RuyiIcons.overview,
-        run: () => widget.onOpenInspectorTab(0),
+        run: () => widget.onOpenInspectorTab(InspectorTabKind.overview),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openDiffCmd,
         hint: '⌘2',
         icon: RuyiIcons.fileDiff,
-        run: () => widget.onOpenInspectorTab(1),
+        run: () => widget.onOpenInspectorTab(InspectorTabKind.review),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: l10n.openJobsCmd,
         hint: '⌘3',
         icon: RuyiIcons.terminal,
-        run: () => widget.onOpenInspectorTab(2),
+        run: () => widget.onOpenInspectorTab(InspectorTabKind.terminal),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: tr(context, en: 'Open Files', zh: '打开文件'),
         hint: '⌘4',
         icon: RuyiIcons.file,
-        run: () => widget.onOpenInspectorTab(3),
+        run: () => widget.onOpenInspectorTab(InspectorTabKind.files),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
         label: tr(context, en: 'Open Browser', zh: '打开浏览器'),
         hint: '⌘5',
         icon: RuyiIcons.browser,
-        run: () => widget.onOpenInspectorTab(4),
+        run: () => widget.onOpenInspectorTab(InspectorTabKind.browser),
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),

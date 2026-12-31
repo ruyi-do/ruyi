@@ -178,7 +178,7 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump(const Duration(milliseconds: 30));
-    expect(h.wb.state.optimisticPrompt, 'hello optimistic');
+    expect(h.wb.state.session.optimisticPrompt, 'hello optimistic');
     expect(find.textContaining('hello optimistic'), findsWidgets);
     await tester.pump(const Duration(milliseconds: 350));
     h.wb.add(const WorkbenchEventsReceived('ses_tl', [
@@ -189,7 +189,7 @@ void main() {
     ]));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
-    expect(h.wb.state.optimisticPrompt, isNull);
+    expect(h.wb.state.session.optimisticPrompt, isNull);
     await _close(tester, h);
   });
 
@@ -200,7 +200,7 @@ void main() {
     h.wb.add(const WorkbenchPromptSubmitted(text: 'will fail'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(h.wb.state.optimisticPrompt, isNull);
+    expect(h.wb.state.session.optimisticPrompt, isNull);
     expect(h.wb.state.lastFailedPrompt, 'will fail');
     await _close(tester, h);
   });
@@ -253,5 +253,88 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('a.dart'), findsNothing);
     await _close(tester, h);
+  });
+
+  testWidgets('markdown code block copy updates the button and clipboard', (tester) async {
+    String? copiedText;
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final arguments = call.arguments as Map<Object?, Object?>;
+        copiedText = arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: buildRuyiLightTheme(),
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: FormattedMarkdownBody(
+              body: '```dart\nfinal answer = 42;\n```',
+              parseFences: true,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('dart'), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
+
+    await tester.tap(find.text('Copy'));
+    await tester.pump();
+
+    expect(copiedText, 'final answer = 42;');
+    expect(find.text('Copied'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(find.text('Copy'), findsOneWidget);
+  });
+
+  testWidgets('markdown code block scrolls horizontally for long lines', (tester) async {
+    final longLine = 'echo "${List.filled(20, '0123456789').join(' ')}"';
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: buildRuyiLightTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: FormattedMarkdownBody(
+                body: '```bash\n$longLine\n```',
+                parseFences: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final horizontal = find.descendant(
+      of: find.byType(FormattedMarkdownBody),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is SingleChildScrollView && widget.scrollDirection == Axis.horizontal,
+      ),
+    );
+    expect(horizontal, findsOneWidget);
+    final scrollable = find.descendant(of: horizontal, matching: find.byType(Scrollable));
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.pixels, 0);
+    expect(position.maxScrollExtent, greaterThan(0));
+
+    await tester.drag(horizontal, const Offset(-200, 0));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 }

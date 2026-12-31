@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ruyi_desktop/core/network/ruyi_api_client_manager.dart';
 import 'package:ruyi_desktop/features/workbench/data/repositories/workbench_repository_impl.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/session_view_state.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
 
 void main() {
@@ -141,13 +142,13 @@ void main() {
     );
 
     const withMagpie = WorkbenchState(
-      activeModel: 'deepseek/deepseek-chat',
+      session: SessionViewState(activeModel: 'deepseek/deepseek-chat'),
       providers: [deepseek, magpieConnected],
     );
     expect(withMagpie.blockingUnconfiguredProvider, isNull);
 
     const withoutUsableMagpie = WorkbenchState(
-      activeModel: 'deepseek/deepseek-chat',
+      session: SessionViewState(activeModel: 'deepseek/deepseek-chat'),
       providers: [deepseek, magpieEmpty],
     );
     expect(withoutUsableMagpie.blockingUnconfiguredProvider?.id, 'deepseek');

@@ -104,7 +104,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pump(const Duration(milliseconds: 150));
-    expect(wbBloc.state.pendingApprovals, hasLength(1));
+    expect(wbBloc.state.session.pendingApprovals, hasLength(1));
 
     final composer = find.descendant(
       of: find.byType(ComposerBar),
@@ -137,7 +137,7 @@ void main() {
     expect(repo.approvalCalls.last.decision, 'deny');
 
     // Saved permission rules can be revoked via bloc and report terminal feedback.
-    expect(wbBloc.state.savedRules, hasLength(1));
+    expect(wbBloc.state.session.savedRules, hasLength(1));
     wbBloc.add(const WorkbenchRuleRemoved('rule_1'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
