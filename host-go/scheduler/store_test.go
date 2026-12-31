@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -206,5 +207,53 @@ func TestStoreUpdateDeleteMark(t *testing.T) {
 	}
 	if len(reloaded.List()) != 0 {
 		t.Fatalf("deleted schedule persisted: %+v", reloaded.List())
+	}
+}
+
+func TestStoreConcurrentAddUpdateDeleteNoLeakedTemps(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "schedules.json")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, workers*3)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sc, err := st.Add(Schedule{Name: "w", Prompt: "run", Cron: "*/5 * * * *", Enabled: true})
+			if err != nil {
+				errs <- err
+				return
+			}
+			if _, err := st.MarkRun(sc.ID, int64(i+1)); err != nil {
+				errs <- err
+				return
+			}
+			if i%2 == 0 {
+				if _, err := st.Delete(sc.ID); err != nil {
+					errs <- err
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent store op failed: %v", err)
+	}
+	reloaded, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reloaded.List()) != workers/2 {
+		t.Fatalf("expected %d surviving schedules, got %d", workers/2, len(reloaded.List()))
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, ".schedules-*.tmp"))
+	if len(matches) != 0 {
+		t.Fatalf("leaked temp files: %v", matches)
 	}
 }
