@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Deterministic outer supervisor for ruyi self-evolution.
+
+Guarantees:
+- Hard git worktree isolation (never mutates main or user's working tree).
+- Mechanical diff audit (immutable constitution paths, blast radius, shrink LOC check, trailer check).
+- Process-group timeout kill (prevents orphan LSP/blood/go test subprocesses).
+- Path-routed fast/heavy gates wired to Makefile targets.
+- Consecutive-failure and daily-round circuit breakers.
+"""
+
+import argparse
+import datetime
+import fnmatch
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+POLICY_PATH = ROOT / "scripts/evolve_policy.json"
+STATE_FILE = ROOT / ".git/evolve-state.json"
+LOG_DIR = ROOT / ".git/evolve-logs"
+
+
+def load_policy() -> dict:
+    return json.loads(POLICY_PATH.read_text(encoding="utf-8"))
+
+
+def build_env(policy: dict, extra_env: dict | None = None) -> dict:
+    env = dict(os.environ)
+    prefixes = [p for p in policy.get("extra_path_prefixes", []) if os.path.isdir(p)]
+    if prefixes:
+        env["PATH"] = os.pathsep.join(prefixes + [env.get("PATH", "")])
+    env.update(policy.get("env", {}))
+    if extra_env:
+        env.update(extra_env)
+    return env
+
+
+def run(cmd: list[str], cwd: Path, policy: dict, timeout: int = 600, extra_env: dict | None = None, check: bool = True):
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd),
+        env=build_env(policy, extra_env),
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        raise RuntimeError(f"TIMEOUT ({timeout}s): {' '.join(cmd)}")
+    if check and proc.returncode != 0:
+        raise RuntimeError(f"EXIT {proc.returncode}: {' '.join(cmd)}\n{out[-2000:]}")
+    return proc.returncode, out
+
+
+def load_state() -> dict:
+    today = datetime.date.today().isoformat()
+    if STATE_FILE.exists():
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        if state.get("date") != today:
+            state["date"] = today
+            state["daily_rounds"] = 0
+        return state
+    return {
+        "date": today,
+        "daily_rounds": 0,
+        "consecutive_failures": 0,
+        "commits_since_shrink": 0,
+        "commits_since_heavy": 0,
+    }
+
+
+def save_state(state: dict) -> None:
+    STATE_FILE.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+
+def notify_webhook(policy: dict, event: str, payload: dict) -> bool:
+    url = (os.environ.get("EVOLVE_WEBHOOK_URL") or policy.get("webhook_url") or "").strip()
+    if not url:
+        return False
+    body = json.dumps({
+        "event": event,
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        **payload,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    timeout = float(policy.get("webhook_timeout_sec", 5))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return 200 <= resp.status < 300
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        print(f"WEBHOOK_WARN ({event}): {exc}", file=sys.stderr)
+        return False
+
+
+def has_open_tasks(wt: Path) -> bool:
+    evo = wt / "EVOLUTION.md"
+    if not evo.exists():
+        return False
+    text = evo.read_text(encoding="utf-8")
+    match = re.search(r"## Open\s*\n(.*?)(?=\n## |\Z)", text, re.S)
+    if not match:
+        return False
+    lines = [
+        line.strip()
+        for line in match.group(1).splitlines()
+        if line.strip() and not line.strip().startswith("_None")
+    ]
+    return len(lines) > 0
+
+
+def select_mode(wt: Path, state: dict, policy: dict, forced_mode: str | None) -> tuple[str, str]:
+    if forced_mode:
+        mapping = {
+            "evolve": "code-self.md",
+            "discover": "discover-self.md",
+            "shrink": "shrink-self.md",
+        }
+        return forced_mode, mapping[forced_mode]
+    if state["commits_since_shrink"] >= policy["shrink_every_n_commits"]:
+        return "shrink", "shrink-self.md"
+    if not has_open_tasks(wt):
+        return "discover", "discover-self.md"
+    return "evolve", "code-self.md"
+
+
+def audit_diff(wt: Path, base_sha: str, mode: str, policy: dict) -> list[str]:
+    _, files_out = run(["git", "diff", "--name-only", base_sha, "HEAD"], wt, policy)
+    changed = [f.strip() for f in files_out.splitlines() if f.strip()]
+    if not changed:
+        raise RuntimeError("NO_COMMIT: agent produced no commit")
+
+    _, status_out = run(["git", "status", "--porcelain"], wt, policy)
+    if status_out.strip():
+        raise RuntimeError(f"DIRTY_WORKTREE:\n{status_out}")
+
+    _, msg = run(["git", "log", f"{base_sha}..HEAD", "--format=%B"], wt, policy)
+    if "co-authored-by" in msg.lower():
+        raise RuntimeError("FORBIDDEN_TRAILER: Co-Authored-By detected")
+
+    if mode == "discover":
+        if set(changed) != {"EVOLUTION.md"}:
+            raise RuntimeError(f"DISCOVER_WRITE_VIOLATION: only EVOLUTION.md may change, got {changed}")
+        return changed
+
+    for path in changed:
+        for pat in policy["immutable_globs"]:
+            if fnmatch.fnmatch(path, pat):
+                raise RuntimeError(f"IMMUTABLE_PATH_TOUCHED: {path} matched {pat}")
+
+    _, numstat = run(["git", "diff", "--numstat", base_sha, "HEAD"], wt, policy)
+    ins = 0
+    dels = 0
+    for line in numstat.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        a, d, path = parts
+        if path == "EVOLUTION.md" or a == "-" or d == "-":
+            continue
+        ins += int(a)
+        dels += int(d)
+
+    code_files = [f for f in changed if f != "EVOLUTION.md"]
+    if mode == "evolve":
+        if len(code_files) > policy["max_files_evolve"]:
+            raise RuntimeError(f"BLAST_RADIUS_FILES: {len(code_files)} > {policy['max_files_evolve']}")
+        if (ins - dels) > policy["max_net_loc_evolve"]:
+            raise RuntimeError(f"BLAST_RADIUS_LOC: +{ins - dels} > {policy['max_net_loc_evolve']}")
+    elif mode == "shrink":
+        if dels <= ins:
+            raise RuntimeError(f"SHRINK_FAILED: expected deletions > insertions, got +{ins}/-{dels}")
+
+    return changed
+
+
+def run_gates(wt: Path, changed: list[str], state: dict, mode: str, policy: dict) -> None:
+    if mode == "discover":
+        return
+    t = policy["gate_timeout_sec"]
+    run(["make", "invariants-test"], wt, policy, timeout=t)
+
+    if any(f.startswith("host-go/") for f in changed):
+        run(["make", "host-test"], wt, policy, timeout=t)
+    if any(f.startswith("kernel/") for f in changed):
+        run(["make", "kernel-test", "kernel-integration"], wt, policy, timeout=t)
+    if any(f.startswith("clients/desktop/") for f in changed):
+        run(["make", "desktop-test"], wt, policy, timeout=t)
+
+    need_heavy = (
+        any(f.startswith(prefix) for f in changed for prefix in policy["heavy_gate_trigger_prefixes"])
+        or state["commits_since_heavy"] + 1 >= policy["heavy_gate_every_n_commits"]
+    )
+    if need_heavy:
+        run(["make", "eval-live-gate"], wt, policy, timeout=t * 2)
+        state["commits_since_heavy"] = 0
+    else:
+        state["commits_since_heavy"] += 1
+
+
+def run_one_round(policy: dict, dry_run: bool = False, forced_mode: str | None = None, reset_breaker: bool = False) -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    state = load_state()
+    if reset_breaker:
+        state["consecutive_failures"] = 0
+        save_state(state)
+
+    if state["consecutive_failures"] >= policy["max_consecutive_failures"]:
+        msg = (
+            f"CIRCUIT_BREAKER: {state['consecutive_failures']} consecutive failures "
+            f"(limit={policy['max_consecutive_failures']}). Pass --reset-breaker after inspection."
+        )
+        notify_webhook(policy, "circuit_breaker", {
+            "consecutive_failures": state["consecutive_failures"],
+            "limit": policy["max_consecutive_failures"],
+            "branch": policy["integration_branch"],
+        })
+        sys.exit(msg)
+    if state["daily_rounds"] >= policy["max_daily_rounds"]:
+        sys.exit(f"BUDGET_CAP: daily rounds {state['daily_rounds']} reached limit {policy['max_daily_rounds']}.")
+
+    branch = policy["integration_branch"]
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    wt = Path(f"/tmp/ruyi-wt-{ts}")
+    tmp_branch = f"evolve/run-{ts}"
+
+    rc, _ = run(["git", "rev-parse", "--verify", branch], ROOT, policy, check=False)
+    start_ref = branch if rc == 0 else "HEAD"
+    if rc != 0 and not dry_run:
+        run(["git", "branch", branch, "HEAD"], ROOT, policy)
+        start_ref = branch
+
+    run(["git", "worktree", "add", "-b", tmp_branch, str(wt), start_ref], ROOT, policy)
+    try:
+        _, base_sha = run(["git", "rev-parse", "HEAD"], wt, policy)
+        base_sha = base_sha.strip()
+
+        mode, prompt_name = select_mode(wt, state, policy, forced_mode)
+        prompt_path = (wt / prompt_name) if (wt / prompt_name).exists() else (ROOT / prompt_name)
+        if not prompt_path.exists():
+            raise RuntimeError(f"MISSING_PROMPT: {prompt_name}")
+
+        print(f"[{ts}] mode={mode} prompt={prompt_name} start_ref={start_ref} base={base_sha[:8]} wt={wt}")
+        if dry_run:
+            rc_inv, _ = run(["make", "invariants-test"], wt, policy, timeout=policy["gate_timeout_sec"], check=False)
+            print(f"[{ts}] DRY_RUN_OK: worktree isolated, prompt readable ({prompt_path.stat().st_size}B), invariants-test rc={rc_inv}")
+            return
+
+        prompt_text = prompt_path.read_text(encoding="utf-8")
+        cmd = [arg.replace("{prompt_text}", prompt_text) for arg in policy["agent_cmd_template"]]
+        _, agent_out = run(cmd, wt, policy, timeout=policy["round_timeout_sec"])
+        (LOG_DIR / f"{ts}-{mode}.log").write_text(agent_out, encoding="utf-8")
+
+        changed = audit_diff(wt, base_sha, mode, policy)
+        run_gates(wt, changed, state, mode, policy)
+
+        _, head_sha = run(["git", "rev-parse", "HEAD"], wt, policy)
+        head_sha = head_sha.strip()
+        run(["git", "update-ref", f"refs/heads/{branch}", head_sha, base_sha], ROOT, policy)
+
+        state["consecutive_failures"] = 0
+        state["daily_rounds"] += 1
+        if mode == "shrink":
+            state["commits_since_shrink"] = 0
+        elif mode == "evolve":
+            state["commits_since_shrink"] += 1
+        save_state(state)
+        notify_webhook(policy, "merged", {
+            "branch": branch,
+            "sha": head_sha,
+            "mode": mode,
+            "files": changed,
+        })
+        print(f"[{ts}] MERGED {head_sha[:8]} -> {branch} (mode={mode}, files={len(changed)})")
+    except Exception as exc:
+        (LOG_DIR / f"{ts}-FAIL.log").write_text(str(exc), encoding="utf-8")
+        if not dry_run:
+            state["consecutive_failures"] += 1
+            state["daily_rounds"] += 1
+            save_state(state)
+            if state["consecutive_failures"] >= policy["max_consecutive_failures"]:
+                notify_webhook(policy, "circuit_breaker", {
+                    "consecutive_failures": state["consecutive_failures"],
+                    "limit": policy["max_consecutive_failures"],
+                    "branch": branch,
+                    "error": str(exc)[-500:],
+                })
+        print(f"[{ts}] FAILED & DISCARDED: {exc}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        run(["git", "worktree", "remove", "--force", str(wt)], ROOT, policy, check=False)
+        run(["git", "branch", "-D", tmp_branch], ROOT, policy, check=False)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Deterministic self-evolution supervisor for ruyi.")
+    parser.add_argument("--rounds", type=int, default=1, help="Number of sequential rounds to run.")
+    parser.add_argument("--mode", choices=["evolve", "discover", "shrink"], help="Force a specific round mode.")
+    parser.add_argument("--dry-run", action="store_true", help="Verify worktree isolation, mode selection, and invariants without calling agent.")
+    parser.add_argument("--reset-breaker", action="store_true", help="Reset consecutive failure counter before running.")
+    parser.add_argument("--test-webhook", action="store_true", help="Send a single test payload to the configured webhook URL and exit 0.")
+    args = parser.parse_args()
+
+    policy = load_policy()
+    if args.test_webhook:
+        url = (os.environ.get("EVOLVE_WEBHOOK_URL") or policy.get("webhook_url") or "").strip()
+        if not url:
+            print("WEBHOOK_SKIP: no webhook_url configured (set EVOLVE_WEBHOOK_URL or scripts/evolve_policy.json)")
+            return
+        ok = notify_webhook(policy, "test", {"branch": policy["integration_branch"]})
+        print(f"WEBHOOK_TEST: {'OK' if ok else 'FAILED'} ({url})")
+        return
+    for _ in range(args.rounds):
+        run_one_round(policy, dry_run=args.dry_run, forced_mode=args.mode, reset_breaker=args.reset_breaker)
+
+
+if __name__ == "__main__":
+    main()
