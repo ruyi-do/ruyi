@@ -183,3 +183,76 @@ func TestCustomProviderCRUDAndHealthAPI(t *testing.T) {
 		t.Fatalf("invalid provider status = %d, want 400", badResp.StatusCode)
 	}
 }
+
+func TestCustomProviderPutAutoDiscoversAnthropicModels(t *testing.T) {
+	var gotKey string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		gotKey = r.Header.Get("x-api-key")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"data": [
+				{"id": "claude-a", "display_name": "Claude A"},
+				{"id": "claude-b", "display_name": "Claude B"}
+			],
+			"has_more": false
+		}`))
+	}))
+	defer upstream.Close()
+
+	dir := t.TempDir()
+	reg := provider.NewRegistry(provider.RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{filepath.Join(dir, "ruyi.json")},
+	})
+	srv := httptest.NewServer(New(Options{Providers: reg}))
+	defer srv.Close()
+
+	body, _ := json.Marshal(map[string]any{
+		"name":           "Anthropic Gateway",
+		"baseUrl":        upstream.URL,
+		"apiKey":         "sk-anth-http",
+		"protocol":       "anthropic",
+		"thinkingFormat": "anthropic-budget",
+	})
+	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/providers/anth-gw", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status = %d", resp.StatusCode)
+	}
+	var payload struct {
+		Provider provider.ProviderSummary `json:"provider"`
+		Models   []provider.ModelSummary  `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Provider.ModelCount != 2 || len(payload.Models) != 2 {
+		t.Fatalf("unexpected discovery result: %+v", payload)
+	}
+	if gotKey != "sk-anth-http" {
+		t.Fatalf("x-api-key = %q, want saved apiKey", gotKey)
+	}
+	if payload.Models[0].ID != "anth-gw/claude-a" || payload.Models[1].ID != "anth-gw/claude-b" {
+		t.Fatalf("unexpected discovered models: %+v", payload.Models)
+	}
+
+	reloaded := provider.NewRegistry(provider.RegistryOptions{
+		Env:          map[string]string{},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{filepath.Join(dir, "ruyi.json")},
+	})
+	models := reloaded.ListModels("anth-gw")
+	if len(models) != 2 || models[0].ID != "anth-gw/claude-a" || models[1].ID != "anth-gw/claude-b" {
+		t.Fatalf("discovered models did not survive reload: %+v", models)
+	}
+}

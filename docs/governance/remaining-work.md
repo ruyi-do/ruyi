@@ -19,7 +19,6 @@
 - **模型原生协议未做真实 API 冒烟**：Anthropic Messages、OpenAI Responses、Gemini 只用 httptest 验证；Anthropic extended thinking 已支持请求（`thinkingFormat: anthropic-budget` 将档位映射到 `budget_tokens`）与带签名的 thinking 块回放（`signature_delta` 捕获并写回 reasoning 块，拒绝时归类 `REASONING_REPLAY_REJECTED` 走剥离重试），并已发送 system + 末块 `cache_control: ephemeral` 缓存断点（单发无 system/工具请求不写缓存）；OpenAI 兼容与 Responses 均带 `prompt_cache_key`。均未对真实端点冒烟，缓存命中率改善待实测；`http(s)` 图片在 Anthropic 走 base64 限制、Gemini 降级为文本提示，Responses assistant history 使用 `output_text`。上线前需用真实密钥跑三家的文本、工具调用、缓存与错误映射冒烟，并核对成本。
 - **websearch 依赖默认 DuckDuckGo HTML**：解析仅覆盖 fixture 与 fake endpoint，未对真实网络/页面改版验证；默认 parser 失效时需要 `webSearchEndpoint` 指向自建网关，补真实冒烟与解析失败告警。
 - **webfetch/websearch 注入防护**：已实现大小写不敏感的伪造 `<untrusted_external_content>` / `</untrusted_external_content>` 闭合标签转义（`kernel/runtime.blood` `escape_untrusted_boundary` + 单测）；仍无独立 prompt-injection 分类器，涉及不可信网页时仍需模型遵守警示与人工审查。
-- **provider 模型发现范围**：`model.custom` 与 `model.routing` 已实现（自定义 provider 增删改/测试与 fallback/退避/熔断）；provider 模型发现目前仅对 OpenAI 兼容协议实现，Anthropic/Gemini 需在配置中手写 models。
 
 ### 子代理、规划、验证与目标
 

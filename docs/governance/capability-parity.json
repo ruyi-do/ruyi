@@ -376,7 +376,7 @@
       "name": "OpenAI 兼容 provider 与模型发现",
       "weight": 2,
       "status": "implemented",
-      "evidence": "host-go/adapter /chat/completions; provider discovery"
+      "evidence": "host-go/adapter /chat/completions; provider discovery 按协议访问 OpenAI/Responses /models（根地址 404 回退 /v1/models）、Anthropic /v1/models（x-api-key + after_id 分页）、Gemini /v1beta/models（x-goog-api-key + pageToken 分页并过滤 generateContent）；provider/registry_test.go 与 httpapi/providers_custom_test.go 覆盖"
     },
     {
       "id": "model.anthropic",
@@ -384,7 +384,7 @@
       "name": "原生 Anthropic Messages API",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名"
+      "evidence": "host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名；自定义 gateway 保存时按 /v1/models 自动发现模型"
     },
     {
       "id": "model.responses",
@@ -400,7 +400,7 @@
       "name": "原生 Gemini API",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go"
+      "evidence": "host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go；自定义 gateway 保存时按 /v1beta/models 自动发现并过滤仅支持 generateContent 的模型"
     },
     {
       "id": "model.custom",
@@ -408,7 +408,7 @@
       "name": "自定义 provider 配置与桌面管理界面",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/provider/custom.go ruyi.json 原子持久化；PUT/DELETE /providers/{id} + POST /providers/test；桌面端 CustomProviderDialog 支持增删改与测试连接"
+      "evidence": "host-go/provider/custom.go ruyi.json 原子持久化；PUT/DELETE /providers/{id} + POST /providers/test；桌面端 CustomProviderDialog 支持增删改与测试连接；保存时发现的模型写回 ruyi.json，重启后仍可用"
     },
     {
       "id": "model.routing",

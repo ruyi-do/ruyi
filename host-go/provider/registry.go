@@ -316,19 +316,22 @@ var discoveryHTTPClient = &http.Client{
 	},
 }
 
-// DiscoverOpenAIModels fetches GET <baseUrl>/models for the given OpenAI-compatible
-// provider and replaces its dynamically discovered model catalog.
-func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) (int, error) {
+type discoveryProviderConfig struct {
+	providerID string
+	baseURL    string
+	protocol   string
+	key        string
+	headers    map[string]string
+}
+
+func (r *Registry) resolveDiscoveryConfig(providerID string) (discoveryProviderConfig, error) {
 	r.mu.RLock()
 	def, ok := r.providers[providerID]
 	if !ok {
 		r.mu.RUnlock()
-		return 0, fmt.Errorf("unknown provider: %s", providerID)
+		return discoveryProviderConfig{}, fmt.Errorf("unknown provider: %s", providerID)
 	}
 	baseURL := strings.TrimRight(def.BaseURL, "/")
-	if providerID == "magpie" {
-		baseURL = normalizeOpenAIBaseURL(baseURL)
-	}
 	key, _, _ := r.resolveAuthLocked(providerID)
 	headers := map[string]string{}
 	for k, v := range def.Headers {
@@ -336,41 +339,175 @@ func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) 
 			headers[k] = resolved
 		}
 	}
+	protocol := strings.ToLower(strings.TrimSpace(def.Protocol))
 	r.mu.RUnlock()
 
 	if baseURL == "" {
-		return 0, fmt.Errorf("provider %s has empty baseUrl", providerID)
+		return discoveryProviderConfig{}, fmt.Errorf("provider %s has empty baseUrl", providerID)
 	}
 	parsedURL, err := url.Parse(baseURL)
 	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
-		return 0, fmt.Errorf("provider %s has invalid baseUrl scheme: %s", providerID, baseURL)
+		return discoveryProviderConfig{}, fmt.Errorf("provider %s has invalid baseUrl scheme: %s", providerID, baseURL)
 	}
+	return discoveryProviderConfig{
+		providerID: providerID,
+		baseURL:    baseURL,
+		protocol:   protocol,
+		key:        key,
+		headers:    headers,
+	}, nil
+}
+
+func discoveryHeadersWithAuth(cfg discoveryProviderConfig, protocol string) map[string]string {
+	headers := make(map[string]string, len(cfg.headers)+2)
+	for k, v := range cfg.headers {
+		headers[k] = v
+	}
+	if cfg.key != "" {
+		switch protocol {
+		case "anthropic":
+			if !headerExists(headers, "x-api-key") {
+				headers["x-api-key"] = cfg.key
+			}
+		case "gemini":
+			if !headerExists(headers, "x-goog-api-key") {
+				headers["x-goog-api-key"] = cfg.key
+			}
+		default:
+			if !headerExists(headers, "authorization") {
+				headers["Authorization"] = "Bearer " + cfg.key
+			}
+		}
+	}
+	if protocol == "anthropic" && !headerExists(headers, "anthropic-version") {
+		headers["anthropic-version"] = "2023-06-01"
+	}
+	return headers
+}
+
+func headerExists(headers map[string]string, name string) bool {
+	for k := range headers {
+		if strings.EqualFold(k, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func fetchDiscoveryBody(ctx context.Context, endpoint string, headers map[string]string) ([]byte, int, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, baseURL+"/models", nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
-	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
 	resp, err := discoveryHTTPClient.Do(req)
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
-
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, resp.StatusCode, fmt.Errorf("models endpoint returned HTTP %d", resp.StatusCode)
+	}
+	return body, resp.StatusCode, nil
+}
+
+func makeDiscoveredModel(id, name string, ctxLimit, outLimit int, toolCall *bool, reasoning, vision bool) ModelDefinition {
+	id = strings.TrimSpace(id)
+	if name = strings.TrimSpace(name); name == "" {
+		name = id
+	}
+	if ctxLimit <= 0 {
+		ctxLimit = 128000
+	}
+	if outLimit <= 0 {
+		outLimit = 16384
+	}
+	tc := true
+	if toolCall != nil {
+		tc = *toolCall
+	}
+	return ModelDefinition{
+		ID:           id,
+		Name:         name,
+		ContextLimit: ctxLimit,
+		OutputLimit:  outLimit,
+		Reasoning:    reasoning,
+		ToolCall:     tc,
+		Vision:       vision,
+	}
+}
+
+func (r *Registry) storeDiscoveredModels(providerID string, models map[string]ModelDefinition) int {
+	if len(models) == 0 {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if cur, exists := r.providers[providerID]; exists {
+		cur.Models = models
+		r.providers[providerID] = cur
+	}
+	return len(models)
+}
+
+// DiscoverModels fetches and replaces the model catalog using the provider's
+// configured wire protocol (Anthropic, Gemini, or OpenAI-compatible default).
+func (r *Registry) DiscoverModels(ctx context.Context, providerID string) (int, error) {
+	cfg, err := r.resolveDiscoveryConfig(providerID)
 	if err != nil {
 		return 0, err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, fmt.Errorf("models endpoint returned HTTP %d", resp.StatusCode)
+	switch cfg.protocol {
+	case "anthropic":
+		return r.discoverAnthropicModels(ctx, cfg)
+	case "gemini":
+		return r.discoverGeminiModels(ctx, cfg)
+	default:
+		return r.discoverOpenAIModels(ctx, cfg)
+	}
+}
+
+// DiscoverOpenAIModels fetches GET <baseUrl>/models for the given OpenAI-compatible
+// provider and replaces its dynamically discovered model catalog.
+func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) (int, error) {
+	cfg, err := r.resolveDiscoveryConfig(providerID)
+	if err != nil {
+		return 0, err
+	}
+	return r.discoverOpenAIModels(ctx, cfg)
+}
+
+func (r *Registry) discoverOpenAIModels(ctx context.Context, cfg discoveryProviderConfig) (int, error) {
+	baseURL := cfg.baseURL
+	if cfg.providerID == "magpie" {
+		baseURL = normalizeOpenAIBaseURL(baseURL)
+	}
+	candidates := []string{baseURL + "/models"}
+	if cfg.providerID != "magpie" && !strings.HasSuffix(strings.ToLower(baseURL), "/v1") {
+		candidates = append(candidates, baseURL+"/v1/models")
+	}
+	headers := discoveryHeadersWithAuth(cfg, "openai")
+	var body []byte
+	var err error
+	for i, endpoint := range candidates {
+		var status int
+		body, status, err = fetchDiscoveryBody(ctx, endpoint, headers)
+		if err == nil {
+			break
+		}
+		if status == http.StatusNotFound && i < len(candidates)-1 {
+			continue
+		}
+		return 0, err
 	}
 	var parsed openAIModelsResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
@@ -383,50 +520,196 @@ func (r *Registry) DiscoverOpenAIModels(ctx context.Context, providerID string) 
 		if id == "" {
 			continue
 		}
-		name := strings.TrimSpace(item.Name)
-		if name == "" {
-			name = id
-		}
 		ctxLimit := item.ContextWindow
 		if ctxLimit <= 0 {
 			ctxLimit = item.ContextLimit
-		}
-		if ctxLimit <= 0 {
-			ctxLimit = 128000
 		}
 		outLimit := item.MaxOutputTokens
 		if outLimit <= 0 {
 			outLimit = item.OutputLimit
 		}
-		if outLimit <= 0 {
-			outLimit = 16384
-		}
-		toolCall := true
-		if item.ToolCall != nil {
-			toolCall = *item.ToolCall
-		}
-		models[id] = ModelDefinition{
-			ID:           id,
-			Name:         name,
-			ContextLimit: ctxLimit,
-			OutputLimit:  outLimit,
-			Reasoning:    item.Reasoning,
-			ToolCall:     toolCall,
-			Vision:       item.Vision,
-		}
+		models[id] = makeDiscoveredModel(id, item.Name, ctxLimit, outLimit, item.ToolCall, item.Reasoning, item.Vision)
 	}
+	return r.storeDiscoveredModels(cfg.providerID, models), nil
+}
 
-	if len(models) == 0 {
-		return 0, nil
+func (r *Registry) discoverAnthropicModels(ctx context.Context, cfg discoveryProviderConfig) (int, error) {
+	headers := discoveryHeadersWithAuth(cfg, "anthropic")
+	candidates := []string{cfg.baseURL + "/v1/models"}
+	if strings.HasSuffix(cfg.baseURL, "/v1") {
+		candidates = []string{cfg.baseURL + "/models"}
+	} else {
+		candidates = append(candidates, cfg.baseURL+"/models")
 	}
+	models := map[string]ModelDefinition{}
+	base := ""
+	afterID := ""
+	for page := 0; page < 8; page++ {
+		query := url.Values{}
+		query.Set("limit", "1000")
+		if afterID != "" {
+			query.Set("after_id", afterID)
+		}
+		var body []byte
+		var status int
+		var err error
+		if base == "" {
+			for i, cand := range candidates {
+				body, status, err = fetchDiscoveryBody(ctx, cand+"?"+query.Encode(), headers)
+				if err == nil {
+					base = cand
+					break
+				}
+				if status == http.StatusNotFound && i < len(candidates)-1 {
+					continue
+				}
+				break
+			}
+		} else {
+			body, status, err = fetchDiscoveryBody(ctx, base+"?"+query.Encode(), headers)
+		}
+		if err != nil {
+			if page == 0 {
+				return 0, err
+			}
+			break
+		}
+		var parsed struct {
+			Data []struct {
+				ID              string `json:"id"`
+				DisplayName     string `json:"display_name"`
+				Name            string `json:"name,omitempty"`
+				ContextWindow   int    `json:"context_window,omitempty"`
+				ContextLimit    int    `json:"context_limit,omitempty"`
+				MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
+				OutputLimit     int    `json:"output_limit,omitempty"`
+				Reasoning       bool   `json:"reasoning,omitempty"`
+				ToolCall        *bool  `json:"tool_call,omitempty"`
+				Vision          bool   `json:"vision,omitempty"`
+			} `json:"data"`
+			HasMore bool   `json:"has_more"`
+			LastID  string `json:"last_id"`
+		}
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return 0, fmt.Errorf("invalid models response: %w", err)
+		}
+		for _, item := range parsed.Data {
+			id := strings.TrimSpace(item.ID)
+			if id == "" {
+				continue
+			}
+			name := item.DisplayName
+			if strings.TrimSpace(name) == "" {
+				name = item.Name
+			}
+			ctxLimit := item.ContextWindow
+			if ctxLimit <= 0 {
+				ctxLimit = item.ContextLimit
+			}
+			outLimit := item.MaxOutputTokens
+			if outLimit <= 0 {
+				outLimit = item.OutputLimit
+			}
+			models[id] = makeDiscoveredModel(id, name, ctxLimit, outLimit, item.ToolCall, item.Reasoning, item.Vision)
+		}
+		if !parsed.HasMore || parsed.LastID == "" || parsed.LastID == afterID {
+			break
+		}
+		afterID = parsed.LastID
+	}
+	return r.storeDiscoveredModels(cfg.providerID, models), nil
+}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if cur, exists := r.providers[providerID]; exists {
-		cur.Models = models
-		r.providers[providerID] = cur
+func (r *Registry) discoverGeminiModels(ctx context.Context, cfg discoveryProviderConfig) (int, error) {
+	headers := discoveryHeadersWithAuth(cfg, "gemini")
+	candidates := []string{cfg.baseURL + "/v1beta/models"}
+	if strings.Contains(cfg.baseURL, "/v1beta") {
+		candidates = []string{cfg.baseURL + "/models"}
+	} else {
+		candidates = append(candidates, cfg.baseURL+"/models")
 	}
-	return len(models), nil
+	models := map[string]ModelDefinition{}
+	base := ""
+	pageToken := ""
+	for page := 0; page < 8; page++ {
+		query := url.Values{}
+		if pageToken != "" {
+			query.Set("pageToken", pageToken)
+		}
+		endpoint := ""
+		var body []byte
+		var status int
+		var err error
+		if base == "" {
+			for i, cand := range candidates {
+				endpoint = cand
+				if encoded := query.Encode(); encoded != "" {
+					endpoint = cand + "?" + encoded
+				}
+				body, status, err = fetchDiscoveryBody(ctx, endpoint, headers)
+				if err == nil {
+					base = cand
+					break
+				}
+				if status == http.StatusNotFound && i < len(candidates)-1 {
+					continue
+				}
+				break
+			}
+		} else {
+			endpoint = base
+			if encoded := query.Encode(); encoded != "" {
+				endpoint = base + "?" + encoded
+			}
+			body, status, err = fetchDiscoveryBody(ctx, endpoint, headers)
+		}
+		if err != nil {
+			if page == 0 {
+				return 0, err
+			}
+			break
+		}
+		var parsed struct {
+			Models []struct {
+				Name                       string   `json:"name"`
+				DisplayName                string   `json:"displayName"`
+				InputTokenLimit            int      `json:"inputTokenLimit"`
+				OutputTokenLimit           int      `json:"outputTokenLimit"`
+				SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+				Reasoning                  bool     `json:"reasoning,omitempty"`
+				ToolCall                   *bool    `json:"tool_call,omitempty"`
+				Vision                     bool     `json:"vision,omitempty"`
+			} `json:"models"`
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return 0, fmt.Errorf("invalid models response: %w", err)
+		}
+		for _, item := range parsed.Models {
+			id := strings.TrimPrefix(strings.TrimSpace(item.Name), "models/")
+			if id == "" {
+				continue
+			}
+			if len(item.SupportedGenerationMethods) > 0 && !containsString(item.SupportedGenerationMethods, "generateContent") {
+				continue
+			}
+			models[id] = makeDiscoveredModel(id, item.DisplayName, item.InputTokenLimit, item.OutputTokenLimit, item.ToolCall, item.Reasoning, item.Vision)
+		}
+		if parsed.NextPageToken == "" || parsed.NextPageToken == pageToken {
+			break
+		}
+		pageToken = parsed.NextPageToken
+	}
+	return r.storeDiscoveredModels(cfg.providerID, models), nil
+}
+
+func containsString(items []string, target string) bool {
+	for _, item := range items {
+		if item == target {
+			return true
+		}
+	}
+	return false
 }
 
 type configFilePayload struct {

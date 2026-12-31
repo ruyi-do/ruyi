@@ -210,6 +210,37 @@ func (r *Registry) DeleteCustomProvider(id string) error {
 	return nil
 }
 
+// PersistDiscoveredModels writes the in-memory model catalog of a custom
+// provider back to ruyi.json so discovery survives host restarts.
+func (r *Registry) PersistDiscoveredModels(providerID string) error {
+	id := strings.ToLower(strings.TrimSpace(providerID))
+	cfgPath := r.PrimaryConfigPath()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	def, ok := r.providers[id]
+	if !ok || def.Source != "custom" || len(def.Models) == 0 {
+		return nil
+	}
+	doc, err := readConfigMap(cfgPath)
+	if err != nil {
+		return err
+	}
+	providersMap, _ := doc["providers"].(map[string]any)
+	if providersMap == nil {
+		return fmt.Errorf("provider %s missing from config", id)
+	}
+	rawEntry, ok := providersMap[id].(map[string]any)
+	if !ok {
+		return fmt.Errorf("provider %s missing from config", id)
+	}
+	rawEntry["models"] = def.Models
+	if err := writeConfigMapAtomic(cfgPath, doc); err != nil {
+		return err
+	}
+	return nil
+}
+
 func readConfigMap(path string) (map[string]any, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

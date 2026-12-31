@@ -3,7 +3,9 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"ruyi.local/host/provider"
@@ -58,9 +60,12 @@ func (s *Server) handleProviderPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_PROVIDER", err.Error())
 		return
 	}
-	if summary.ModelCount == 0 && (summary.Protocol == "" || summary.Protocol == "openai") {
-		if n, discErr := s.providers.DiscoverOpenAIModels(r.Context(), summary.ID); discErr == nil && n > 0 {
+	if summary.ModelCount == 0 {
+		if n, discErr := s.providers.DiscoverModels(r.Context(), summary.ID); discErr == nil && n > 0 {
 			summary.ModelCount = n
+			if persistErr := s.providers.PersistDiscoveredModels(summary.ID); persistErr != nil {
+				fmt.Fprintf(os.Stderr, "[ruyi-host-go] persist discovered models for %s failed: %v\n", summary.ID, persistErr)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

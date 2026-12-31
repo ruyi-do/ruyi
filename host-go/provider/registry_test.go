@@ -285,6 +285,246 @@ func TestDiscoverOpenAIModelsForMagpie(t *testing.T) {
 	}
 }
 
+func TestDiscoverAnthropicModels(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		requests++
+		if got := r.Header.Get("x-api-key"); got != "sk-anth-test" {
+			t.Errorf("x-api-key = %q, want test key", got)
+		}
+		if got := r.Header.Get("anthropic-version"); got != "2023-06-01" {
+			t.Errorf("anthropic-version = %q, want 2023-06-01", got)
+		}
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("unexpected Authorization header: %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch requests {
+		case 1:
+			if got := r.URL.Query().Get("after_id"); got != "" {
+				t.Errorf("first page after_id = %q, want empty", got)
+			}
+			_, _ = w.Write([]byte(`{
+				"data": [
+					{"id": "claude-a", "display_name": "Claude A"},
+					{"id": "claude-b"}
+				],
+				"has_more": true,
+				"last_id": "claude-b"
+			}`))
+		case 2:
+			if got := r.URL.Query().Get("after_id"); got != "claude-b" {
+				t.Errorf("second page after_id = %q, want claude-b", got)
+			}
+			_, _ = w.Write([]byte(`{
+				"data": [{
+					"id": "claude-c",
+					"display_name": "Claude C",
+					"context_window": 200000,
+					"max_output_tokens": 8192,
+					"reasoning": true,
+					"tool_call": false,
+					"vision": true
+				}],
+				"has_more": false
+			}`))
+		default:
+			t.Errorf("unexpected extra models request #%d", requests)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	_ = os.WriteFile(cfgPath, []byte(`{
+		"providers": {
+			"anth-gw": {
+				"baseUrl": "`+srv.URL+`",
+				"protocol": "anthropic",
+				"env": ["ANTHROPIC_API_KEY"]
+			}
+		}
+	}`), 0o600)
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{"ANTHROPIC_API_KEY": "sk-anth-test"},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{cfgPath},
+	})
+	count, err := r.DiscoverModels(context.Background(), "anth-gw")
+	if err != nil {
+		t.Fatalf("DiscoverModels failed: %v", err)
+	}
+	if count != 3 || requests != 2 {
+		t.Fatalf("count=%d requests=%d, want 3 and 2", count, requests)
+	}
+	byID := map[string]ModelSummary{}
+	for _, model := range r.ListModels("anth-gw") {
+		byID[model.ModelID] = model
+	}
+	if got := byID["claude-a"]; got.Name != "Claude A" || got.ContextLimit != 128000 || got.OutputLimit != 16384 || !got.ToolCall {
+		t.Fatalf("unexpected claude-a: %+v", got)
+	}
+	if got := byID["claude-b"]; got.Name != "claude-b" {
+		t.Fatalf("unexpected claude-b: %+v", got)
+	}
+	if got := byID["claude-c"]; got.Name != "Claude C" || got.ContextLimit != 200000 || got.OutputLimit != 8192 || !got.Reasoning || got.ToolCall || !got.Vision {
+		t.Fatalf("unexpected claude-c: %+v", got)
+	}
+}
+
+func TestDiscoverGeminiModels(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta/models" {
+			http.NotFound(w, r)
+			return
+		}
+		requests++
+		if got := r.Header.Get("x-goog-api-key"); got != "gem-key-test" {
+			t.Errorf("x-goog-api-key = %q, want test key", got)
+		}
+		if got := r.URL.Query().Get("key"); got != "" {
+			t.Errorf("api key must not be sent in query string: %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch requests {
+		case 1:
+			if got := r.URL.Query().Get("pageToken"); got != "" {
+				t.Errorf("first page pageToken = %q, want empty", got)
+			}
+			_, _ = w.Write([]byte(`{
+				"models": [
+					{
+						"name": "models/gemini-pro",
+						"displayName": "Gemini Pro",
+						"inputTokenLimit": 1048576,
+						"outputTokenLimit": 65536,
+						"supportedGenerationMethods": ["generateContent", "countTokens"]
+					},
+					{
+						"name": "models/text-embedding-004",
+						"displayName": "Text Embedding",
+						"supportedGenerationMethods": ["embedContent"]
+					}
+				],
+				"nextPageToken": "page-2"
+			}`))
+		case 2:
+			if got := r.URL.Query().Get("pageToken"); got != "page-2" {
+				t.Errorf("second page pageToken = %q, want page-2", got)
+			}
+			_, _ = w.Write([]byte(`{
+				"models": [{
+					"name": "models/gemini-flash",
+					"displayName": "Gemini Flash",
+					"inputTokenLimit": 200000,
+					"outputTokenLimit": 8192,
+					"supportedGenerationMethods": ["generateContent"],
+					"reasoning": true,
+					"tool_call": false,
+					"vision": true
+				}]
+			}`))
+		default:
+			t.Errorf("unexpected extra models request #%d", requests)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	_ = os.WriteFile(cfgPath, []byte(`{
+		"providers": {
+			"gem-gw": {
+				"baseUrl": "`+srv.URL+`",
+				"protocol": "gemini",
+				"env": ["GEMINI_API_KEY"]
+			}
+		}
+	}`), 0o600)
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{"GEMINI_API_KEY": "gem-key-test"},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{cfgPath},
+	})
+	count, err := r.DiscoverModels(context.Background(), "gem-gw")
+	if err != nil {
+		t.Fatalf("DiscoverModels failed: %v", err)
+	}
+	if count != 2 || requests != 2 {
+		t.Fatalf("count=%d requests=%d, want 2 and 2", count, requests)
+	}
+	byID := map[string]ModelSummary{}
+	for _, model := range r.ListModels("gem-gw") {
+		byID[model.ModelID] = model
+	}
+	if _, ok := byID["text-embedding-004"]; ok {
+		t.Fatal("embedding-only model must be filtered out")
+	}
+	if got := byID["gemini-pro"]; got.Name != "Gemini Pro" || got.ContextLimit != 1048576 || got.OutputLimit != 65536 {
+		t.Fatalf("unexpected gemini-pro: %+v", got)
+	}
+	if got := byID["gemini-flash"]; got.Name != "Gemini Flash" || got.ContextLimit != 200000 || got.OutputLimit != 8192 || !got.Reasoning || got.ToolCall || !got.Vision {
+		t.Fatalf("unexpected gemini-flash: %+v", got)
+	}
+}
+
+func TestDiscoverModelsFallsBackToV1Models(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path == "/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer sk-compat" {
+			t.Errorf("Authorization = %q, want Bearer key", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-test","name":"GPT Test","context_window":258000}]}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ruyi.json")
+	_ = os.WriteFile(cfgPath, []byte(`{
+		"providers": {
+			"responses-gw": {
+				"baseUrl": "`+srv.URL+`",
+				"protocol": "responses",
+				"env": ["COMPAT_API_KEY"]
+			}
+		}
+	}`), 0o600)
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{"COMPAT_API_KEY": "sk-compat"},
+		AuthFilePath: filepath.Join(dir, "auth.json"),
+		ConfigPaths:  []string{cfgPath},
+	})
+	count, err := r.DiscoverModels(context.Background(), "responses-gw")
+	if err != nil {
+		t.Fatalf("DiscoverModels failed: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1", count)
+	}
+	if len(paths) != 2 || paths[0] != "/models" || paths[1] != "/v1/models" {
+		t.Fatalf("request paths = %v, want [/models /v1/models]", paths)
+	}
+	models := r.ListModels("responses-gw")
+	if len(models) != 1 || models[0].ID != "responses-gw/gpt-test" || models[0].Name != "GPT Test" || models[0].ContextLimit != 258000 {
+		t.Fatalf("unexpected discovered model: %+v", models)
+	}
+}
+
 func TestRegistryContextLimitResolvesModelRefs(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
 	_ = os.WriteFile(cfgPath, []byte(`{

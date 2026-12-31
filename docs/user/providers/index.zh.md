@@ -27,7 +27,7 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 
 ## 自定义 provider
 
-`ruyi-host` 启动时读取 `~/.ruyi/ruyi.json`（可用 `RUYI_HOME` 改状态目录）。该文件可在 `providers` 下声明 provider 与模型（默认 OpenAI 兼容；设置 `"protocol": "anthropic"`、`"responses"` 或 `"gemini"` 分别改用 Anthropic Messages API、OpenAI Responses API 或 Google Gemini API），同时承载 `enablePatch`、`enableWebfetch`、`turnTokenBudget`、`turnTimeBudgetMs` 与 `lsp` 等宿主开关（token 与时间预算默认关闭）。桌面端 Provider Keys 对话框只维护内置 provider 的 API Key；自定义 provider 需编辑 `ruyi.json` 后重启宿主。
+`ruyi-host` 启动时读取 `~/.ruyi/ruyi.json`（可用 `RUYI_HOME` 改状态目录）。该文件可在 `providers` 下声明 provider 与模型（默认 OpenAI 兼容；设置 `"protocol": "anthropic"`、`"responses"` 或 `"gemini"` 分别改用 Anthropic Messages API、OpenAI Responses API 或 Google Gemini API），同时承载 `enablePatch`、`enableWebfetch`、`turnTokenBudget`、`turnTimeBudgetMs` 与 `lsp` 等宿主开关（token 与时间预算默认关闭）。桌面端 Provider Keys 对话框只维护内置 provider 的 API Key；自定义 provider 可在桌面设置的自定义 provider 对话框中增删改与测试连接，或直接编辑 `ruyi.json` 后重启宿主。
 
 ## 内置模型与多模态图片
 
@@ -35,11 +35,11 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 
 ## Anthropic 原生协议
 
-内置 `anthropic` provider 直接调用 Anthropic Messages API（`POST {baseUrl}/v1/messages`，流式 SSE），认证使用 `ANTHROPIC_API_KEY`、`~/.ruyi/auth.json` 中的 `anthropic` 条目或配置的 `apiKey`，请求头为 `x-api-key` 与 `anthropic-version: 2023-06-01`。内置模型为 `claude-sonnet-5-6` 与 `claude-opus-5-6`，均声明 `vision`、`toolCall` 与 `reasoning`；支持流式文本、工具调用（`tool_use` / `tool_result`）与 base64 图片输入。内置 provider 使用 `thinkingFormat: "anthropic-budget"`（自定义 Anthropic 网关 provider 需显式设置）：思考档位 `off` 关闭、`low`/`medium`/`high`/`max` 分别映射为 1024/2048/4096/8192 `budget_tokens`（`on` 等同 `high`，`auto` 不下发），并在 `max_tokens` 不超过预算时自动抬高；开启思考时助手历史的 reasoning 块会连同流式返回的 `signature` 原样回放为 `thinking` 块，未签名或关闭思考时不回放。若服务端因 thinking/signature 拒绝历史，宿主归类 `REASONING_REPLAY_REJECTED` 并剥离 reasoning 后重试。部署在网关后的自定义 provider 可在 `ruyi.json` 中设置 `"protocol": "anthropic"` 复用同一协议；未设置该字段时仍走 OpenAI 兼容的 `/chat/completions`。模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider，Anthropic 模型来自 `models` 定义。
+内置 `anthropic` provider 直接调用 Anthropic Messages API（`POST {baseUrl}/v1/messages`，流式 SSE），认证使用 `ANTHROPIC_API_KEY`、`~/.ruyi/auth.json` 中的 `anthropic` 条目或配置的 `apiKey`，请求头为 `x-api-key` 与 `anthropic-version: 2023-06-01`。内置模型为 `claude-sonnet-5-6` 与 `claude-opus-5-6`，均声明 `vision`、`toolCall` 与 `reasoning`；支持流式文本、工具调用（`tool_use` / `tool_result`）与 base64 图片输入。内置 provider 使用 `thinkingFormat: "anthropic-budget"`（自定义 Anthropic 网关 provider 需显式设置）：思考档位 `off` 关闭、`low`/`medium`/`high`/`max` 分别映射为 1024/2048/4096/8192 `budget_tokens`（`on` 等同 `high`，`auto` 不下发），并在 `max_tokens` 不超过预算时自动抬高；开启思考时助手历史的 reasoning 块会连同流式返回的 `signature` 原样回放为 `thinking` 块，未签名或关闭思考时不回放。若服务端因 thinking/signature 拒绝历史，宿主归类 `REASONING_REPLAY_REJECTED` 并剥离 reasoning 后重试。部署在网关后的自定义 provider 可在 `ruyi.json` 中设置 `"protocol": "anthropic"` 复用同一协议；未设置该字段时仍走 OpenAI 兼容的 `/chat/completions`。自定义 Anthropic provider 保存且未声明 `models` 时，宿主调用 `GET {baseUrl}/v1/models`（`baseUrl` 已以 `/v1` 结尾时为 `/models`），使用 `x-api-key` 与 `anthropic-version: 2023-06-01`，按 `has_more`/`last_id` 分页并把结果写回 `ruyi.json`；内置 Anthropic 模型仍来自预置的 `models` 定义。
 
 ## OpenAI Responses 协议
 
-自定义 provider 在 `ruyi.json` 中设置 `"protocol": "responses"` 后，宿主调用 `POST {baseUrl}/responses`（`Authorization: Bearer <key>`）。`baseUrl` 需包含版本前缀，例如 `https://api.openai.com/v1`；API Key 来自 `env` 指定的环境变量、`~/.ruyi/auth.json` 中与 provider 同名的条目或配置的 `apiKey`。请求以 `input` 项映射系统消息（role `system`）、用户/助手消息、`function_call` 与 `function_call_output` 工具调用及 base64 或 http(s) 图片；流式解析文本、推理摘要、函数调用参数增量与 `response.completed` / `response.incomplete`。
+自定义 provider 在 `ruyi.json` 中设置 `"protocol": "responses"` 后，宿主调用 `POST {baseUrl}/responses`（`Authorization: Bearer <key>`）。`baseUrl` 需包含版本前缀，例如 `https://api.openai.com/v1`；API Key 来自 `env` 指定的环境变量、`~/.ruyi/auth.json` 中与 provider 同名的条目或配置的 `apiKey`。请求以 `input` 项映射系统消息（role `system`）、用户/助手消息、`function_call` 与 `function_call_output` 工具调用及 base64 或 http(s) 图片；流式解析文本、推理摘要、函数调用参数增量与 `response.completed` / `response.incomplete`。保存且未声明 `models` 时，宿主按 OpenAI 兼容协议发现模型：先请求 `{baseUrl}/models`，404 时回退 `{baseUrl}/v1/models`。
 
 ```json
 {
@@ -77,4 +77,4 @@ POST /sessions/{id}/mode {"route":"provider/model"}
 }
 ```
 
-模型自动发现（`GET /models`）仅面向 OpenAI 兼容 provider；使用 `"responses"` 或 `"gemini"` 协议的自定义 provider 必须在 `ruyi.json` 的 `models` 中显式声明模型，之后才能通过 `provider/model` 选择。
+使用 `"gemini"` 协议的自定义 provider 在保存且未声明 `models` 时，宿主调用 `GET {baseUrl}/v1beta/models`（`baseUrl` 已含 `/v1beta` 时为 `/models`），以 `x-goog-api-key` 认证并按 `pageToken` 分页，过滤 `supportedGenerationMethods` 含 `generateContent` 的模型后写回 `ruyi.json`。OpenAI 兼容、Responses、Anthropic 与 Gemini 的自定义 provider 均支持保存时自动发现；发现结果若未提供上下文或输出上限，默认使用 128000 与 16384。
