@@ -87,7 +87,7 @@ class IconRail extends StatelessWidget {
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: palette.bgCanvas,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: RuyiRadius.radiusPill,
                   border: Border.all(color: palette.borderHairline),
                   boxShadow: context.tokens.elevationLow,
                 ),
@@ -134,6 +134,7 @@ class IconRail extends StatelessWidget {
                           color: palette.warningBg,
                           shape: BoxShape.circle,
                           border: Border.all(color: palette.warningBorder),
+                          boxShadow: context.tokens.elevationLow,
                         ),
                         child: Center(
                           child: Text(
@@ -281,14 +282,17 @@ class _RailButton extends StatelessWidget {
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: active ? palette.bgSubtle : Colors.transparent,
+                      color: active ? palette.accentSoft : Colors.transparent,
                       shape: BoxShape.circle,
+                      border: active
+                          ? Border.all(color: palette.accent.withValues(alpha: 0.22))
+                          : null,
                     ),
                     child: Center(
                       child: HugeIcon(
                         icon: icon,
                         size: 17,
-                        color: active ? palette.textPrimary : palette.textSecondary,
+                        color: active ? palette.accent : palette.textSecondary,
                       ),
                     ),
                   ),

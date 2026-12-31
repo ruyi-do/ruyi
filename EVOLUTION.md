@@ -33,7 +33,6 @@
 - 行为等价重构的验证链：改动包 `go test -race -count=1` + `go vet` → 全量 `host-go` `go test ./...` → `tests/go` 契约/架构守护；全程零行为变更应全绿。
 
 ## Open
-- `[EV-254]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/icon_rail.dart`, `top_toolbar.dart` | Hardcoded `BorderRadius.circular(20)` and subtle active/hover polish gaps | Tokenize radius, add smooth accent indicator & hover border feedback on host status pill | 中
 - `[EV-255]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/timeline_pane.dart`, `timeline_markdown.dart` | Audit & polish empty state quick-prompt chips, jump-to-bottom pill, and code block chrome/transitions | Refine tokens/elevation/hover transitions with widget test coverage | 中
 - `[EV-256]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/interaction_dock.dart` | Shortcut hint is flat mono text; long approval resources lack one-click copy | Add crisp keycap badges, copy-resource action with feedback, and token styling | 高
 - `[EV-257]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/trust_bar.dart` | Copy footer icons give no inline visual confirmation (checkmark flash) | Add animated copy-confirmation icon swap matching code block card UX | 中
@@ -41,6 +40,7 @@
 - `[EV-259]` `[L6]` `clients/desktop/lib/features/workbench/presentation/widgets/composer_bar.dart`, `settings_dialog.dart` | Composer focus ring polish & remaining raw `fontSize` cleanup + final full regression | Polish focus elevation/border transition, verify full test suite & token ratchet drop | 中
 
 ## Done
+- `[EV-254]` `clients/desktop/lib/features/workbench/presentation/widgets/icon_rail.dart`, `top_toolbar.dart` | tokenized `RuyiRadius.radiusPill` on `IconRail`, added accentSoft/accent active indicator & pending badge elevation, added `_HostStatusPill` hover transition and tinted `Running` status pill in `TopToolbar`; `flutter analyze` + 23/23 tests PASS | feat(desktop)
 - `[EV-253]` `clients/desktop/lib/features/workbench/presentation/widgets/sessions_sidebar.dart`, `clients/desktop/test/composer_reliability_test.dart` | polished filtered/empty sidebar state with icon badge & 1-click Show all/Clear filters button, animated archived toggle with border/tabular figures, removed 5 raw `fontSize:` styles (46→41); `flutter analyze` + 20/20 tests PASS | feat(desktop)
 - `[EV-252]` `clients/desktop/lib/features/plugins/presentation/widgets/plugins_view.dart`, `top_toolbar.dart`, `worktree_branch_badge.dart` | replaced 9 raw `fontSize:` styles with `RuyiTextStyles`/`micro`/`caption`/`sectionHeader` (raw `fontSize:` 56→46), added MCP status dot & subtle borders on badges/pills, animated `_SourceFilterChip`; `flutter analyze` + 18/18 tests PASS | evolve(desktop)
 - `[EV-251]` `clients/desktop/lib/features/settings/presentation/widgets/settings_dialog.dart`, `clients/desktop/test/theme_settings_test.dart` | moved `_importJson()` controller into `_ImportThemeJsonDialog` StatefulWidget (with `autofocus: true`) eliminating exit-animation use-after-dispose; `flutter analyze` + `theme_settings_test`/`design_tokens_guard_test` (13/13) PASS | evolve(desktop)

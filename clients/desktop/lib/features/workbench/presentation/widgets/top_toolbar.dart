@@ -203,10 +203,36 @@ class TopToolbar extends StatelessWidget {
                             ],
                             if (wbState.session.turnRunning) ...[
                               const SizedBox(width: 8),
-                              const SizedBox(
-                                width: 12,
-                                height: 12,
-                                child: CircularProgressIndicator(strokeWidth: 1.8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: palette.accentSoft,
+                                  borderRadius: RuyiRadius.radiusPill,
+                                  border: Border.all(
+                                    color: palette.accent.withValues(alpha: 0.22),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                      width: 10,
+                                      height: 10,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 1.6,
+                                        color: palette.accent,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      tr(context, en: 'Running', zh: '运行中'),
+                                      style: RuyiTextStyles.micro.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.accent,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
                             if (activeSession != null)
@@ -499,55 +525,14 @@ class TopToolbar extends StatelessWidget {
                             ),
                             const SizedBox(width: 6),
                           ],
-                          InkWell(
+                          _HostStatusPill(
+                            statusColor: statusColor,
+                            label: hostState.isConnecting
+                                ? l10n.startingHost
+                                : ep == null
+                                    ? l10n.disconnected
+                                    : (ep.managed ? l10n.localLabel : l10n.remoteLabel),
                             onTap: onOpenHost,
-                            borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                            hoverColor: palette.bgHover,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: palette.bgSidebar,
-                                border: Border.all(color: palette.borderHairline),
-                                borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      color: statusColor,
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: statusColor.withValues(alpha: 0.35),
-                                          blurRadius: 4,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(maxWidth: 190),
-                                    child: Text(
-                                      hostState.isConnecting
-                                          ? l10n.startingHost
-                                          : ep == null
-                                              ? l10n.disconnected
-                                              : (ep.managed ? l10n.localLabel : l10n.remoteLabel),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: RuyiTextStyles.caption.copyWith(
-                                        
-                                        color: palette.textSecondary,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
                           ),
                         ],
                       );
@@ -665,6 +650,82 @@ class _PopoverWrapper extends StatelessWidget {
         MenuController.maybeOf(context)?.close();
         onSelectTab(tab);
       },
+    );
+  }
+}
+
+class _HostStatusPill extends StatefulWidget {
+  const _HostStatusPill({
+    required this.statusColor,
+    required this.label,
+    required this.onTap,
+  });
+
+  final Color statusColor;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_HostStatusPill> createState() => _HostStatusPillState();
+}
+
+class _HostStatusPillState extends State<_HostStatusPill> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+          curve: RuyiMotion.curve,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: _hovered ? palette.bgHover : palette.bgSidebar,
+            border: Border.all(
+              color: _hovered ? palette.borderStrong : palette.borderHairline,
+            ),
+            borderRadius: RuyiRadius.radiusPill,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: widget.statusColor,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: widget.statusColor.withValues(alpha: 0.35),
+                      blurRadius: 4,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 190),
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: _hovered ? palette.textPrimary : palette.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
