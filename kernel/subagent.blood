@@ -441,7 +441,7 @@ fn subagent_tool_result_ok(tool_name: str, mode: str, text: str) -> bool {
     if !subagent_child_tool_allowed(tool_name, mode) {
         return false
     }
-    if text.starts_with("INVALID_ARGS:") || text.starts_with("PERMISSION_") || text.starts_with("STALE_READ:") || text.starts_with("PATH_DENIED:") || text.starts_with("NOT_FOUND:") || text.starts_with("IO_ERROR:") || text.starts_with("PATCH_FAILED:") {
+    if text.starts_with("INVALID_ARGS:") || text.starts_with("PERMISSION_") || text.starts_with("CAPABILITY_DENIED:") || text.starts_with("HOOK_BLOCKED:") || text.starts_with("HOOK_FAILED:") || text.starts_with("STALE_READ:") || text.starts_with("PATH_DENIED:") || text.starts_with("NOT_FOUND:") || text.starts_with("IO_ERROR:") || text.starts_with("PATCH_FAILED:") || text.starts_with("SKILL_NOT_FOUND:") || text.starts_with("SKILL_DISABLED:") || text.starts_with("BLOB_UNAVAILABLE:") || text.starts_with("PDF_") {
         return false
     }
     true
