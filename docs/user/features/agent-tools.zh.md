@@ -18,6 +18,6 @@
 
 系统上下文列出已启用技能的 `name` 与 `description`。模型判断任务匹配某个技能时，调用 `skill` 工具按精确名称加载技能正文并遵循其指令；用户仍可在输入框用 `/<name>` 手动触发。禁用技能不会返回正文，默认只读取 `SKILL.md` 的指令部分。
 
-## 只读子代理（`subagent`）
+## 子代理（`subagent`）
 
-模型用 `subagent` 工具把自包含的调研任务委派给独立上下文子循环。子代理只能调用 `read`、`list_dir`、`glob`、`grep`、`skill`，不能写文件、运行 Shell 或修改其他状态；父会话只收到子代理的最终文本摘要。`maxSteps` 默认 8、上限 16。子代理目前不把中间步骤写入会话事件，只保留父级的 `tool/call` 与摘要结果。
+模型用 `subagent` 工具把自包含任务委派给独立上下文的顺序子循环。`mode` 默认为 `read`，只读调研只能调用 `read`、`list_dir`、`glob`、`grep`、`skill`；`mode` 为 `write` 时额外允许 `write`、`edit`、`patch`，可在工作区创建或修改文件。两种模式都不能运行 Shell，也不能调用 `question`、`memory`、`job_*`、`todo`、`goal`、`plan`、`subagent`、`mcp` 等工具；`write` 模式仍按顺序执行，目前不支持并行子代理或可写 worktree 隔离。父会话只收到子代理的最终文本摘要。`maxSteps` 默认 8、上限 16。子代理不把中间步骤写入会话事件，只保留父级的 `tool/call` 与摘要结果；宿主仍会为 `write` 模式下子代理的读写记录 `fs/observed` 以维持先读后改校验。`write` 模式子代理成功修改文件后，父回合会触发 `verifyCommand` 验证闸门（若已配置）；在 `plan` 策略预设下，宿主以 `CAPABILITY_DENIED` 拒绝子代理的写操作，子代理会把该错误作为工具结果看到。
