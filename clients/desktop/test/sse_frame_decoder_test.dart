@@ -49,5 +49,16 @@ void main() {
       expect(frame?.data, '{"summaries":[]}');
       expect(decoder.finish(), isNull);
     });
+
+    test('strips trailing CR and keeps unspaced data values intact', () {
+      final decoder = SseFrameDecoder();
+      expect(decoder.decodeLine('event: ping\r'), isNull);
+      expect(decoder.decodeLine('data:ok\r'), isNull);
+
+      final frame = decoder.decodeLine('\r');
+
+      expect(frame?.event, 'ping');
+      expect(frame?.data, 'ok');
+    });
   });
 }

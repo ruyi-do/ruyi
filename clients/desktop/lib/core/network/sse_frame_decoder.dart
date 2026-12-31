@@ -11,6 +11,9 @@ class SseFrameDecoder {
   String _event = '';
 
   SseFrame? decodeLine(String line) {
+    if (line.endsWith('\r')) {
+      line = line.substring(0, line.length - 1);
+    }
     if (line.isEmpty) return _flush();
     if (line.startsWith(':')) return null;
     if (line.startsWith('event:')) {
