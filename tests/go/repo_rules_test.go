@@ -51,6 +51,7 @@ func TestReleaseSecurityFailClosed(t *testing.T) {
 		"APPLE_API_KEY_ID",
 		"APPLE_API_ISSUER",
 		"REQUIRE_NOTARIZATION: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}",
+		"needs: [verify-desktop, package-macos]",
 	} {
 		if !strings.Contains(release, want) {
 			t.Errorf(".github/workflows/release.yml is missing %q", want)
@@ -58,6 +59,24 @@ func TestReleaseSecurityFailClosed(t *testing.T) {
 	}
 	if strings.Contains(release, "secrets.MACOS_CERT_P12 != '' && secrets.APPLE_API_KEY != '' && '1' || '0'") {
 		t.Error(".github/workflows/release.yml must not make tag notarization conditional on optional secrets")
+	}
+	verifyStart := strings.Index(release, "  verify-desktop:")
+	packageStart := strings.Index(release, "  package-macos:")
+	publishStart := strings.Index(release, "  publish:")
+	if verifyStart < 0 || packageStart < 0 || publishStart < 0 || verifyStart >= packageStart || packageStart >= publishStart {
+		t.Fatal(".github/workflows/release.yml must define verify-desktop, package-macos, then publish jobs")
+	}
+	verifyJob := release[verifyStart:packageStart]
+	packageJob := release[packageStart:publishStart]
+	for _, want := range []string{"flutter pub get", "flutter analyze", "flutter test"} {
+		if !strings.Contains(verifyJob, want) {
+			t.Errorf("verify-desktop job is missing %q", want)
+		}
+	}
+	for _, banned := range []string{"flutter analyze", "flutter test"} {
+		if strings.Contains(packageJob, banned) {
+			t.Errorf("package-macos job must not repeat %q on the release critical path", banned)
+		}
 	}
 
 	swiftRaw, err := os.ReadFile(filepath.Join(root, "clients", "desktop", "macos", "Runner", "MainFlutterWindow.swift"))

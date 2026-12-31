@@ -19,6 +19,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-desktop:
+    name: Verify Ruyi Desktop (macos-arm64)
+    if: github.repository == 'ruyi-do/ruyi'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Run live-eval harness unit tests (offline, zero cost)
+        run: python3 -m unittest tests/eval/live/test_eval_harness.py -v
+
+      - name: Analyze and test Flutter desktop
+        working-directory: clients/desktop
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
   package-macos:
     name: Package Ruyi Desktop (macos-arm64)
     if: github.repository == 'ruyi-do/ruyi'
@@ -82,16 +110,6 @@ jobs:
           mkdir -p .probe-out
           (cd kernel && "$BLOOD_BIN" check . && "$BLOOD_BIN" build . -o ../.probe-out/ruyi_kernel)
 
-      - name: Run live-eval harness unit tests (offline, zero cost)
-        run: python3 -m unittest tests/eval/live/test_eval_harness.py -v
-
-      - name: Analyze and test Flutter desktop
-        working-directory: clients/desktop
-        run: |
-          flutter pub get
-          flutter analyze
-          flutter test
-
       - name: Import Developer ID certificate (required for tags)
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
@@ -152,7 +170,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: package-macos
+    needs: [verify-desktop, package-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
