@@ -2,17 +2,13 @@
 
 > 更新时间：2026-12-31。来源：[能力对标与 90% 覆盖计分卡](./capability-parity.md)（数据源 [capability-parity.json](./capability-parity.json)）、本轮源码审查与测试结果。本文只记录**尚未完成或已实现但仍有已知限制/待补测试**的事项；关闭一项时同步更新计分卡并删除对应行。
 
-当前计分：**93.2%**（102.5 / 110 权重）。剩余未满项权重合计 7.5，另有若干已实现但需要补测/补强的工程质量项。
+当前计分：**97.7%**（107.5 / 110 权重）。剩余未满项权重合计 2.5，另有若干已实现但需要补测/补强的工程质量项。
 
 ## 一、加权能力缺口
 
 | ID | 能力 | 权重 / 状态 | 缺口 | 下一步与验收 |
 | :--- | :--- | :--- | :--- | :--- |
-| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 / 部分 | `subagent mode=write` 仅顺序执行，允许 `write`/`edit`/`patch`，无 shell；无并行子代理、无独立 worktree 或分支合并；`patch` 子路径、plan preset 拒绝未做实时覆盖 | 增加子代理工作树/分支隔离与并行调度；验收：两个写模式子代理并行修改不同文件互不覆盖，失败可清理工作树，审批与 savedRule 继承父会话，补实时内核测试 |
-| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 / 缺失 | 无团队、跨会话消息、共享任务板或角色协调；仅有单会话内的 `subagent` 工具 | 设计主机/内核级消息通道与任务所有权，复用追加式日志与权限模型；验收：两会话互发消息、任务可认领/完成、权限与审计可查 |
-| `tools.browser` | 浏览器自动化与 computer use | 2 / 缺失 | 无浏览器工具、DOM/截图/点击/输入或桌面控制（`webfetch`/`websearch` 只返回文本） | 先做受控无头浏览器工具并纳入现有审批、能力令牌与网络边界；验收：真实页面任务端到端通过且可审计；macOS computer use 另行安全评估 |
-| `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 / 部分 | 自定义 provider 仍需手改 `~/.ruyi/ruyi.json`；桌面端 Provider Keys 只维护内置 provider 的密钥，不能新增/编辑/测试 custom provider | 在桌面设置增加自定义 provider/model 增删改、连接测试与错误提示；验收：不手改 JSON 即可完成配置、持久化与切换 |
-| `model.routing` | 多模型路由、fallback 与限流退避 | 1 / 部分 | 会话可切 route，但无自动 fallback、无 Retry-After/指数退避、无模型健康与熔断；仅内核最多 2 次重试 | 增加 provider/model 健康统计、fallback 链与退避策略；验收：主模型 429/503 时按配置切换备用模型并在失败预算内结束，补退避与熔断测试 |
+| `tools.browser` | 浏览器自动化与 computer use | 2 / 部分 | 已实现受控控制器、URL/SSRF 边界、plan preset 拦截、审计日志与 HTTP API（`host-go/browser`、`host-go/httpapi/browser.go`）；尚待接入真实 Chromium CDP WebSocket 后端与 macOS computer use 安全评估 | 增加无头 Chromium CDP WebSocket `Backend` 并做真实页面端到端冒烟 |
 | `ui.multi` | 多窗口、项目分组与多任务视图 | 1 / 部分 | 有工作区分组、pin/unread/drafts、多会话摘要流与 Dock 角标；缺独立多窗口、项目级视图与项目级排序/设置 | 评估 Flutter 多窗口能力；验收：至少 2 个独立窗口可并行使用且会话状态互不串扰，项目可分组折叠 |
 | `ui.platform` | 跨平台客户端、IDE 插件、Web/移动与远程 | 1 / 缺失 | 唯一官方客户端 macOS 15+ arm64；无 Windows/Linux 桌面、IDE 插件、Web/移动端或远程控制 | 先评估 Linux host（已有 `bwrap`）与桌面构建/签名成本；验收：Linux 桌面完成会话、审批、回滚并通过契约测试；遵守 ADR 0005，不擅自恢复旧 TUI/CLI/Web-IDE |
 
@@ -22,8 +18,8 @@
 
 - **模型原生协议未做真实 API 冒烟**：Anthropic Messages、OpenAI Responses、Gemini 只用 httptest 验证；Anthropic 未启用 extended thinking 请求/回放，`http(s)` 图片在 Anthropic 走 base64 限制、Gemini 降级为文本提示，Responses assistant history 使用 `output_text`。上线前需用真实密钥跑三家的文本、工具调用、缓存与错误映射冒烟，并核对成本。
 - **websearch 依赖默认 DuckDuckGo HTML**：解析仅覆盖 fixture 与 fake endpoint，未对真实网络/页面改版验证；默认 parser 失效时需要 `webSearchEndpoint` 指向自建网关，补真实冒烟与解析失败告警。
-- **webfetch/websearch 注入防护是标注**：内容被 `<untrusted_external_content>` 包裹并附警示，但未转义正文中伪造的闭合标签，也没有独立的 prompt-injection 分类器；涉及不可信网页时仍依赖模型遵守警示与人工审查。
-- **自定义 provider 与路由缺口**：见上表 `model.custom`、`model.routing`；provider 模型发现只对 OpenAI 兼容协议实现，Anthropic/Gemini 需在 `ruyi.json` 手写 models。
+- **webfetch/websearch 注入防护**：已实现大小写不敏感的伪造 `<untrusted_external_content>` / `</untrusted_external_content>` 闭合标签转义（`kernel/runtime.blood` `escape_untrusted_boundary` + 单测）；仍无独立 prompt-injection 分类器，涉及不可信网页时仍需模型遵守警示与人工审查。
+- **provider 模型发现范围**：`model.custom` 与 `model.routing` 已实现（自定义 provider 增删改/测试与 fallback/退避/熔断）；provider 模型发现目前仅对 OpenAI 兼容协议实现，Anthropic/Gemini 需在配置中手写 models。
 
 ### 子代理、规划、验证与目标
 
@@ -48,7 +44,7 @@
 
 ### 可观测性、评测与定时任务
 
-- **OTLP 导出**只用 httptest，未接真实 OpenTelemetry Collector/Jaeger/Tempo；水位保存在内存，宿主重启后会重发完整 trace（依赖确定性 span ID 去重）；持久化水位与真实 Collector 冒烟待补。
+- **OTLP 导出**只用 httptest，未接真实 OpenTelemetry Collector/Jaeger/Tempo；已支持通过 `Options.OTelWatermarkPath` 持久化导出水位（`otel_export.go` + `TestOTelWatermarkPersistsAcrossRestart`），真实 Collector 冒烟待补。
 - **在线评测基线滞后**：README 在线评测数据仍基于 0.8.0，本轮大量新能力（goal/verify/plan/subagent/hooks/notebook/PDF/MCP synthetic/extensions runtime 等）未纳入 0.9.x 在线校准；外部 benchmark converter 需用户提供 repo/image/test runner，未真正运行 SWE-bench/Terminal-Bench，也没有公开成绩。
 - **定时任务**无桌面 UI；宿主停机期间错过的触发不重放（最多补一次到期触发）；`StartSession` 的真实内核路径未端到端测试；cron 使用本地时区，无时区字段。
 - **OTLP/scheduled/子代理等后台循环**的崩溃恢复与长时间运行资源占用未做专项测试。
@@ -56,7 +52,7 @@
 ### 桌面与平台
 
 - **多会话后台状态已实现但活动会话仍单 SSE**：摘要流跟踪所有会话运行/待审批/待提问，但活动会话详情仍是单订阅；未做独立多窗口、项目级视图或跨平台客户端（见 `ui.multi`/`ui.platform`）。
-- **桌面设置**：自定义 provider 无可视化编辑；hooks/extensions/schedules 管理仍有部分只能走 HTTP/文件；桌面审批 UI 对新增写审批流程、plan 行动、goal 续跑提示没有专门的视觉回归。
+- **桌面设置**：hooks/extensions/schedules 管理仍有部分只能走 HTTP/文件；桌面审批 UI 对新增写审批流程、plan 行动、goal 续跑提示没有专门的视觉回归；自定义 provider 已支持通过桌面端 `CustomProviderDialog` 增删改与测试连接。
 - **macOS 权限/分发**：Release 签名/公证依赖 CI Secrets；未在 Linux/Windows 验证沙箱与构建。
 
 ### 工程质量

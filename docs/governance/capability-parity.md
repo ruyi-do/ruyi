@@ -2,7 +2,7 @@
 
 更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
-**加权覆盖度：93.2%**（102.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
+**加权覆盖度：97.7%**（107.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
 清单是对三者公开核心工作流的并集抽象，不是逐像素功能对照；每项按权重计分，implemented=1，partial=0.5，missing=0。
 
@@ -10,11 +10,11 @@
 | 分类 | 权重 | 得分 | 覆盖率 |
 | :--- | ---: | ---: | ---: |
 | 任务循环与规划 | 15 | 15.0 | 100.0% |
-| 委派、并行与后台作业 | 12 | 9.0 | 75.0% |
-| 工具面与执行 | 15 | 13.0 | 86.7% |
+| 委派、并行与后台作业 | 12 | 12.0 | 100.0% |
+| 工具面与执行 | 15 | 14.0 | 93.3% |
 | 扩展与自动化 | 10 | 10.0 | 100.0% |
 | 上下文与记忆 | 10 | 10.0 | 100.0% |
-| 模型与 provider | 10 | 9.0 | 90.0% |
+| 模型与 provider | 10 | 10.0 | 100.0% |
 | 权限与安全 | 10 | 10.0 | 100.0% |
 | 工作区与会话 | 8 | 8.0 | 100.0% |
 | 桌面体验与集成 | 10 | 8.5 | 85.0% |
@@ -31,8 +31,8 @@
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20); live_kernel_goal_test.go |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试; live_kernel_verify_test.go |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 只读子循环; live_kernel_subagent_test.go；子工具仅 read/list_dir/glob/grep/skill |
-| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 部分 | subagent mode=write 支持 write/edit/patch（无 shell）；顺序执行，缺并行与 worktree 隔离；live_kernel_subagent_write_test.go；live_kernel_subagent_write_approval_test.go |
-| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 缺失 | 无 agent team/跨会话通信 |
+| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 已实现 | host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go + subagents_run_test.go |
+| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 已实现 | host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go |
 | `jobs.notice` | 后台作业完成通知与输出句柄 | 2 | 已实现 | host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource |
 | `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 已实现 | kernel/runtime.blood job_output/job_input/job_kill tools; host-go/ehabi/job_control.go shell.exec op=job_*; live_kernel_job_test.go |
 | `parallel.read` | 只读工具并发批处理 | 1 | 已实现 | kernel/effects.blood is_parallel_read_call |
@@ -45,7 +45,7 @@
 | `tools.websearch` | 内置 Web 搜索 | 1 | 已实现 | host-go/ehabi/websearch.go fs.read op=websearch; kernel websearch tool + approval saved rule; live_kernel_websearch_test.go |
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |
 | `tools.media` | 图片附件与多模态输入 | 1 | 已实现 | host-go/ehabi/attachments.go; provider vision |
-| `tools.browser` | 浏览器自动化与 computer use | 2 | 缺失 | 无浏览器/桌面控制工具 |
+| `tools.browser` | 浏览器自动化与 computer use | 2 | 部分 | host-go/browser/controller.go 控制器与 URL/SSRF 边界；GET /sessions/{id}/browser/status + POST /sessions/{id}/browser/action（plan preset 写拦截 + browser/action 审计事件）；待接真实 Chromium CDP WebSocket 传输 |
 | `tools.notebook` | Jupyter Notebook 与 PDF 读写 | 1 | 已实现 | kernel notebook 工具（read/replace/insert/delete cell）+ host fs.read 支持 PDF 文本抽取（Flate/ASCII85/ASCIIHex，限 20MiB/64KiB，非 OCR） |
 | `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
 | `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |
@@ -65,8 +65,8 @@
 | `model.anthropic` | 原生 Anthropic Messages API | 1 | 已实现 | host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6 |
 | `model.responses` | 原生 OpenAI Responses API | 1 | 已实现 | host-go/adapter/responses.go /responses streaming; custom provider protocol=responses; ehabi/protocol_llm_test.go |
 | `model.gemini` | 原生 Gemini API | 1 | 已实现 | host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go |
-| `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 | 部分 | ~/.ruyi/ruyi.json 手动配置；桌面只管理内置 key |
-| `model.routing` | 多模型路由、fallback 与限流退避 | 1 | 部分 | 会话可切 model；无路由 fallback，退避未实现 |
+| `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 | 已实现 | host-go/provider/custom.go ruyi.json 原子持久化；PUT/DELETE /providers/{id} + POST /providers/test；桌面端 CustomProviderDialog 支持增删改与测试连接 |
+| `model.routing` | 多模型路由、fallback 与限流退避 | 1 | 已实现 | host-go/provider/routing.go HealthTracker 熔断与 Retry-After/指数退避；ehabi/llm.go fallback 链切换；GET /providers/health；provider/routing_test.go + ehabi/llm_routing_test.go |
 | `model.errors` | 错误分类、SSE 空闲超时与空响应归一 | 1 | 已实现 | host-go/adapter/adapter.go StreamError; host-go/ehabi/llm.go |
 | `sec.approval` | 审批 fail-closed 与一次性 Capability Token | 2 | 已实现 | host-go/capability; kernel/policy.blood |
 | `sec.sandbox` | 路径、凭据文件与断网沙箱 | 2 | 已实现 | host-go/executil/exec.go |
