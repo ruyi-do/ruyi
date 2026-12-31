@@ -1173,10 +1173,10 @@ class _CardItemState extends State<_CardItem> {
         label = seriesReasonLabel != null
             ? tr(
                 context,
-                en: 'Cache cold start · $seriesReasonLabel',
-                zh: '缓存冷启动 · $seriesReasonLabel',
+                en: 'Request series · $seriesReasonLabel',
+                zh: '请求系列 · $seriesReasonLabel',
               )
-            : tr(context, en: 'Cache cold start', zh: '缓存冷启动');
+            : tr(context, en: 'Request series', zh: '请求系列');
       } else {
         label = rawLabel;
       }
@@ -1240,13 +1240,13 @@ class _CardItemState extends State<_CardItem> {
                       message: card.cacheReadTokens != null
                           ? tr(
                               context,
-                              en: 'New request series cold-starts its prompt cache. First request: ${card.inputTokens} input, ${card.cacheReadTokens} cached, ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)} uncached.',
-                              zh: '新请求系列会重建提示缓存。首请求输入 ${card.inputTokens}，缓存读取 ${card.cacheReadTokens}，未缓存 ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)}。',
+                              en: 'Header changes start a new request series. Actual prompt-cache reuse is measured from provider usage: first request ${card.inputTokens} input, ${card.cacheReadTokens} cached, ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)} uncached.',
+                              zh: '请求头变化会开启新的请求系列；实际提示缓存命中以服务商上报为准。首请求输入 ${card.inputTokens}，缓存读取 ${card.cacheReadTokens}，未缓存 ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)}。',
                             )
                           : tr(
                               context,
-                              en: 'New request series cold-starts its prompt cache. First request: ${card.inputTokens} input; provider did not report cache usage.',
-                              zh: '新请求系列会重建提示缓存。首请求输入 ${card.inputTokens}，服务商未上报缓存读取。',
+                              en: 'Header changes start a new request series. First request: ${card.inputTokens} input; provider did not report cache usage.',
+                              zh: '请求头变化会开启新的请求系列。首请求输入 ${card.inputTokens}，服务商未上报缓存读取。',
                             ),
                       child: Container(
                         constraints: const BoxConstraints(maxWidth: 300),

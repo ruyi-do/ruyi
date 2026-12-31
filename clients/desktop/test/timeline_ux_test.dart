@@ -621,7 +621,7 @@ void main() {
     final headerCard = h.wb.state.session.cards
         .firstWhere((c) => c.title == 'request/header');
     expect(headerCard.inputTokens, 90972);
-    expect(find.textContaining('Cache cold start'), findsOneWidget);
+    expect(find.textContaining('Request series'), findsOneWidget);
     expect(find.textContaining('model or thinking changed'), findsOneWidget);
     expect(find.textContaining('first request 91.0k'), findsOneWidget);
     expect(find.textContaining('uncached 91.0k'), findsOneWidget);
