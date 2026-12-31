@@ -107,8 +107,8 @@ func TestManagerLifecycleAndAmbiguousRouting(t *testing.T) {
 		t.Fatalf("expected disabled status, got ok=%v st=%+v", ok, stOff)
 	}
 	tools := mgr.ListTools()
-	if len(tools) != 2 {
-		t.Fatalf("expected 2 tools across alpha+beta, got %d (%+v)", len(tools), tools)
+	if len(tools) != 10 {
+		t.Fatalf("expected 10 tools across alpha+beta (2 real + 8 synthetic), got %d (%+v)", len(tools), tools)
 	}
 
 	// Namespaced call succeeds deterministically.

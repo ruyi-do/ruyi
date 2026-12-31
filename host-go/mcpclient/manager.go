@@ -36,8 +36,9 @@ type ServerStatusInfo struct {
 }
 
 type toolRoute struct {
-	entry   *serverEntry
-	rawName string
+	entry     *serverEntry
+	rawName   string
+	synthetic string
 }
 
 type serverEntry struct {
@@ -320,7 +321,7 @@ func (m *Manager) rebuildRoutesLocked() {
 			st.tools = []ehabi.McpTool{}
 			continue
 		}
-		tools := make([]ehabi.McpTool, 0, len(st.rawTools))
+		tools := make([]ehabi.McpTool, 0, len(st.rawTools)+len(syntheticToolDefs))
 		for _, td := range st.rawTools {
 			candidate := namespacedToolName(name, td.Name)
 			if _, exists := m.routes[candidate]; exists {
@@ -333,6 +334,21 @@ func (m *Manager) rebuildRoutesLocked() {
 			})
 			m.routes[candidate] = toolRoute{entry: st, rawName: td.Name}
 		}
+		for _, sd := range syntheticToolDefs {
+			candidate := namespacedToolName(name, sd.kind)
+			if _, exists := m.routes[candidate]; exists {
+				candidate = withHashSuffix(candidate, name+"\x00synthetic\x00"+sd.kind)
+			}
+			tools = append(tools, ehabi.McpTool{
+				Name:           candidate,
+				Description:    sd.description,
+				ParametersJSON: schemaString(sd.inputSchema),
+			})
+			m.routes[candidate] = toolRoute{entry: st, rawName: sd.kind, synthetic: sd.kind}
+		}
+		sort.SliceStable(tools, func(i, j int) bool {
+			return tools[i].Name < tools[j].Name
+		})
 		st.tools = tools
 	}
 }
@@ -359,9 +375,11 @@ func (m *Manager) CallTool(ctx context.Context, name string, arguments json.RawM
 	m.mu.RLock()
 	var target *serverEntry
 	var rawName string
+	var synthetic string
 	if rt, ok := m.routes[name]; ok {
 		target = rt.entry
 		rawName = rt.rawName
+		synthetic = rt.synthetic
 	} else {
 		for _, st := range m.states {
 			if st.status != StatusConnected {
@@ -391,6 +409,9 @@ func (m *Manager) CallTool(ctx context.Context, name string, arguments json.RawM
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
+	}
+	if synthetic != "" {
+		return callSyntheticTool(ctx, t, synthetic, arguments)
 	}
 	return callRemoteTool(ctx, t, rawName, arguments)
 }
