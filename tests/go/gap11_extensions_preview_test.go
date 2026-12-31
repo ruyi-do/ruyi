@@ -7,22 +7,28 @@ import (
 	"testing"
 )
 
-// GAP-11 方案 B：Extensions 与 Subagents 是「配置校验预览，运行时暂未启用」。
-// 该守护锁定规范文档与桌面端 UI 的措辞，并拒绝任何扩展已执行 / 已生效的表述。
-func TestGap11ExtensionsAreConfigValidationPreviewOnly(t *testing.T) {
+// Extensions now have a hook/skill runtime while tool/agent extension
+// manifests and subagent manifests remain configuration-validation previews.
+// This guard keeps the docs and desktop UI truthful about what runs.
+func TestExtensionRuntimeAndSubagentPreviewTruthfulness(t *testing.T) {
 	root := repoRoot(t)
-	const notice = "配置校验预览，运行时暂未启用"
+	const subagentNotice = "配置校验预览，运行时暂未启用"
 
 	docPath := filepath.Join(root, "docs", "user", "features", "extensions-subagents.zh.md")
 	doc, err := os.ReadFile(docPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", docPath, err)
 	}
-	if !strings.Contains(string(doc), notice) {
-		t.Fatalf("%s must state %q", docPath, notice)
-	}
-	if !strings.Contains(string(doc), "runtimeEnabled: false") {
-		t.Fatalf("%s must document the runtimeEnabled: false marker", docPath)
+	for _, want := range []string{
+		"hook-skill-runtime",
+		"runtimeEnabled: false",
+		subagentNotice,
+		"kind: \"skill\"",
+		"kind: \"hook\"",
+	} {
+		if !strings.Contains(string(doc), want) {
+			t.Fatalf("%s must state %q", docPath, want)
+		}
 	}
 
 	uiPath := filepath.Join(root, "clients", "desktop", "lib", "features", "plugins", "presentation", "widgets", "plugins_view.dart")
@@ -30,8 +36,8 @@ func TestGap11ExtensionsAreConfigValidationPreviewOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", uiPath, err)
 	}
-	if !strings.Contains(string(ui), notice) {
-		t.Fatalf("%s must show %q", uiPath, notice)
+	if !strings.Contains(string(ui), subagentNotice) {
+		t.Fatalf("%s must show subagent preview notice %q", uiPath, subagentNotice)
 	}
 
 	// Audit docs quote the acceptance wording ("无任何暗示扩展已执行的表述"), so only

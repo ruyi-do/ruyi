@@ -150,6 +150,9 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /mcp/servers/{name}/test", s.handleMcpServerTest)
 	s.mux.HandleFunc("GET /skills", s.handleListSkills)
 	s.mux.HandleFunc("GET /extensions", s.handleListExtensions)
+	s.mux.HandleFunc("PUT /extensions/{id}", s.handleExtensionPut)
+	s.mux.HandleFunc("POST /extensions/{id}/enabled", s.handleExtensionSetEnabled)
+	s.mux.HandleFunc("DELETE /extensions/{id}", s.handleExtensionDelete)
 	s.mux.HandleFunc("GET /subagents", s.handleListSubagents)
 	s.mux.HandleFunc("POST /attachments/validate", s.handleValidateAttachment)
 	s.mux.HandleFunc("PUT /skills/{name}", s.handleSkillPut)
@@ -313,7 +316,9 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/blobs/{hash}":                        map[string]any{"get": map[string]string{"summary": "Fetch blob bytes"}},
 			"/fixtures":                            map[string]any{"get": map[string]string{"summary": "Export recorded fixtures"}},
 			"/fixtures/import":                     map[string]any{"post": map[string]string{"summary": "Import recorded fixtures"}},
-			"/extensions":                          map[string]any{"get": map[string]string{"summary": "List extension manifests (config-validation preview only; runtime not enabled)"}},
+			"/extensions":                          map[string]any{"get": map[string]string{"summary": "List validated extension manifests (hook/skill runtime; tool/agent preview only)"}},
+			"/extensions/{id}":                     map[string]any{"put": map[string]string{"summary": "Create or update a user extension manifest"}, "delete": map[string]string{"summary": "Delete a user extension manifest"}},
+			"/extensions/{id}/enabled":             map[string]any{"post": map[string]string{"summary": "Enable or disable a user extension manifest"}},
 			"/subagents":                           map[string]any{"get": map[string]string{"summary": "List subagent manifests (config-validation preview only; runtime not enabled)"}},
 			"/workspace/files":                     map[string]any{"get": map[string]string{"summary": "List workspace files (gitignore-aware)"}},
 			"/workspace/files/create":              map[string]any{"post": map[string]string{"summary": "Create a file or directory inside the workspace"}},

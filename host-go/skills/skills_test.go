@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -163,5 +164,82 @@ func TestReadBodyPrefersWorkspaceOverUserRoots(t *testing.T) {
 	summary, body, err = ReadBody(ws, "useronly")
 	if err != nil || body != "user only body" || summary.Source != "~/.ruyi" {
 		t.Fatalf("user-only skill unexpected: summary=%+v body=%q err=%v", summary, body, err)
+	}
+}
+
+func writeExtensionManifest(t *testing.T, dir, filename, raw string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, filename+".json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExtensionSkillManifestsEnterRootsListAndReadBody(t *testing.T) {
+	isolateHome(t)
+	ruyiHome := os.Getenv("RUYI_HOME")
+	ws := t.TempDir()
+
+	userExtDir := filepath.Join(ruyiHome, "extensions")
+	writeSkill(t, userExtDir, "demo-dir", "---\nname: ext-demo\ndescription: Extension demo skill\n---\n\next demo body\n")
+	writeExtensionManifest(t, userExtDir, "ext-demo", `{"id":"ext-demo","name":"Ext Demo","kind":"skill","enabled":true,"skillPath":"demo-dir"}`)
+
+	wsExtDir := filepath.Join(ws, ".ruyi", "extensions")
+	writeSkill(t, wsExtDir, "ws-dir", "---\nname: ext-ws\ndescription: Workspace extension skill\n---\n\nworkspace ext body\n")
+	writeExtensionManifest(t, wsExtDir, "ws-skill", `{"id":"ws-skill","name":"WS Skill","kind":"skill","enabled":true,"skillPath":"ws-dir"}`)
+
+	// Disabled, escaping, wrong-kind and incomplete manifests must be skipped.
+	writeSkill(t, userExtDir, "off-dir", "---\nname: ext-off\ndescription: Disabled\n---\n\noff body\n")
+	writeExtensionManifest(t, userExtDir, "ext-off", `{"id":"ext-off","name":"Off","kind":"skill","enabled":false,"skillPath":"off-dir"}`)
+	writeSkill(t, ruyiHome, "outside-skill", "---\nname: ext-outside\ndescription: Outside\n---\n\noutside body\n")
+	writeExtensionManifest(t, userExtDir, "ext-outside", `{"id":"ext-outside","name":"Outside","kind":"skill","enabled":true,"skillPath":"../outside-skill"}`)
+	absOutside := t.TempDir()
+	writeSkill(t, absOutside, "abs-skill", "---\nname: ext-abs\ndescription: Absolute outside\n---\n\nabs body\n")
+	writeExtensionManifest(t, userExtDir, "ext-abs", `{"id":"ext-abs","name":"Abs","kind":"skill","enabled":true,"skillPath":`+strconv.Quote(filepath.Join(absOutside, "abs-skill"))+`}`)
+	writeExtensionManifest(t, userExtDir, "tool-skill", `{"id":"tool-skill","name":"Tool","kind":"tool","enabled":true,"skillPath":"demo-dir"}`)
+	writeExtensionManifest(t, userExtDir, "missing-skill", `{"id":"missing-skill","name":"Missing","kind":"skill","enabled":true,"skillPath":"does-not-exist"}`)
+
+	roots := Roots(ws)
+	var labels []string
+	for _, r := range roots {
+		if strings.HasPrefix(r.Label, "extension:") {
+			labels = append(labels, r.Label)
+		}
+	}
+	if len(labels) != 2 || labels[0] != "extension:ws-skill" || labels[1] != "extension:ext-demo" {
+		t.Fatalf("extension roots = %v, want workspace then user sorted by id", labels)
+	}
+
+	list := List(ws)
+	byName := map[string]Summary{}
+	for _, s := range list {
+		byName[s.Name] = s
+	}
+	if got, ok := byName["ext-demo"]; !ok || got.Source != "extension:ext-demo" || got.Description != "Extension demo skill" || !got.Enabled {
+		t.Fatalf("ext-demo summary = %+v (ok=%v)", got, ok)
+	}
+	if got, ok := byName["ext-ws"]; !ok || got.Source != "extension:ws-skill" {
+		t.Fatalf("ext-ws summary = %+v (ok=%v)", got, ok)
+	}
+	for _, skipped := range []string{"ext-off", "ext-outside", "ext-abs"} {
+		if _, ok := byName[skipped]; ok {
+			t.Fatalf("skipped extension skill %q appeared in list: %+v", skipped, list)
+		}
+	}
+
+	summary, body, err := ReadBody(ws, "ext-demo")
+	if err != nil {
+		t.Fatalf("ReadBody ext-demo: %v", err)
+	}
+	if summary.Source != "extension:ext-demo" || body != "ext demo body" {
+		t.Fatalf("ReadBody ext-demo = (%+v, %q)", summary, body)
+	}
+	if _, _, err := ReadBody(ws, "ext-off"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disabled extension skill must not be readable, err=%v", err)
+	}
+	if _, _, err := ReadBody(ws, "ext-outside"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("escaping extension skill must not be readable, err=%v", err)
 	}
 }

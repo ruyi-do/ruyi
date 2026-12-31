@@ -39,6 +39,20 @@ type Manifest struct {
 	Capabilities []string       `json:"capabilities,omitempty"`
 	Enabled      bool           `json:"enabled"`
 	Limits       LimitsOverride `json:"limits,omitempty"`
+
+	// Hook-kind config. Event is preTool or postTool; an empty Tools list
+	// matches every supported tool (write, edit, patch, shell).
+	Event   string   `json:"event,omitempty"`
+	Tools   []string `json:"tools,omitempty"`
+	Command string   `json:"command,omitempty"`
+
+	// Skill-kind config: a directory containing SKILL.md, relative to the
+	// manifest's directory or absolute (but confined to it).
+	SkillPath string `json:"skillPath,omitempty"`
+
+	// SourceDir is the directory holding the manifest file. It is filled by
+	// LoadFromDir and never serialized.
+	SourceDir string `json:"-"`
 }
 
 var allowedKinds = map[string]bool{
@@ -48,6 +62,19 @@ var allowedKinds = map[string]bool{
 var allowedCapabilities = map[string]bool{
 	"fs.read": true, "fs.write": true, "shell.exec": true,
 	"lsp.query": true, "mcp.call": true, "question.ask": true,
+}
+
+var allowedHookTools = map[string]bool{
+	"write": true, "edit": true, "patch": true, "shell": true,
+}
+
+var sensitivePathSegments = map[string]bool{
+	".git": true, ".ssh": true, ".aws": true, ".gnupg": true, ".kube": true,
+}
+
+// ValidID reports whether id satisfies the extension identifier pattern.
+func ValidID(id string) bool {
+	return idPattern.MatchString(id)
 }
 
 func ValidateManifest(m Manifest) error {
@@ -74,7 +101,78 @@ func ValidateManifest(m Manifest) error {
 	if m.Limits.MaxFrameBytes > HardMaxFrameBytes {
 		return fmt.Errorf("%w: maxFrameBytes %d exceeds hard limit %d", ErrLimitExceeds, m.Limits.MaxFrameBytes, HardMaxFrameBytes)
 	}
+	switch m.Kind {
+	case "hook":
+		if m.Event != "preTool" && m.Event != "postTool" {
+			return fmt.Errorf("%w: hook extension %q requires event preTool or postTool", ErrInvalidSpec, m.ID)
+		}
+		for _, tool := range m.Tools {
+			if !allowedHookTools[tool] {
+				return fmt.Errorf("%w: hook extension %q has unsupported tool %q", ErrInvalidSpec, m.ID, tool)
+			}
+		}
+		if strings.TrimSpace(m.Command) == "" {
+			return fmt.Errorf("%w: hook extension %q requires a non-empty command", ErrInvalidSpec, m.ID)
+		}
+	case "skill":
+		if strings.TrimSpace(m.SkillPath) == "" {
+			return fmt.Errorf("%w: skill extension %q requires a non-empty skillPath", ErrInvalidSpec, m.ID)
+		}
+		if strings.ContainsRune(m.SkillPath, '\x00') {
+			return fmt.Errorf("%w: skill extension %q has invalid skillPath", ErrInvalidSpec, m.ID)
+		}
+	}
 	return nil
+}
+
+// ResolveSkillDir resolves a skill extension's skillPath to an existing
+// directory containing SKILL.md. Relative paths and absolute paths must both
+// resolve inside the manifest directory after symlink evaluation.
+func ResolveSkillDir(m Manifest) (string, error) {
+	if strings.TrimSpace(m.SkillPath) == "" {
+		return "", fmt.Errorf("%w: skill extension %q requires a non-empty skillPath", ErrInvalidSpec, m.ID)
+	}
+	if strings.TrimSpace(m.SourceDir) == "" {
+		return "", fmt.Errorf("%w: skill extension %q has no source directory", ErrInvalidSpec, m.ID)
+	}
+	rawPath := strings.TrimSpace(m.SkillPath)
+	if strings.ContainsRune(rawPath, '\x00') {
+		return "", fmt.Errorf("%w: skill extension %q has invalid skillPath", ErrInvalidSpec, m.ID)
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(rawPath), "/") {
+		if sensitivePathSegments[seg] {
+			return "", fmt.Errorf("%w: skill extension %q skillPath uses forbidden segment %q", ErrInvalidSpec, m.ID, seg)
+		}
+	}
+	base, err := filepath.Abs(m.SourceDir)
+	if err != nil {
+		return "", fmt.Errorf("%w: skill extension %q source directory: %v", ErrInvalidSpec, m.ID, err)
+	}
+	realBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", fmt.Errorf("%w: skill extension %q source directory: %v", ErrInvalidSpec, m.ID, err)
+	}
+	candidate := filepath.Clean(rawPath)
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(realBase, candidate)
+	}
+	realCandidate, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", fmt.Errorf("%w: skill extension %q skillPath: %v", ErrInvalidSpec, m.ID, err)
+	}
+	rel, err := filepath.Rel(realBase, realCandidate)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: skill extension %q skillPath escapes its manifest directory", ErrInvalidSpec, m.ID)
+	}
+	info, err := os.Stat(realCandidate)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("%w: skill extension %q skillPath is not a directory", ErrInvalidSpec, m.ID)
+	}
+	skillFile := filepath.Join(realCandidate, "SKILL.md")
+	if fi, err := os.Stat(skillFile); err != nil || fi.IsDir() {
+		return "", fmt.Errorf("%w: skill extension %q skillPath does not contain SKILL.md", ErrInvalidSpec, m.ID)
+	}
+	return realCandidate, nil
 }
 
 // Registry stores validated declarative extension manifests in memory.
@@ -134,6 +232,10 @@ func (r *Registry) LoadFromDir(dir string) (loaded int, errs []error) {
 		}
 		return 0, []error{err}
 	}
+	sourceDir, absErr := filepath.Abs(dir)
+	if absErr != nil {
+		sourceDir = filepath.Clean(dir)
+	}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -149,6 +251,7 @@ func (r *Registry) LoadFromDir(dir string) (loaded int, errs []error) {
 			errs = append(errs, fmt.Errorf("%s: %w", e.Name(), uErr))
 			continue
 		}
+		m.SourceDir = sourceDir
 		if regErr := r.Register(m); regErr != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", e.Name(), regErr))
 			continue

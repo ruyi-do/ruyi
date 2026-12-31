@@ -9,16 +9,20 @@ import (
 	"ruyi.local/host/extensions"
 )
 
-// GAP-11 方案 B: /extensions and /subagents are configuration-validation
-// previews only. The response must say so without implying any runtime.
-func TestExtensionListsAreConfigValidationPreviewOnly(t *testing.T) {
+// GET /extensions reflects the hook/skill extension runtime; GET /subagents
+// stays a configuration-validation preview with truthful wording.
+func TestExtensionListsRuntimeStatus(t *testing.T) {
 	t.Setenv("RUYI_HOME", t.TempDir())
 	ts := httptest.NewServer(New(Options{}))
 	defer ts.Close()
 
-	for _, tc := range []struct{ path, key string }{
-		{"/extensions", "extensions"},
-		{"/subagents", "subagents"},
+	for _, tc := range []struct {
+		path, key      string
+		enabled        bool
+		status, notice string
+	}{
+		{"/extensions", "extensions", true, extensions.RuntimeStatus, extensions.RuntimeNotice},
+		{"/subagents", "subagents", false, extensions.SubagentRuntimeStatus, extensions.SubagentRuntimeNotice},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			resp, err := http.Get(ts.URL + tc.path)
@@ -36,18 +40,21 @@ func TestExtensionListsAreConfigValidationPreviewOnly(t *testing.T) {
 			if _, ok := body[tc.key]; !ok {
 				t.Fatalf("GET %s missing %q", tc.path, tc.key)
 			}
-			if enabled, ok := body["runtimeEnabled"].(bool); !ok || enabled {
-				t.Fatalf("GET %s runtimeEnabled = %v, want false", tc.path, body["runtimeEnabled"])
+			if enabled, ok := body["runtimeEnabled"].(bool); !ok || enabled != tc.enabled {
+				t.Fatalf("GET %s runtimeEnabled = %v, want %v", tc.path, body["runtimeEnabled"], tc.enabled)
 			}
-			if body["runtimeStatus"] != extensions.RuntimeStatus {
-				t.Fatalf("GET %s runtimeStatus = %v, want %q", tc.path, body["runtimeStatus"], extensions.RuntimeStatus)
+			if body["runtimeStatus"] != tc.status {
+				t.Fatalf("GET %s runtimeStatus = %v, want %q", tc.path, body["runtimeStatus"], tc.status)
 			}
-			if body["runtimeNotice"] != extensions.RuntimeNotice {
-				t.Fatalf("GET %s runtimeNotice = %v, want %q", tc.path, body["runtimeNotice"], extensions.RuntimeNotice)
-			}
-			if extensions.RuntimeNotice != "配置校验预览，运行时暂未启用" {
-				t.Fatalf("runtime notice wording drifted: %q", extensions.RuntimeNotice)
+			if body["runtimeNotice"] != tc.notice {
+				t.Fatalf("GET %s runtimeNotice = %v, want %q", tc.path, body["runtimeNotice"], tc.notice)
 			}
 		})
+	}
+	if extensions.RuntimeStatus != "hook-skill-runtime" {
+		t.Fatalf("extension runtime status drifted: %q", extensions.RuntimeStatus)
+	}
+	if extensions.SubagentRuntimeNotice != "配置校验预览，运行时暂未启用" {
+		t.Fatalf("subagent runtime notice drifted: %q", extensions.SubagentRuntimeNotice)
 	}
 }

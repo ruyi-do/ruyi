@@ -912,8 +912,8 @@ class _PluginsViewState extends State<PluginsView> {
                     child: Text(
                       tr(
                         context,
-                        en: 'Extensions & subagents: configuration-validation preview — runtime execution is not enabled yet.',
-                        zh: '扩展与子代理：配置校验预览，运行时暂未启用',
+                        en: 'Extensions: hook / skill runtime enabled; tool / agent are validation previews only. Subagents: configuration-validation preview — runtime execution is not enabled yet.',
+                        zh: '扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理：配置校验预览，运行时暂未启用',
                       ),
                       style: TextStyle(
                         fontSize: 12,

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"ruyi.local/host/executil"
+	"ruyi.local/host/extensions"
 	"ruyi.local/host/provider"
 )
 
@@ -57,10 +58,10 @@ func hooksConfigPath() string {
 	return filepath.Join(provider.RuyiHome(os.Getenv), "hooks.json")
 }
 
-// loadHooks reads the user-level hooks config. A missing or malformed file,
-// or entries with unknown events or empty commands, are ignored so a bad
+// loadHooksFile reads the user-level hooks config. A missing or malformed
+// file, or entries with unknown events or empty commands, are ignored so a bad
 // config never breaks tool execution.
-func loadHooks() []hookEntry {
+func loadHooksFile() []hookEntry {
 	raw, err := os.ReadFile(hooksConfigPath())
 	if err != nil {
 		return nil
@@ -80,6 +81,46 @@ func loadHooks() []hookEntry {
 		out = append(out, h)
 	}
 	return out
+}
+
+// loadExtensionHooks reads enabled hook-kind extension manifests from dir.
+// Invalid manifests are skipped by LoadFromDir; entries are ordered by id.
+func loadExtensionHooks(dir string) []hookEntry {
+	if strings.TrimSpace(dir) == "" {
+		return nil
+	}
+	reg := extensions.NewRegistry()
+	_, _ = reg.LoadFromDir(dir)
+	var out []hookEntry
+	for _, m := range reg.List() {
+		if !m.Enabled || m.Kind != "hook" {
+			continue
+		}
+		out = append(out, hookEntry{Event: m.Event, Tools: m.Tools, Command: m.Command})
+	}
+	return out
+}
+
+// loadHooks merges hooks.json entries first, then user extension hooks
+// ($RUYI_HOME/extensions) and workspace extension hooks
+// (<workspace>/.ruyi/extensions), each sorted by extension id. A missing or
+// malformed file is ignored so a bad config never breaks tool execution.
+func loadHooks(workspaceRoot string) []hookEntry {
+	out := loadHooksFile()
+	if ruyiHome := provider.RuyiHome(os.Getenv); ruyiHome != "" {
+		out = append(out, loadExtensionHooks(filepath.Join(ruyiHome, "extensions"))...)
+	}
+	if root := strings.TrimSpace(workspaceRoot); root != "" {
+		out = append(out, loadExtensionHooks(filepath.Join(root, ".ruyi", "extensions"))...)
+	}
+	return out
+}
+
+func (s *Server) hooksWorkspaceRoot() string {
+	if len(s.roots) > 0 {
+		return s.roots[0]
+	}
+	return ""
 }
 
 func hookMatches(h hookEntry, event, tool string) bool {
@@ -221,7 +262,7 @@ func (s *Server) runHook(h hookEntry, payload hookPayload) (hookRunResult, error
 // non-zero exit or execution failure blocks the tool: non-zero returns
 // HOOK_BLOCKED, execution errors/timeouts return HOOK_FAILED.
 func (s *Server) runPreToolHooks(sessionID, tool, path, command string) (code, message string) {
-	entries := loadHooks()
+	entries := loadHooks(s.hooksWorkspaceRoot())
 	if len(entries) == 0 {
 		return "", ""
 	}
@@ -249,7 +290,7 @@ func (s *Server) runPreToolHooks(sessionID, tool, path, command string) (code, m
 // output for the model. Hook failures never fail the tool itself; non-zero
 // exits are marked inline with [hook exit N].
 func (s *Server) runPostToolHooks(sessionID, tool, path, command string) string {
-	entries := loadHooks()
+	entries := loadHooks(s.hooksWorkspaceRoot())
 	if len(entries) == 0 {
 		return ""
 	}

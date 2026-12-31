@@ -1,6 +1,7 @@
 // Package skills discovers Agent Skill directories (SKILL.md with YAML frontmatter)
 // shared by the HTTP layer (skill management) and the EHABI system-context builder.
-// It is a leaf package: no internal dependencies.
+// Besides the conventional skill roots it includes skill directories declared by
+// enabled skill-kind extension manifests.
 package skills
 
 import (
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"ruyi.local/host/extensions"
 	"ruyi.local/host/provider"
 )
 
@@ -25,6 +27,9 @@ var ErrDisabled = errors.New("skill disabled")
 type Root struct {
 	Label string
 	Dir   string
+	// Direct marks Dir as a single skill directory containing SKILL.md
+	// instead of a parent of <name>/SKILL.md skill directories.
+	Direct bool
 }
 
 // Summary is the index entry injected into the system prompt.
@@ -36,8 +41,32 @@ type Summary struct {
 	Enabled     bool
 }
 
+// extensionSkillRoots returns a Root per enabled skill-kind extension manifest
+// in dir, sorted by extension id. Invalid manifests and paths that escape the
+// manifest directory are skipped.
+func extensionSkillRoots(dir string) []Root {
+	if strings.TrimSpace(dir) == "" {
+		return nil
+	}
+	reg := extensions.NewRegistry()
+	_, _ = reg.LoadFromDir(dir)
+	var out []Root
+	for _, m := range reg.List() {
+		if !m.Enabled || m.Kind != "skill" {
+			continue
+		}
+		skillDir, err := extensions.ResolveSkillDir(m)
+		if err != nil {
+			continue
+		}
+		out = append(out, Root{Label: "extension:" + m.ID, Dir: skillDir, Direct: true})
+	}
+	return out
+}
+
 // Roots lists the skill directories for a workspace (workspace-local first,
-// then user-level). Mirrors the roots exposed by the HTTP skill management API.
+// then user-level, then workspace and user extension skill roots sorted by
+// extension id). Mirrors the roots exposed by the HTTP skill management API.
 func Roots(workspaceRoot string) []Root {
 	root := strings.TrimSpace(workspaceRoot)
 	home, _ := os.UserHomeDir()
@@ -45,20 +74,26 @@ func Roots(workspaceRoot string) []Root {
 	var roots []Root
 	if root != "" {
 		roots = append(roots,
-			Root{"workspace", filepath.Join(root, ".ruyi", "skills")},
-			Root{"workspace", filepath.Join(root, ".agents", "skills")},
-			Root{"workspace", filepath.Join(root, ".claude", "skills")},
+			Root{Label: "workspace", Dir: filepath.Join(root, ".ruyi", "skills")},
+			Root{Label: "workspace", Dir: filepath.Join(root, ".agents", "skills")},
+			Root{Label: "workspace", Dir: filepath.Join(root, ".claude", "skills")},
 		)
 	}
 	if ruyiHome != "" {
-		roots = append(roots, Root{"~/.ruyi", filepath.Join(ruyiHome, "skills")})
+		roots = append(roots, Root{Label: "~/.ruyi", Dir: filepath.Join(ruyiHome, "skills")})
 	}
 	if home != "" {
 		roots = append(roots,
-			Root{"~/.agents", filepath.Join(home, ".agents", "skills")},
-			Root{"~/.claude", filepath.Join(home, ".claude", "skills")},
-			Root{"~/.gemini", filepath.Join(home, ".gemini", "config", "skills")},
+			Root{Label: "~/.agents", Dir: filepath.Join(home, ".agents", "skills")},
+			Root{Label: "~/.claude", Dir: filepath.Join(home, ".claude", "skills")},
+			Root{Label: "~/.gemini", Dir: filepath.Join(home, ".gemini", "config", "skills")},
 		)
+	}
+	if root != "" {
+		roots = append(roots, extensionSkillRoots(filepath.Join(root, ".ruyi", "extensions"))...)
+	}
+	if ruyiHome != "" {
+		roots = append(roots, extensionSkillRoots(filepath.Join(ruyiHome, "extensions"))...)
 	}
 	return roots
 }
@@ -128,6 +163,26 @@ func Body(raw string) string {
 	return strings.TrimSpace(rest[idx+4:])
 }
 
+// loadSkillSummary reads one skill directory's SKILL.md and builds its summary.
+func loadSkillSummary(sr Root, dir, defaultName string) (Summary, string, bool) {
+	skillPath := filepath.Join(dir, "SKILL.md")
+	raw, err := os.ReadFile(skillPath)
+	if err != nil {
+		return Summary{}, "", false
+	}
+	skillName, desc := ParseFrontmatter(string(raw))
+	if skillName == "" {
+		skillName = defaultName
+	}
+	return Summary{
+		Name:        skillName,
+		Description: desc,
+		Source:      sr.Label,
+		Path:        skillPath,
+		Enabled:     !Disabled(string(raw)),
+	}, string(raw), true
+}
+
 // ReadBody resolves the first skill whose exact name matches in Roots order
 // (workspace-local before user-level), reads its SKILL.md, and returns the
 // summary with the body without frontmatter. A matching disabled skill is
@@ -137,6 +192,16 @@ func ReadBody(workspaceRoot, name string) (Summary, string, error) {
 		return Summary{}, "", ErrNotFound
 	}
 	for _, sr := range Roots(workspaceRoot) {
+		if sr.Direct {
+			summary, raw, ok := loadSkillSummary(sr, sr.Dir, filepath.Base(sr.Dir))
+			if !ok || summary.Name != name {
+				continue
+			}
+			if !summary.Enabled {
+				return summary, "", ErrDisabled
+			}
+			return summary, Body(raw), nil
+		}
 		entries, err := os.ReadDir(sr.Dir)
 		if err != nil {
 			continue
@@ -145,29 +210,14 @@ func ReadBody(workspaceRoot, name string) (Summary, string, error) {
 			if !entry.IsDir() {
 				continue
 			}
-			skillPath := filepath.Join(sr.Dir, entry.Name(), "SKILL.md")
-			raw, err := os.ReadFile(skillPath)
-			if err != nil {
+			summary, raw, ok := loadSkillSummary(sr, filepath.Join(sr.Dir, entry.Name()), entry.Name())
+			if !ok || summary.Name != name {
 				continue
-			}
-			skillName, desc := ParseFrontmatter(string(raw))
-			if skillName == "" {
-				skillName = entry.Name()
-			}
-			if skillName != name {
-				continue
-			}
-			summary := Summary{
-				Name:        skillName,
-				Description: desc,
-				Source:      sr.Label,
-				Path:        skillPath,
-				Enabled:     !Disabled(string(raw)),
 			}
 			if !summary.Enabled {
 				return summary, "", ErrDisabled
 			}
-			return summary, Body(string(raw)), nil
+			return summary, Body(raw), nil
 		}
 	}
 	return Summary{}, "", ErrNotFound
@@ -179,6 +229,15 @@ func List(workspaceRoot string) []Summary {
 	seen := map[string]bool{}
 	out := []Summary{}
 	for _, sr := range Roots(workspaceRoot) {
+		if sr.Direct {
+			summary, _, ok := loadSkillSummary(sr, sr.Dir, filepath.Base(sr.Dir))
+			if !ok || seen[summary.Path] {
+				continue
+			}
+			seen[summary.Path] = true
+			out = append(out, summary)
+			continue
+		}
 		entries, err := os.ReadDir(sr.Dir)
 		if err != nil {
 			continue
@@ -187,26 +246,12 @@ func List(workspaceRoot string) []Summary {
 			if !entry.IsDir() {
 				continue
 			}
-			skillPath := filepath.Join(sr.Dir, entry.Name(), "SKILL.md")
-			if seen[skillPath] {
+			summary, _, ok := loadSkillSummary(sr, filepath.Join(sr.Dir, entry.Name()), entry.Name())
+			if !ok || seen[summary.Path] {
 				continue
 			}
-			raw, err := os.ReadFile(skillPath)
-			if err != nil {
-				continue
-			}
-			seen[skillPath] = true
-			name, desc := ParseFrontmatter(string(raw))
-			if name == "" {
-				name = entry.Name()
-			}
-			out = append(out, Summary{
-				Name:        name,
-				Description: desc,
-				Source:      sr.Label,
-				Path:        skillPath,
-				Enabled:     !Disabled(string(raw)),
-			})
+			seen[summary.Path] = true
+			out = append(out, summary)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -341,8 +341,9 @@ func (s *Server) handleMcpServerTest(w http.ResponseWriter, r *http.Request) {
 // --- skills ---
 
 type skillRootDir struct {
-	Label string
-	Dir   string
+	Label  string
+	Dir    string
+	Direct bool
 }
 
 func (s *Server) skillRoots(workspaceRoot string) []skillRootDir {
@@ -350,27 +351,30 @@ func (s *Server) skillRoots(workspaceRoot string) []skillRootDir {
 	if root == "" {
 		root = s.resolveQueryRoot("")
 	}
-	home, _ := os.UserHomeDir()
-	ruyiHome := provider.RuyiHome(os.Getenv)
 	var roots []skillRootDir
-	if root != "" {
-		roots = append(roots,
-			skillRootDir{"workspace", filepath.Join(root, ".ruyi", "skills")},
-			skillRootDir{"workspace", filepath.Join(root, ".agents", "skills")},
-			skillRootDir{"workspace", filepath.Join(root, ".claude", "skills")},
-		)
-	}
-	if ruyiHome != "" {
-		roots = append(roots, skillRootDir{"~/.ruyi", filepath.Join(ruyiHome, "skills")})
-	}
-	if home != "" {
-		roots = append(roots,
-			skillRootDir{"~/.agents", filepath.Join(home, ".agents", "skills")},
-			skillRootDir{"~/.claude", filepath.Join(home, ".claude", "skills")},
-			skillRootDir{"~/.gemini", filepath.Join(home, ".gemini", "config", "skills")},
-		)
+	for _, r := range skills.Roots(root) {
+		roots = append(roots, skillRootDir{Label: r.Label, Dir: r.Dir, Direct: r.Direct})
 	}
 	return roots
+}
+
+// skillFilesForRoot lists candidate SKILL.md paths for a root. A Direct root
+// is a single skill directory; otherwise each direct subdirectory is a skill.
+func skillFilesForRoot(sr skillRootDir) []string {
+	if sr.Direct {
+		return []string{filepath.Join(sr.Dir, "SKILL.md")}
+	}
+	entries, err := os.ReadDir(sr.Dir)
+	if err != nil {
+		return nil
+	}
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			paths = append(paths, filepath.Join(sr.Dir, entry.Name(), "SKILL.md"))
+		}
+	}
+	return paths
 }
 
 func parseSkillFrontmatter(raw string) (name, description string) {
@@ -470,15 +474,7 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	seen := map[string]bool{}
 	out := []skillSummary{}
 	for _, sr := range s.skillRoots(root) {
-		entries, err := os.ReadDir(sr.Dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			skillPath := filepath.Join(sr.Dir, entry.Name(), "SKILL.md")
+		for _, skillPath := range skillFilesForRoot(sr) {
 			if seen[skillPath] {
 				continue
 			}
@@ -489,7 +485,7 @@ func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
 			seen[skillPath] = true
 			name, desc := parseSkillFrontmatter(string(raw))
 			if name == "" {
-				name = entry.Name()
+				name = filepath.Base(filepath.Dir(skillPath))
 			}
 			out = append(out, skillSummary{
 				Name:        name,
@@ -892,22 +888,14 @@ func (s *Server) expandSkillPrompt(workspaceRoot, text string) (expanded, displa
 		return text, "", ""
 	}
 	for _, sr := range s.skillRoots(workspaceRoot) {
-		entries, err := os.ReadDir(sr.Dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			path := filepath.Join(sr.Dir, entry.Name(), "SKILL.md")
+		for _, path := range skillFilesForRoot(sr) {
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				continue
 			}
 			name, _ := parseSkillFrontmatter(string(raw))
 			if name == "" {
-				name = entry.Name()
+				name = filepath.Base(filepath.Dir(path))
 			}
 			if name != cmd {
 				continue

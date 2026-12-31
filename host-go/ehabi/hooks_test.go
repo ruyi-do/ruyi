@@ -158,7 +158,7 @@ func TestLoadHooksConfigIgnoresInvalidAndUnknownEntries(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("RUYI_HOME", filepath.Join(home, ".ruyi"))
-	if got := loadHooks(); len(got) != 0 {
+	if got := loadHooks(""); len(got) != 0 {
 		t.Fatalf("missing hooks.json must load zero hooks, got %+v", got)
 	}
 	if err := os.MkdirAll(os.Getenv("RUYI_HOME"), 0o700); err != nil {
@@ -168,14 +168,14 @@ func TestLoadHooksConfigIgnoresInvalidAndUnknownEntries(t *testing.T) {
 	if err := os.WriteFile(hooksPath, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadHooks(); len(got) != 0 {
+	if got := loadHooks(""); len(got) != 0 {
 		t.Fatalf("invalid hooks.json must load zero hooks, got %+v", got)
 	}
 	cfg := `{"hooks":[{"event":"preTool","tools":["write","shell"],"command":"exit 1"},{"event":"bogus","command":"exit 2"},{"event":"postTool","command":""},{"event":"postTool","command":"printf ok"}]}`
 	if err := os.WriteFile(hooksPath, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := loadHooks()
+	got := loadHooks("")
 	if len(got) != 2 {
 		t.Fatalf("expected 2 valid hooks, got %+v", got)
 	}
@@ -504,5 +504,95 @@ func TestHooksDoNotRunForMemoryOp(t *testing.T) {
 	}
 	if _, err := os.Stat(MemoryPath(h.root)); err != nil {
 		t.Fatalf("memory file missing: %v", err)
+	}
+}
+
+func writeExtensionManifest(t *testing.T, dir, filename, raw string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, filename+".json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExtensionHookManifestsRunPreAndPostTool(t *testing.T) {
+	h := newHooksHarness(t)
+	userExtDir := filepath.Join(h.ruyiHome, "extensions")
+	writeExtensionManifest(t, userExtDir, "block-write", `{"id":"block-write","name":"Block Write","kind":"hook","enabled":true,"event":"preTool","tools":["write"],"command":"printf 'blocked-by-ext' >&2; exit 3"}`)
+	target := filepath.Join(h.root, "ext-blocked.txt")
+	res := h.write(target, "nope")
+	if res["ok"] != false {
+		t.Fatalf("extension preTool hook must block write: %+v", res)
+	}
+	code, msg := hookResultError(res)
+	if code != "HOOK_BLOCKED" || !strings.Contains(msg, "blocked-by-ext") {
+		t.Fatalf("unexpected extension hook block error: code=%q msg=%q", code, msg)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("blocked write created file: err=%v", err)
+	}
+
+	// Disabling the user extension lets the write through; a workspace
+	// extension postTool hook then contributes hookOutput.
+	writeExtensionManifest(t, userExtDir, "block-write", `{"id":"block-write","name":"Block Write","kind":"hook","enabled":false,"event":"preTool","tools":["write"],"command":"exit 3"}`)
+	workspaceExtDir := filepath.Join(h.root, ".ruyi", "extensions")
+	writeExtensionManifest(t, workspaceExtDir, "post-note", `{"id":"post-note","name":"Post Note","kind":"hook","enabled":true,"event":"postTool","tools":["write"],"command":"printf 'ext-post-%s' $RUYI_HOOK_TOOL"}`)
+	res = h.write(target, "allowed")
+	if res["ok"] != true || hookResultOutput(res) != "ext-post-write" {
+		t.Fatalf("workspace extension postTool hookOutput mismatch: %+v", res)
+	}
+	if got := readHookFile(t, target); got != "allowed" {
+		t.Fatalf("write content mismatch: %q", got)
+	}
+
+	// Workspace extension preTool hook blocks edit through HOOK_BLOCKED.
+	writeExtensionManifest(t, workspaceExtDir, "block-edit", `{"id":"block-edit","name":"Block Edit","kind":"hook","enabled":true,"event":"preTool","tools":["edit"],"command":"printf 'no-edit' >&2; exit 5"}`)
+	res = h.edit(target, "allowed", "changed")
+	if res["ok"] != false {
+		t.Fatalf("workspace extension preTool hook must block edit: %+v", res)
+	}
+	code, msg = hookResultError(res)
+	if code != "HOOK_BLOCKED" || !strings.Contains(msg, "no-edit") {
+		t.Fatalf("unexpected workspace extension block error: code=%q msg=%q", code, msg)
+	}
+	if got := readHookFile(t, target); got != "allowed" {
+		t.Fatalf("blocked edit changed file: %q", got)
+	}
+}
+
+func TestExtensionHooksSkipDisabledInvalidAndOtherKinds(t *testing.T) {
+	h := newHooksHarness(t)
+	userExtDir := filepath.Join(h.ruyiHome, "extensions")
+	writeExtensionManifest(t, userExtDir, "disabled-hook", `{"id":"disabled-hook","name":"Off","kind":"hook","enabled":false,"event":"preTool","command":"exit 9"}`)
+	writeExtensionManifest(t, userExtDir, "tool-kind", `{"id":"tool-kind","name":"Tool","kind":"tool","enabled":true,"event":"preTool","command":"exit 9"}`)
+	writeExtensionManifest(t, userExtDir, "agent-kind", `{"id":"agent-kind","name":"Agent","kind":"agent","enabled":true,"event":"preTool","command":"exit 9"}`)
+	writeExtensionManifest(t, userExtDir, "unknown-kind", `{"id":"unknown-kind","name":"Weird","kind":"mystery","enabled":true,"event":"preTool","command":"exit 9"}`)
+	writeExtensionManifest(t, userExtDir, "invalid-hook", `{"id":"invalid-hook","name":"Bad","kind":"hook","enabled":true,"command":"exit 9"}`)
+	writeExtensionManifest(t, userExtDir, "skill-kind", `{"id":"skill-kind","name":"Skill","kind":"skill","enabled":true,"skillPath":"demo"}`)
+	workspaceExtDir := filepath.Join(h.root, ".ruyi", "extensions")
+	writeExtensionManifest(t, workspaceExtDir, "disabled-ws", `{"id":"disabled-ws","name":"Off","kind":"hook","enabled":false,"event":"postTool","command":"printf should-not-run"}`)
+	if got := loadHooks(h.root); len(got) != 0 {
+		t.Fatalf("non-hook/disabled/invalid extensions must not load hooks, got %+v", got)
+	}
+	target := filepath.Join(h.root, "skip.txt")
+	res := h.write(target, "ok")
+	if res["ok"] != true || hookResultOutput(res) != "" {
+		t.Fatalf("skipped extensions must not affect write: %+v", res)
+	}
+}
+
+func TestExtensionHooksMergeOrderIsDeterministic(t *testing.T) {
+	h := newHooksHarness(t)
+	h.writeHooks(`{"hooks":[{"event":"postTool","tools":["write"],"command":"printf 1"}]}`)
+	userExtDir := filepath.Join(h.ruyiHome, "extensions")
+	writeExtensionManifest(t, userExtDir, "b", `{"id":"b","name":"B","kind":"hook","enabled":true,"event":"postTool","tools":["write"],"command":"printf 2"}`)
+	writeExtensionManifest(t, userExtDir, "a", `{"id":"a","name":"A","kind":"hook","enabled":true,"event":"postTool","tools":["write"],"command":"printf 3"}`)
+	workspaceExtDir := filepath.Join(h.root, ".ruyi", "extensions")
+	writeExtensionManifest(t, workspaceExtDir, "z", `{"id":"z","name":"Z","kind":"hook","enabled":true,"event":"postTool","tools":["write"],"command":"printf 4"}`)
+	res := h.write(filepath.Join(h.root, "order.txt"), "ordered")
+	if res["ok"] != true || hookResultOutput(res) != "1\n3\n2\n4" {
+		t.Fatalf("hook merge order = %q, want hooks.json -> user id -> workspace id", hookResultOutput(res))
 	}
 }
