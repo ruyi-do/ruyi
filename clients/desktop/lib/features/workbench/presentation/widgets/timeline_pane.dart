@@ -662,95 +662,110 @@ class _TimelinePaneState extends State<TimelinePane> {
                       if (hasDiffSummary && _diffSummaryExpanded) ...[
                         LayoutBuilder(
                           builder: (context, expandedConstraints) {
-                            final useCentered = widget.floatingLeftRailInset > 0;
-                            final baseLeft = useCentered ? 20.0 : 12.0;
-                            final baseRight = useCentered ? 20.0 : 12.0;
-                            final leftPad = useCentered
-                                ? floatingLeftRailPadding(
-                                    availableWidth: expandedConstraints.maxWidth,
-                                    baseLeft: baseLeft,
-                                    baseRight: baseRight,
-                                    floatingLeftRailInset:
-                                        widget.floatingLeftRailInset,
-                                  )
-                                : baseLeft;
-                            return ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 190),
-                              child: ListView(
-                                shrinkWrap: true,
-                                padding: EdgeInsets.fromLTRB(
-                                  leftPad,
-                                  4,
-                                  baseRight,
-                                  4,
-                                ),
-                                children: [
-                              for (final sec in sections)
-                                InkWell(
-                                  borderRadius: RuyiRadius.radiusSm,
-                                  onTap: widget.onOpenDiffTab,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        HugeIcon(
-                                          icon: RuyiIcons.file,
-                                          size: 13,
-                                          color: palette.textMuted,
-                                        ),
-                                        const SizedBox(width: 7),
-                                        Text(
-                                          p.basename(sec.path),
-                                          style: RuyiTextStyles.mono.copyWith(
-                                            fontWeight: FontWeight.w500,
-                                            color: palette.textPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            p.dirname(sec.path) == '.'
-                                                ? ''
-                                                : p.dirname(sec.path),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: RuyiTextStyles.caption.copyWith(
-                                              color: palette.textMuted,
+                            const baseLeft = 20.0;
+                            const baseRight = 20.0;
+                            final leftPad = floatingLeftRailPadding(
+                              availableWidth: expandedConstraints.maxWidth,
+                              baseLeft: baseLeft,
+                              baseRight: baseRight,
+                              floatingLeftRailInset:
+                                  widget.floatingLeftRailInset,
+                            );
+                            return Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                leftPad,
+                                4,
+                                baseRight,
+                                4,
+                              ),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 820,
+                                    maxHeight: 190,
+                                  ),
+                                  child: ListView(
+                                    shrinkWrap: true,
+                                    padding: EdgeInsets.zero,
+                                    children: [
+                                      for (final sec in sections)
+                                        InkWell(
+                                          borderRadius: RuyiRadius.radiusSm,
+                                          onTap: widget.onOpenDiffTab,
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 4,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                HugeIcon(
+                                                  icon: RuyiIcons.file,
+                                                  size: 13,
+                                                  color: palette.textMuted,
+                                                ),
+                                                const SizedBox(width: 7),
+                                                Text(
+                                                  p.basename(sec.path),
+                                                  style: RuyiTextStyles.mono
+                                                      .copyWith(
+                                                    fontWeight: FontWeight.w500,
+                                                    color: palette.textPrimary,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    p.dirname(sec.path) == '.'
+                                                        ? ''
+                                                        : p.dirname(sec.path),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: RuyiTextStyles
+                                                        .caption
+                                                        .copyWith(
+                                                      color: palette.textMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  '+${sec.addedCount}',
+                                                  style: RuyiTextStyles.mono
+                                                      .copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                    color:
+                                                        palette.diffAddedText,
+                                                    fontFeatures: const [
+                                                      FontFeature
+                                                          .tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  '-${sec.removedCount}',
+                                                  style: RuyiTextStyles.mono
+                                                      .copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                    color:
+                                                        palette.diffRemovedText,
+                                                    fontFeatures: const [
+                                                      FontFeature
+                                                          .tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          '+${sec.addedCount}',
-                                          style: RuyiTextStyles.mono.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: palette.diffAddedText,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          '-${sec.removedCount}',
-                                          style: RuyiTextStyles.mono.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: palette.diffRemovedText,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                    ],
                                   ),
                                 ),
-                            ],
-                          ),
-                        );
+                              ),
+                            );
                           },
                         ),
                         Divider(
@@ -763,18 +778,15 @@ class _TimelinePaneState extends State<TimelinePane> {
                         constraints: const BoxConstraints(minHeight: 38),
                         child: LayoutBuilder(
                           builder: (context, footerConstraints) {
-                            final useCentered = widget.floatingLeftRailInset > 0;
-                            final baseLeft = useCentered ? 20.0 : 16.0;
-                            final baseRight = useCentered ? 20.0 : 16.0;
-                            final leftPad = useCentered
-                                ? floatingLeftRailPadding(
-                                    availableWidth: footerConstraints.maxWidth,
-                                    baseLeft: baseLeft,
-                                    baseRight: baseRight,
-                                    floatingLeftRailInset:
-                                        widget.floatingLeftRailInset,
-                                  )
-                                : baseLeft;
+                            const baseLeft = 20.0;
+                            const baseRight = 20.0;
+                            final leftPad = floatingLeftRailPadding(
+                              availableWidth: footerConstraints.maxWidth,
+                              baseLeft: baseLeft,
+                              baseRight: baseRight,
+                              floatingLeftRailInset:
+                                  widget.floatingLeftRailInset,
+                            );
                             final row = Row(
                           children: [
                             if (hasDiffSummary) ...[
@@ -786,7 +798,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                   borderRadius: RuyiRadius.radiusSm,
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
+                                      horizontal: 4,
                                       vertical: 4,
                                     ),
                                     child: Row(
@@ -929,16 +941,14 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 baseRight,
                                 4,
                               ),
-                              child: useCentered
-                                  ? Center(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 820,
-                                        ),
-                                        child: row,
-                                      ),
-                                    )
-                                  : row,
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 820,
+                                  ),
+                                  child: row,
+                                ),
+                              ),
                             );
                           },
                         ),

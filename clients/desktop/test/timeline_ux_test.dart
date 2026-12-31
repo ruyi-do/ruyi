@@ -240,12 +240,44 @@ void main() {
     expect(summary, findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    final footer = find.byKey(const ValueKey('timeline_docked_footer'));
+    final composer = find.byType(ComposerBar);
+    Rect findColumn820(Finder root) => tester.getRect(
+          find.descendant(
+            of: root,
+            matching: find.byWidgetPredicate(
+              (w) => w is ConstrainedBox && w.constraints.maxWidth == 820,
+            ),
+          ).first,
+        );
+    final composerCol = findColumn820(composer);
+    final footerCol = findColumn820(footer);
+    expect(footerCol.left, closeTo(composerCol.left, 0.1));
+    expect(footerCol.right, closeTo(composerCol.right, 0.1));
+    expect(
+      tester.getRect(summary).left,
+      greaterThan(composerCol.left),
+    );
+
     await tester.tap(summary);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 20));
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.takeException(), isNull);
-    expect(find.text('a.dart'), findsOneWidget);
+    final fileName = find.text('a.dart');
+    expect(fileName, findsOneWidget);
+    final expandedRow = find.ancestor(
+      of: fileName,
+      matching: find.byType(InkWell),
+    ).first;
+    expect(
+      tester.getRect(expandedRow).left,
+      closeTo(composerCol.left, 0.1),
+    );
+    expect(
+      tester.getRect(expandedRow).right,
+      closeTo(composerCol.right, 0.1),
+    );
 
     await tester.tap(summary);
     await tester.pump();
