@@ -1,0 +1,351 @@
+namespace ruyi_kernel
+
+// Workspace write, edit, and patch tool execution helpers extracted from run_turn.
+
+fn exec_write_tool(
+    arguments_raw: str,
+    call_id: str,
+    tool_name: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    write_approval_enabled: bool,
+    mut saved_rules: Vec<LocalRule>,
+    mut edited_in_turn: bool,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<WriteArgs>(arguments_raw) {
+        .Some(args) => {
+            let resolved = resolve_path(workspace_root, args.path)
+            if write_approval_enabled && policy_preset != "plan" && !write_rule_allowed(saved_rules, "write", resolved.clone()) {
+                let suggestion = write_suggestion("write", resolved.clone())
+                let ask_id = next_id
+                next_id = next_id + 1
+                let approval = permission_ask(call_id, tool_name, "write", resolved.clone(), "write requires approval", suggestion, ask_id, mut pending)?
+                now_ms = clock_now(next_id, mut pending)?
+                next_id = next_id + 1
+                let approval_outcome = approval.outcome.clone()
+                let approval_rule = approval.savedRule
+                match approval.policyDigest {
+                    .Some(digest) => { policy_digest = digest.clone() }
+                    .None => {}
+                }
+                if approval_outcome == "allowed-once" {
+                    match approval_rule {
+                        .Some(rule) => {
+                            saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                        }
+                        .None => {}
+                    }
+                } else {
+                    let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                    return .Some(ToolExecOutcome {
+                        text: "${code}: approval outcome ${approval_outcome}",
+                        ok: false,
+                        failure_code: code.clone(),
+                        progress: false,
+                    })
+                }
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "write", resolved, true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let before_id = next_id
+            next_id = next_id + 1
+            let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+            let before_read = fs_read(resolved.clone(), pre_token, .None, before_id, mut pending)?
+            let before_hash = if before_read.ok {
+                let before_content = match before_read.content {
+                    .Some(value) => value,
+                    .None => ""
+                }
+                sha256_hex_text(before_content)
+            } else {
+                ""
+            }
+            let after_hash = sha256_hex_text(args.content.clone())
+            let recovery_json = recovery_files_json(resolved.clone(), before_hash, after_hash)
+            let _ = log_ok(ev_effect_intent_with_token_recovery(tool_eff, "FsWrite", call_id, args_hash, token, recovery_json), next_id, mut pending)?
+            next_id = next_id + 1
+            let write_id = next_id
+            next_id = next_id + 1
+            let write = fs_write(resolved, args.content, token, write_id, mut pending)?
+            if write.ok {
+                edited_in_turn = true
+                let size = write.size ?? 0
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                let simulated = write.simulated ?? false
+                let text = if simulated { "simulated write ${args.path} (${size}B)" } else { "wrote ${args.path} (${size}B)" }
+                let hook_text = append_hook_output(text, write.hookOutput)
+                .Some(ToolExecOutcome { text: hook_text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match write.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "IO_ERROR"
+                }
+                let message = match write.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "write failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "write requires string path and content".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
+fn exec_edit_tool(
+    arguments_raw: str,
+    call_id: str,
+    tool_name: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    write_approval_enabled: bool,
+    mut saved_rules: Vec<LocalRule>,
+    mut edited_in_turn: bool,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<EditArgs>(arguments_raw) {
+        .Some(args) => {
+            let resolved = resolve_path(workspace_root, args.path)
+            if write_approval_enabled && policy_preset != "plan" && !write_rule_allowed(saved_rules, "edit", resolved.clone()) {
+                let suggestion = write_suggestion("edit", resolved.clone())
+                let ask_id = next_id
+                next_id = next_id + 1
+                let approval = permission_ask(call_id, tool_name, "edit", resolved.clone(), "write requires approval", suggestion, ask_id, mut pending)?
+                now_ms = clock_now(next_id, mut pending)?
+                next_id = next_id + 1
+                let approval_outcome = approval.outcome.clone()
+                let approval_rule = approval.savedRule
+                match approval.policyDigest {
+                    .Some(digest) => { policy_digest = digest.clone() }
+                    .None => {}
+                }
+                if approval_outcome == "allowed-once" {
+                    match approval_rule {
+                        .Some(rule) => {
+                            saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                        }
+                        .None => {}
+                    }
+                } else {
+                    let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                    return .Some(ToolExecOutcome {
+                        text: "${code}: approval outcome ${approval_outcome}",
+                        ok: false,
+                        failure_code: code.clone(),
+                        progress: false,
+                    })
+                }
+            }
+            let replace_all = match args.replaceAll {
+                .Some(value) => value,
+                .None => false
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "edit", resolved, true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let before_id = next_id
+            next_id = next_id + 1
+            let pre_token = token_json("cap_pre_${before_id}", session_id, turn, cur_step, "pre_read", "FsRead", "read", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+            let before_read = fs_read(resolved.clone(), pre_token, .None, before_id, mut pending)?
+            let before_content = if before_read.ok {
+                match before_read.content {
+                    .Some(value) => value,
+                    .None => ""
+                }
+            } else {
+                ""
+            }
+            let before_hash = if before_read.ok { sha256_hex_text(before_content.clone()) } else { "" }
+            let next_text: Option<str> = if before_read.ok {
+                if replace_all {
+                    replace_all_text(before_content.clone(), args.oldString.clone(), args.newString.clone())
+                } else {
+                    replace_once_text(before_content.clone(), args.oldString.clone(), args.newString.clone())
+                }
+            } else {
+                .None
+            }
+            let after_hash = match next_text {
+                .Some(value) => sha256_hex_text(value)
+                .None => "unresolved"
+            }
+            let recovery_json = recovery_files_json(resolved.clone(), before_hash, after_hash)
+            let _ = log_ok(ev_effect_intent_with_token_recovery(tool_eff, "FsWrite", call_id, args_hash, token, recovery_json), next_id, mut pending)?
+            next_id = next_id + 1
+            let edit_id = next_id
+            next_id = next_id + 1
+            let edit = fs_edit(resolved, args.oldString, args.newString, replace_all, token, edit_id, mut pending)?
+            if edit.ok {
+                edited_in_turn = true
+                let replacements = edit.replacements ?? 0
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                let simulated = edit.simulated ?? false
+                let text = if simulated { "simulated edit ${args.path} (${replacements}x)" } else { "edited ${args.path} (${replacements}x)" }
+                let hook_text = append_hook_output(text, edit.hookOutput)
+                .Some(ToolExecOutcome { text: hook_text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match edit.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "IO_ERROR"
+                }
+                let message = match edit.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "edit failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "edit requires string path, oldString and newString".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}
+
+fn exec_patch_tool(
+    patch_enabled: bool,
+    arguments_raw: str,
+    call_id: str,
+    tool_name: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    write_approval_enabled: bool,
+    mut saved_rules: Vec<LocalRule>,
+    mut edited_in_turn: bool,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    if !patch_enabled {
+        return .Some(ToolExecOutcome {
+            text: "CAPABILITY_DENIED: patch tool is disabled".clone(),
+            ok: false,
+            failure_code: "CAPABILITY_DENIED".clone(),
+            progress: false,
+        })
+    }
+    match decode_args<PatchArgs>(arguments_raw) {
+        .Some(pargs) => {
+            let targets = patch_target_paths(workspace_root, pargs.patch.clone())
+            let all_targets_allowed = targets.len() > 0
+            let ask_resource = "patch".clone()
+            let suggestion: Option<str> = .None
+            let unmatched_target = false
+            for target in targets {
+                if !write_rule_allowed(saved_rules, "patch", target.clone()) {
+                    all_targets_allowed = false
+                    if !unmatched_target {
+                        unmatched_target = true
+                        ask_resource = target.clone()
+                        suggestion = write_suggestion("patch", target.clone())
+                    }
+                }
+            }
+            if write_approval_enabled && policy_preset != "plan" && !all_targets_allowed {
+                let ask_id = next_id
+                next_id = next_id + 1
+                let approval = permission_ask(call_id, tool_name, "patch", ask_resource.clone(), "write requires approval", suggestion, ask_id, mut pending)?
+                now_ms = clock_now(next_id, mut pending)?
+                next_id = next_id + 1
+                let approval_outcome = approval.outcome.clone()
+                let approval_rule = approval.savedRule
+                match approval.policyDigest {
+                    .Some(digest) => { policy_digest = digest.clone() }
+                    .None => {}
+                }
+                if approval_outcome == "allowed-once" {
+                    match approval_rule {
+                        .Some(rule) => {
+                            saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                        }
+                        .None => {}
+                    }
+                } else {
+                    let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                    return .Some(ToolExecOutcome {
+                        text: "${code}: approval outcome ${approval_outcome}",
+                        ok: false,
+                        failure_code: code.clone(),
+                        progress: false,
+                    })
+                }
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_fs_${eff_counter}"
+            let patch_hash = sha256_hex_text(pargs.patch.clone())
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "patch", patch_hash.clone(), true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token), next_id, mut pending)?
+            next_id = next_id + 1
+            let patch_id = next_id
+            next_id = next_id + 1
+            let pres = fs_patch(pargs.patch, token, patch_id, mut pending)?
+            if pres.ok {
+                edited_in_turn = true
+                let count = match pres.files {
+                    .Some(list) => list.len()
+                    .None => 0
+                }
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                let simulated = pres.simulated ?? false
+                let text = if simulated { "simulated patch (${count} file(s)); no files were modified" } else { "patched ${count} file(s)" }
+                let hook_text = append_hook_output(text, pres.hookOutput)
+                .Some(ToolExecOutcome { text: hook_text, ok: true, failure_code: "".clone(), progress: true })
+            } else {
+                let code = match pres.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "PATCH_FAILED"
+                }
+                let message = match pres.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "patch failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "patch requires a string patch".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}

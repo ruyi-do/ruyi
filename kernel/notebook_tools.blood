@@ -101,3 +101,151 @@ fn replace_all_text(text: str, old: str, new: str) -> Option<str> {
     .Some("${out}${rest}")
 }
 
+
+fn exec_notebook_tool(
+    arguments_raw: str,
+    call_id: str,
+    tool_name: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    workspace_root: str,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    write_approval_enabled: bool,
+    mut saved_rules: Vec<LocalRule>,
+    mut edited_in_turn: bool,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<NotebookArgs>(arguments_raw) {
+        .Some(args) => {
+            match notebook_args_error(args.clone()) {
+                .Some(reason) => .Some(ToolExecOutcome {
+                    text: "INVALID_ARGS: ${reason}",
+                    ok: false,
+                    failure_code: "INVALID_ARGS".clone(),
+                    progress: false,
+                })
+                .None => {
+                    let resolved = resolve_path(workspace_root, args.path.clone())
+                    let action = args.action.clone()
+                    if action == "read" {
+                        eff_counter = eff_counter + 1
+                        let tool_eff = "eff_fs_${eff_counter}"
+                        let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsRead", "notebook", resolved.clone(), false, policy_preset, policy_digest, now_ms)
+                        let args_hash = sha256_hex_text(arguments_raw)
+                        let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsRead", call_id, args_hash, token.clone()), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let read_id = next_id
+                        next_id = next_id + 1
+                        let read = fs_notebook_read(resolved, token, .Some(call_id.clone()), read_id, mut pending)?
+                        if read.ok {
+                            let content = match read.content {
+                                .Some(value) => value
+                                .None => ""
+                            }
+                            let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                            next_id = next_id + 1
+                            .Some(ToolExecOutcome { text: content, ok: true, failure_code: "".clone(), progress: true })
+                        } else {
+                            let code = match read.error {
+                                .Some(err) => err.code.clone()
+                                .None => "IO_ERROR"
+                            }
+                            let message = match read.error {
+                                .Some(err) => err.message.clone()
+                                .None => "notebook read failed"
+                            }
+                            let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                            next_id = next_id + 1
+                            .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+                        }
+                    } else {
+                        if write_approval_enabled && policy_preset != "plan" && !write_rule_allowed(saved_rules, "write", resolved.clone()) {
+                            let suggestion = write_suggestion("write", resolved.clone())
+                            let ask_id = next_id
+                            next_id = next_id + 1
+                            let approval = permission_ask(call_id, tool_name, "write", resolved.clone(), "write requires approval", suggestion, ask_id, mut pending)?
+                            now_ms = clock_now(next_id, mut pending)?
+                            next_id = next_id + 1
+                            let approval_outcome = approval.outcome.clone()
+                            let approval_rule = approval.savedRule
+                            match approval.policyDigest {
+                                .Some(digest) => { policy_digest = digest.clone() }
+                                .None => {}
+                            }
+                            if approval_outcome == "allowed-once" {
+                                match approval_rule {
+                                    .Some(rule) => {
+                                        saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                                    }
+                                    .None => {}
+                                }
+                            } else {
+                                let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                                return .Some(ToolExecOutcome {
+                                    text: "${code}: approval outcome ${approval_outcome}",
+                                    ok: false,
+                                    failure_code: code.clone(),
+                                    progress: false,
+                                })
+                            }
+                        }
+                        eff_counter = eff_counter + 1
+                        let tool_eff = "eff_fs_${eff_counter}"
+                        let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "FsWrite", "notebook", resolved.clone(), true, policy_preset, policy_digest, now_ms)
+                        let args_hash = sha256_hex_text(arguments_raw)
+                        let _ = log_ok(ev_effect_intent_with_token(tool_eff, "FsWrite", call_id, args_hash, token.clone()), next_id, mut pending)?
+                        next_id = next_id + 1
+                        let write_id = next_id
+                        next_id = next_id + 1
+                        let write = fs_notebook_write(resolved.clone(), action.clone(), args.index, args.cellType.clone(), args.content.clone(), token, write_id, mut pending)?
+                        if write.ok {
+                            edited_in_turn = true
+                            let act = match write.action {
+                                .Some(value) => value
+                                .None => action.clone()
+                            }
+                            let idx = match write.index {
+                                .Some(value) => value
+                                .None => 0
+                            }
+                            let cells = match write.cells {
+                                .Some(value) => value
+                                .None => 0
+                            }
+                            let simulated = write.simulated ?? false
+                            let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                            next_id = next_id + 1
+                            let base_text = notebook_edit_result_text(args.path.clone(), act, idx, cells)
+                            let text = if simulated { "simulated ${base_text}" } else { base_text }
+                            let hook_text = append_hook_output(text, write.hookOutput)
+                            .Some(ToolExecOutcome { text: hook_text, ok: true, failure_code: "".clone(), progress: true })
+                        } else {
+                            let code = match write.error {
+                                .Some(err) => err.code.clone()
+                                .None => "IO_ERROR"
+                            }
+                            let message = match write.error {
+                                .Some(err) => err.message.clone()
+                                .None => "notebook write failed"
+                            }
+                            let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                            next_id = next_id + 1
+                            .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+                        }
+                    }
+                }
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "INVALID_ARGS: notebook requires a JSON object with string path and action".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}

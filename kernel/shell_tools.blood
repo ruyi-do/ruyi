@@ -1,0 +1,134 @@
+namespace ruyi_kernel
+
+// Sandboxed shell command execution helper extracted from run_turn.
+
+fn exec_shell_tool(
+    arguments_raw: str,
+    call_id: str,
+    tool_name: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    mut saved_rules: Vec<LocalRule>,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    match decode_args<ShellArgs>(arguments_raw) {
+        .Some(args) => {
+            let command = args.command.clone()
+            let workdir = match args.workdir {
+                .Some(value) => value,
+                .None => "."
+            }
+            let timeout_ms = match args.timeoutMs {
+                .Some(value) => value,
+                .None => 120000
+            }
+            let background = match args.background {
+                .Some(value) => value,
+                .None => false
+            }
+            let pty = match args.pty {
+                .Some(value) => value,
+                .None => false
+            }
+            if !shell_allowed(saved_rules, command) {
+                let suggestion = shell_suggestion(command)
+                let ask_id = next_id
+                next_id = next_id + 1
+                let approval = permission_ask(call_id, tool_name, "shell", command, "shell command requires approval", suggestion, ask_id, mut pending)?
+                // Waiting on human approval may exceed 60s; refresh clock before issuing capability token.
+                now_ms = clock_now(next_id, mut pending)?
+                next_id = next_id + 1
+                let approval_outcome = approval.outcome.clone()
+                let approval_rule = approval.savedRule
+                match approval.policyDigest {
+                    .Some(digest) => { policy_digest = digest.clone() }
+                    .None => {}
+                }
+                if approval_outcome == "allowed-once" {
+                    match approval_rule {
+                        .Some(rule) => {
+                            saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                        }
+                        .None => {}
+                    }
+                } else {
+                    let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+                    return .Some(ToolExecOutcome {
+                        text: "${code}: approval outcome ${approval_outcome}",
+                        ok: false,
+                        failure_code: code.clone(),
+                        progress: false,
+                    })
+                }
+            }
+            eff_counter = eff_counter + 1
+            let tool_eff = "eff_shell_${eff_counter}"
+            let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "ShellExec", "exec", command, true, policy_preset, policy_digest, now_ms)
+            let args_hash = sha256_hex_text(arguments_raw)
+            let _ = log_ok(ev_effect_intent_with_token(tool_eff, "ShellExec", call_id, args_hash, token), next_id, mut pending)?
+            next_id = next_id + 1
+            let shell_id = next_id
+            next_id = next_id + 1
+            let shell = shell_exec(command, workdir, timeout_ms, background, pty, call_id.clone(), token, shell_id, mut pending)?
+            let has_shell_err = match shell.error {
+                .Some(_) => true,
+                .None => false
+            }
+            if shell.ok || (!has_shell_err && (shell.exitCode >= 0 || shell.timedOut || shell.stdout.len() > 0 || shell.stderr.len() > 0)) {
+                let simulated = shell.simulated ?? false
+                let job_text = match shell.jobId {
+                    .Some(jid) => "started background job ${jid}"
+                    .None => ""
+                }
+                let text = if simulated {
+                    shell.stdout.clone()
+                } else if job_text.len() > 0 {
+                    job_text
+                } else {
+                    let hdr = if shell.timedOut { "exit=${shell.exitCode} timedOut=true" } else { "exit=${shell.exitCode}" }
+                    let out_part = if shell.stdout.len() > 0 { "\n${shell.stdout}" } else { "" }
+                    let err_part = if shell.stderr.len() > 0 { "\nstderr:\n${shell.stderr}" } else { "" }
+                    "${hdr}${out_part}${err_part}"
+                }
+                let hook_text = append_hook_output(text, shell.hookOutput)
+                let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome {
+                    text: hook_text,
+                    ok: true,
+                    failure_code: "".clone(),
+                    progress: shell.exitCode == 0,
+                })
+            } else {
+                let code = match shell.error {
+                    .Some(err) => err.code.clone(),
+                    .None => "SHELL_ERROR"
+                }
+                let message = match shell.error {
+                    .Some(err) => err.message.clone(),
+                    .None => "shell failed"
+                }
+                let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+                next_id = next_id + 1
+                .Some(ToolExecOutcome {
+                    text: "${code}: ${message}",
+                    ok: false,
+                    failure_code: code.clone(),
+                    progress: false,
+                })
+            }
+        }
+        .None => .Some(ToolExecOutcome {
+            text: "shell requires a string command".clone(),
+            ok: false,
+            failure_code: "INVALID_ARGS".clone(),
+            progress: false,
+        })
+    }
+}

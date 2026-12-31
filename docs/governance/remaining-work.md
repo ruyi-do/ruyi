@@ -57,7 +57,7 @@
 
 ### 工程质量
 
-- **`kernel/runtime.blood` 模块拆分进展**：已从 5,183 行拆分为 2,344 行（-54.8%），抽离出 10 个同命名空间领域模块（`tool_args.blood`、`tool_rules.blood`、`notebook_tools.blood`、`planning_tools.blood`、`job_tools.blood`、`read_tools.blood`、`web_tools.blood`、`interaction_tools.blood`、`subagent.blood`、`runtime_events.blood`），并引入共享 `ToolExecOutcome` / `record_tool_outcome`；`blood check` 与 96 项 Blood 测试全部通过。仅剩 `write`/`edit`/`notebook`/`shell`/`patch`/MCP 这 6 个含写审批或副作用的分支仍在 `run_turn` 内，可按需继续拆分。
+- **`kernel/runtime.blood` 模块拆分已完成**：从 **5,183 行**拆分为 **1,555 行**（**-70.0%**），抽离出 **13 个**同命名空间领域模块（`tool_args`、`tool_rules`、`notebook_tools`、`planning_tools`、`job_tools`、`read_tools`、`web_tools`、`interaction_tools`、`shell_tools`、`mcp_tools`、`write_tools`、`subagent`、`runtime_events`），`run_turn` 中全部工具分支均已改为统一 `ToolExecOutcome` / `record_tool_outcome` 调用，总代码行数反而净减 164 行；`blood check` 与 96 项 Blood 测试全部通过。
 - **性能基线未覆盖新功能**：session 全文搜索、子代理循环、PDF 抽取、扩展 skill 扫描与大库 hooks 未纳入 benchmark；`docs/gates/perf.md` 仍以旧基线为主。
 - **文档漂移风险**：README 版本号/测试数/在线基线、docs 下多个用户页与治理页需要每次版本发布前用契约测试与人工清单核对；计分卡为生成文件，更新时改 `capability-parity.json` 后运行 `python3 scripts/capability_parity.py --write`。
 

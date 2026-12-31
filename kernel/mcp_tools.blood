@@ -1,0 +1,83 @@
+namespace ruyi_kernel
+
+// MCP tool execution helper extracted from run_turn.
+
+fn exec_mcp_tool(
+    tool_name: str,
+    arguments_raw: str,
+    call_id: str,
+    session_id: str,
+    turn: u64,
+    cur_step: u64,
+    policy_preset: str,
+    mut policy_digest: str,
+    mut now_ms: u64,
+    mut saved_rules: Vec<LocalRule>,
+    mut pending: std.bytes.Bytes,
+    mut next_id: u64,
+    mut eff_counter: u64,
+) -> Option<ToolExecOutcome> needs { std.sys.Stdio } {
+    if !mcp_allowed(saved_rules, tool_name) {
+        let suggestion = mcp_suggestion(tool_name)
+        let ask_id = next_id
+        next_id = next_id + 1
+        let approval = permission_ask(call_id, tool_name, tool_name, "*", "MCP tool requires approval", suggestion, ask_id, mut pending)?
+        now_ms = clock_now(next_id, mut pending)?
+        next_id = next_id + 1
+        let approval_outcome = approval.outcome.clone()
+        let approval_rule = approval.savedRule
+        match approval.policyDigest {
+            .Some(digest) => { policy_digest = digest.clone() }
+            .None => {}
+        }
+        if approval_outcome == "allowed-once" {
+            match approval_rule {
+                .Some(rule) => {
+                    saved_rules.push(LocalRule { action: rule.action.clone(), resource: rule.resource.clone() })
+                }
+                .None => {}
+            }
+        } else {
+            let code = if approval_outcome == "rejected" { "PERMISSION_DENIED" } else { "PERMISSION_CANCELLED" }
+            return .Some(ToolExecOutcome {
+                text: "${code}: approval outcome ${approval_outcome}",
+                ok: false,
+                failure_code: code.clone(),
+                progress: false,
+            })
+        }
+    }
+    eff_counter = eff_counter + 1
+    let tool_eff = "eff_mcp_${eff_counter}"
+    let token = token_json("cap_${eff_counter}", session_id, turn, cur_step, call_id, "NetFetch", "mcp", tool_name, true, policy_preset, policy_digest, now_ms)
+    let args_hash = sha256_hex_text(arguments_raw)
+    let _ = log_ok(ev_effect_intent_with_token(tool_eff, "NetFetch", call_id, args_hash, token), next_id, mut pending)?
+    next_id = next_id + 1
+    let mcp_id = next_id
+    next_id = next_id + 1
+    let mres = mcp_call(tool_name, arguments_raw, token, mcp_id, mut pending)?
+    if mcp_tool_result_is_error(mres.ok, mres.isError ?? false) {
+        let message = mres.content ?? ""
+        let text = mcp_tool_error_text(message.clone())
+        let _ = log_ok(ev_effect_outcome_error(tool_eff, "MCP_TOOL_ERROR", message), next_id, mut pending)?
+        next_id = next_id + 1
+        .Some(ToolExecOutcome { text: text, ok: false, failure_code: "MCP_TOOL_ERROR".clone(), progress: false })
+    } else if mres.ok {
+        let text = mres.content ?? ""
+        let _ = log_ok(ev_effect_outcome_ok(tool_eff), next_id, mut pending)?
+        next_id = next_id + 1
+        .Some(ToolExecOutcome { text: text, ok: true, failure_code: "".clone(), progress: true })
+    } else {
+        let code = match mres.error {
+            .Some(err) => err.code.clone(),
+            .None => "MCP_ERROR"
+        }
+        let message = match mres.error {
+            .Some(err) => err.message.clone(),
+            .None => "MCP tool failed"
+        }
+        let _ = log_ok(ev_effect_outcome_error(tool_eff, code, message), next_id, mut pending)?
+        next_id = next_id + 1
+        .Some(ToolExecOutcome { text: "${code}: ${message}", ok: false, failure_code: code.clone(), progress: false })
+    }
+}
