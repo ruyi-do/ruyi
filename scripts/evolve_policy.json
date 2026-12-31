@@ -1,7 +1,7 @@
 {
   "integration_branch": "evolve/auto",
   "agent_cmd_template": [
-    "claude",
+    "/Users/laijihua/.local/bin/agy",
     "-p",
     "{prompt_text}",
     "--dangerously-skip-permissions"
@@ -38,6 +38,7 @@
     "BLOOD_BIN": "/Users/laijihua/.blood/bin/blood"
   },
   "extra_path_prefixes": [
+    "/Users/laijihua/.local/bin",
     "/Users/laijihua/sdk/go1.27.5/bin",
     "/usr/local/go/bin",
     "/Users/laijihua/.blood/bin",
