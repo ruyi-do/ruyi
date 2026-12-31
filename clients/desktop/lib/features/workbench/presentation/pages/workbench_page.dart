@@ -40,6 +40,76 @@ import '../widgets/sessions_sidebar.dart';
 import '../widgets/timeline_pane.dart';
 import '../widgets/top_toolbar.dart';
 
+class WorkbenchPanelLayout {
+  const WorkbenchPanelLayout({
+    required this.sidebarOpen,
+    required this.sidebarWidth,
+    required this.inspectorOpen,
+    required this.inspectorWidth,
+  });
+
+  static const double iconRailWidth = 52.0;
+  static const double resizeHandleWidth = 6.0;
+  static const double canvasRightMargin = 8.0;
+  // Grounded in live macOS screenshot measurements (1366x893, ZH, 1:1 px):
+  // Composer Row 1 needs ~546px idle, ~584px running (+Stop), ~640px running + longer model id;
+  // Row 2 needs ~519px without branch, ~584px with short branch, ~639px with feature branch.
+  static const double minChatWidth = 640.0;
+  static const double expandHysteresis = 24.0;
+
+  final bool sidebarOpen;
+  final double sidebarWidth;
+  final bool inspectorOpen;
+  final double inspectorWidth;
+
+  /// Progressively collapses side panels to keep the center timeline/composer
+  /// at least [minChatWidth] wide without crushing the panels:
+  /// 1. Keep both panels if they fit.
+  /// 2. Otherwise collapse the left sidebar first.
+  /// 3. If the right inspector still doesn't fit, collapse it too.
+  static WorkbenchPanelLayout resolve({
+    required double bodyWidth,
+    required bool wantSidebarOpen,
+    required double desiredSidebarWidth,
+    required bool wantInspectorOpen,
+    required double desiredInspectorWidth,
+    bool sidebarAutoCollapsed = false,
+    bool inspectorAutoCollapsed = false,
+  }) {
+    final sidebarReserve = wantSidebarOpen ? desiredSidebarWidth + resizeHandleWidth : 0.0;
+    final inspectorReserve = wantInspectorOpen ? desiredInspectorWidth : 0.0;
+    final sidebarThreshold = minChatWidth + (sidebarAutoCollapsed ? expandHysteresis : 0.0);
+    final inspectorThreshold = minChatWidth + (inspectorAutoCollapsed ? expandHysteresis : 0.0);
+
+    if (sidebarReserve + inspectorReserve <= bodyWidth - sidebarThreshold - canvasRightMargin) {
+      return WorkbenchPanelLayout(
+        sidebarOpen: wantSidebarOpen,
+        sidebarWidth: wantSidebarOpen ? desiredSidebarWidth : 0.0,
+        inspectorOpen: wantInspectorOpen,
+        inspectorWidth: wantInspectorOpen ? desiredInspectorWidth : 0.0,
+      );
+    }
+
+    // Step 1: Close the left sidebar first to preserve the center column.
+    if (inspectorReserve <= bodyWidth - inspectorThreshold - canvasRightMargin) {
+      return WorkbenchPanelLayout(
+        sidebarOpen: false,
+        sidebarWidth: 0.0,
+        inspectorOpen: wantInspectorOpen,
+        inspectorWidth: wantInspectorOpen ? desiredInspectorWidth : 0.0,
+      );
+    }
+
+    // Step 2: Still too narrow — close the right inspector as well.
+    return const WorkbenchPanelLayout(
+      sidebarOpen: false,
+      sidebarWidth: 0.0,
+      inspectorOpen: false,
+      inspectorWidth: 0.0,
+    );
+  }
+}
+
 class WorkbenchPage extends StatefulWidget {
   const WorkbenchPage({super.key});
 
@@ -58,6 +128,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
 
   String _delivery = 'steer';
   bool _sidebarOpen = true;
+  bool _sidebarAutoCollapsed = false;
+  bool _inspectorAutoCollapsed = false;
   double _sidebarWidth = 240;
   double _inspectorWidth = 330;
   bool _pluginsOpen = false;
@@ -187,15 +259,103 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     context.read<WorkbenchBloc>().add(WorkbenchSelectSessionRequested(sid));
   }
 
+  double _currentBodyWidth() =>
+      (MediaQuery.sizeOf(context).width - WorkbenchPanelLayout.iconRailWidth)
+          .clamp(0.0, double.infinity);
+
+  void _warnInspectorTooNarrow() {
+    RuyiToast.show(
+      context,
+      tr(
+        context,
+        en: 'Widen the window to open the inspector panel',
+        zh: '窗口过窄，请拉宽窗口以打开右侧检查器',
+      ),
+      kind: RuyiToastKind.info,
+    );
+  }
+
+  bool _inspectorFitsCurrentWindow(WorkbenchState state) =>
+      WorkbenchPanelLayout.resolve(
+        bodyWidth: _currentBodyWidth(),
+        wantSidebarOpen: false,
+        desiredSidebarWidth: _sidebarWidth,
+        wantInspectorOpen: state.activeSessionId != null,
+        desiredInspectorWidth: _inspectorWidth,
+      ).inspectorOpen;
+
   void _toggleInspector() {
     final wb = context.read<WorkbenchBloc>();
     final nextOpen = !wb.state.inspectorOpen;
+    if (nextOpen && wb.state.activeSessionId != null && !_inspectorFitsCurrentWindow(wb.state)) {
+      _warnInspectorTooNarrow();
+    }
     wb.add(const WorkbenchInspectorToggled());
     unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, open: nextOpen));
   }
 
+  void _toggleSidebar({WorkbenchPanelLayout? currentLayout}) {
+    final wb = context.read<WorkbenchBloc>();
+    final wantInspectorOpen = wb.state.inspectorOpen && wb.state.activeSessionId != null;
+    final bodyWidth = _currentBodyWidth();
+    final layout = currentLayout ??
+        WorkbenchPanelLayout.resolve(
+          bodyWidth: bodyWidth,
+          wantSidebarOpen: _sidebarOpen,
+          desiredSidebarWidth: _sidebarWidth,
+          wantInspectorOpen: wantInspectorOpen,
+          desiredInspectorWidth: _inspectorWidth,
+          sidebarAutoCollapsed: _sidebarAutoCollapsed,
+          inspectorAutoCollapsed: _inspectorAutoCollapsed,
+        );
+
+    if (layout.sidebarOpen) {
+      setState(() => _sidebarOpen = false);
+      return;
+    }
+
+    // When the sidebar is hidden because the window is too narrow for both
+    // side panels, yield the right inspector first so the first click opens
+    // the sidebar immediately.
+    final autoCollapsed = _sidebarOpen && !layout.sidebarOpen;
+    if (wantInspectorOpen) {
+      final fitsSidebarAlone = WorkbenchPanelLayout.resolve(
+        bodyWidth: bodyWidth,
+        wantSidebarOpen: true,
+        desiredSidebarWidth: _sidebarWidth,
+        wantInspectorOpen: false,
+        desiredInspectorWidth: _inspectorWidth,
+      ).sidebarOpen;
+      if (fitsSidebarAlone) {
+        if (!_sidebarOpen) {
+          setState(() => _sidebarOpen = true);
+        }
+        _toggleInspector();
+        return;
+      }
+    }
+
+    if (autoCollapsed) {
+      RuyiToast.show(
+        context,
+        tr(
+          context,
+          en: 'Window is too narrow to show the sidebar',
+          zh: '窗口过窄，暂无法展开左侧边栏',
+        ),
+        kind: RuyiToastKind.info,
+      );
+      return;
+    }
+
+    setState(() => _sidebarOpen = true);
+  }
+
   void _openInspectorTab(InspectorTabKind tab) {
     final wb = context.read<WorkbenchBloc>();
+    if (wb.state.activeSessionId != null && !_inspectorFitsCurrentWindow(wb.state)) {
+      _warnInspectorTooNarrow();
+    }
     wb.add(WorkbenchInspectorTabSelected(tab));
     unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, tab: tab, open: true));
   }
@@ -547,7 +707,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       builder: (_) => _CommandPaletteDialog(
         wbBloc: wbBloc,
         hostBloc: hostBloc,
-        onToggleSidebar: () => setState(() => _sidebarOpen = !_sidebarOpen),
+        onToggleSidebar: _toggleSidebar,
         onOpenInspectorTab: _openInspectorTab,
         onOpenAuth: _openAuthDialog,
         onOpenHost: _openHostDialog,
@@ -626,16 +786,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     setState(() {
       _pluginsMounted = true;
       _pluginsOpen = true;
-    });
-  }
-
-  void _onChatRailPressed() {
-    setState(() {
-      if (_pluginsOpen) {
-        _pluginsOpen = false;
-      } else {
-        _sidebarOpen = !_sidebarOpen;
-      }
     });
   }
 
@@ -809,7 +959,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
               PlatformMenuItem(
                 label: l10n.toggleSidebar,
                 shortcut: const SingleActivator(LogicalKeyboardKey.backslash, meta: true),
-                onSelected: () => setState(() => _sidebarOpen = !_sidebarOpen),
+                onSelected: _toggleSidebar,
               ),
               PlatformMenuItem(
                 label: l10n.toggleInspector,
@@ -890,229 +1040,259 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
             autofocus: true,
             child: Scaffold(
           backgroundColor: palette.bgSidebar,
-          body: Column(
-            children: [
-              TopToolbar(
-                sidebarWidth: _pluginsOpen
-                    ? 52 + 240
-                    : (_sidebarOpen ? 52 + _sidebarWidth + 6 : 128),
-                sidebarOpen: _sidebarOpen,
-                pluginsOpen: _pluginsOpen,
-                canGoBack: _historyIndex > 0,
-                canGoForward: _historyIndex + 1 < _history.length,
-                onToggleSidebar: () => setState(() => _sidebarOpen = !_sidebarOpen),
-                onGoBack: _goBack,
-                onGoForward: _goForward,
-                onOpenAuth: _openAuthDialog,
-                onOpenHost: _openHostDialog,
-              ),
-              Expanded(
-                child: Row(
-                  children: [
-                    IconRail(
-                      sidebarOpen: _sidebarOpen,
-                      pluginsActive: _pluginsOpen,
-                      onToggleSidebar: _onChatRailPressed,
-                      onSelectInspectorTab: (tab) {
-                        setState(() => _pluginsOpen = false);
-                        _openInspectorTab(tab);
-                      },
-                      onFocusPending: _focusPendingInteraction,
-                      onOpenPlugins: _openPluginsView,
-                      onOpenSettings: _openSettingsDialog,
-                    ),
-                    Expanded(
-                      child: IndexedStack(
-                        index: _pluginsOpen ? 1 : 0,
-                        children: [
-                          LayoutBuilder(
-                            builder: (context, bodyConstraints) {
-                              final inspectorOpen = context.select(
-                                (WorkbenchBloc b) =>
-                                    b.state.inspectorOpen && b.state.activeSessionId != null,
-                              );
-                              const minChatWidth = 420.0;
-                              const chromeWidth = 14.0;
-                              final maxSideSum = (bodyConstraints.maxWidth - minChatWidth - chromeWidth)
-                                  .clamp(0.0, double.infinity);
-                              double effectiveSidebarWidth = _sidebarOpen ? _sidebarWidth : 0.0;
-                              double effectiveInspectorWidth = inspectorOpen ? _inspectorWidth : 0.0;
-                              final sideSum = effectiveSidebarWidth + effectiveInspectorWidth;
-                              if (sideSum > maxSideSum && sideSum > 0) {
-                                final scale = maxSideSum / sideSum;
-                                effectiveSidebarWidth *= scale;
-                                effectiveInspectorWidth *= scale;
-                              }
-                              return Row(
+          body: LayoutBuilder(
+            builder: (context, windowConstraints) {
+              final inspectorOpen = context.select(
+                (WorkbenchBloc b) =>
+                    b.state.inspectorOpen && b.state.activeSessionId != null,
+              );
+              final bodyWidth =
+                  (windowConstraints.maxWidth - WorkbenchPanelLayout.iconRailWidth)
+                      .clamp(0.0, double.infinity);
+              final panelLayout = WorkbenchPanelLayout.resolve(
+                bodyWidth: bodyWidth,
+                wantSidebarOpen: _sidebarOpen,
+                desiredSidebarWidth: _sidebarWidth,
+                wantInspectorOpen: inspectorOpen,
+                desiredInspectorWidth: _inspectorWidth,
+                sidebarAutoCollapsed: _sidebarAutoCollapsed,
+                inspectorAutoCollapsed: _inspectorAutoCollapsed,
+              );
+              _sidebarAutoCollapsed = _sidebarOpen && !panelLayout.sidebarOpen;
+              _inspectorAutoCollapsed = inspectorOpen && !panelLayout.inspectorOpen;
+              return Column(
+                children: [
+                  TopToolbar(
+                    sidebarWidth: _pluginsOpen
+                        ? WorkbenchPanelLayout.iconRailWidth + 240
+                        : (panelLayout.sidebarOpen
+                            ? WorkbenchPanelLayout.iconRailWidth +
+                                panelLayout.sidebarWidth +
+                                WorkbenchPanelLayout.resizeHandleWidth
+                            : 128),
+                    sidebarOpen: panelLayout.sidebarOpen,
+                    pluginsOpen: _pluginsOpen,
+                    canGoBack: _historyIndex > 0,
+                    canGoForward: _historyIndex + 1 < _history.length,
+                    onToggleSidebar: () => _toggleSidebar(currentLayout: panelLayout),
+                    onGoBack: _goBack,
+                    onGoForward: _goForward,
+                    onOpenAuth: _openAuthDialog,
+                    onOpenHost: _openHostDialog,
+                  ),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        IconRail(
+                          sidebarOpen: panelLayout.sidebarOpen,
+                          pluginsActive: _pluginsOpen,
+                          onToggleSidebar: () {
+                            if (_pluginsOpen) {
+                              setState(() => _pluginsOpen = false);
+                            } else {
+                              _toggleSidebar(currentLayout: panelLayout);
+                            }
+                          },
+                          onSelectInspectorTab: (tab) {
+                            setState(() => _pluginsOpen = false);
+                            _openInspectorTab(tab);
+                          },
+                          onFocusPending: _focusPendingInteraction,
+                          onOpenPlugins: _openPluginsView,
+                          onOpenSettings: _openSettingsDialog,
+                        ),
+                        Expanded(
+                          child: IndexedStack(
+                            index: _pluginsOpen ? 1 : 0,
                             children: [
-                              AnimatedSize(
-                                duration: RuyiMotion.effective(
-                                  context,
-                                  const Duration(milliseconds: 220),
-                                ),
-                                curve: Curves.easeOutCubic,
-                                alignment: Alignment.centerLeft,
-                                clipBehavior: Clip.hardEdge,
-                                child: _sidebarOpen && effectiveSidebarWidth >= 140.0
-                                    ? Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          SizedBox(
-                                            width: effectiveSidebarWidth,
-                                            child: SessionsSidebar(
-                                              width: effectiveSidebarWidth,
-                                              onNewSession: _openNewSessionDialog,
-                                              onNewWorktreeSession: () =>
-                                                  _openNewSessionDialog(initialWorktree: true),
-                                            ),
-                                          ),
-                                          _PanelResizeHandle(
-                                            tooltip: tr(context, en: 'Resize sidebar', zh: '调整侧栏宽度'),
-                                            onDrag: (dx) => setState(() {
-                                              _sidebarWidth = (_sidebarWidth + dx).clamp(200.0, 360.0);
-                                            }),
-                                            onDragEnd: _saveLayoutPrefs,
-                                            onDoubleTap: () {
-                                              setState(() => _sidebarWidth = 240);
-                                              _saveLayoutPrefs();
-                                            },
-                                          ),
-                                        ],
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                              Expanded(
-                                child: Container(
-                                  margin: const EdgeInsets.fromLTRB(0, 0, 8, 8),
-                                  decoration: BoxDecoration(
-                                    color: palette.bgCanvas,
-                                    borderRadius: BorderRadius.circular(RuyiRadius.xl),
-                                  ),
-                                  foregroundDecoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(RuyiRadius.xl),
-                                    border: Border.all(color: palette.borderHairline),
-                                  ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Builder(
-                                  builder: (context) {
-                                    final hasPending = context.select(
-                                      (WorkbenchBloc b) =>
-                                          b.state.session.pendingApprovals.isNotEmpty ||
-                                          b.state.session.pendingQuestions.isNotEmpty,
-                                    );
-                                    return LayoutBuilder(
-                                      builder: (context, constraints) {
-                                        final maxDockHeight =
-                                            (constraints.maxHeight * 0.35)
-                                                .clamp(120.0, 280.0);
-                                        return Column(
-                                          children: [
-                                            const _ErrorBanner(),
-                                            const _ModeBanner(),
-                                            Expanded(
-                                              child: TimelinePane(
-                                                scrollController: _timelineScroll,
-                                                onOpenDiffTab: () =>
-                                                    _openInspectorTab(InspectorTabKind.review),
-                                                onQuickPrompt: _submitQuickPrompt,
-                                                searchOpen: _timelineSearchOpen,
-                                                onCloseSearch: () =>
-                                                    setState(() => _timelineSearchOpen = false),
-                                              ),
-                                            ),
-                                            if (hasPending)
-                                              InteractionDock(
-                                                maxHeight: maxDockHeight,
-                                              ),
-                                            _MissingAuthBanner(onConfigure: _openAuthDialog),
-                                            ComposerBar(
-                                              promptController: _promptCtrl,
-                                              focusNode: _composerFocus,
-                                              delivery: _delivery,
-                                              onDeliveryChanged: (v) => setState(() => _delivery = v),
-                                              onSubmit: _submitPrompt,
-                                              onSubmitWithAttachments: _submitPrompt,
-                                            ),
-                                          ],
-                                        );
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                              BlocSelector<WorkbenchBloc, WorkbenchState,
-                                  ({bool open, InspectorTabKind tab})>(
-                                selector: (s) => (
-                                  open: s.inspectorOpen && s.activeSessionId != null,
-                                  tab: s.inspectorTab,
-                                ),
-                                builder: (context, inspector) {
-                                  return AnimatedSize(
+                              Row(
+                                children: [
+                                  AnimatedSize(
                                     duration: RuyiMotion.effective(
                                       context,
                                       const Duration(milliseconds: 220),
                                     ),
                                     curve: Curves.easeOutCubic,
-                                    alignment: Alignment.centerRight,
+                                    alignment: Alignment.centerLeft,
                                     clipBehavior: Clip.hardEdge,
-                                    child: inspector.open && effectiveInspectorWidth >= 180.0
-                                        ? Stack(
-                                            clipBehavior: Clip.none,
+                                    child: panelLayout.sidebarOpen
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              InspectorPane(
-                                                width: effectiveInspectorWidth,
-                                                selectedTab: inspector.tab,
-                                                onSelectTab: _openInspectorTab,
-                                                onClose: _toggleInspector,
-                                              ),
-                                              Positioned(
-                                                left: -3,
-                                                top: 0,
-                                                bottom: 0,
-                                                child: _PanelResizeHandle(
-                                                  tooltip: tr(context, en: 'Resize inspector', zh: '调整检查器宽度'),
-                                                  onDrag: (dx) => setState(() {
-                                                    _inspectorWidth =
-                                                        (_inspectorWidth - dx).clamp(260.0, 520.0);
-                                                  }),
-                                                  onDragEnd: _saveLayoutPrefs,
-                                                  onDoubleTap: () {
-                                                    setState(() => _inspectorWidth = 330);
-                                                    _saveLayoutPrefs();
-                                                  },
+                                              SizedBox(
+                                                width: panelLayout.sidebarWidth,
+                                                child: SessionsSidebar(
+                                                  width: panelLayout.sidebarWidth,
+                                                  onNewSession: _openNewSessionDialog,
+                                                  onNewWorktreeSession: () =>
+                                                      _openNewSessionDialog(initialWorktree: true),
                                                 ),
+                                              ),
+                                              _PanelResizeHandle(
+                                                tooltip: tr(context,
+                                                    en: 'Resize sidebar', zh: '调整侧栏宽度'),
+                                                onDrag: (dx) => setState(() {
+                                                  final maxSidebarWidth = (bodyWidth -
+                                                          WorkbenchPanelLayout.minChatWidth -
+                                                          WorkbenchPanelLayout.canvasRightMargin -
+                                                          WorkbenchPanelLayout.resizeHandleWidth -
+                                                          (panelLayout.inspectorOpen
+                                                              ? _inspectorWidth
+                                                              : 0.0))
+                                                      .clamp(200.0, 360.0);
+                                                  _sidebarWidth = (_sidebarWidth + dx)
+                                                      .clamp(200.0, maxSidebarWidth);
+                                                }),
+                                                onDragEnd: _saveLayoutPrefs,
+                                                onDoubleTap: () {
+                                                  setState(() => _sidebarWidth = 240);
+                                                  _saveLayoutPrefs();
+                                                },
                                               ),
                                             ],
                                           )
                                         : const SizedBox.shrink(),
-                                  );
-                                },
-                              ),
-                                    ],
                                   ),
-                                ),
+                                  Expanded(
+                                    child: Container(
+                                      margin: const EdgeInsets.fromLTRB(
+                                          0, 0, WorkbenchPanelLayout.canvasRightMargin, 8),
+                                      decoration: BoxDecoration(
+                                        color: palette.bgCanvas,
+                                        borderRadius: BorderRadius.circular(RuyiRadius.xl),
+                                      ),
+                                      foregroundDecoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(RuyiRadius.xl),
+                                        border: Border.all(color: palette.borderHairline),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Builder(
+                                      builder: (context) {
+                                        final hasPending = context.select(
+                                          (WorkbenchBloc b) =>
+                                              b.state.session.pendingApprovals.isNotEmpty ||
+                                              b.state.session.pendingQuestions.isNotEmpty,
+                                        );
+                                        return LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            final maxDockHeight =
+                                                (constraints.maxHeight * 0.35)
+                                                    .clamp(120.0, 280.0);
+                                            return Column(
+                                              children: [
+                                                const _ErrorBanner(),
+                                                const _ModeBanner(),
+                                                Expanded(
+                                                  child: TimelinePane(
+                                                    scrollController: _timelineScroll,
+                                                    onOpenDiffTab: () =>
+                                                        _openInspectorTab(InspectorTabKind.review),
+                                                    onQuickPrompt: _submitQuickPrompt,
+                                                    searchOpen: _timelineSearchOpen,
+                                                    onCloseSearch: () =>
+                                                        setState(() => _timelineSearchOpen = false),
+                                                  ),
+                                                ),
+                                                if (hasPending)
+                                                  InteractionDock(
+                                                    maxHeight: maxDockHeight,
+                                                  ),
+                                                _MissingAuthBanner(onConfigure: _openAuthDialog),
+                                                ComposerBar(
+                                                  promptController: _promptCtrl,
+                                                  focusNode: _composerFocus,
+                                                  delivery: _delivery,
+                                                  onDeliveryChanged: (v) => setState(() => _delivery = v),
+                                                  onSubmit: _submitPrompt,
+                                                  onSubmitWithAttachments: _submitPrompt,
+                                                ),
+                                              ],
+                                            );
+                                          },
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                  BlocSelector<WorkbenchBloc, WorkbenchState, InspectorTabKind>(
+                                    selector: (s) => s.inspectorTab,
+                                    builder: (context, inspectorTab) {
+                                      return AnimatedSize(
+                                        duration: RuyiMotion.effective(
+                                          context,
+                                          const Duration(milliseconds: 220),
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        alignment: Alignment.centerRight,
+                                        clipBehavior: Clip.hardEdge,
+                                        child: panelLayout.inspectorOpen
+                                            ? Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  InspectorPane(
+                                                    width: panelLayout.inspectorWidth,
+                                                    selectedTab: inspectorTab,
+                                                    onSelectTab: _openInspectorTab,
+                                                    onClose: _toggleInspector,
+                                                  ),
+                                                  Positioned(
+                                                    left: -3,
+                                                    top: 0,
+                                                    bottom: 0,
+                                                    child: _PanelResizeHandle(
+                                                      tooltip: tr(context,
+                                                          en: 'Resize inspector', zh: '调整检查器宽度'),
+                                                      onDrag: (dx) => setState(() {
+                                                        final maxInspectorWidth = (bodyWidth -
+                                                                WorkbenchPanelLayout.minChatWidth -
+                                                                WorkbenchPanelLayout
+                                                                    .canvasRightMargin -
+                                                                (panelLayout.sidebarOpen
+                                                                    ? _sidebarWidth +
+                                                                        WorkbenchPanelLayout
+                                                                            .resizeHandleWidth
+                                                                    : 0.0))
+                                                            .clamp(260.0, 520.0);
+                                                        _inspectorWidth = (_inspectorWidth - dx)
+                                                            .clamp(260.0, maxInspectorWidth);
+                                                      }),
+                                                      onDragEnd: _saveLayoutPrefs,
+                                                      onDoubleTap: () {
+                                                        setState(() => _inspectorWidth = 330);
+                                                        _saveLayoutPrefs();
+                                                      },
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : const SizedBox.shrink(),
+                                      );
+                                    },
+                                  ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
+                              if (_pluginsMounted)
+                                PluginsView(
+                                  workspaceRoot: workspaceRoot,
+                                  onClose: () => setState(() => _pluginsOpen = false),
+                                )
+                              else
+                                const SizedBox.shrink(),
                             ],
-                          );
-                            },
                           ),
-                          if (_pluginsMounted)
-                            PluginsView(
-                              workspaceRoot: workspaceRoot,
-                              onClose: () => setState(() => _pluginsOpen = false),
-                            )
-                          else
-                            const SizedBox.shrink(),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                ],
+              );
+            },
           ),
           ),
           ),
