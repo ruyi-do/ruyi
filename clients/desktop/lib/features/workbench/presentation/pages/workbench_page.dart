@@ -289,6 +289,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final nextOpen = !wb.state.inspectorOpen;
     if (nextOpen && wb.state.activeSessionId != null && !_inspectorFitsCurrentWindow(wb.state)) {
       _warnInspectorTooNarrow();
+      return;
     }
     wb.add(const WorkbenchInspectorToggled());
     unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, open: nextOpen));
@@ -355,6 +356,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final wb = context.read<WorkbenchBloc>();
     if (wb.state.activeSessionId != null && !_inspectorFitsCurrentWindow(wb.state)) {
       _warnInspectorTooNarrow();
+      return;
     }
     wb.add(WorkbenchInspectorTabSelected(tab));
     unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, tab: tab, open: true));
@@ -1079,6 +1081,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                     onGoForward: _goForward,
                     onOpenAuth: _openAuthDialog,
                     onOpenHost: _openHostDialog,
+                    onToggleInspector: _toggleInspector,
+                    onSelectInspectorTab: _openInspectorTab,
                   ),
                   Expanded(
                     child: Row(

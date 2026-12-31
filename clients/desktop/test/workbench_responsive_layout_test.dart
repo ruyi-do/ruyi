@@ -256,5 +256,70 @@ void main() {
         });
       },
     );
+
+    testWidgets(
+      'keeps left sidebar visible and warns when opening inspector at 980px where it cannot fit',
+      (tester) async {
+        final repo = FakeWorkbenchRepo(
+          sessions: const [
+            SessionEntity(
+              sessionId: 'ses_narrow',
+              workspaceRoots: <String>['/tmp/ws'],
+              createdAt: 1,
+              updatedAt: 1,
+              title: 'Narrow Window Session',
+            ),
+          ],
+        );
+        sl.unregister<WorkbenchRepository>();
+        sl.registerSingleton<WorkbenchRepository>(repo);
+
+        final wbBloc = WorkbenchBloc(repository: repo);
+        final hostBloc = sl<HostBloc>();
+
+        tester.view.physicalSize = const Size(980, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider<HostBloc>.value(value: hostBloc),
+              BlocProvider<WorkbenchBloc>.value(value: wbBloc),
+            ],
+            child: MaterialApp(
+              theme: buildRuyiLightTheme(),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const WorkbenchPage(),
+            ),
+          ),
+        );
+        wbBloc.add(const WorkbenchHostConnected());
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(find.byType(SessionsSidebar), findsOneWidget);
+        expect(find.byType(InspectorPane), findsNothing);
+
+        // Tapping the inspector toggle at 980px must warn and must NOT collapse the left sidebar.
+        await tester.tap(find.byTooltip('Toggle Inspector'));
+        await tester.pumpAndSettle();
+
+        expect(wbBloc.state.inspectorOpen, isFalse);
+        expect(find.byType(SessionsSidebar), findsOneWidget);
+        expect(find.byType(InspectorPane), findsNothing);
+        expect(find.text('Widen the window to open the inspector panel'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.runAsync(() async {
+          await wbBloc.close();
+          await hostBloc.close();
+        });
+      },
+    );
   });
 }

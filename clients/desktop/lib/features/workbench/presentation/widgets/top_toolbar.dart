@@ -30,6 +30,8 @@ class TopToolbar extends StatelessWidget {
     required this.onGoForward,
     required this.onOpenAuth,
     required this.onOpenHost,
+    this.onToggleInspector,
+    this.onSelectInspectorTab,
     this.sidebarWidth = 288,
     this.pluginsOpen = false,
   });
@@ -44,6 +46,8 @@ class TopToolbar extends StatelessWidget {
   final VoidCallback onGoForward;
   final VoidCallback onOpenAuth;
   final VoidCallback onOpenHost;
+  final VoidCallback? onToggleInspector;
+  final ValueChanged<InspectorTabKind>? onSelectInspectorTab;
 
   @override
   Widget build(BuildContext context) {
@@ -580,16 +584,18 @@ class TopToolbar extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _SessionPanelButton(
-                            onSelectTab: (tab) => bloc.add(
-                              WorkbenchInspectorTabSelected(tab),
-                            ),
+                            onSelectTab: onSelectInspectorTab ??
+                                (tab) => bloc.add(
+                                      WorkbenchInspectorTabSelected(tab),
+                                    ),
                           ),
                           const SizedBox(width: 4),
                           _HeaderIconBtn(
                             tooltip: l10n.toggleInspector,
                             icon: RuyiIcons.inspector,
                             active: inspectorOpen,
-                            onPressed: () => bloc.add(const WorkbenchInspectorToggled()),
+                            onPressed: onToggleInspector ??
+                                () => bloc.add(const WorkbenchInspectorToggled()),
                           ),
                         ],
                       );
