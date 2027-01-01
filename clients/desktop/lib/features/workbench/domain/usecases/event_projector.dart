@@ -1027,6 +1027,7 @@ class EventProjector {
           final windowTokens = (data['contextWindow'] as num?)?.toInt();
           final usedModel = (data['usedModel'] as String?)?.trim() ?? '';
           final durationMs = (data['durationMs'] as num?)?.toInt();
+          final compactionSummary = (data['summary'] as String?)?.trim() ?? '';
           final details = <String>[
             if (beforeTokens != null &&
                 beforeTokens > 0 &&
@@ -1052,6 +1053,9 @@ class EventProjector {
             kind: TimelineCardKind.system,
             title: 'compaction',
             body: 'context compacted$strategySuffix$detailsSuffix',
+            compactionSummary: compactionSummary.isEmpty
+                ? null
+                : compactionSummary,
           ));
         case 'loop/tripped':
           final rule = (data['rule'] as String?)?.trim() ?? '';

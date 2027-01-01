@@ -1238,6 +1238,7 @@ class _CardItemState extends State<_CardItem> {
   bool _argsExpanded = false;
   bool _errorDetailsExpanded = false;
   bool _traceExpanded = false;
+  bool _compactionExpanded = false;
 
   bool _isBenignToolMiss(TimelineCard card) {
     if (card.kind != TimelineCardKind.tool || card.toolStatus != 'error') {
@@ -1871,10 +1872,13 @@ class _CardItemState extends State<_CardItem> {
               waitDuration: const Duration(milliseconds: 250),
               child: labelText,
             );
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: isTurnDivider ? 12 : 6),
-        child: Row(
-          children: [
+      final compactionSummary = card.compactionSummary?.trim() ?? '';
+      return Column(
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: isTurnDivider ? 12 : 6),
+            child: Row(
+              children: [
             Expanded(
               child: Divider(
                 height: 1,
@@ -1949,8 +1953,121 @@ class _CardItemState extends State<_CardItem> {
               ),
             ),
             Expanded(child: Divider(height: 1, color: palette.borderHairline)),
+              ],
+            ),
+          ),
+          if (compactionSummary.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.bgSubtle.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                    border: Border.all(
+                      color: palette.borderHairline.withValues(alpha: 0.75),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          InkWell(
+                            key: ValueKey(
+                              'compaction-summary-toggle-${card.seq}',
+                            ),
+                            borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                            onTap: () => setState(
+                              () => _compactionExpanded = !_compactionExpanded,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  HugeIcon(
+                                    icon: _compactionExpanded
+                                        ? RuyiIcons.chevronDown
+                                        : RuyiIcons.chevronRight,
+                                    size: 12.5,
+                                    color: palette.textMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    tr(
+                                      context,
+                                      en: 'Compaction summary',
+                                      zh: '压缩摘要',
+                                    ),
+                                    style: RuyiTextStyles.micro.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.5,
+                                      color: palette.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 22,
+                              minHeight: 22,
+                            ),
+                            tooltip: l10n.copy,
+                            icon: HugeIcon(
+                              icon: RuyiIcons.copy,
+                              size: 12.5,
+                              color: palette.textMuted,
+                            ),
+                            onPressed: () =>
+                                _copyWithToast(context, compactionSummary),
+                          ),
+                        ],
+                      ),
+                      if (!_compactionExpanded) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          compactionSummary,
+                          key: ValueKey(
+                            'compaction-summary-collapsed-${card.seq}',
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: RuyiTextStyles.caption.copyWith(
+                            height: 1.45,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 4),
+                        SelectableText(
+                          compactionSummary,
+                          key: ValueKey(
+                            'compaction-summary-expanded-${card.seq}',
+                          ),
+                          style: RuyiTextStyles.caption.copyWith(
+                            height: 1.5,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ],
-        ),
+        ],
       );
     }
 

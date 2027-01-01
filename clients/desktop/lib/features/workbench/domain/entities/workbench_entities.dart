@@ -438,6 +438,7 @@ class TimelineCard extends Equatable {
     this.costUsd,
     this.snapshotId,
     this.seriesReason,
+    this.compactionSummary,
     this.errorCode,
     this.rawPrompt,
     this.imagePaths,
@@ -474,6 +475,9 @@ class TimelineCard extends Equatable {
 
   /// Reason reported by request/header when a new cache series starts.
   final String? seriesReason;
+
+  /// Model or mechanical summary retained after automatic compaction.
+  final String? compactionSummary;
   final String? errorCode;
 
   /// For user cards: original prompt text for retry/copy.
@@ -507,6 +511,7 @@ class TimelineCard extends Equatable {
     double? costUsd,
     String? snapshotId,
     String? seriesReason,
+    String? compactionSummary,
     String? errorCode,
     String? rawPrompt,
     List<String>? imagePaths,
@@ -535,6 +540,7 @@ class TimelineCard extends Equatable {
       costUsd: costUsd ?? this.costUsd,
       snapshotId: snapshotId ?? this.snapshotId,
       seriesReason: seriesReason ?? this.seriesReason,
+      compactionSummary: compactionSummary ?? this.compactionSummary,
       errorCode: errorCode ?? this.errorCode,
       rawPrompt: rawPrompt ?? this.rawPrompt,
       imagePaths: imagePaths ?? this.imagePaths,
@@ -566,6 +572,7 @@ class TimelineCard extends Equatable {
         costUsd,
         snapshotId,
         seriesReason,
+        compactionSummary,
         errorCode,
         rawPrompt,
         imagePaths,

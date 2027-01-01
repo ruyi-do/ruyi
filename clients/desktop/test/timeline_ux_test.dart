@@ -926,6 +926,67 @@ void main() {
     await _close(tester, h);
   });
 
+  testWidgets('compaction marker previews and expands the retained summary', (
+    tester,
+  ) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    const summary =
+        'Goal: finish the migration.\nFiles: a.go, b.go.\nNext: run tests.';
+    h.wb.add(
+      const WorkbenchEventsReceived('ses_tl', [
+        EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+        EventEntity(
+          seq: 2,
+          time: 101,
+          type: 'compaction/summary',
+          data: {
+            'turn': 1,
+            'strategy': 'model',
+            'replacedSeqs': [0, 1],
+            'beforeTokens': 97000,
+            'contextWindow': 128000,
+            'summary': summary,
+          },
+        ),
+        EventEntity(
+          seq: 3,
+          time: 102,
+          type: 'turn/end',
+          data: {'turn': 1, 'reason': 'completed'},
+        ),
+      ]),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.textContaining('Context compacted (model)'), findsOneWidget);
+    expect(find.text('Compaction summary'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('compaction-summary-collapsed-2')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('compaction-summary-expanded-2')),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('compaction-summary-toggle-2')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('compaction-summary-collapsed-2')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('compaction-summary-expanded-2')),
+      findsOneWidget,
+    );
+    expect(find.text(summary), findsOneWidget);
+    await _close(tester, h);
+  });
+
   testWidgets('UX-04/05 markdown code block wrap toggle and table render cleanly',
       (tester) async {
     final longLine = 'echo "${List.filled(18, '0123456789').join(' ')}"';

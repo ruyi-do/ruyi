@@ -76,6 +76,7 @@ void main() {
             'contextWindow': 128000,
             'durationMs': 420,
             'usedModel': 'routed/mock-1',
+            'summary': 'Goal: finish the migration.\nFiles: a.go, b.go.\nNext: run tests.',
           },
         ),
         EventEntity(
@@ -107,6 +108,10 @@ void main() {
     expect(modelCard.body, contains('4 entries'));
     expect(modelCard.body, contains('routed/mock-1'));
     expect(modelCard.body, contains('420ms'));
+    expect(
+      modelCard.compactionSummary,
+      'Goal: finish the migration.\nFiles: a.go, b.go.\nNext: run tests.',
+    );
 
     final mechanicalCard = out.newCards.firstWhere((card) => card.seq == 11);
     expect(mechanicalCard.body, contains('context compacted (mechanical)'));
@@ -115,5 +120,6 @@ void main() {
       mechanicalCard.body,
       contains('fallback PROVIDER_UNAVAILABLE: all candidates failed'),
     );
+    expect(mechanicalCard.compactionSummary, isNull);
   });
 }

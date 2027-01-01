@@ -57,7 +57,7 @@
 | `ctx.agents` | AGENTS.md/CLAUDE.md 项目规则注入 | 2 | 已实现 | host-go/ehabi/systemcontext.go 16KiB 上限 |
 | `ctx.rules` | 分层/子目录 AGENTS.md 与路径级规则 | 1 | 已实现 | host-go/ehabi/systemcontext.go 分层规则 + rules.go 路径级 .ruyi/rules/*.md 匹配并附加到 fs.read 结果 |
 | `ctx.memory` | 跨会话自动记忆与用户偏好学习 | 2 | 已实现 | host-go/ehabi/memory.go project memory; systemcontext project_memory injection; kernel memory tool; live_kernel_memory_test.go |
-| `ctx.compact` | 压缩摘要质量与消息位置规范 | 1 | 已实现 | host-go/ehabi/compact.go 当前路由模型摘要+结构化提示+头尾保留；kernel/runtime.blood + projection.blood 摘要改 role=user，并在 timeline 展示占用/窗口/降级原因 |
+| `ctx.compact` | 压缩摘要质量与消息位置规范 | 1 | 已实现 | host-go/ehabi/compact.go 当前路由模型摘要+结构化提示+头尾保留；kernel/runtime.blood + projection.blood 摘要改 role=user；timeline 展示占用/窗口/降级原因，并提供压缩摘要两行预览、展开全文与复制（event_projector_policy_test + timeline_ux_test） |
 | `ctx.skills` | 技能名称与描述索引注入 | 1 | 已实现 | host-go/ehabi/systemcontext.go buildSkillIndex |
 | `ctx.cache` | 前缀缓存、token 与成本归因 | 1 | 已实现 | host-go/httpapi/server.go 按实际模型计价；host-go/adapter/adapter.go 与 responses.go 带 prompt_cache_key；host-go/adapter/anthropic.go system + 最近 3 条消息滚动 ephemeral cache_control 断点（总上限 4，单发无 system/工具请求不写入缓存） |
 | `model.deepseek` | DeepSeek 协议、thinking 档位与视觉 | 2 | 已实现 | host-go/adapter; host-go/provider/registry.go |
