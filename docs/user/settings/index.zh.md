@@ -19,6 +19,10 @@
 
 查看当前会话或全局的 turns、steps、tokens、缓存命中率、系列冷启动归因与费用估算（对应 `GET /metrics` 与 `GET /sessions/{id}/metrics`）。
 
+## 数据诊断
+
+**设置 → 通用 → 数据管理** 的「检查」会读取宿主 `/health`、`/blobs`、`/sessions/summary` 与 `/providers/health`：显示宿主版本、内核可用性、会话与 Blob 数量、平台能力矩阵（sandbox / pty / browser / computer-use），以及模型路由健康摘要（模型熔断状态、成功/失败计数、最近错误码、重试次数、熔断阈值/冷却与 fallback 数量）。「复制诊断信息」会把上述摘要写入剪贴板（不含密钥）。
+
 ## Hooks
 
 **设置 → Hooks** 管理用户级 `~/.ruyi/hooks.json`：添加/编辑/删除 `preTool`/`postTool`/`userPromptSubmit`/`stop`/`preLLM`/`postLLM` 钩子；仅工具类事件可选择工具（留空表示全部工具），全部事件都支持 `priority` 与 Shell 命令；保存后宿主下次生命周期事件即生效。页面顶部展示当前宿主进程的 hook 运行统计（总执行、成功、非零退出、错误与按事件拆分），重启后清零；页面下方同时展示 `kind: "hook"` 扩展清单，用户级条目可直接启停，工作区条目只读。对应 HTTP API 为 `GET /hooks`（含 `runtime` 统计）、`PUT /hooks` 与 `GET /extensions`（返回 `editable` 标记），行为与限制见[生命周期钩子](../features/hooks.zh.md)。

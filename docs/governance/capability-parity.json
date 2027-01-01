@@ -416,7 +416,7 @@
       "name": "多模型路由、fallback 与限流退避",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/provider/routing.go HealthTracker 熔断与 Retry-After/指数退避；ehabi/llm.go fallback 链切换；GET /providers/health；provider/routing_test.go + ehabi/llm_routing_test.go"
+      "evidence": "host-go/provider/routing.go HealthTracker 熔断与 Retry-After/指数退避；ehabi/llm.go fallback 链切换；GET /providers/health 并在桌面端设置数据诊断展示熔断/路由摘要；provider/routing_test.go + ehabi/llm_routing_test.go + settings_diagnostics_test.dart"
     },
     {
       "id": "model.errors",

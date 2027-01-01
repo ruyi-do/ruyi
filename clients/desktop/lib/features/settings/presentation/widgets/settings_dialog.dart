@@ -6,6 +6,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../app/di/injection.dart';
+import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
@@ -40,10 +41,12 @@ class SettingsDialog extends StatefulWidget {
     super.key,
     this.onOpenProviderKeys,
     this.providers = const [],
+    this.diagnosticsClient,
   });
 
   final VoidCallback? onOpenProviderKeys;
   final List<ProviderEntity> providers;
+  final RuyiApiClient? diagnosticsClient;
 
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
@@ -133,6 +136,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                 palette: palette,
                                 state: state,
                                 cubit: cubit,
+                                diagnosticsClient: widget.diagnosticsClient,
                               ),
                             _SettingsSection.appearance => _AppearancePane(
                                 palette: palette,
@@ -425,11 +429,13 @@ class _GeneralPane extends StatelessWidget {
     required this.palette,
     required this.state,
     required this.cubit,
+    this.diagnosticsClient,
   });
 
   final RuyiPalette palette;
   final SettingsState state;
   final SettingsCubit cubit;
+  final RuyiApiClient? diagnosticsClient;
 
   @override
   Widget build(BuildContext context) {
@@ -485,16 +491,17 @@ class _GeneralPane extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        _DataDiagnosticsCard(palette: palette),
+        _DataDiagnosticsCard(palette: palette, client: diagnosticsClient),
       ],
     );
   }
 }
 
 class _DataDiagnosticsCard extends StatefulWidget {
-  const _DataDiagnosticsCard({required this.palette});
+  const _DataDiagnosticsCard({required this.palette, this.client});
 
   final RuyiPalette palette;
+  final RuyiApiClient? client;
 
   @override
   State<_DataDiagnosticsCard> createState() => _DataDiagnosticsCardState();
@@ -505,12 +512,14 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
   String? _status;
   bool _statusOk = true;
   String? _summary;
+  String? _providerSummary;
 
   Future<void> _refreshStatus() async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      if (!sl.isRegistered<RuyiApiClientManager>()) {
+      final injected = widget.client;
+      if (injected == null && !sl.isRegistered<RuyiApiClientManager>()) {
         setState(() {
           _busy = false;
           _status = tr(context, en: 'Host is not configured', zh: '宿主未配置');
@@ -518,7 +527,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
         });
         return;
       }
-      final client = sl<RuyiApiClientManager>().requireClient();
+      final client = injected ?? sl<RuyiApiClientManager>().requireClient();
       final health = await client.health();
       Map<String, dynamic> blobs = const {};
       Map<String, dynamic> summary = const {};
@@ -531,6 +540,12 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
         summary = await client.requestJson('GET', '/sessions/summary');
       } catch (e) {
         debugPrint('settings health: /sessions/summary unavailable: $e');
+      }
+      Map<String, dynamic>? providerHealth;
+      try {
+        providerHealth = await client.providersHealth();
+      } catch (e) {
+        debugPrint('settings health: /providers/health unavailable: $e');
       }
       if (!mounted) return;
       final blobList = blobs['blobs'];
@@ -555,6 +570,9 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
         ]);
       }
       final capSuffix = capParts.isEmpty ? '' : ' · ${capParts.join(' · ')}';
+      final providerSummary = providerHealth == null
+          ? null
+          : _formatProviderHealthSummary(context, providerHealth);
       setState(() {
         _busy = false;
         _statusOk = true;
@@ -563,6 +581,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
           en: 'host ${health['version'] ?? '?'} · kernel ${kernelOk ? 'ok' : 'missing'} · $sessionsCount sessions · $blobCount blobs$capSuffix',
           zh: '宿主 ${health['version'] ?? '?'} · 内核 ${kernelOk ? '正常' : '缺失'} · $sessionsCount 个会话 · $blobCount 个对象$capSuffix',
         );
+        _providerSummary = providerSummary;
         _status = null;
       });
     } catch (e) {
@@ -632,6 +651,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       'version=${version['version'] ?? '?'} (${version['build'] ?? '?'})',
       'settings=${SettingsLocalDataSourceDiagnostics.path}',
       healthLine,
+      if (_providerSummary != null) 'providers=$_providerSummary',
       if (_summary != null) 'summary=$_summary',
     ].join('\n');
     await Clipboard.setData(ClipboardData(text: text));
@@ -668,6 +688,16 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                 _summary ?? '~/.ruyi',
                 style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
               ),
+              if (_providerSummary != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _providerSummary!,
+                  key: const ValueKey('provider-health-summary'),
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textMuted,
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -736,6 +766,63 @@ class SettingsLocalDataSourceDiagnostics {
         ? '$ruyiHome/desktop_settings.json'
         : '$home/.ruyi/desktop_settings.json';
   }
+}
+
+String _formatProviderHealthSummary(
+  BuildContext context,
+  Map<String, dynamic> raw,
+) {
+  final routing = raw['routing'];
+  final healthRaw = raw['health'];
+  final entries = healthRaw is List
+      ? healthRaw.whereType<Map>().toList(growable: false)
+      : const <Map>[];
+  final routingParts = <String>[];
+  if (routing is Map) {
+    final retries = routing['maxRetries'] ?? 0;
+    final threshold = routing['circuitThreshold'] ?? 0;
+    final cooldown = routing['circuitCooldownSec'] ?? 0;
+    final fallbacks = routing['fallbacks'];
+    routingParts.add('retries $retries');
+    routingParts.add('circuit $threshold/${cooldown}s');
+    if (fallbacks is Map && fallbacks.isNotEmpty) {
+      routingParts.add('fallbacks ${fallbacks.length}');
+    }
+  }
+  final degraded = entries.where((e) => '${e['state'] ?? ''}' != 'closed').toList();
+  final detail = <String>[];
+  final shown = degraded.isNotEmpty ? degraded : entries;
+  for (final entry in shown.take(3)) {
+    final ref = '${entry['modelRef'] ?? '?'}';
+    final state = '${entry['state'] ?? '?'}';
+    final failures = entry['totalFailures'] ?? 0;
+    final successes = entry['totalSuccesses'] ?? 0;
+    final code = '${entry['lastErrorCode'] ?? ''}'.trim();
+    detail.add(
+      '$ref $state ($failures failed / $successes ok${code.isEmpty ? '' : ', $code'})',
+    );
+  }
+  if (shown.length > 3) detail.add('+${shown.length - 3} more');
+  final healthPart = entries.isEmpty
+      ? tr(context, en: 'no failures recorded', zh: '暂无失败记录')
+      : degraded.isEmpty
+          ? tr(
+              context,
+              en: 'all ${entries.length} tracked healthy',
+              zh: '已追踪 ${entries.length} 个模型均正常',
+            )
+          : tr(
+              context,
+              en: '${degraded.length}/${entries.length} degraded',
+              zh: '${degraded.length}/${entries.length} 个模型异常',
+            );
+  final labels = <String>[
+    tr(context, en: 'providers', zh: '模型路由'),
+    healthPart,
+    if (detail.isNotEmpty) detail.join('; '),
+    if (routingParts.isNotEmpty) routingParts.join(' · '),
+  ];
+  return labels.join(' · ');
 }
 
 class _CompactSegments<T> extends RuyiCompactSegments<T> {

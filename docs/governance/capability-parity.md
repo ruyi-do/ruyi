@@ -66,7 +66,7 @@
 | `model.responses` | 原生 OpenAI Responses API | 1 | 已实现 | host-go/adapter/responses.go /responses streaming; custom provider protocol=responses; ehabi/protocol_llm_test.go |
 | `model.gemini` | 原生 Gemini API | 1 | 已实现 | host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go；自定义 gateway 保存时按 /v1beta/models 自动发现并过滤仅支持 generateContent 的模型 |
 | `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 | 已实现 | host-go/provider/custom.go ruyi.json 原子持久化；PUT/DELETE /providers/{id} + POST /providers/test；桌面端 CustomProviderDialog 支持增删改与测试连接；保存时发现的模型写回 ruyi.json，重启后仍可用 |
-| `model.routing` | 多模型路由、fallback 与限流退避 | 1 | 已实现 | host-go/provider/routing.go HealthTracker 熔断与 Retry-After/指数退避；ehabi/llm.go fallback 链切换；GET /providers/health；provider/routing_test.go + ehabi/llm_routing_test.go |
+| `model.routing` | 多模型路由、fallback 与限流退避 | 1 | 已实现 | host-go/provider/routing.go HealthTracker 熔断与 Retry-After/指数退避；ehabi/llm.go fallback 链切换；GET /providers/health 并在桌面端设置数据诊断展示熔断/路由摘要；provider/routing_test.go + ehabi/llm_routing_test.go + settings_diagnostics_test.dart |
 | `model.errors` | 错误分类、SSE 空闲超时与空响应归一 | 1 | 已实现 | host-go/adapter/adapter.go StreamError; host-go/ehabi/llm.go |
 | `sec.approval` | 审批 fail-closed 与一次性 Capability Token | 2 | 已实现 | host-go/capability; kernel/policy.blood |
 | `sec.sandbox` | 路径、凭据文件与断网沙箱 | 2 | 已实现 | host-go/executil/exec.go |
