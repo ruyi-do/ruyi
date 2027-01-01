@@ -216,9 +216,14 @@ class HookRuntimeSnapshot {
 }
 
 class HooksSettingsPane extends StatefulWidget {
-  const HooksSettingsPane({super.key, this.client});
+  const HooksSettingsPane({
+    super.key,
+    this.client,
+    this.onOpenExtensions,
+  });
 
   final RuyiApiClient? client;
+  final VoidCallback? onOpenExtensions;
 
   @override
   State<HooksSettingsPane> createState() => _HooksSettingsPaneState();
@@ -331,7 +336,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       setState(() => _hooks = next);
       RuyiToast.show(
         context,
-        tr(context, en: 'Hooks saved', zh: 'Hooks 已保存'),
+        tr(context, en: 'Hook saved', zh: 'Hook 已保存'),
         kind: RuyiToastKind.success,
       );
       return true;
@@ -367,7 +372,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       });
       RuyiToast.show(
         context,
-        tr(context, en: 'Extension hook updated', zh: '扩展 hook 已更新'),
+        tr(context, en: 'Extension Hook updated', zh: '扩展 Hook 已更新'),
         kind: RuyiToastKind.success,
       );
     } catch (e) {
@@ -397,11 +402,11 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
   Future<void> _deleteHook(int index) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Delete hook?', zh: '删除 hook？'),
+      title: tr(context, en: 'Delete Hook?', zh: '删除 Hook？'),
       message: tr(
         context,
-        en: 'This removes the hook from ~/.ruyi/hooks.json immediately.',
-        zh: '将立即从 ~/.ruyi/hooks.json 移除该 hook。',
+        en: 'This removes the Hook from ~/.ruyi/hooks.json immediately.',
+        zh: '将立即从 ~/.ruyi/hooks.json 移除该 Hook。',
       ),
       confirmLabel: context.l10n.deleteAction,
       danger: true,
@@ -409,6 +414,50 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
     if (!ok || !mounted) return;
     final next = List<HookConfigEntry>.of(_hooks)..removeAt(index);
     await _save(next);
+  }
+
+  Widget _buildRuntimeEmptyHint(
+    BuildContext context,
+    RuyiPalette palette,
+  ) {
+    final text = tr(
+      context,
+      en: 'Runtime statistics will appear here after the first Hook run (current host process only).',
+      zh: '首次触发 Hook 后，这里会显示运行统计（仅统计当前宿主进程）。',
+    );
+    return Tooltip(
+      message: text,
+      child: Container(
+        key: const ValueKey('hook-runtime-empty-hint'),
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: palette.bgSubtle,
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
+          border: Border.all(color: palette.borderHairline),
+        ),
+        child: Row(
+          children: [
+            HugeIcon(
+              icon: RuyiIcons.info,
+              size: 14,
+              color: palette.textMuted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -440,7 +489,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                   tr(
                     context,
                     en: 'Connect to the host to manage lifecycle hooks stored in ~/.ruyi/hooks.json.',
-                    zh: '连接宿主后即可管理 ~/.ruyi/hooks.json 中的生命周期 hooks。',
+                    zh: '连接宿主后即可管理 ~/.ruyi/hooks.json 中的生命周期 Hook。',
                   ),
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
@@ -510,6 +559,114 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
         ],
       );
     }
+    final runtimeTotal = _runtime?.totals.total ?? 0;
+    final isEmpty =
+        _hooks.isEmpty && _extensionHooks.isEmpty && runtimeTotal == 0;
+    if (isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RuyiSettingsCard(
+            key: const ValueKey('hooks_empty_state'),
+            palette: palette,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: palette.accentSoft,
+                        borderRadius: BorderRadius.circular(RuyiRadius.md),
+                      ),
+                      alignment: Alignment.center,
+                      child: HugeIcon(
+                        icon: RuyiIcons.shell,
+                        size: 20,
+                        color: palette.accent,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      tr(
+                        context,
+                        en: 'No hooks configured',
+                        zh: '尚未配置任何 Hook',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: RuyiTextStyles.bodySmall.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      tr(
+                        context,
+                        en: 'Create a Hook to intercept prompts, enrich tool results, or stop a turn early.',
+                        zh: '创建 Hook，用于拦截提示词、补充工具调用结果或阻止回合提前结束。',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: RuyiTextStyles.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilledButton(
+                          key: const ValueKey('hooks_empty_new'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 28),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            backgroundColor: palette.accent,
+                            foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                            textStyle: RuyiTextStyles.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: RuyiRadius.radiusMd,
+                            ),
+                          ),
+                          onPressed: _saving ? null : () => _editHook(),
+                          child: Text(tr(context, en: 'New Hook', zh: '新建 Hook')),
+                        ),
+                        OutlinedButton(
+                          key: const ValueKey('hooks_empty_browse_extensions'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 28),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            side: BorderSide(color: palette.borderHairline),
+                            foregroundColor: palette.accent,
+                            textStyle: RuyiTextStyles.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: RuyiRadius.radiusMd,
+                            ),
+                          ),
+                          onPressed: widget.onOpenExtensions,
+                          child: Text(
+                            tr(context, en: 'Browse extensions', zh: '浏览扩展'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildRuntimeEmptyHint(context, palette),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -520,7 +677,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 tr(
                   context,
                   en: 'Shell commands run before or after tool calls. Higher priority runs first; empty tool selection applies to all tools.',
-                  zh: '在工具调用前后执行 Shell 命令；priority 越大越先执行，未选择工具表示对全部工具生效。',
+                  zh: '在工具调用前后执行 Shell 命令；优先级数值越大越先执行，未选择工具表示对全部工具生效。',
                 ),
                 style: RuyiTextStyles.caption.copyWith(
                   color: palette.textSecondary,
@@ -545,55 +702,21 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 color: Theme.of(context).colorScheme.onPrimary,
               ),
               label: Text(
-                tr(context, en: 'Add hook', zh: '添加 hook'),
+                tr(context, en: 'New Hook', zh: '新建 Hook'),
                 style: RuyiTextStyles.label,
               ),
             ),
           ],
         ),
         const SizedBox(height: 12),
-        if (_runtime != null) ...[
+        if (runtimeTotal > 0 && _runtime != null) ...[
           _HookRuntimeBanner(palette: palette, runtime: _runtime!),
           const SizedBox(height: 12),
+        ] else ...[
+          _buildRuntimeEmptyHint(context, palette),
+          const SizedBox(height: 12),
         ],
-        if (_hooks.isEmpty)
-          RuyiSettingsCard(
-            palette: palette,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    HugeIcon(
-                      icon: RuyiIcons.shell,
-                      size: 24,
-                      color: palette.textMuted,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      tr(context, en: 'No hooks configured', zh: '尚未配置 hook'),
-                      style: RuyiTextStyles.body.copyWith(
-                        color: palette.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      tr(
-                        context,
-                        en: 'Add a hook to block prompts, annotate tool calls, or continue a completed turn.',
-                        zh: '添加 hook，用于拦截提示词、补充工具调用结果或阻止回合提前结束。',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: RuyiTextStyles.caption.copyWith(
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          )
-        else
+        if (_hooks.isNotEmpty) ...[
           RuyiSettingsCard(
             palette: palette,
             children: [
@@ -607,9 +730,10 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 ),
             ],
           ),
+        ],
         const SizedBox(height: 20),
         Text(
-          tr(context, en: 'Extension hooks', zh: '扩展 hooks'),
+          tr(context, en: 'Extension Hooks', zh: '扩展 Hook'),
           style: RuyiTextStyles.body.copyWith(
             fontWeight: FontWeight.w600,
             color: palette.textPrimary,
@@ -620,31 +744,32 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
           tr(
             context,
             en: 'Hook-kind manifests from ~/.ruyi/extensions (toggle here) and workspace .ruyi/extensions (read-only). Edit manifest contents in Extensions.',
-            zh: '来自 ~/.ruyi/extensions（可在此启停）与工作区 .ruyi/extensions（只读）的 hook 类型扩展清单；清单内容在“扩展”页管理。',
+            zh: '来自 ~/.ruyi/extensions（可在此启停）与工作区 .ruyi/extensions（只读）的 Hook 类型扩展清单。',
           ),
           style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
         ),
-        const SizedBox(height: 8),
-        if (_extensionHooks.isEmpty)
-          RuyiSettingsCard(
-            palette: palette,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  tr(
-                    context,
-                    en: 'No extension hooks installed.',
-                    zh: '尚未安装扩展 hook。',
-                  ),
-                  style: RuyiTextStyles.caption.copyWith(
-                    color: palette.textSecondary,
-                  ),
-                ),
+        const SizedBox(height: 2),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const ValueKey('hooks_browse_extensions'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: widget.onOpenExtensions,
+            child: Text(
+              tr(context, en: 'Browse extensions', zh: '浏览扩展'),
+              style: RuyiTextStyles.caption.copyWith(
+                color: palette.accent,
+                fontWeight: FontWeight.w500,
               ),
-            ],
-          )
-        else
+            ),
+          ),
+        ),
+        if (_extensionHooks.isNotEmpty) ...[
+          const SizedBox(height: 6),
           RuyiSettingsCard(
             palette: palette,
             children: [
@@ -657,6 +782,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 ),
             ],
           ),
+        ],
       ],
     );
   }
@@ -675,8 +801,8 @@ class _HookRuntimeBanner extends StatelessWidget {
     final summary = totals.total == 0
         ? tr(
             context,
-            en: 'No hook executions since host start.',
-            zh: '宿主启动后尚未执行 hook。',
+            en: 'Runtime statistics will appear here after the first Hook run (current host process only).',
+            zh: '首次触发 Hook 后，这里会显示运行统计（仅统计当前宿主进程）。',
           )
         : tr(
             context,
@@ -713,7 +839,7 @@ class _HookRuntimeBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(context, en: 'Hook runtime activity', zh: 'Hook 运行统计'),
+                  tr(context, en: 'Runtime statistics', zh: '运行统计'),
                   style: RuyiTextStyles.caption.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.textPrimary,
@@ -746,8 +872,8 @@ class _HookRuntimeBanner extends StatelessWidget {
                   Text(
                     tr(
                       context,
-                      en: 'Last failure: ${totals.lastFailedEvent.isEmpty ? 'hook' : totals.lastFailedEvent} · ${totals.lastError}',
-                      zh: '最近失败：${totals.lastFailedEvent.isEmpty ? 'hook' : totals.lastFailedEvent} · ${totals.lastError}',
+                      en: 'Last failure: ${totals.lastFailedEvent.isEmpty ? 'Hook' : totals.lastFailedEvent} · ${totals.lastError}',
+                      zh: '最近失败：${totals.lastFailedEvent.isEmpty ? 'Hook' : totals.lastFailedEvent} · ${totals.lastError}',
                     ),
                     key: const ValueKey('hook-runtime-last-error'),
                     maxLines: 2,
@@ -897,7 +1023,7 @@ class _HookRow extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           IconButton(
-            tooltip: tr(context, en: 'Edit hook', zh: '编辑 hook'),
+            tooltip: tr(context, en: 'Edit Hook', zh: '编辑 Hook'),
             onPressed: busy ? null : onEdit,
             icon: HugeIcon(
               icon: RuyiIcons.edit,
@@ -906,7 +1032,7 @@ class _HookRow extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: tr(context, en: 'Delete hook', zh: '删除 hook'),
+            tooltip: tr(context, en: 'Delete Hook', zh: '删除 Hook'),
             onPressed: busy ? null : onDelete,
             icon: HugeIcon(
               icon: RuyiIcons.delete,
@@ -953,7 +1079,7 @@ class _ExtensionHookRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(RuyiRadius.sm),
             ),
             child: Text(
-              entry.event.isEmpty ? 'hook' : entry.event,
+              entry.event.isEmpty ? 'Hook' : entry.event,
               style: RuyiTextStyles.caption.copyWith(
                 color: badgeColor,
                 fontWeight: FontWeight.w600,
@@ -1095,8 +1221,8 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
     return AlertDialog(
       title: Text(
         widget.existing == null
-            ? tr(context, en: 'Add hook', zh: '添加 hook')
-            : tr(context, en: 'Edit hook', zh: '编辑 hook'),
+            ? tr(context, en: 'New Hook', zh: '新建 Hook')
+            : tr(context, en: 'Edit Hook', zh: '编辑 Hook'),
       ),
       content: SizedBox(
         width: 520,
@@ -1111,6 +1237,7 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _event,
+                      isExpanded: true,
                       decoration: InputDecoration(
                         labelText: tr(context, en: 'Event', zh: '事件'),
                         isDense: true,

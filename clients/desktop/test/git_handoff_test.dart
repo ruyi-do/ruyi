@@ -271,6 +271,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.review));
     await tester.pumpAndSettle();
+    wbBloc.add(const WorkbenchDiffScopeChanged(scope: 'worktree'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('Commit changes'), findsOneWidget);
     await tester.tap(find.text('Commit changes'));

@@ -3,11 +3,11 @@
   "menuFile": "File",
   "menuSession": "Session",
   "newSession": "New Session",
-  "newRealSession": "New Real Session",
-  "newDryRunSession": "New Dry-Run Session",
+  "newRealSession": "New session",
+  "newDryRunSession": "New dry-run session",
   "openWorkspace": "Open Workspace…",
   "providerKeysMenu": "Provider Keys…",
-  "preferencesMenu": "Appearance & Language…",
+  "preferencesMenu": "Settings…",
   "commandPaletteMenu": "Command Palette…",
   "compactContext": "Compact Context",
   "interruptTurn": "Interrupt Turn",
@@ -46,8 +46,8 @@
     }
   },
   "configureKey": "Configure Key",
-  "search": "Search",
-  "hideSearch": "Hide Search",
+  "search": "Filter sessions",
+  "hideSearch": "Hide filter",
   "filterSessionsHint": "Filter sessions…",
   "workspaces": "Workspaces",
   "archived": "Archived",
@@ -136,7 +136,7 @@
       }
     }
   },
-  "tokensAndCache": "{totalTokens} · Cache {cachePct}%",
+  "tokensAndCache": "Total {totalTokens} · Cache {cachePct}%",
   "@tokensAndCache": {
     "placeholders": {
       "totalTokens": {
@@ -242,7 +242,7 @@
   "openDiffCmd": "Open Diff & Snapshots",
   "openJobsCmd": "Open Background Jobs",
   "openPolicyCmd": "Open Policy & Rules",
-  "settingsTitle": "Appearance & Language",
+  "settingsTitle": "Settings",
   "themeSection": "Theme",
   "themeSystem": "System",
   "themeLight": "Light",
@@ -416,7 +416,7 @@
   "kernelMissingTitle": "Kernel not connected",
   "kernelMissingBody": "Kernel binary is unavailable. Prompts cannot run until the host and kernel are ready.",
   "dataManagement": "Data management",
-  "clearUnusedBlobs": "Clean unused blobs",
+  "clearUnusedBlobs": "Clean unused cache",
   "updateChannel": "Update channel",
   "confirmDeleteTitle": "Confirm delete",
   "@@locale": "en"

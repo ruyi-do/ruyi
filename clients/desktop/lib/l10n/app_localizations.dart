@@ -122,13 +122,13 @@ abstract class AppLocalizations {
   /// No description provided for @newRealSession.
   ///
   /// In en, this message translates to:
-  /// **'New Real Session'**
+  /// **'New session'**
   String get newRealSession;
 
   /// No description provided for @newDryRunSession.
   ///
   /// In en, this message translates to:
-  /// **'New Dry-Run Session'**
+  /// **'New dry-run session'**
   String get newDryRunSession;
 
   /// No description provided for @openWorkspace.
@@ -146,7 +146,7 @@ abstract class AppLocalizations {
   /// No description provided for @preferencesMenu.
   ///
   /// In en, this message translates to:
-  /// **'Appearance & Language…'**
+  /// **'Settings…'**
   String get preferencesMenu;
 
   /// No description provided for @commandPaletteMenu.
@@ -338,13 +338,13 @@ abstract class AppLocalizations {
   /// No description provided for @search.
   ///
   /// In en, this message translates to:
-  /// **'Search'**
+  /// **'Filter sessions'**
   String get search;
 
   /// No description provided for @hideSearch.
   ///
   /// In en, this message translates to:
-  /// **'Hide Search'**
+  /// **'Hide filter'**
   String get hideSearch;
 
   /// No description provided for @filterSessionsHint.
@@ -554,7 +554,7 @@ abstract class AppLocalizations {
   /// No description provided for @tokensAndCache.
   ///
   /// In en, this message translates to:
-  /// **'{totalTokens} · Cache {cachePct}%'**
+  /// **'Total {totalTokens} · Cache {cachePct}%'**
   String tokensAndCache(String totalTokens, int cachePct);
 
   /// No description provided for @overviewTab.
@@ -902,7 +902,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsTitle.
   ///
   /// In en, this message translates to:
-  /// **'Appearance & Language'**
+  /// **'Settings'**
   String get settingsTitle;
 
   /// No description provided for @themeSection.
@@ -1526,7 +1526,7 @@ abstract class AppLocalizations {
   /// No description provided for @clearUnusedBlobs.
   ///
   /// In en, this message translates to:
-  /// **'Clean unused blobs'**
+  /// **'Clean unused cache'**
   String get clearUnusedBlobs;
 
   /// No description provided for @updateChannel.

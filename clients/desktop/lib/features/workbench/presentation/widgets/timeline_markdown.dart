@@ -649,7 +649,7 @@ class _MarkdownProse extends StatelessWidget {
   Widget _buildLine(RuyiPalette palette, String line) {
     final trimmed = line.trimRight();
     if (trimmed.trim().isEmpty) {
-      return const SizedBox(height: 6);
+      return const SizedBox(height: 8);
     }
     if (_hrRe.hasMatch(trimmed)) {
       return Padding(
@@ -659,7 +659,7 @@ class _MarkdownProse extends StatelessWidget {
     }
     if (trimmed.startsWith('### ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 2),
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
         child: _richLine(
           palette,
           trimmed.substring(4),
@@ -674,7 +674,7 @@ class _MarkdownProse extends StatelessWidget {
     }
     if (trimmed.startsWith('## ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: 4),
+        padding: const EdgeInsets.only(top: 16, bottom: 6),
         child: _richLine(
           palette,
           trimmed.substring(3),
@@ -689,7 +689,7 @@ class _MarkdownProse extends StatelessWidget {
     }
     if (trimmed.startsWith('# ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: 4),
+        padding: const EdgeInsets.only(top: 16, bottom: 6),
         child: _richLine(
           palette,
           trimmed.substring(2),
@@ -820,13 +820,11 @@ class _MarkdownProse extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      padding: const EdgeInsets.only(bottom: 8),
       child: _richLine(
         palette,
         trimmed,
         RuyiTextStyles.body.copyWith(
-          
-          height: 1.55,
           color: palette.textPrimary,
         ),
       ),

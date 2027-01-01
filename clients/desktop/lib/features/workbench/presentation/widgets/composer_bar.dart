@@ -13,14 +13,17 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
+import '../../../../core/utils/token_format.dart' as token_format;
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
+import '../../../host_connection/presentation/bloc/host_state.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
+import 'context_breakdown_dialog.dart';
 import 'icon_rail.dart';
 
 class ComposerBar extends StatefulWidget {
@@ -33,6 +36,8 @@ class ComposerBar extends StatefulWidget {
     this.onSubmitWithAttachments,
     this.focusNode,
     this.floatingLeftRailInset = 0,
+    this.onOpenHost,
+    this.onErrorStatusTap,
   });
 
   final TextEditingController promptController;
@@ -45,19 +50,15 @@ class ComposerBar extends StatefulWidget {
   final ValueChanged<List<WorkbenchAttachment>>? onSubmitWithAttachments;
   final FocusNode? focusNode;
   final double floatingLeftRailInset;
+  final VoidCallback? onOpenHost;
+  final VoidCallback? onErrorStatusTap;
 
   static String formatCompactTokens(int tokens) {
-    if (tokens >= 1000000) {
-      return '${(tokens / 1000000).toStringAsFixed(1)}M';
-    }
-    if (tokens >= 1000) {
-      return '${(tokens / 1000).toStringAsFixed(1)}K';
-    }
-    return '$tokens';
+    return token_format.formatCompactTokens(tokens);
   }
 
   @override
-  State<ComposerBar> createState() => _ComposerBarState();
+  State<ComposerBar> createState() => ComposerBarState();
 }
 
 class _PendingAttachment {
@@ -84,8 +85,10 @@ class _PendingAttachment {
       );
 }
 
-class _ComposerBarState extends State<ComposerBar> {
+class ComposerBarState extends State<ComposerBar> {
   final FocusNode _internalFocus = FocusNode();
+  final GlobalKey<_ModelPickerButtonState> _modelPickerKey =
+      GlobalKey<_ModelPickerButtonState>();
   FocusNode get _focusNode => widget.focusNode ?? _internalFocus;
   TextEditingController get _ctrl => widget.promptController;
 
@@ -104,6 +107,13 @@ class _ComposerBarState extends State<ComposerBar> {
   bool _requestedSkills = false;
 
   bool _hasFocus = false;
+
+  bool openModelPicker() {
+    final picker = _modelPickerKey.currentState;
+    if (picker == null) return false;
+    picker.open();
+    return true;
+  }
 
   void _onFocusChanged() {
     final focused = _focusNode.hasFocus;
@@ -679,7 +689,8 @@ class _ComposerBarState extends State<ComposerBar> {
           pState.gitStatus != nState.gitStatus ||
           pState.failedPromptNonce != nState.failedPromptNonce ||
           pState.lastFailedPrompt != nState.lastFailedPrompt ||
-          pState.kernelAvailable != nState.kernelAvailable,
+          pState.kernelAvailable != nState.kernelAvailable ||
+          pState.errorMessage != nState.errorMessage,
       listenWhen: (pState, nState) =>
           pState.activeSessionId != nState.activeSessionId ||
           pState.failedPromptNonce != nState.failedPromptNonce ||
@@ -783,6 +794,10 @@ class _ComposerBarState extends State<ComposerBar> {
         final totalTokensText = '${ComposerBar.formatCompactTokens(metrics?.totalTokens ?? 0)} tok';
         final cacheHitPct = ((metrics?.cacheHitRate ?? 0.0) * 100).round();
         final cacheReported = metrics?.cacheReported ?? true;
+        final sseError = state.errorMessage != null &&
+                state.errorMessage!.startsWith('SSE stream error:')
+            ? state.errorMessage
+            : null;
 
         if (_slashSuggestionActive) _ensureSkillsLoaded(state.skillsLoaded);
         final slashItems = _slashSuggestionActive ? _slashItems(state) : const <_SuggestionItem>[];
@@ -801,6 +816,7 @@ class _ComposerBarState extends State<ComposerBar> {
           builder: (context, composerConstraints) {
             const baseLeft = 20.0;
             const baseRight = 20.0;
+            final compactComposer = composerConstraints.maxWidth < 520;
             final leftPad = floatingLeftRailPadding(
               availableWidth: composerConstraints.maxWidth,
               baseLeft: baseLeft,
@@ -813,7 +829,9 @@ class _ComposerBarState extends State<ComposerBar> {
               padding: EdgeInsets.fromLTRB(leftPad, 4, baseRight, 6),
               child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
+              constraints: const BoxConstraints(
+                maxWidth: RuyiLayout.composerMaxWidth,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -951,7 +969,7 @@ class _ComposerBarState extends State<ComposerBar> {
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+                          padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
                           child: Material(
                             color: Colors.transparent,
                             child: Row(
@@ -1036,6 +1054,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                             }
                                           },
                                           triggerBuilder: (open) => SizedBox(
+                                            key: const ValueKey('composer_quick_add'),
                                             width: 28,
                                             height: 28,
                                             child: Center(
@@ -1128,45 +1147,39 @@ class _ComposerBarState extends State<ComposerBar> {
                                               );
                                             }
                                           },
-                                          triggerBuilder: (open) => ConstrainedBox(
-                                            constraints: const BoxConstraints(maxWidth: 200),
-                                            child: Padding(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 6,
-                                                vertical: 4,
+                                          triggerBuilder: (open) => _ComposerChipShell(
+                                            key: const ValueKey('composer_preset_chip'),
+                                            maxWidth: 140,
+                                            children: [
+                                              HugeIcon(
+                                                icon: RuyiIcons.shield,
+                                                size: 13,
+                                                color: palette.textSecondary,
                                               ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  HugeIcon(
-                                                    icon: RuyiIcons.shield,
-                                                    size: 13,
-                                                    color: palette.textSecondary,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Flexible(
-                                                    child: Text(
-                                                      '${state.session.preset == 'plan' ? tr(context, en: 'Plan', zh: '规划') : tr(context, en: 'Build', zh: '构建')} · ${state.session.approvalPolicy == 'never' ? tr(context, en: 'Deny', zh: '自动拒绝') : tr(context, en: 'Ask', zh: '需确认')}',
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: RuyiTextStyles.label.copyWith(
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  '${state.session.preset == 'plan' ? tr(context, en: 'Plan', zh: '规划') : tr(context, en: 'Build', zh: '构建')} · ${state.session.approvalPolicy == 'never' ? tr(context, en: 'Deny', zh: '自动拒绝') : tr(context, en: 'Ask', zh: '需确认')}',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: RuyiTextStyles.label.copyWith(
                                                         
-                                                        color: palette.textSecondary,
-                                                        fontWeight: FontWeight.w500,
-                                                      ),
-                                                    ),
+                                                    color: open
+                                                        ? palette.textPrimary
+                                                        : palette.textSecondary,
+                                                    fontWeight: FontWeight.w500,
                                                   ),
-                                                  const SizedBox(width: 2),
-                                                  HugeIcon(
-                                                    icon: open
-                                                        ? RuyiIcons.chevronUp
-                                                        : RuyiIcons.chevronDown,
-                                                    size: 14,
-                                                    color: palette.textMuted,
-                                                  ),
-                                                ],
+                                                ),
                                               ),
-                                            ),
+                                              const SizedBox(width: 2),
+                                              HugeIcon(
+                                                icon: open
+                                                    ? RuyiIcons.chevronUp
+                                                    : RuyiIcons.chevronDown,
+                                                size: 13,
+                                                color: palette.textMuted,
+                                              ),
+                                            ],
                                           ),
                                         ),
                                         const SizedBox(width: 4),
@@ -1202,42 +1215,43 @@ class _ComposerBarState extends State<ComposerBar> {
                                             ),
                                           ],
                                           onSelected: widget.onDeliveryChanged,
-                                          triggerBuilder: (open) => Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 4,
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                HugeIcon(
-                                                  icon: widget.delivery == 'queue'
-                                                      ? RuyiIcons.timer
-                                                      : RuyiIcons.fast,
-                                                  size: 13,
-                                                  color: palette.textSecondary,
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
+                                          triggerBuilder: (open) => _ComposerChipShell(
+                                            key: const ValueKey('composer_delivery_chip'),
+                                            maxWidth: 120,
+                                            children: [
+                                              HugeIcon(
+                                                icon: widget.delivery == 'queue'
+                                                    ? RuyiIcons.timer
+                                                    : RuyiIcons.fast,
+                                                size: 13,
+                                                color: palette.textSecondary,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
                                                   widget.delivery == 'queue'
                                                       ? tr(context, en: 'Queue', zh: '排队')
                                                       : tr(context, en: 'Steer', zh: '即时插入'),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
                                                   style: RuyiTextStyles.label.copyWith(
                                                     
-                                                    color: palette.textSecondary,
+                                                    color: open
+                                                        ? palette.textPrimary
+                                                        : palette.textSecondary,
                                                     fontWeight: FontWeight.w500,
                                                   ),
                                                 ),
-                                                const SizedBox(width: 2),
-                                                HugeIcon(
-                                                  icon: open
-                                                      ? RuyiIcons.chevronUp
-                                                      : RuyiIcons.chevronDown,
-                                                  size: 14,
-                                                  color: palette.textMuted,
-                                                ),
-                                              ],
-                                            ),
+                                              ),
+                                              const SizedBox(width: 2),
+                                              HugeIcon(
+                                                icon: open
+                                                    ? RuyiIcons.chevronUp
+                                                    : RuyiIcons.chevronDown,
+                                                size: 13,
+                                                color: palette.textMuted,
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ],
@@ -1248,6 +1262,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                         if (state.models.isNotEmpty)
                                           Flexible(
                                             child: _ModelPickerButton(
+                                              key: _modelPickerKey,
                                               models: state.models,
                                               providers: state.providers,
                                               activeModelId: state.session.activeModel.isNotEmpty
@@ -1281,8 +1296,8 @@ class _ComposerBarState extends State<ComposerBar> {
                                         _ComposerPopoverMenu(
                                           tooltip: tr(
                                             context,
-                                            en: 'Reasoning effort',
-                                            zh: '推理强度',
+                                            en: 'Reasoning effort: higher is slower, usually more stable',
+                                            zh: '推理强度：越高越慢，通常更稳定',
                                           ),
                                           enabled: state.activeSessionId != null,
                                           width: 196,
@@ -1333,33 +1348,43 @@ class _ComposerBarState extends State<ComposerBar> {
                                           onSelected: (val) => context
                                               .read<WorkbenchBloc>()
                                               .add(WorkbenchThinkingLevelChanged(val)),
-                                          triggerBuilder: (open) => Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 4,
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
+                                          triggerBuilder: (open) {
+                                            final valueLabel =
+                                                switch (state.thinkingLevel) {
+                                              'off' => tr(context, en: 'Off', zh: '关闭'),
+                                              'low' => tr(context, en: 'Low', zh: '低'),
+                                              'medium' => tr(context, en: 'Medium', zh: '中'),
+                                              'high' => tr(context, en: 'High', zh: '高'),
+                                              'max' => tr(context, en: 'Max', zh: '最高'),
+                                              _ => tr(context, en: 'Auto', zh: '自动'),
+                                            };
+                                            final fullLabel = compactComposer
+                                                ? valueLabel
+                                                : tr(
+                                                    context,
+                                                    en: 'Reasoning: $valueLabel',
+                                                    zh: '推理：$valueLabel',
+                                                  );
+                                            return _ComposerChipShell(
+                                              key: const ValueKey('composer_reasoning_chip'),
+                                              maxWidth: 160,
                                               children: [
                                                 HugeIcon(
                                                   icon: RuyiIcons.reasoning,
                                                   size: 13,
-                                                  color: palette.accent,
+                                                  color: palette.textSecondary,
                                                 ),
                                                 const SizedBox(width: 4),
-                                                Text(
-                                                  switch (state.thinkingLevel) {
-                                                    'off' => tr(context, en: 'Off', zh: '关闭'),
-                                                    'low' => tr(context, en: 'Low', zh: '低'),
-                                                    'medium' => tr(context, en: 'Medium', zh: '中'),
-                                                    'high' => tr(context, en: 'High', zh: '高'),
-                                                    'max' => tr(context, en: 'Max', zh: '最高'),
-                                                    _ => tr(context, en: 'Auto', zh: '自动'),
-                                                  },
-                                                  style: RuyiTextStyles.label.copyWith(
+                                                Flexible(
+                                                  child: Text(
+                                                    fullLabel,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: RuyiTextStyles.label.copyWith(
                                                     
-                                                    color: palette.accent,
-                                                    fontWeight: FontWeight.w500,
+                                                      color: palette.textSecondary,
+                                                      fontWeight: FontWeight.w500,
+                                                    ),
                                                   ),
                                                 ),
                                                 const SizedBox(width: 2),
@@ -1367,12 +1392,12 @@ class _ComposerBarState extends State<ComposerBar> {
                                                   icon: open
                                                       ? RuyiIcons.chevronUp
                                                       : RuyiIcons.chevronDown,
-                                                  size: 14,
-                                                  color: palette.accent.withValues(alpha: 0.7),
+                                                  size: 13,
+                                                  color: palette.textMuted,
                                                 ),
                                               ],
-                                            ),
-                                          ),
+                                            );
+                                          },
                                         ),
                                       ],
                                     ),
@@ -1412,40 +1437,10 @@ class _ComposerBarState extends State<ComposerBar> {
                                 ),
                                 const SizedBox(width: 6),
                               ],
-                              Semantics(
-                                button: true,
+                              _ComposerSendButton(
                                 enabled: canSend,
-                                label: sendBlockedReason,
-                                child: Tooltip(
-                                  message: sendBlockedReason,
-                                  child: InkWell(
-                                    onTap: canSend ? _submitWithAttachments : null,
-                                    borderRadius: BorderRadius.circular(RuyiRadius.md),
-                                    child: AnimatedContainer(
-                                      duration: RuyiMotion.effective(context, RuyiMotion.instant),
-                                      curve: RuyiMotion.curve,
-                                      width: 32,
-                                      height: 32,
-                                      decoration: BoxDecoration(
-                                        color: canSend ? palette.accent : palette.bgSubtle,
-                                        borderRadius: BorderRadius.circular(RuyiRadius.md),
-                                        border: canSend
-                                            ? null
-                                            : Border.all(color: palette.borderHairline),
-                                        boxShadow: canSend ? context.tokens.elevationLow : null,
-                                      ),
-                                      child: Center(
-                                        child: HugeIcon(
-                                          icon: RuyiIcons.arrowUp,
-                                          size: 17,
-                                          color: canSend
-                                              ? Theme.of(context).colorScheme.onPrimary
-                                              : palette.textMuted,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                                tooltip: sendBlockedReason,
+                                onPressed: _submitWithAttachments,
                               ),
                             ],
                           ),
@@ -1455,209 +1450,251 @@ class _ComposerBarState extends State<ComposerBar> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
                     child: SizedBox(
                       width: double.infinity,
-                      child: Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 12,
-                        runSpacing: 4,
+                      child: Row(
                         children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              HugeIcon(
-                                icon: hostState.endpoint?.managed == false
-                                    ? RuyiIcons.cloud
-                                    : RuyiIcons.desktop,
-                                size: 12,
-                                color: palette.textMuted,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                hostState.isConnected
-                                    ? (hostState.endpoint?.managed == false
-                                        ? l10n.remoteLabel
-                                        : l10n.localLabel)
-                                    : l10n.offlineLabel,
-                                style: RuyiTextStyles.caption.copyWith(
-                                  
-                                  color: palette.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 160),
-                                child: InkWell(
-                                  onTap: () async {
-                                    final picked = await MacosBridge.pickDirectory(
-                                      initialPath: workspaceRoot,
-                                    );
-                                    if (picked != null && picked.isNotEmpty && context.mounted) {
-                                      context.read<HostBloc>().add(HostWorkspacePicked(picked));
-                                    }
-                                  },
-                                  borderRadius: BorderRadius.circular(RuyiRadius.xs),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      HugeIcon(
-                                        icon: RuyiIcons.folder,
-                                        size: 12,
-                                        color: palette.textMuted,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          wsName,
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 1,
-                                          style: RuyiTextStyles.caption.copyWith(
-                                            
-                                            color: palette.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                          Expanded(
+                            flex: 5,
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  flex: 3,
+                                  child: _ConnectionStatusButton(
+                                    hostState: hostState,
+                                    sseError: sseError,
+                                    onOpenHost: widget.onOpenHost ?? () {},
+                                    onErrorStatusTap: widget.onErrorStatusTap,
                                   ),
                                 ),
-                              ),
-                              if (state.gitStatus != null &&
-                                  state.gitStatus!.isRepo &&
-                                  state.gitStatus!.branch.isNotEmpty) ...[
-                                const SizedBox(width: 8),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    HugeIcon(
-                                      icon: RuyiIcons.gitBranch,
-                                      size: 11.5,
-                                      color: state.gitStatus!.dirty
-                                          ? palette.warning
-                                          : palette.textMuted,
-                                    ),
-                                    const SizedBox(width: 3),
-                                    Text(
-                                      state.gitStatus!.branch,
-                                      style: RuyiTextStyles.caption.copyWith(
-                                        
-                                        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                                        color: state.gitStatus!.dirty
-                                            ? palette.warning
-                                            : palette.textSecondary,
-                                      ),
-                                    ),
-                                    if (state.gitStatus!.dirty) ...[
-                                      const SizedBox(width: 4),
-                                      Container(
-                                        width: 4.5,
-                                        height: 4.5,
-                                        decoration: BoxDecoration(
-                                          color: palette.warning,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2.5),
-                                      Text(
-                                        '${state.gitStatus!.changedCount}',
-                                        style: RuyiTextStyles.micro.copyWith(
-                                          
-                                          fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                                          fontWeight: FontWeight.w600,
-                                          fontFeatures: const [FontFeature.tabularFigures()],
-                                          color: palette.warning,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                          if (state.activeSessionId != null && (turnsCount > 0 || stepsCount > 0))
-                            Tooltip(
-                              message: metrics == null
-                                  ? tr(
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  flex: 2,
+                                  child: Tooltip(
+                                    message: tr(
                                       context,
-                                      en: 'Context window limit: ${ComposerBar.formatCompactTokens(contextLimit)} tok',
-                                      zh: '上下文窗口上限：${ComposerBar.formatCompactTokens(contextLimit)} tok',
-                                    )
-                                  : tr(
-                                      context,
-                                      en: 'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : 'n/a'})\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
-                                      zh: '轮次：$turnsCount · 步数：$stepsCount · $tpsText\n输入：${metrics.inputTokens} · 输出：${metrics.outputTokens} · 缓存命中：${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : '未上报'})\n上下文：$contextTokens / $contextLimit ($usagePct%) · 费用：\$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                      en: 'Switch workspace',
+                                      zh: '切换工作区',
                                     ),
-                              child: Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 12,
-                                runSpacing: 4,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      HugeIcon(
-                                        icon: RuyiIcons.speed,
-                                        size: 12.5,
-                                        color: palette.textMuted,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          tpsText,
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 1,
-                                          style: RuyiTextStyles.caption.copyWith(
-                                            
-                                            fontFeatures: const [FontFeature.tabularFigures()],
-                                            color: palette.textSecondary,
+                                    child: _FocusRing(
+                                      borderRadius:
+                                          BorderRadius.circular(RuyiRadius.xs),
+                                      child: InkWell(
+                                        key: const ValueKey('composer_workspace_chip'),
+                                        onTap: () async {
+                                          final picked =
+                                              await MacosBridge.pickDirectory(
+                                            initialPath: workspaceRoot,
+                                          );
+                                          if (picked != null &&
+                                              picked.isNotEmpty &&
+                                              context.mounted) {
+                                            context
+                                                .read<HostBloc>()
+                                                .add(HostWorkspacePicked(picked));
+                                          }
+                                        },
+                                        borderRadius:
+                                            BorderRadius.circular(RuyiRadius.xs),
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minHeight: 28,
                                           ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      HugeIcon(
-                                        icon: RuyiIcons.database,
-                                        size: 12.5,
-                                        color: palette.textMuted,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          cacheReported
-                                              ? l10n.tokensAndCache(totalTokensText, cacheHitPct)
-                                              : tr(
-                                                  context,
-                                                  en: '$totalTokensText · Cache n/a',
-                                                  zh: '$totalTokensText · 缓存未上报',
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              HugeIcon(
+                                                icon: RuyiIcons.folder,
+                                                size: 12,
+                                                color: palette.textMuted,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  wsName,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  maxLines: 1,
+                                                  style: RuyiTextStyles.caption
+                                                      .copyWith(
+                                                    color: palette.textSecondary,
+                                                  ),
                                                 ),
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 1,
-                                          style: RuyiTextStyles.caption.copyWith(
-                                            
-                                            fontFeatures: const [FontFeature.tabularFigures()],
-                                            color: palette.textSecondary,
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),
-                                    ],
+                                    ),
                                   ),
+                                ),
+                                if (state.gitStatus != null &&
+                                    state.gitStatus!.isRepo &&
+                                    state.gitStatus!.branch.isNotEmpty) ...[
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        HugeIcon(
+                                          icon: RuyiIcons.gitBranch,
+                                          size: 11.5,
+                                          color: state.gitStatus!.dirty
+                                              ? palette.warning
+                                              : palette.textMuted,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Flexible(
+                                          child: Text(
+                                            state.gitStatus!.branch,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style:
+                                                RuyiTextStyles.caption.copyWith(
+                                              fontFamily:
+                                                  RuyiTextStyles.monoFamily,
+                                              fontFamilyFallback:
+                                                  RuyiTextStyles.monoFallback,
+                                              color: state.gitStatus!.dirty
+                                                  ? palette.warning
+                                                  : palette.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                        if (state.gitStatus!.dirty) ...[
+                                          const SizedBox(width: 4),
+                                          Container(
+                                            width: 4.5,
+                                            height: 4.5,
+                                            decoration: BoxDecoration(
+                                              color: palette.warning,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2.5),
+                                          Text(
+                                            '${state.gitStatus!.changedCount}',
+                                            style:
+                                                RuyiTextStyles.micro.copyWith(
+                                              fontFamily:
+                                                  RuyiTextStyles.monoFamily,
+                                              fontFamilyFallback:
+                                                  RuyiTextStyles.monoFallback,
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                              color: palette.warning,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          if (state.activeSessionId != null &&
+                              (turnsCount > 0 || stepsCount > 0)) ...[
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 6,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Flexible(
+                                    child: Tooltip(
+                                      message: metrics == null
+                                          ? tr(
+                                              context,
+                                              en:
+                                                  'Context window limit: ${ComposerBar.formatCompactTokens(contextLimit)} tok',
+                                              zh:
+                                                  '上下文窗口上限：${ComposerBar.formatCompactTokens(contextLimit)} tok',
+                                            )
+                                          : tr(
+                                              context,
+                                              en:
+                                                  'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : 'n/a'})\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                              zh:
+                                                  '轮次：$turnsCount · 步数：$stepsCount · $tpsText\n输入：${metrics.inputTokens} · 输出：${metrics.outputTokens} · 缓存命中：${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : '未上报'})\n上下文：$contextTokens / $contextLimit ($usagePct%) · 费用：\$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                            ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          HugeIcon(
+                                            icon: RuyiIcons.speed,
+                                            size: 12.5,
+                                            color: palette.textMuted,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Flexible(
+                                            child: Text(
+                                              tpsText,
+                                              overflow: TextOverflow.ellipsis,
+                                              maxLines: 1,
+                                              style: RuyiTextStyles.caption
+                                                  .copyWith(
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                                color: palette.textSecondary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Flexible(
+                                    flex: 2,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        HugeIcon(
+                                          icon: RuyiIcons.database,
+                                          size: 12.5,
+                                          color: palette.textMuted,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            cacheReported
+                                                ? l10n.tokensAndCache(
+                                                    totalTokensText,
+                                                    cacheHitPct,
+                                                  )
+                                                : tr(
+                                                    context,
+                                                    en:
+                                                        'Total $totalTokensText · Cache n/a',
+                                                    zh:
+                                                        '累计 $totalTokensText · 缓存未上报',
+                                                  ),
+                                            overflow: TextOverflow.ellipsis,
+                                            maxLines: 1,
+                                            style: RuyiTextStyles.caption
+                                                .copyWith(
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                              color: palette.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
                                   _ContextWindowButton(
-                                    usageRatio: usageRatio,
-                                    usagePct: usagePct,
                                     contextTokens: contextTokens,
                                     contextLimit: contextLimit,
-                                    inputTokens: metrics?.inputTokens ?? 0,
-                                    outputTokens: metrics?.outputTokens ?? 0,
-                                    cacheReadTokens: metrics?.cacheReadTokens ?? 0,
-                                    cacheHitPct: cacheHitPct,
-                                    cacheReported: cacheReported,
-                                    totalCostUsd: metrics?.totalCostUsd ?? 0,
-                                    enabledSkillsCount:
-                                        state.skills.where((s) => s.enabled).length,
+                                    metrics: metrics,
+                                    enabledSkillsCount: state.skills
+                                        .where((s) => s.enabled)
+                                        .length,
                                     canCompact: state.activeSessionId != null &&
                                         !state.session.turnRunning &&
                                         state.connected,
@@ -1668,6 +1705,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                 ],
                               ),
                             ),
+                          ],
                         ],
                       ),
                     ),
@@ -1680,6 +1718,226 @@ class _ComposerBarState extends State<ComposerBar> {
           },
         );
       },
+    );
+  }
+}
+
+class _ComposerSendButton extends StatefulWidget {
+  const _ComposerSendButton({
+    required this.enabled,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final bool enabled;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  State<_ComposerSendButton> createState() => _ComposerSendButtonState();
+}
+
+class _ComposerSendButtonState extends State<_ComposerSendButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final hoverColor =
+        Color.lerp(palette.accent, palette.textPrimary, 0.08) ?? palette.accent;
+    return Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: widget.tooltip,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: _FocusRing(
+          key: const ValueKey('composer_send_focus_ring'),
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
+          child: MouseRegion(
+            onEnter: (_) {
+              if (widget.enabled && !_hovered) setState(() => _hovered = true);
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
+            child: InkWell(
+              onTap: widget.enabled ? widget.onPressed : null,
+              borderRadius: BorderRadius.circular(RuyiRadius.md),
+              child: AnimatedContainer(
+                key: const ValueKey('composer_send_button'),
+                duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                curve: RuyiMotion.curve,
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: widget.enabled
+                      ? (_hovered ? hoverColor : palette.accent)
+                      : palette.bgSubtle,
+                  borderRadius: BorderRadius.circular(RuyiRadius.md),
+                  border: widget.enabled
+                      ? null
+                      : Border.all(color: palette.borderHairline),
+                  boxShadow: widget.enabled ? context.tokens.elevationLow : null,
+                ),
+                child: Center(
+                  child: HugeIcon(
+                    icon: RuyiIcons.arrowUp,
+                    size: 17,
+                    color: widget.enabled
+                        ? Theme.of(context).colorScheme.onPrimary
+                        : palette.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConnectionStatusButton extends StatefulWidget {
+  const _ConnectionStatusButton({
+    required this.hostState,
+    required this.sseError,
+    required this.onOpenHost,
+    required this.onErrorStatusTap,
+  });
+
+  final HostState hostState;
+  final String? sseError;
+  final VoidCallback onOpenHost;
+  final VoidCallback? onErrorStatusTap;
+
+  @override
+  State<_ConnectionStatusButton> createState() =>
+      _ConnectionStatusButtonState();
+}
+
+class _ConnectionStatusButtonState extends State<_ConnectionStatusButton> {
+  bool _focused = false;
+
+  String _authority(String? baseUrl) {
+    if (baseUrl == null || baseUrl.isEmpty) return '';
+    final uri = Uri.tryParse(baseUrl);
+    return uri == null || uri.authority.isEmpty ? baseUrl : uri.authority;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hostState = widget.hostState;
+    final sseError = widget.sseError;
+    final palette = context.palette;
+    final isTimeout =
+        sseError != null && sseError.toLowerCase().contains('timeout');
+    final hasError = sseError != null || hostState.errorMessage != null;
+    final isRemote = hostState.endpoint?.managed == false;
+    final endpointLabel = isRemote
+        ? tr(context, en: 'Remote', zh: '远程')
+        : tr(context, en: 'Local', zh: '本地');
+    final isConnecting = hostState.isConnecting && !hostState.isConnected;
+
+    late final String label;
+    late final Color color;
+    late final Color textColor;
+    late final String tooltip;
+    VoidCallback? onTap;
+
+    if (isConnecting) {
+      label = tr(context, en: 'Starting host…', zh: '正在启动宿主…');
+      color = palette.warning;
+      textColor = palette.textSecondary;
+      tooltip = tr(
+        context,
+        en: 'Starting local host',
+        zh: '正在启动本地宿主',
+      );
+    } else if (hasError) {
+      label = isTimeout
+          ? tr(context, en: '$endpointLabel · Response timeout', zh: '$endpointLabel · 响应超时')
+          : tr(context, en: '$endpointLabel · Connection issue', zh: '$endpointLabel · 连接异常');
+      color = isTimeout ? palette.warning : palette.error;
+      textColor = isTimeout ? palette.warning : palette.error;
+      tooltip = label;
+      onTap = widget.onErrorStatusTap;
+    } else if (hostState.isConnected) {
+      if (isRemote) {
+        final authority = _authority(hostState.endpoint?.baseUrl);
+        label = tr(
+          context,
+          en: 'Remote · ${authority.isEmpty ? 'host' : authority}',
+          zh: '远程 · ${authority.isEmpty ? 'host' : authority}',
+        );
+      } else {
+        label = tr(context, en: 'Local · Connected', zh: '本地 · 已连接');
+      }
+      color = palette.success;
+      textColor = palette.textSecondary;
+      tooltip = tr(context, en: 'Host connection', zh: '宿主连接');
+      onTap = widget.onOpenHost;
+    } else {
+      label = tr(context, en: 'Host offline', zh: '宿主离线');
+      color = palette.error;
+      textColor = palette.error;
+      tooltip = tr(context, en: 'Host connection', zh: '宿主连接');
+      onTap = widget.onOpenHost;
+    }
+
+    return Tooltip(
+      message: tooltip,
+      child: AnimatedContainer(
+        key: const ValueKey('status_connection_focus_ring'),
+        duration: RuyiMotion.effective(context, RuyiMotion.instant),
+        curve: RuyiMotion.curve,
+        decoration: BoxDecoration(
+          borderRadius: RuyiRadius.radiusXs,
+          border: _focused ? Border.all(color: palette.accent, width: 2) : null,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: RuyiRadius.radiusXs,
+          child: InkWell(
+            key: const ValueKey('status_connection_button'),
+            onTap: onTap,
+            onFocusChange: (value) {
+              if (value != _focused) setState(() => _focused = value);
+            },
+            focusColor: Colors.transparent,
+            borderRadius: RuyiRadius.radiusXs,
+            hoverColor: palette.bgHover,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 28),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.caption.copyWith(color: textColor),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1797,6 +2055,45 @@ class _SuggestionPanel extends StatelessWidget {
   }
 }
 
+class _FocusRing extends StatefulWidget {
+  const _FocusRing({
+    super.key,
+    required this.borderRadius,
+    required this.child,
+  });
+
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  State<_FocusRing> createState() => _FocusRingState();
+}
+
+class _FocusRingState extends State<_FocusRing> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (value) {
+        if (value != _focused) setState(() => _focused = value);
+      },
+      child: AnimatedContainer(
+        duration: RuyiMotion.effective(context, RuyiMotion.instant),
+        curve: RuyiMotion.curve,
+        decoration: BoxDecoration(
+          borderRadius: widget.borderRadius,
+          border: _focused ? Border.all(color: palette.accent, width: 2) : null,
+        ),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 sealed class _PopoverEntry {
   const _PopoverEntry();
 }
@@ -1825,6 +2122,32 @@ class _PopoverItem extends _PopoverEntry {
   final String? subtitle;
   final List<List<dynamic>>? icon;
   final bool selected;
+}
+
+class _ComposerChipShell extends StatelessWidget {
+  const _ComposerChipShell({
+    super.key,
+    required this.children,
+    this.maxWidth = 200,
+  });
+
+  final List<Widget> children;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 28),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      ),
+    );
+  }
 }
 
 class _ComposerPopoverMenu extends StatefulWidget {
@@ -1876,7 +2199,7 @@ class _ComposerPopoverMenuState extends State<_ComposerPopoverMenu> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final radius = BorderRadius.circular(widget.isIconTrigger ? 14 : 6);
+    final radius = BorderRadius.circular(RuyiRadius.md);
     return CompositedTransformTarget(
       link: _link,
       child: OverlayPortal(
@@ -1960,14 +2283,17 @@ class _ComposerPopoverMenuState extends State<_ComposerPopoverMenu> {
           message: widget.tooltip,
           child: Opacity(
             opacity: widget.enabled ? 1.0 : 0.5,
-            child: Material(
-              color: _open ? palette.bgSubtle : Colors.transparent,
+            child: _FocusRing(
               borderRadius: radius,
-              child: InkWell(
-                onTap: widget.enabled ? _toggle : null,
+              child: Material(
+                color: _open ? palette.bgHover : Colors.transparent,
                 borderRadius: radius,
-                hoverColor: palette.bgHover,
-                child: widget.triggerBuilder(_open),
+                child: InkWell(
+                  onTap: widget.enabled ? _toggle : null,
+                  borderRadius: radius,
+                  hoverColor: palette.bgHover,
+                  child: widget.triggerBuilder(_open),
+                ),
               ),
             ),
           ),
@@ -2062,6 +2388,7 @@ class _PopoverMenuRow extends StatelessWidget {
 
 class _ModelPickerButton extends StatefulWidget {
   const _ModelPickerButton({
+    super.key,
     required this.models,
     this.providers = const [],
     required this.activeModelId,
@@ -2083,6 +2410,10 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
   bool _open = false;
+
+  void open() {
+    if (!_open) _toggle();
+  }
 
   void _toggle() {
     setState(() => _open = !_open);
@@ -2265,28 +2596,45 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
         },
         child: Tooltip(
           message: widget.tooltip,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 220),
-            child: Material(
-              color: _open ? palette.bgSubtle : Colors.transparent,
-              borderRadius: BorderRadius.circular(RuyiRadius.sm),
-              child: InkWell(
-                onTap: _toggle,
-                borderRadius: BorderRadius.circular(RuyiRadius.sm),
-                hoverColor: palette.bgHover,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+          child: _FocusRing(
+            key: const ValueKey('composer_model_focus_ring'),
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
+            child: ConstrainedBox(
+              key: const ValueKey('composer_model_chip'),
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Material(
+                color: _open ? palette.bgHover : Colors.transparent,
+                borderRadius: BorderRadius.circular(RuyiRadius.md),
+                child: InkWell(
+                  onTap: _toggle,
+                  borderRadius: BorderRadius.circular(RuyiRadius.md),
+                  hoverColor: palette.bgHover,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 28),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                      Container(
+                        key: const ValueKey('composer_model_status_dot'),
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: configuredModels.isNotEmpty
+                              ? palette.success
+                              : palette.textMuted,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       Flexible(
                         child: Text(
                           activeLabel,
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
-                          style: RuyiTextStyles.caption.copyWith(
+                          style: RuyiTextStyles.label.copyWith(
                             
-                            color: palette.textSecondary,
+                            color: _open ? palette.textPrimary : palette.textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -2296,10 +2644,11 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                         icon: _open
                             ? RuyiIcons.chevronUp
                             : RuyiIcons.chevronDown,
-                        size: 14,
+                        size: 13,
                         color: palette.textMuted,
                       ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -2427,31 +2776,17 @@ class _ModelOptionRow extends StatelessWidget {
 
 class _ContextWindowButton extends StatefulWidget {
   const _ContextWindowButton({
-    required this.usageRatio,
-    required this.usagePct,
     required this.contextTokens,
     required this.contextLimit,
-    required this.inputTokens,
-    required this.outputTokens,
-    required this.cacheReadTokens,
-    required this.cacheHitPct,
-    required this.cacheReported,
-    required this.totalCostUsd,
+    required this.metrics,
     required this.enabledSkillsCount,
     required this.canCompact,
     required this.onCompact,
   });
 
-  final double usageRatio;
-  final int usagePct;
   final int contextTokens;
   final int contextLimit;
-  final int inputTokens;
-  final int outputTokens;
-  final int cacheReadTokens;
-  final int cacheHitPct;
-  final bool cacheReported;
-  final double totalCostUsd;
+  final MetricsEntity? metrics;
   final int enabledSkillsCount;
   final bool canCompact;
   final VoidCallback onCompact;
@@ -2461,249 +2796,39 @@ class _ContextWindowButton extends StatefulWidget {
 }
 
 class _ContextWindowButtonState extends State<_ContextWindowButton> {
-  final OverlayPortalController _portal = OverlayPortalController();
-  final LayerLink _link = LayerLink();
-  bool _open = false;
-
   void _toggle() {
-    setState(() => _open = !_open);
-    if (_open) {
-      _portal.show();
-    } else {
-      _portal.hide();
-    }
-  }
-
-  void _close() {
-    if (!_open) return;
-    setState(() => _open = false);
-    _portal.hide();
-  }
-
-  Widget _statRow(
-    BuildContext context, {
-    required Color dotColor,
-    required String label,
-    required String value,
-  }) {
-    final palette = context.palette;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3.5),
-      child: Row(
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: dotColor,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: RuyiTextStyles.label.copyWith(
-                
-                color: palette.textSecondary,
-              ),
-            ),
-          ),
-          Text(
-            value,
-            style: RuyiTextStyles.caption.copyWith(
-              
-              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: palette.textSecondary,
-            ),
-          ),
-        ],
-      ),
+    showContextBreakdownDialog(
+      context,
+      contextLimit: widget.contextLimit,
+      contextTokens: widget.contextTokens,
+      metrics: widget.metrics,
+      enabledSkillsCount: widget.enabledSkillsCount,
+      canCompact: widget.canCompact,
+      onCompact: widget.onCompact,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final l10n = context.l10n;
-    final ringColor = widget.usageRatio > 0.75 ? palette.warning : palette.accent;
-    final cachedShare = widget.inputTokens > 0
-        ? (widget.cacheReadTokens / widget.inputTokens).clamp(0.0, 1.0)
-        : 0.0;
-    final cachedBarRatio = widget.usageRatio * cachedShare;
-    final uncachedBarRatio = (widget.usageRatio - cachedBarRatio).clamp(0.0, 1.0);
-
-    return CompositedTransformTarget(
-      link: _link,
-      child: OverlayPortal(
-        controller: _portal,
-        overlayChildBuilder: (_) => Stack(
-          children: [
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: _close,
-              ),
-            ),
-            CompositedTransformFollower(
-              link: _link,
-              showWhenUnlinked: false,
-              targetAnchor: Alignment.topRight,
-              followerAnchor: Alignment.bottomRight,
-              offset: const Offset(0, -10),
-              child: Material(
-                color: palette.bgCanvas,
-                elevation: 0,
-                borderRadius: BorderRadius.circular(RuyiRadius.lg),
-                child: Container(
-                  width: 288,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: palette.bgCanvas,
-                    borderRadius: BorderRadius.circular(RuyiRadius.lg),
-                    border: Border.all(color: palette.borderHairline),
-                    boxShadow: context.tokens.elevationHigh,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            tr(context, en: 'Context window', zh: '上下文窗口'),
-                            style: RuyiTextStyles.body.copyWith(
-                              
-                              fontWeight: FontWeight.w600,
-                              color: palette.textPrimary,
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            '${widget.usagePct}%',
-                            style: RuyiTextStyles.bodySmall.copyWith(
-                              
-                              fontWeight: FontWeight.w600,
-                              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                              color: ringColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        tr(
-                          context,
-                          en: 'Shows current context usage. Compacting summarizes earlier messages to free space.',
-                          zh: '展示当前会话的上下文占用情况；压缩会摘要早期内容以释放窗口空间。',
-                        ),
-                        style: RuyiTextStyles.caption.copyWith(
-                          
-                          height: 1.4,
-                          color: palette.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                        child: Container(
-                          height: 6,
-                          color: palette.bgSubtle,
-                          child: LayoutBuilder(
-                            builder: (_, constraints) {
-                              final totalW = constraints.maxWidth;
-                              final cachedW = (totalW * cachedBarRatio).clamp(0.0, totalW);
-                              final uncachedW =
-                                  (totalW * uncachedBarRatio).clamp(0.0, totalW - cachedW);
-                              return Row(
-                                children: [
-                                  if (cachedW > 0)
-                                    Container(
-                                      width: cachedW,
-                                      color: palette.accent,
-                                    ),
-                                  if (uncachedW > 0)
-                                    Container(
-                                      width: uncachedW,
-                                      color: palette.accent.withValues(alpha: 0.4),
-                                    ),
-                                ],
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      _statRow(
-                        context,
-                        dotColor: palette.accent,
-                        label: tr(context, en: 'Current context', zh: '当前上下文'),
-                        value:
-                            '${ComposerBar.formatCompactTokens(widget.contextTokens)} / ${ComposerBar.formatCompactTokens(widget.contextLimit)}',
-                      ),
-                      _statRow(
-                        context,
-                        dotColor: palette.accent.withValues(alpha: 0.55),
-                        label: tr(context, en: 'Cache hit', zh: '缓存命中'),
-                        value: widget.cacheReported
-                            ? '${ComposerBar.formatCompactTokens(widget.cacheReadTokens)} (${widget.cacheHitPct}%)'
-                            : tr(context, en: 'not reported', zh: '未上报'),
-                      ),
-                      _statRow(
-                        context,
-                        dotColor: palette.borderStrong,
-                        label: tr(context, en: 'Input / Output', zh: '输入 / 输出'),
-                        value:
-                            '${ComposerBar.formatCompactTokens(widget.inputTokens)} / ${ComposerBar.formatCompactTokens(widget.outputTokens)}',
-                      ),
-                      if (widget.enabledSkillsCount > 0)
-                        _statRow(
-                          context,
-                          dotColor: palette.blue,
-                          label: tr(context, en: 'Enabled skills', zh: '已启用技能'),
-                          value: '${widget.enabledSkillsCount}',
-                        ),
-                      if (widget.totalCostUsd > 0)
-                        _statRow(
-                          context,
-                          dotColor: palette.textMuted,
-                          label: tr(context, en: 'Est. cost', zh: '预估费用'),
-                          value: '\$${widget.totalCostUsd.toStringAsFixed(4)}',
-                        ),
-                      const SizedBox(height: 12),
-                      FilledButton.tonalIcon(
-                        style: ruyiTonalButtonStyle(palette).copyWith(
-                          minimumSize: const WidgetStatePropertyAll(Size(double.infinity, 34)),
-                        ),
-                        onPressed: widget.canCompact
-                            ? () {
-                                _close();
-                                widget.onCompact();
-                              }
-                            : null,
-                        icon: const HugeIcon(icon: RuyiIcons.collapse, size: 15),
-                        label: Text(l10n.compactContext),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+    final limit = widget.contextLimit <= 0 ? 1 : widget.contextLimit;
+    final usageRatio = (widget.contextTokens / limit).clamp(0.0, 1.0);
+    final usagePct = (usageRatio * 100).round();
+    return Tooltip(
+      message: tr(context, en: 'Context details', zh: '上下文详情'),
+      child: _FocusRing(
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
         child: Material(
-          color: _open ? palette.bgSubtle : Colors.transparent,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(RuyiRadius.sm),
           child: InkWell(
+            key: const ValueKey('composer_context_button'),
             onTap: _toggle,
             borderRadius: BorderRadius.circular(RuyiRadius.sm),
             hoverColor: palette.bgHover,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 28),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2711,11 +2836,11 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                     width: 11,
                     height: 11,
                     child: CircularProgressIndicator(
-                      value: widget.usageRatio,
+                      value: usageRatio,
                       strokeWidth: 2,
                       backgroundColor: palette.bgSubtle,
                       valueColor: AlwaysStoppedAnimation<Color>(
-                        widget.usageRatio > 0.75
+                        usageRatio > 0.75
                             ? palette.warning
                             : palette.textSecondary,
                       ),
@@ -2725,11 +2850,10 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                   Text(
                     tr(
                       context,
-                      en: 'Context ${widget.usagePct}%',
-                      zh: '上下文 ${widget.usagePct}%',
+                      en: 'Context $usagePct%',
+                      zh: '上下文 $usagePct%',
                     ),
                     style: RuyiTextStyles.caption.copyWith(
-                      
                       color: palette.textSecondary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),

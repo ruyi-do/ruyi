@@ -353,6 +353,10 @@ final class WorkbenchErrorCleared extends WorkbenchEvent {
   const WorkbenchErrorCleared();
 }
 
+final class WorkbenchStreamReconnectRequested extends WorkbenchEvent {
+  const WorkbenchStreamReconnectRequested();
+}
+
 final class WorkbenchEventsReceived extends WorkbenchEvent {
   const WorkbenchEventsReceived(this.sessionId, this.events);
 

@@ -52,7 +52,7 @@ void main() {
     expect(find.textContaining('~/.ruyi/schedules.json'), findsWidgets);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Hooks'));
+    await tester.tap(find.text('Hook'));
     await tester.pumpAndSettle();
     expect(find.text('Host API is not connected'), findsOneWidget);
     expect(find.textContaining('~/.ruyi/hooks.json'), findsWidgets);

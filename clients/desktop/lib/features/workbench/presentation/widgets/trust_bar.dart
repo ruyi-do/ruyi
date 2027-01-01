@@ -317,6 +317,7 @@ class _FooterIconButton extends StatefulWidget {
 
 class _FooterIconButtonState extends State<_FooterIconButton> {
   bool _hovered = false;
+  bool _focused = false;
   bool _confirmed = false;
   Timer? _confirmTimer;
 
@@ -366,25 +367,38 @@ class _FooterIconButtonState extends State<_FooterIconButton> {
               : SystemMouseCursors.basic,
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            onTap: _handleTap,
-            behavior: HitTestBehavior.opaque,
-            child: AnimatedContainer(
-              duration: RuyiMotion.effective(context, RuyiMotion.instant),
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: _hovered ? palette.bgHover : Colors.transparent,
+          child: AnimatedContainer(
+            duration: RuyiMotion.effective(context, RuyiMotion.instant),
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: _hovered ? palette.bgHover : Colors.transparent,
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+              border: _focused
+                  ? Border.all(color: palette.accent, width: 2)
+                  : null,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+              child: InkWell(
+                onTap: widget.onTap == null ? null : _handleTap,
+                onFocusChange: (value) {
+                  if (value != _focused) setState(() => _focused = value);
+                },
+                focusColor: Colors.transparent,
+                hoverColor: Colors.transparent,
                 borderRadius: BorderRadius.circular(RuyiRadius.sm),
-              ),
-              alignment: Alignment.center,
-              child: AnimatedSwitcher(
-                duration: RuyiMotion.effective(context, RuyiMotion.instant),
-                child: HugeIcon(
-                  key: ValueKey(_confirmed),
-                  icon: activeIcon,
-                  size: 14.5,
-                  color: fg,
+                child: Center(
+                  child: AnimatedSwitcher(
+                    duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                    child: HugeIcon(
+                      key: ValueKey(_confirmed),
+                      icon: activeIcon,
+                      size: 14.5,
+                      color: fg,
+                    ),
+                  ),
                 ),
               ),
             ),

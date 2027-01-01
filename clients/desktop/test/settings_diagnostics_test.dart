@@ -101,7 +101,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final check = find.text('Check');
+    final check = find.text('Run health check');
     await tester.ensureVisible(check);
     await tester.pumpAndSettle();
     await tester.tap(check);

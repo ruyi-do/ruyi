@@ -126,12 +126,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('toggle_inspector_btn')));
     await tester.pumpAndSettle();
 
-    // Popover shows Review / Files / Terminal / Browser / Background Jobs, and NO Plugins entry.
+    // Popover shows Review / Files / Terminal / Browser and hides the empty
+    // Background Jobs section, with NO Plugins entry.
     expect(find.byKey(const ValueKey('overview_entry_diff')), findsOneWidget);
     expect(find.byKey(const ValueKey('overview_entry_files')), findsOneWidget);
     expect(find.byKey(const ValueKey('overview_entry_terminal')), findsOneWidget);
     expect(find.byKey(const ValueKey('overview_entry_browser')), findsOneWidget);
-    expect(find.text('Background Jobs'), findsOneWidget);
+    expect(find.text('Background Jobs'), findsNothing);
     expect(find.text('Plugins'), findsNothing);
 
     // Clicking Review opens Diff in the right sidebar, then verify Unified/Split.
@@ -251,9 +252,9 @@ void main() {
     expect(find.text('Allow Once'), findsOneWidget);
     expect(find.byTooltip('Stop turn'), findsOneWidget);
     expect(find.text('207 tok/s'), findsOneWidget);
-    expect(find.text('48.2M tok · Cache 99%'), findsOneWidget);
+    expect(find.text('Total 48.2M tok · Cache 99%'), findsOneWidget);
     expect(find.text('Context 39%'), findsOneWidget);
-    expect(find.text('DRY-RUN'), findsWidgets);
+    expect(find.text('Dry-run'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -275,11 +276,15 @@ void main() {
     await tester.pumpAndSettle();
 
     // Opens Settings dialog from IconRail.
-    await tester.tap(find.byTooltip('Appearance & Language'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Theme'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
+    expect(find.text('Theme'), findsNothing);
+
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Theme'), findsOneWidget);
 
     // Switch theme to Dark and verify dark RuyiPalette is active.
     await tester.tap(find.text('Dark'));
@@ -290,16 +295,19 @@ void main() {
     final pageCtx = tester.element(find.byType(WorkbenchPage));
     expect(pageCtx.palette.bgCanvas, RuyiPalette.dark.bgCanvas);
 
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+
     // Switch language to Simplified Chinese and verify dialog + workbench localize cleanly.
     await tester.tap(find.text('简体中文'));
     await tester.pumpAndSettle();
 
     expect(settingsCubit.state.localeCode, 'zh');
-    expect(find.text('主题外观'), findsOneWidget);
     expect(find.text('界面语言'), findsOneWidget);
-    expect(find.text('完成'), findsOneWidget);
+    expect(find.text('主题外观'), findsNothing);
+    expect(find.text('设置'), findsOneWidget);
 
-    await tester.tap(find.text('完成'));
+    await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
 
     expect(find.text('选择或创建会话以开始'), findsOneWidget);
@@ -341,7 +349,6 @@ void main() {
               onGoBack: () {},
               onGoForward: () {},
               onOpenAuth: () {},
-              onOpenHost: () {},
             ),
           ),
         ),

@@ -69,9 +69,11 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     required WorkbenchRepository repository,
     this._projector = const EventProjector(),
     this.transcriptPageSize = 200,
+    SessionEventConnection? sessionEvents,
   })  : _repo = repository,
         super(const WorkbenchState()) {
-    _sessionEvents = SessionEventConnection(
+    _sessionEvents = sessionEvents ??
+        SessionEventConnection(
       subscribe: (sessionId, afterSeq) =>
           _repo.subscribe(sessionId, afterSeq: afterSeq),
       latestSeq: (sessionId) =>
@@ -140,6 +142,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchInspectorOpenSet>(_onInspectorOpenSet);
     on<WorkbenchInspectorTabSelected>(_onInspectorTabSelected);
     on<WorkbenchErrorCleared>(_onErrorCleared);
+    on<WorkbenchStreamReconnectRequested>(_onStreamReconnectRequested);
     on<WorkbenchEventsReceived>(_onEventsReceived);
     on<WorkbenchLoadEarlierEventsRequested>(_onLoadEarlierEventsRequested);
     on<WorkbenchStreamDeltasReceived>(_onStreamDeltasReceived);
@@ -2156,6 +2159,18 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) {
     emit(state.copyWith(clearError: true, clearLastFailedPrompt: true));
+  }
+
+  Future<void> _onStreamReconnectRequested(
+    WorkbenchStreamReconnectRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    emit(state.copyWith(clearError: true, clearErrorCode: true));
+    final sessionId = state.activeSessionId;
+    if (sessionId != null && state.connected) {
+      _sessionEvents.scheduleReconnect(sessionId);
+    }
+    await _refreshKernelHealthInto(emit);
   }
 
   Future<void> _onRollbackToSnapshot(

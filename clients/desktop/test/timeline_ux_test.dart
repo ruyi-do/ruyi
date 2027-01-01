@@ -539,16 +539,18 @@ void main() {
 
     final footer = find.byKey(const ValueKey('timeline_docked_footer'));
     final composer = find.byType(ComposerBar);
-    Rect findColumn820(Finder root) => tester.getRect(
+    Rect findColumn(Finder root) => tester.getRect(
           find.descendant(
             of: root,
             matching: find.byWidgetPredicate(
-              (w) => w is ConstrainedBox && w.constraints.maxWidth == 820,
+              (w) =>
+                  w is ConstrainedBox &&
+                  w.constraints.maxWidth == RuyiLayout.composerMaxWidth,
             ),
           ).first,
         );
-    final composerCol = findColumn820(composer);
-    final footerCol = findColumn820(footer);
+    final composerCol = findColumn(composer);
+    final footerCol = findColumn(footer);
     expect(footerCol.left, closeTo(composerCol.left, 0.1));
     expect(footerCol.right, closeTo(composerCol.right, 0.1));
     expect(
@@ -918,6 +920,13 @@ void main() {
     final headerCard = h.wb.state.session.cards
         .firstWhere((c) => c.title == 'request/header');
     expect(headerCard.inputTokens, 90972);
+    expect(headerCard.kind, TimelineCardKind.audit);
+    expect(find.textContaining('Request series'), findsNothing);
+
+    h.wb.add(const WorkbenchAuditVisibilityChanged(true));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
     expect(find.textContaining('Request series'), findsOneWidget);
     expect(find.textContaining('model or thinking changed'), findsOneWidget);
     expect(find.textContaining('first request 91.0k'), findsOneWidget);

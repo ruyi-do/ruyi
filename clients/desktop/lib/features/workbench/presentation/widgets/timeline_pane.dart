@@ -22,6 +22,8 @@ import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
 import 'icon_rail.dart';
 import 'mermaid_preview.dart';
+import 'session_error_card.dart';
+import 'session_error_view.dart';
 import 'trust_bar.dart';
 
 part 'timeline_markdown.dart';
@@ -35,6 +37,9 @@ class TimelinePane extends StatefulWidget {
     this.searchOpen = false,
     this.onCloseSearch,
     this.floatingLeftRailInset = 0,
+    this.onOpenHost,
+    this.onSwitchModel,
+    this.errorRetryFocusNode,
   });
 
   final ScrollController scrollController;
@@ -43,6 +48,9 @@ class TimelinePane extends StatefulWidget {
   final bool searchOpen;
   final VoidCallback? onCloseSearch;
   final double floatingLeftRailInset;
+  final VoidCallback? onOpenHost;
+  final VoidCallback? onSwitchModel;
+  final FocusNode? errorRetryFocusNode;
 
   /// Returns true only when fields rendered by the outer [TimelinePane] shell
   /// change. Per-token [SessionViewState.streamingText] and
@@ -70,6 +78,7 @@ class TimelinePane extends StatefulWidget {
         p.session.activeDiff != n.session.activeDiff ||
         p.session.turnRunning != n.session.turnRunning ||
         pHasStreaming != nHasStreaming ||
+        p.errorMessage != n.errorMessage ||
         p.session.optimisticPrompt != n.session.optimisticPrompt ||
         p.timelineFocusSeq != n.timelineFocusSeq ||
         p.timelineFocusNonce != n.timelineFocusNonce;
@@ -380,8 +389,8 @@ class _TimelinePaneState extends State<TimelinePane> {
       Scrollable.ensureVisible(
         anchorContext,
         alignment: 0.32,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
+        duration: RuyiMotion.effective(context, RuyiMotion.panel),
+        curve: RuyiMotion.curve,
       );
       _pendingFocusSeq = null;
       _focusScrollAttempts = 0;
@@ -680,7 +689,11 @@ class _TimelinePaneState extends State<TimelinePane> {
           final allVisibleCards = state.showAuditCards
               ? cardsIdentity
               : cardsIdentity
-                  .where((c) => c.kind != TimelineCardKind.audit)
+                  .where(
+                    (c) =>
+                        c.kind != TimelineCardKind.audit &&
+                        !_isSeriesDividerCard(c),
+                  )
                   .toList(growable: false);
           final visible = filtering
               ? allVisibleCards
@@ -737,6 +750,18 @@ class _TimelinePaneState extends State<TimelinePane> {
         final hasStreaming =
             !filtering &&
             (state.session.streamingText.isNotEmpty || state.session.streamingReasoning.isNotEmpty);
+        final sseError = state.errorMessage != null &&
+                state.errorMessage!.startsWith('SSE stream error:')
+            ? state.errorMessage
+            : null;
+        final hostConnection = context.select(
+          (HostBloc b) => (b.state.errorMessage, b.state.isConnected),
+        );
+        final errorView = SessionErrorView.from(
+          sseError: sseError,
+          hostError: hostConnection.$1,
+          isConnected: hostConnection.$2,
+        );
         return Container(
           color: palette.bgCanvas,
           child: Column(
@@ -773,7 +798,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                             !hasRunningTool;
                         final tailCount = (showOptimistic ? 1 : 0) +
                             (hasStreaming ? 1 : 0) +
-                            (showWaiting ? 1 : 0);
+                            (showWaiting ? 1 : 0) +
+                            (errorView != null ? 1 : 0);
                         final olderCount = showOlderEvents ? 1 : 0;
                         return LayoutBuilder(
                           builder: (context, listConstraints) {
@@ -863,7 +889,10 @@ class _TimelinePaneState extends State<TimelinePane> {
                                   cardWidget = _CardItem(
                                     key: ValueKey('${state.activeSessionId ?? ''}:${card.seq}:${card.kind.name}:$index'),
                                     card: card,
-                                    hideAssistantFooter: hasTurnFooter,
+                                    hideAssistantFooter:
+                                        hasTurnFooter && !state.showAuditCards,
+                                    hideAssistantMeta: !state.showAuditCards &&
+                                        _isIntermediateAssistant(grouped, contentIndex),
                                     approvalOutcome: approvalOutcomeByToolSeq[card.seq],
                                     canApprovePlan: state.session.preset == 'plan',
                                     planApprovalPending:
@@ -875,18 +904,42 @@ class _TimelinePaneState extends State<TimelinePane> {
                               }
                             } else {
                               var tailIndex = contentIndex - grouped.length;
-                              if (showOptimistic && tailIndex == 0) {
-                                cardWidget = _OptimisticUserBubble(text: optimistic);
-                              } else {
-                                if (showOptimistic) tailIndex -= 1;
-                                if (hasStreaming && tailIndex == 0) {
-                                  cardWidget = _StreamingCard(
+                              Widget? tailWidget;
+                              if (showOptimistic) {
+                                if (tailIndex == 0) {
+                                  tailWidget = _OptimisticUserBubble(text: optimistic);
+                                }
+                                tailIndex -= 1;
+                              }
+                              if (tailWidget == null && hasStreaming) {
+                                if (tailIndex == 0) {
+                                  tailWidget = _StreamingCard(
                                     key: ValueKey('streaming:${state.activeSessionId ?? ''}'),
                                   );
-                                } else {
-                                  cardWidget = const _WaitingIndicator();
                                 }
+                                tailIndex -= 1;
                               }
+                              if (tailWidget == null && showWaiting) {
+                                if (tailIndex == 0) {
+                                  tailWidget = const _WaitingIndicator();
+                                }
+                                tailIndex -= 1;
+                              }
+                              if (tailWidget == null && errorView != null) {
+                                tailWidget = SessionErrorCard(
+                                  key: ValueKey(
+                                    'session_error_${errorView.kind.name}_${state.activeSessionId ?? ''}',
+                                  ),
+                                  view: errorView,
+                                  retryFocusNode: widget.errorRetryFocusNode,
+                                  onRetry: () => context
+                                      .read<WorkbenchBloc>()
+                                      .add(const WorkbenchStreamReconnectRequested()),
+                                  onSwitchModel: widget.onSwitchModel ?? () {},
+                                  onOpenHost: widget.onOpenHost ?? () {},
+                                );
+                              }
+                              cardWidget = tailWidget!;
                             }
                             final isFocusTarget =
                                 focusGroupIndex == contentIndex;
@@ -901,7 +954,9 @@ class _TimelinePaneState extends State<TimelinePane> {
                               registry: _anchorContexts,
                               child: Center(
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 820),
+                                constraints: const BoxConstraints(
+                                  maxWidth: RuyiLayout.timelineMaxWidth,
+                                ),
                                 child: SizedBox(
                                   width: double.infinity,
                                   child: Container(
@@ -1114,7 +1169,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                               child: Center(
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(
-                                    maxWidth: 820,
+                                    maxWidth: RuyiLayout.timelineMaxWidth,
                                     maxHeight: 190,
                                   ),
                                   child: ListView(
@@ -1377,7 +1432,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                               child: Center(
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(
-                                    maxWidth: 820,
+                                    maxWidth: RuyiLayout.timelineMaxWidth,
                                   ),
                                   child: row,
                                 ),
@@ -1438,7 +1493,9 @@ class _GoalBanner extends StatelessWidget {
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
+          constraints: const BoxConstraints(
+            maxWidth: RuyiLayout.timelineMaxWidth,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1694,11 +1751,138 @@ class _AnchorProbeState extends State<_AnchorProbe> {
   Widget build(BuildContext context) => widget.child;
 }
 
+bool _isSeriesDividerCard(TimelineCard card) {
+  if (card.kind != TimelineCardKind.system &&
+      card.kind != TimelineCardKind.audit) {
+    return false;
+  }
+  final raw = (card.body.isNotEmpty ? card.body : card.title).toLowerCase();
+  return raw.contains('cache series reset') || raw.startsWith('cache series ');
+}
+
+enum _ToolApprovalKind { allowed, denied, pending, cancelled }
+
+class _ToolApprovalBadge extends StatelessWidget {
+  const _ToolApprovalBadge({required this.label, required this.kind});
+
+  final String label;
+  final _ToolApprovalKind kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final (Color foreground, Color background, Color border) = switch (kind) {
+      _ToolApprovalKind.allowed => (
+          palette.diffAddedText,
+          palette.bgDiffAdded,
+          palette.success.withValues(alpha: 0.35),
+        ),
+      _ToolApprovalKind.denied => (
+          palette.diffRemovedText,
+          palette.bgDiffRemoved,
+          palette.diffRemovedText.withValues(alpha: 0.25),
+        ),
+      _ToolApprovalKind.pending => (
+          palette.warning,
+          palette.warningBg,
+          palette.warningBorder,
+        ),
+      _ToolApprovalKind.cancelled => (
+          palette.textSecondary,
+          palette.bgSubtle,
+          palette.borderHairline,
+        ),
+    };
+    return Container(
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
+        border: Border.all(color: border),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: RuyiTextStyles.caption.copyWith(
+          height: 1,
+          fontWeight: FontWeight.w600,
+          color: foreground,
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolIconButton extends StatefulWidget {
+  const _ToolIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final List<List<dynamic>> icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  State<_ToolIconButton> createState() => _ToolIconButtonState();
+}
+
+class _ToolIconButtonState extends State<_ToolIconButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Tooltip(
+      message: widget.tooltip,
+      child: SizedBox(
+        width: 28,
+        height: 28,
+        child: AnimatedContainer(
+          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+          curve: RuyiMotion.curve,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(RuyiRadius.sm),
+            border: _focused
+                ? Border.all(color: palette.accent, width: 2)
+                : null,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(RuyiRadius.sm),
+            child: InkWell(
+              onTap: widget.onPressed,
+              onFocusChange: (value) {
+                if (value != _focused) setState(() => _focused = value);
+              },
+              focusColor: Colors.transparent,
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+              hoverColor: palette.bgHover,
+              child: Center(
+                child: HugeIcon(
+                  icon: widget.icon,
+                  size: 13,
+                  color: palette.textMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CardItem extends StatefulWidget {
   const _CardItem({
     super.key,
     required this.card,
     this.hideAssistantFooter = false,
+    this.hideAssistantMeta = false,
     this.approvalOutcome,
     this.canApprovePlan = false,
     this.planApprovalPending = false,
@@ -1707,6 +1891,7 @@ class _CardItem extends StatefulWidget {
 
   final TimelineCard card;
   final bool hideAssistantFooter;
+  final bool hideAssistantMeta;
   final String? approvalOutcome;
   final bool canApprovePlan;
   final bool planApprovalPending;
@@ -1714,6 +1899,32 @@ class _CardItem extends StatefulWidget {
 
   @override
   State<_CardItem> createState() => _CardItemState();
+}
+
+bool _isIntermediateAssistant(
+  List<List<TimelineCard>> grouped,
+  int index,
+) {
+  final card = grouped[index].first;
+  if (card.kind != TimelineCardKind.assistant) return false;
+  for (var j = index + 1; j < grouped.length; j++) {
+    final next = grouped[j].first;
+    if (card.turnIndex != null &&
+        next.turnIndex != null &&
+        next.turnIndex != card.turnIndex) {
+      return false;
+    }
+    if (next.kind == TimelineCardKind.system &&
+        (next.title == 'turn/end' ||
+            next.title.startsWith('turn/abort') ||
+            next.title.startsWith('turn/cancel') ||
+            next.title.startsWith('turn/interrupt'))) {
+      return false;
+    }
+    if (next.kind == TimelineCardKind.user) return false;
+    if (next.kind == TimelineCardKind.assistant) return true;
+  }
+  return false;
 }
 
 class _CardItemState extends State<_CardItem> {
@@ -1866,15 +2077,9 @@ class _CardItemState extends State<_CardItem> {
                 ),
               ),
               const Spacer(),
-              IconButton(
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+              _ToolIconButton(
+                icon: RuyiIcons.copy,
                 tooltip: context.l10n.copy,
-                icon: HugeIcon(
-                  icon: RuyiIcons.copy,
-                  size: 12.5,
-                  color: palette.textMuted,
-                ),
                 onPressed: () => _copyWithToast(context, trace),
               ),
             ],
@@ -2075,7 +2280,9 @@ class _CardItemState extends State<_CardItem> {
           child: Align(
             alignment: Alignment.centerRight,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
+              constraints: const BoxConstraints(
+                maxWidth: RuyiLayout.userBubbleMaxWidth,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -2137,7 +2344,9 @@ class _CardItemState extends State<_CardItem> {
     }
 
     // 2. System marker: quiet hairline divider with muted centered label.
-    if (card.kind == TimelineCardKind.system) {
+    if (card.kind == TimelineCardKind.system ||
+        (card.kind == TimelineCardKind.audit &&
+            card.title == 'request/header')) {
       final rawLabel = card.body.isNotEmpty ? card.body : card.title;
       final turnMatch = RegExp(r'^Turn (\d+) started$').firstMatch(rawLabel);
       final isTurnDivider = turnMatch != null;
@@ -2298,6 +2507,7 @@ class _CardItemState extends State<_CardItem> {
           ),
           'revert' => tr(context, en: 'history reverted', zh: '历史回退'),
           'initial' => tr(context, en: 'first request', zh: '首次请求'),
+          'new series' => tr(context, en: 'New cache series', zh: '新建缓存序列'),
           'change' ||
           'series' => tr(context, en: 'request prefix changed', zh: '请求前缀变化'),
           _ => reason,
@@ -2336,6 +2546,8 @@ class _CardItemState extends State<_CardItem> {
       }
       final labelText = Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: (isDebugDivider
                 ? RuyiTextStyles.micro
                 : RuyiTextStyles.caption)
@@ -2361,7 +2573,11 @@ class _CardItemState extends State<_CardItem> {
         children: [
           Padding(
             padding: EdgeInsets.symmetric(vertical: isTurnDivider ? 12 : 6),
-            child: Row(
+            child: LayoutBuilder(
+              builder: (context, dividerConstraints) {
+                final inlineMax =
+                    (dividerConstraints.maxWidth - 48).clamp(0.0, dividerConstraints.maxWidth);
+                return Row(
               children: [
             Expanded(
               child: Divider(
@@ -2371,12 +2587,14 @@ class _CardItemState extends State<_CardItem> {
                     : palette.borderHairline.withValues(alpha: 0.55),
               ),
             ),
-            Padding(
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: inlineMax),
+              child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  labelWidget,
+                  Flexible(child: labelWidget),
                   if (coldStartChip != null) ...[
                     const SizedBox(width: 6),
                     Tooltip(
@@ -2395,10 +2613,10 @@ class _CardItemState extends State<_CardItem> {
                         constraints: const BoxConstraints(maxWidth: 300),
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                         decoration: BoxDecoration(
-                          color: palette.warningBg,
+                          color: palette.bgSubtle,
                           borderRadius: BorderRadius.circular(RuyiRadius.xs),
                           border: Border.all(
-                            color: palette.warningBorder.withValues(alpha: 0.5),
+                            color: palette.borderHairline,
                           ),
                         ),
                         child: Text(
@@ -2407,7 +2625,7 @@ class _CardItemState extends State<_CardItem> {
                           overflow: TextOverflow.ellipsis,
                           style: RuyiTextStyles.micro.copyWith(
                             
-                            color: palette.textSecondary,
+                            color: palette.textMuted,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -2436,15 +2654,20 @@ class _CardItemState extends State<_CardItem> {
                 ],
               ),
             ),
+            ),
             Expanded(child: Divider(height: 1, color: palette.borderHairline)),
               ],
+            );
+              },
             ),
           ),
           if (compactionSummary.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
+                constraints: const BoxConstraints(
+                  maxWidth: RuyiLayout.proseMaxWidth,
+                ),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
@@ -2501,18 +2724,9 @@ class _CardItemState extends State<_CardItem> {
                             ),
                           ),
                           const Spacer(),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 22,
-                              minHeight: 22,
-                            ),
+                          _ToolIconButton(
+                            icon: RuyiIcons.copy,
                             tooltip: l10n.copy,
-                            icon: HugeIcon(
-                              icon: RuyiIcons.copy,
-                              size: 12.5,
-                              color: palette.textMuted,
-                            ),
                             onPressed: () =>
                                 _copyWithToast(context, compactionSummary),
                           ),
@@ -2586,13 +2800,20 @@ class _CardItemState extends State<_CardItem> {
           : null;
       final approvalOutcome = widget.approvalOutcome;
       final isApprovalDenied = !isReasoning && approvalOutcome == 'error';
-      final approvalBadge = approvalOutcome == 'error'
-          ? (label: tr(context, en: 'Denied', zh: '已拒绝'), color: palette.error)
-          : approvalOutcome == 'ok'
-              ? (label: tr(context, en: 'Allowed', zh: '已允许'), color: palette.success)
-              : approvalOutcome == 'interrupted'
-                  ? (label: tr(context, en: 'Cancelled', zh: '已取消'), color: palette.textMuted)
-                  : null;
+      final _ToolApprovalKind? approvalKind = switch (approvalOutcome) {
+        'error' => _ToolApprovalKind.denied,
+        'ok' => _ToolApprovalKind.allowed,
+        'interrupted' => _ToolApprovalKind.cancelled,
+        'pending' => _ToolApprovalKind.pending,
+        _ => null,
+      };
+      final String? approvalLabel = switch (approvalKind) {
+        _ToolApprovalKind.denied => tr(context, en: 'Denied', zh: '已拒绝'),
+        _ToolApprovalKind.allowed => tr(context, en: 'Allowed', zh: '已允许'),
+        _ToolApprovalKind.cancelled => tr(context, en: 'Cancelled', zh: '已取消'),
+        _ToolApprovalKind.pending => tr(context, en: 'Pending', zh: '待处理'),
+        null => null,
+      };
       final rawOutputText = card.toolOutput ?? card.body;
       final errorContent = hasMergedSections
           ? Column(
@@ -2620,15 +2841,9 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         ),
                         const Spacer(),
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                        _ToolIconButton(
+                          icon: RuyiIcons.copy,
                           tooltip: l10n.copy,
-                          icon: HugeIcon(
-                            icon: RuyiIcons.copy,
-                            size: 12.5,
-                            color: palette.textMuted,
-                          ),
                           onPressed: () => _copyWithToast(context, card.toolArgs!),
                         ),
                       ],
@@ -2637,15 +2852,17 @@ class _CardItemState extends State<_CardItem> {
                 ),
                 if (_argsExpanded) ...[
                   const SizedBox(height: 3),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Text(
-                      card.toolArgs!,
-                      style: RuyiTextStyles.caption.copyWith(
-                        
-                        height: 1.4,
-                        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                        color: palette.textSecondary,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 180),
+                    child: SingleChildScrollView(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Text(
+                          card.toolArgs!,
+                          style: RuyiTextStyles.mono.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -2691,15 +2908,9 @@ class _CardItemState extends State<_CardItem> {
                             ),
                           ),
                           const Spacer(),
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                          _ToolIconButton(
+                            icon: RuyiIcons.copy,
                             tooltip: l10n.copy,
-                            icon: HugeIcon(
-                              icon: RuyiIcons.copy,
-                              size: 12.5,
-                              color: palette.textMuted,
-                            ),
                             onPressed: () => _copyWithToast(context, rawOutputText),
                           ),
                         ],
@@ -2708,13 +2919,15 @@ class _CardItemState extends State<_CardItem> {
                   ),
                   if (_errorDetailsExpanded) ...[
                     const SizedBox(height: 3),
-                    Text(
-                      rawOutputText,
-                      style: RuyiTextStyles.caption.copyWith(
-                        
-                        height: 1.4,
-                        fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                        color: palette.textSecondary,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 180),
+                      child: SingleChildScrollView(
+                        child: Text(
+                          rawOutputText,
+                          style: RuyiTextStyles.mono.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -2732,27 +2945,25 @@ class _CardItemState extends State<_CardItem> {
                         ),
                       ),
                       const Spacer(),
-                      IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                      _ToolIconButton(
+                        icon: RuyiIcons.copy,
                         tooltip: l10n.copy,
-                        icon: HugeIcon(
-                          icon: RuyiIcons.copy,
-                          size: 12.5,
-                          color: palette.textMuted,
-                        ),
                         onPressed: () => _copyWithToast(context, card.toolOutput!),
                       ),
                     ],
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    card.toolOutput!,
-                    style: RuyiTextStyles.caption.copyWith(
-                      
-                      height: 1.45,
-                      fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                      color: isErrorResult ? palette.error : palette.textPrimary,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 180),
+                    child: SingleChildScrollView(
+                      child: Text(
+                        card.toolOutput!,
+                        style: RuyiTextStyles.mono.copyWith(
+                          color: isErrorResult
+                              ? palette.error
+                              : palette.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -2801,15 +3012,9 @@ class _CardItemState extends State<_CardItem> {
                               ),
                             ),
                             const Spacer(),
-                            IconButton(
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                            _ToolIconButton(
+                              icon: RuyiIcons.copy,
                               tooltip: l10n.copy,
-                              icon: HugeIcon(
-                                icon: RuyiIcons.copy,
-                                size: 12.5,
-                                color: palette.textMuted,
-                              ),
                               onPressed: () => _copyWithToast(context, card.body),
                             ),
                           ],
@@ -2844,15 +3049,9 @@ class _CardItemState extends State<_CardItem> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                    _ToolIconButton(
+                      icon: RuyiIcons.copy,
                       tooltip: l10n.copy,
-                      icon: HugeIcon(
-                        icon: RuyiIcons.copy,
-                        size: 13,
-                        color: palette.textMuted,
-                      ),
                       onPressed: () => _copyWithToast(context, card.body),
                     ),
                   ],
@@ -2874,10 +3073,10 @@ class _CardItemState extends State<_CardItem> {
                 hoverColor: palette.bgHover,
                 child: Container(
                   width: isCompact ? null : double.infinity,
-                  constraints: isCompact ? null : const BoxConstraints(maxHeight: 36),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isCompact ? 6 : 8,
-                    vertical: isCompact ? 4 : 6,
+                  constraints: const BoxConstraints(minHeight: 32),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
                   ),
                   decoration: isCompact
                       ? null
@@ -2907,7 +3106,7 @@ class _CardItemState extends State<_CardItem> {
                           padding: const EdgeInsets.only(right: 6),
                           child: HugeIcon(
                             icon: RuyiIcons.reasoning,
-                            size: 13.5,
+                            size: 13,
                             color: palette.textMuted,
                           ),
                         )
@@ -2924,7 +3123,7 @@ class _CardItemState extends State<_CardItem> {
                                         : isToolResult
                                             ? RuyiIcons.chevronRight
                                             : RuyiIcons.shell,
-                            size: 13.5,
+                            size: 13,
                             color: isErrorResult
                                 ? palette.error
                                 : isBenignMiss
@@ -3023,25 +3222,11 @@ class _CardItemState extends State<_CardItem> {
                             ),
                           ),
                         ],
-                        if (approvalBadge != null) ...[
+                        if (approvalKind != null && approvalLabel != null) ...[
                           const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: approvalBadge.color.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(RuyiRadius.xs),
-                            ),
-                            child: Text(
-                              approvalBadge.label,
-                              style: RuyiTextStyles.micro.copyWith(
-                                
-                                fontWeight: FontWeight.w600,
-                                color: approvalBadge.color,
-                              ),
-                            ),
+                          _ToolApprovalBadge(
+                            label: approvalLabel,
+                            kind: approvalKind,
                           ),
                         ],
                       ],
@@ -3050,7 +3235,7 @@ class _CardItemState extends State<_CardItem> {
                         icon: _expanded
                             ? RuyiIcons.chevronDown
                             : RuyiIcons.chevronRight,
-                        size: 14,
+                        size: 13,
                         color: isErrorResult
                             ? palette.error.withValues(alpha: 0.75)
                             : palette.textMuted,
@@ -3136,6 +3321,11 @@ class _CardItemState extends State<_CardItem> {
           : rejected
               ? tr(context, en: 'Denied', zh: '已拒绝')
               : tr(context, en: 'Cancelled', zh: '已取消');
+      final approvalKind = allowed
+          ? _ToolApprovalKind.allowed
+          : rejected
+              ? _ToolApprovalKind.denied
+              : _ToolApprovalKind.cancelled;
       return Padding(
         padding: const EdgeInsets.only(left: 16, bottom: 4),
         child: Container(
@@ -3153,7 +3343,7 @@ class _CardItemState extends State<_CardItem> {
                     : rejected
                         ? RuyiIcons.unavailable
                         : RuyiIcons.cancelled,
-                size: 13.5,
+                size: 13,
                 color: statusColor,
               ),
               const SizedBox(width: 6),
@@ -3170,23 +3360,7 @@ class _CardItemState extends State<_CardItem> {
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(RuyiRadius.xs),
-                  border: Border.all(
-                    color: statusColor.withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Text(
-                  statusLabel,
-                  style: RuyiTextStyles.micro.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: statusColor,
-                  ),
-                ),
-              ),
+              _ToolApprovalBadge(label: statusLabel, kind: approvalKind),
             ],
           ),
         ),
@@ -3368,20 +3542,10 @@ class _CardItemState extends State<_CardItem> {
                       ),
                     ],
                     if (card.body.isNotEmpty)
-                      Tooltip(
-                        message: l10n.copy,
-                        child: InkWell(
-                          onTap: () => _copyWithToast(context, card.body),
-                          borderRadius: BorderRadius.circular(RuyiRadius.xs),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: HugeIcon(
-                              icon: RuyiIcons.copy,
-                              size: 12,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                        ),
+                      _ToolIconButton(
+                        icon: RuyiIcons.copy,
+                        tooltip: l10n.copy,
+                        onPressed: () => _copyWithToast(context, card.body),
                       ),
                   ],
                 ),
@@ -3706,7 +3870,13 @@ class _CardItemState extends State<_CardItem> {
     if (widget.hideAssistantFooter) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 4),
-        child: FormattedMarkdownBody(body: card.body, parseFences: true),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: RuyiLayout.proseMaxWidth),
+            child: FormattedMarkdownBody(body: card.body, parseFences: true),
+          ),
+        ),
       );
     }
     final metricParts = <String>[];
@@ -3752,13 +3922,19 @@ class _CardItemState extends State<_CardItem> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            FormattedMarkdownBody(body: card.body, parseFences: true),
-            if (assistantMeta != null)
+            Align(
+              alignment: Alignment.topLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: RuyiLayout.proseMaxWidth),
+                child: FormattedMarkdownBody(body: card.body, parseFences: true),
+              ),
+            ),
+            if (assistantMeta != null && !widget.hideAssistantMeta)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   assistantMeta,
-                  style: RuyiTextStyles.micro.copyWith(
+                  style: RuyiTextStyles.caption.copyWith(
                     
                     color: palette.textMuted,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -3812,7 +3988,9 @@ class _OptimisticUserBubble extends StatelessWidget {
       child: Align(
         alignment: Alignment.centerRight,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: const BoxConstraints(
+            maxWidth: RuyiLayout.userBubbleMaxWidth,
+          ),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
@@ -3928,7 +4106,15 @@ class _StreamingCard extends StatelessWidget {
                   ),
                 ),
               if (text.isNotEmpty)
-                FormattedMarkdownBody(body: text, parseFences: true),
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: RuyiLayout.proseMaxWidth,
+                    ),
+                    child: FormattedMarkdownBody(body: text, parseFences: true),
+                  ),
+                ),
             ],
           ),
         );
@@ -3966,6 +4152,7 @@ class _MiniAction extends StatefulWidget {
 
 class _MiniActionState extends State<_MiniAction> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -3976,27 +4163,41 @@ class _MiniActionState extends State<_MiniAction> {
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(RuyiRadius.sm),
-          child: InkWell(
-            onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+          curve: RuyiMotion.curve,
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(RuyiRadius.sm),
-            hoverColor: palette.bgHover,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 26),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    HugeIcon(icon: widget.icon, size: 14, color: fg),
-                    const SizedBox(width: 4),
-                    Text(
-                      widget.label,
-                      style: RuyiTextStyles.caption.copyWith( color: fg),
-                    ),
-                  ],
+            border: _focused
+                ? Border.all(color: palette.accent, width: 2)
+                : null,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(RuyiRadius.sm),
+            child: InkWell(
+              onTap: widget.onTap,
+              onFocusChange: (value) {
+                if (value != _focused) setState(() => _focused = value);
+              },
+              focusColor: Colors.transparent,
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+              hoverColor: palette.bgHover,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 28),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      HugeIcon(icon: widget.icon, size: 14, color: fg),
+                      const SizedBox(width: 4),
+                      Text(
+                        widget.label,
+                        style: RuyiTextStyles.caption.copyWith(color: fg),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -4075,7 +4276,7 @@ class _OverflowMiniMenu extends StatelessWidget {
         side: BorderSide(color: palette.borderHairline),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: HugeIcon(
@@ -4373,9 +4574,11 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
         children: [
           InkWell(
             onTap: () => setState(() => _expanded = !_expanded),
-            borderRadius: BorderRadius.circular(RuyiRadius.sm),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
+            hoverColor: palette.bgHover,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: Row(
                 children: [
                   HugeIcon(

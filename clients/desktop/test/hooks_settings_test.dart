@@ -111,6 +111,69 @@ class _FakeHooksClient extends RuyiApiClient {
   }
 }
 
+class _EmptyHooksClient extends RuyiApiClient {
+  _EmptyHooksClient() : super(baseUrl: 'http://localhost');
+
+  @override
+  Future<Map<String, dynamic>> requestJson(
+    String method,
+    String path, {
+    Object? body,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    if (method == 'GET' && path == '/hooks') {
+      return <String, dynamic>{
+        'hooks': <Map<String, dynamic>>[],
+        'runtime': <String, dynamic>{
+          'sinceUnixMs': 0,
+          'total': 0,
+          'ok': 0,
+          'nonZero': 0,
+          'errors': 0,
+          'timeouts': 0,
+        },
+      };
+    }
+    if (method == 'GET' && path == '/extensions') {
+      return <String, dynamic>{
+        'extensions': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'notes-skill',
+            'name': 'Notes skill',
+            'version': '1.0.0',
+            'kind': 'skill',
+            'enabled': true,
+          },
+        ],
+      };
+    }
+    throw StateError('unexpected request $method $path');
+  }
+}
+
+Widget _hooksPaneApp(
+  RuyiApiClient client, {
+  VoidCallback? onOpenExtensions,
+}) {
+  return MaterialApp(
+    theme: buildRuyiLightTheme(),
+    locale: const Locale('zh'),
+    localizationsDelegates: const [
+      AppLocalizations.delegate,
+      ...GlobalMaterialLocalizations.delegates,
+    ],
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: SingleChildScrollView(
+        child: HooksSettingsPane(
+          client: client,
+          onOpenExtensions: onOpenExtensions,
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   test('HookConfigEntry round-trips JSON with defaults', () {
     final entry = HookConfigEntry.fromJson(const <String, dynamic>{
@@ -208,11 +271,65 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Hooks'));
+    await tester.tap(find.text('Hook'));
     await tester.pumpAndSettle();
 
     expect(find.text('Host API is not connected'), findsOneWidget);
     expect(find.textContaining('~/.ruyi/hooks.json'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SettingsDialog Hooks empty state opens Extensions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final tmp = Directory.systemTemp.createTempSync('ruyi_hooks_nav_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final cubit = SettingsCubit(
+      localDataSource: SettingsLocalDataSource(
+        settingsFilePath: '${tmp.path}/s.json',
+      ),
+    );
+    addTearDown(cubit.close);
+    final client = _EmptyHooksClient();
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      BlocProvider<SettingsCubit>.value(
+        value: cubit,
+        child: MaterialApp(
+          theme: buildRuyiLightTheme(),
+          darkTheme: buildRuyiDarkTheme(),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SettingsDialog(hooksClient: client)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Hook'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('hooks_empty_state')), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('hooks_empty_browse_extensions')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings_header')),
+        matching: find.text('Extensions'),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -241,7 +358,7 @@ void main() {
     expect(find.text('Workspace hook'), findsOneWidget);
     expect(find.text('Notes skill'), findsNothing);
     expect(find.text('Read-only'), findsOneWidget);
-    expect(find.text('Hook runtime activity'), findsOneWidget);
+    expect(find.text('Runtime statistics'), findsOneWidget);
     expect(find.textContaining('5 runs'), findsOneWidget);
     expect(find.textContaining('preTool ×4 · 2 issues'), findsOneWidget);
     expect(find.text('postTool ×1'), findsOneWidget);
@@ -263,6 +380,66 @@ void main() {
       find.byKey(const ValueKey('ext-hook-switch-ws-hook')),
     );
     expect(readOnlySwitch.onChanged, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HooksSettingsPane collapses empty state into one card', (
+    tester,
+  ) async {
+    final client = _EmptyHooksClient();
+    addTearDown(client.close);
+    var openedExtensions = false;
+    await tester.pumpWidget(
+      _hooksPaneApp(
+        client,
+        onOpenExtensions: () => openedExtensions = true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('hooks_empty_state')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('hook-runtime-empty-hint')),
+      findsOneWidget,
+    );
+    expect(find.text('尚未配置任何 Hook'), findsOneWidget);
+    expect(find.text('新建 Hook'), findsOneWidget);
+    expect(find.text('浏览扩展'), findsOneWidget);
+    expect(find.textContaining('priority'), findsNothing);
+    final visibleTexts = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((widget) => widget.data ?? '')
+        .toList(growable: false);
+    expect(
+      visibleTexts.where((text) => text.contains('hook')),
+      isEmpty,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('hooks_empty_browse_extensions')));
+    await tester.pumpAndSettle();
+    expect(openedExtensions, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HooksSettingsPane empty state opens the Hook editor', (
+    tester,
+  ) async {
+    final client = _EmptyHooksClient();
+    addTearDown(client.close);
+    await tester.pumpWidget(_hooksPaneApp(client));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('hooks_empty_new')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('新建 Hook'),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

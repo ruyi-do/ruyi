@@ -164,7 +164,7 @@ void main() {
     await tester.tap(find.text('Appearance'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Live preview'), findsOneWidget);
+    expect(find.text('Shape the next step'), findsOneWidget);
     expect(find.text('Contrast'), findsOneWidget);
     expect(find.text('Reduce motion'), findsOneWidget);
     expect(find.text('Accent color'), findsOneWidget);

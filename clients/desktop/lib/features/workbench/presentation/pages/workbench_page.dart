@@ -28,6 +28,7 @@ import '../../../settings/presentation/widgets/settings_dialog.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
+import '../../domain/usecases/markdown_preview.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/inspector_tab.dart';
@@ -122,6 +123,9 @@ class WorkbenchPage extends StatefulWidget {
 class _WorkbenchPageState extends State<WorkbenchPage> {
   final TextEditingController _promptCtrl = TextEditingController();
   final FocusNode _composerFocus = FocusNode();
+  final FocusNode _errorRetryFocus = FocusNode();
+  final GlobalKey<ComposerBarState> _composerKey =
+      GlobalKey<ComposerBarState>();
   final ScrollController _timelineScroll = ScrollController();
   final List<String> _history = <String>[];
   int _historyIndex = -1;
@@ -219,6 +223,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     MacosBridge.setNotificationClickHandler(null);
     _nativeSub?.cancel();
     _composerFocus.dispose();
+    _errorRetryFocus.dispose();
     _promptCtrl.dispose();
     _timelineScroll.dispose();
     super.dispose();
@@ -825,6 +830,35 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     );
   }
 
+  void _handleErrorStatusTap() {
+    final wb = context.read<WorkbenchBloc>();
+    final host = context.read<HostBloc>();
+    final hasError =
+        (wb.state.errorMessage?.startsWith('SSE stream error:') ?? false) ||
+            host.state.errorMessage != null;
+    if (!hasError) {
+      unawaited(_openHostDialog());
+      return;
+    }
+    final duration = RuyiMotion.effective(context, RuyiMotion.panel);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_timelineScroll.hasClients) {
+        _timelineScroll.animateTo(
+          _timelineScroll.position.maxScrollExtent,
+          duration: duration,
+          curve: RuyiMotion.curve,
+        );
+      }
+      _errorRetryFocus.requestFocus();
+    });
+  }
+
+  void _openModelChooser() {
+    final opened = _composerKey.currentState?.openModelPicker() ?? false;
+    if (!opened) unawaited(_openAuthDialog());
+  }
+
   @override
   Widget build(BuildContext context) {
     final hostBloc = context.read<HostBloc>();
@@ -1102,7 +1136,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                     onGoBack: _goBack,
                     onGoForward: _goForward,
                     onOpenAuth: _openAuthDialog,
-                    onOpenHost: _openHostDialog,
                     onToggleInspector: _toggleInspector,
                   ),
                   Expanded(
@@ -1121,7 +1154,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                 AnimatedSize(
                                   duration: RuyiMotion.effective(
                                     context,
-                                    const Duration(milliseconds: 220),
+                                    RuyiMotion.panel,
                                   ),
                                   curve: Curves.easeOutCubic,
                                   alignment: Alignment.centerLeft,
@@ -1219,6 +1252,10 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                         setState(() => _timelineSearchOpen = false),
                                                     floatingLeftRailInset:
                                                         floatingLeftRailInset,
+                                                    onOpenHost: _openHostDialog,
+                                                    onSwitchModel: _openModelChooser,
+                                                    errorRetryFocusNode:
+                                                        _errorRetryFocus,
                                                   ),
                                                 ),
                                                 if (hasPending)
@@ -1233,6 +1270,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                       floatingLeftRailInset,
                                                 ),
                                                 ComposerBar(
+                                                  key: _composerKey,
                                                   promptController: _promptCtrl,
                                                   focusNode: _composerFocus,
                                                   delivery: _delivery,
@@ -1241,6 +1279,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                   onSubmitWithAttachments: _submitPrompt,
                                                   floatingLeftRailInset:
                                                       floatingLeftRailInset,
+                                                  onOpenHost: _openHostDialog,
+                                                  onErrorStatusTap: _handleErrorStatusTap,
                                                 ),
                                               ],
                                             );
@@ -1255,7 +1295,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                       return AnimatedSize(
                                         duration: RuyiMotion.effective(
                                           context,
-                                          const Duration(milliseconds: 220),
+                                          RuyiMotion.panel,
                                         ),
                                         curve: Curves.easeOutCubic,
                                         alignment: Alignment.centerRight,
@@ -1494,7 +1534,7 @@ class _ErrorBanner extends StatelessWidget {
     final wbError = context.select((WorkbenchBloc b) => b.state.errorMessage);
     final wbErrorCode = context.select((WorkbenchBloc b) => b.state.errorCode);
     final lastFailedPrompt = context.select((WorkbenchBloc b) => b.state.lastFailedPrompt);
-    // Host and SSE connection errors are surfaced in TopToolbar beside the host status pill.
+    // Connection errors render inline at the end of the timeline.
     if (wbError == null || wbError.startsWith('SSE stream error:')) {
       return const SizedBox.shrink();
     }
@@ -1595,15 +1635,15 @@ class _ModeBanner extends StatelessWidget {
             break;
           }
         }
-        final modeColor = switch (mode) {
-          'dry-run' => palette.warning,
-          'replay' => palette.blue,
-          _ => palette.accent,
-        };
         final modeLabel = switch (mode) {
-          'dry-run' => tr(context, en: 'DRY-RUN', zh: '预演模式'),
-          'replay' => tr(context, en: 'REPLAY', zh: '回放模式'),
-          _ => tr(context, en: 'REAL', zh: '真实执行'),
+          'dry-run' => tr(context, en: 'Dry-run', zh: '预演'),
+          'replay' => tr(context, en: 'Replay', zh: '回放'),
+          _ => tr(context, en: 'Real', zh: '真实执行'),
+        };
+        final modeIcon = switch (mode) {
+          'dry-run' => RuyiIcons.test,
+          'replay' => RuyiIcons.retry,
+          _ => RuyiIcons.play,
         };
         final kernelMissing = !state.kernelAvailable;
         final streamReconnecting = !state.summaryStreamConnected;
@@ -1637,29 +1677,27 @@ class _ModeBanner extends StatelessWidget {
                           zh: '执行模式：真实执行会读写文件，预演模式仅模拟效应，回放模式复用已记录结果。',
                         ),
                         child: Container(
+                          key: const ValueKey('mode_banner_badge'),
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                           decoration: BoxDecoration(
-                            color: modeColor.withValues(alpha: 0.08),
+                            color: palette.bgSubtle,
                             borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                            border: Border.all(color: palette.borderHairline),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: modeColor,
-                                  shape: BoxShape.circle,
-                                ),
+                              HugeIcon(
+                                icon: modeIcon,
+                                size: 12,
+                                color: palette.textSecondary,
                               ),
                               const SizedBox(width: 5),
                               Text(
                                 modeLabel,
                                 style: RuyiTextStyles.caption.copyWith(
-                                  
                                   fontWeight: FontWeight.w500,
-                                  color: modeColor,
+                                  color: palette.textSecondary,
                                 ),
                               ),
                             ],
@@ -2203,6 +2241,7 @@ class _PaletteEntry {
     required this.hint,
     required this.icon,
     required this.run,
+    this.accentSoftMatch = false,
   });
 
   final String section;
@@ -2210,6 +2249,16 @@ class _PaletteEntry {
   final String hint;
   final List<List<dynamic>> icon;
   final FutureOr<void> Function() run;
+  final bool accentSoftMatch;
+}
+
+String _formatPaletteTime(int updatedAt) {
+  if (updatedAt <= 0) return '';
+  final millis = updatedAt < 100000000000 ? updatedAt * 1000 : updatedAt;
+  final dt = DateTime.fromMillisecondsSinceEpoch(millis).toLocal();
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  return '$hh:$mm';
 }
 
 class _CommandPaletteDialog extends StatefulWidget {
@@ -2416,6 +2465,8 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
   List<_PaletteEntry> _buildEntries(WorkbenchState wbState) {
     final l10n = context.l10n;
     final ws = widget.hostBloc.state.workspaceRoot;
+    final activeRoot = wbState.activeWorkspaceRoot(ws);
+    final wsName = p.basename(activeRoot).isEmpty ? activeRoot : p.basename(activeRoot);
     final entries = <_PaletteEntry>[
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
@@ -2435,7 +2486,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       ),
       _PaletteEntry(
         section: tr(context, en: 'Actions', zh: '操作'),
-        label: tr(context, en: 'New Replay Session', zh: '新建回放会话'),
+        label: tr(context, en: 'New replay session', zh: '新建回放会话'),
         hint: '/replay',
         icon: RuyiIcons.retry,
         run: () => widget.wbBloc.add(
@@ -2560,8 +2611,14 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       for (final s in wbState.sessions)
         _PaletteEntry(
           section: tr(context, en: 'Sessions', zh: '会话'),
-          label: s.title.isNotEmpty ? s.title : s.sessionId,
-          hint: s.sessionId,
+          label: s.title.isNotEmpty
+              ? s.title
+              : tr(context, en: 'Untitled session', zh: '未命名会话'),
+          hint: [
+            if (wsName.isNotEmpty) wsName,
+            if (_formatPaletteTime(s.updatedAt).isNotEmpty)
+              _formatPaletteTime(s.updatedAt),
+          ].join(' · '),
           icon: RuyiIcons.chat,
           run: () => widget.wbBloc.add(WorkbenchSelectSessionRequested(s.sessionId)),
         ),
@@ -2590,18 +2647,20 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         _PaletteEntry(
           section: tr(context, en: 'Files', zh: '文件'),
           label: f.path,
-          hint: f.name,
+          hint: p.extension(f.path).replaceFirst('.', ''),
           icon: RuyiIcons.file,
           run: () => widget.onInsertPrompt('@${f.path} '),
         ),
       for (final m in _messageHits)
         _PaletteEntry(
           section: tr(context, en: 'Messages', zh: '消息命中'),
-          label: m.snippet.isNotEmpty
-              ? m.snippet
-              : (m.sessionTitle.isNotEmpty ? m.sessionTitle : m.sessionId),
-          hint: m.sessionTitle.isNotEmpty ? m.sessionTitle : m.sessionId,
+          label: _messagePreviewLabel(context, m),
+          hint: m.sessionTitle.isNotEmpty &&
+                  m.sessionTitle != _messagePreviewLabel(context, m)
+              ? m.sessionTitle
+              : '',
           icon: _messageHitIcon(m.type),
+          accentSoftMatch: true,
           run: () => widget.wbBloc.add(
             WorkbenchSelectSessionRequested(
               m.sessionId,
@@ -2610,6 +2669,13 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           ),
         ),
     ];
+  }
+
+  String _messagePreviewLabel(BuildContext context, SessionSearchHitEntity hit) {
+    final preview = stripMarkdownForPreview(hit.snippet);
+    if (preview.isNotEmpty) return preview;
+    if (hit.sessionTitle.isNotEmpty) return hit.sessionTitle;
+    return tr(context, en: 'Message result', zh: '消息命中');
   }
 
   KeyEventResult _handleKey(WorkbenchState wbState, KeyEvent event) {
@@ -2642,7 +2708,12 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     entry.run();
   }
 
-  List<InlineSpan> _highlightLabel(String text, TextStyle style, Color highlightColor) {
+  List<InlineSpan> _highlightLabel(
+    String text,
+    TextStyle style,
+    Color highlightColor, {
+    Color? highlightBackground,
+  }) {
     final q = _query.trim();
     if (q.isEmpty) return [TextSpan(text: text, style: style)];
     final lowerText = text.toLowerCase();
@@ -2662,7 +2733,11 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       }
       spans.add(TextSpan(
         text: text.substring(idx, idx + q.length),
-        style: style.copyWith(color: highlightColor, fontWeight: FontWeight.w700),
+        style: style.copyWith(
+          color: highlightColor,
+          backgroundColor: highlightBackground,
+          fontWeight: FontWeight.w700,
+        ),
       ));
       start = idx + q.length;
     }
@@ -2677,7 +2752,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
       Scrollable.ensureVisible(
         ctx,
         alignment: 0.5,
-        duration: RuyiMotion.effective(ctx, const Duration(milliseconds: 120)),
+        duration: RuyiMotion.effective(ctx, RuyiMotion.micro),
         curve: Curves.easeOut,
       );
     });
@@ -2741,6 +2816,8 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                           ),
                           palette.accent,
+                          highlightBackground:
+                              item.accentSoftMatch ? palette.accentSoft : null,
                         ),
                       ),
                       maxLines: 1,
@@ -2829,18 +2906,6 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                     focusedBorder: InputBorder.none,
                     filled: false,
                     isDense: true,
-                    suffixIcon: Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Text(
-                        '↑↓ · ⏎ · esc',
-                        style: RuyiTextStyles.micro.copyWith(
-                          
-                          fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                          color: palette.textMuted,
-                        ),
-                      ),
-                    ),
-                    suffixIconConstraints: const BoxConstraints(minWidth: 80),
                   ),
                 ),
               ),
@@ -2898,7 +2963,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                     )
                   : ListView(
                       controller: _scroll,
-                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
                       children: rows,
                     ),
             ),
@@ -2936,6 +3001,43 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
                 ),
               ),
             ],
+            const Divider(height: 1),
+            Container(
+              key: const ValueKey('command_palette_footer'),
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(color: palette.bgSidebar),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tr(
+                        context,
+                        en: '↑↓ Select · ⏎ Open · esc Close',
+                        zh: '↑↓ 选择 · ⏎ 打开 · esc 关闭',
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RuyiTextStyles.caption.copyWith(
+                        color: palette.textMuted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    tr(
+                      context,
+                      en: '${entries.length} results',
+                      zh: '${entries.length} 项结果',
+                    ),
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textMuted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

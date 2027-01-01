@@ -280,9 +280,10 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                             }
                           },
                           trailing: SizedBox(
-                            width: 20,
-                            height: 20,
+                            width: 28,
+                            height: 28,
                             child: PopupMenuButton<String>(
+                              key: const ValueKey('new_session_menu_button'),
                               enabled: state.connected,
                               tooltip: l10n.newSession,
                               icon: HugeIcon(
@@ -292,7 +293,10 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                               ),
                               iconSize: 14,
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                              constraints: const BoxConstraints(
+                                minWidth: 28,
+                                minHeight: 28,
+                              ),
                               onSelected: (mode) {
                                 if (mode == 'worktree') {
                                   if (widget.onNewWorktreeSession != null) {
@@ -312,7 +316,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                 PopupMenuItem(value: 'dry-run', child: Text(l10n.newDryRunSession)),
                                 PopupMenuItem(
                                   value: 'replay',
-                                  child: Text(tr(context, en: 'New replay session', zh: '新建 replay 会话')),
+                                  child: Text(tr(context, en: 'New replay session', zh: '新建回放会话')),
                                 ),
                                 PopupMenuItem(
                                   value: 'worktree',
@@ -340,6 +344,11 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           icon: RuyiIcons.search,
                           label: _searching ? l10n.hideSearch : l10n.search,
                           shortcut: _searching ? 'esc' : null,
+                          tooltip: tr(
+                            context,
+                            en: 'Filters the session list only; press ⌘K for global search',
+                            zh: '仅筛选左侧会话列表；全局搜索用 ⌘K',
+                          ),
                           onTap: () {
                             if (_searching) {
                               _closeSearch();
@@ -493,45 +502,78 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                     padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
                     child: Row(
                       children: [
-                        Text(
-                          l10n.workspaces,
-                          style: RuyiTextStyles.caption.copyWith(
+                        Expanded(
+                          child: Text(
+                            l10n.workspaces,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: RuyiTextStyles.caption.copyWith(
                             
-                            letterSpacing: 0.35,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textMuted,
+                              letterSpacing: 0.35,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textMuted,
+                            ),
                           ),
                         ),
-                        const Spacer(),
                         InkWell(
+                          key: const ValueKey('sidebar_archived_toggle_hit'),
                           onTap: () => context
                               .read<WorkbenchBloc>()
                               .add(const WorkbenchArchivedFilterToggled()),
                           borderRadius: BorderRadius.circular(RuyiRadius.sm),
                           hoverColor: palette.bgHover.withValues(alpha: 0.55),
-                          child: AnimatedContainer(
-                            duration: RuyiMotion.effective(context, RuyiMotion.instant),
-                            curve: RuyiMotion.curve,
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: state.showArchived
-                                  ? palette.bgSubtle
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(RuyiRadius.sm),
-                              border: state.showArchived
-                                  ? Border.all(color: palette.borderHairline)
-                                  : null,
-                            ),
-                            child: Text(
-                              archivedLabel,
-                              style: RuyiTextStyles.micro.copyWith(
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                                color: state.showArchived
-                                    ? palette.textPrimary
-                                    : palette.textMuted,
-                                fontWeight: state.showArchived
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 28),
+                            child: Center(
+                              child: AnimatedContainer(
+                                key: const ValueKey('sidebar_archived_toggle'),
+                                duration: RuyiMotion.effective(
+                                  context,
+                                  RuyiMotion.instant,
+                                ),
+                                curve: RuyiMotion.curve,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: state.showArchived
+                                      ? palette.accentSoft
+                                      : Colors.transparent,
+                                  borderRadius:
+                                      BorderRadius.circular(RuyiRadius.sm),
+                                  border: state.showArchived
+                                      ? Border.all(color: palette.borderHairline)
+                                      : null,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    HugeIcon(
+                                      key: const ValueKey('sidebar_archived_icon'),
+                                      icon: RuyiIcons.archive,
+                                      size: 12,
+                                      color: state.showArchived
+                                          ? palette.accent
+                                          : palette.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      archivedLabel,
+                                      style: RuyiTextStyles.label.copyWith(
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures()
+                                        ],
+                                        color: state.showArchived
+                                            ? palette.accent
+                                            : palette.textSecondary,
+                                        fontWeight: state.showArchived
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -687,6 +729,7 @@ class _SidebarActionRow extends StatelessWidget {
     this.primary = false,
     this.shortcut,
     this.trailing,
+    this.tooltip,
   });
 
   final List<List<dynamic>> icon;
@@ -696,11 +739,12 @@ class _SidebarActionRow extends StatelessWidget {
   final bool primary;
   final String? shortcut;
   final Widget? trailing;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Material(
+    final row = Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(RuyiRadius.md),
       child: InkWell(
@@ -732,7 +776,7 @@ class _SidebarActionRow extends StatelessWidget {
                   ),
                 ),
               ),
-              if (shortcut != null && trailing == null)
+              if (shortcut != null)
                 Text(
                   shortcut!,
                   style: RuyiTextStyles.caption.copyWith(
@@ -742,12 +786,17 @@ class _SidebarActionRow extends StatelessWidget {
                     color: palette.textMuted.withValues(alpha: 0.8),
                   ),
                 ),
-              ?trailing,
+              if (trailing != null) ...[
+                const SizedBox(width: 4),
+                trailing!,
+              ],
             ],
           ),
         ),
       ),
     );
+    if (tooltip == null) return row;
+    return Tooltip(message: tooltip!, child: row);
   }
 }
 
@@ -1000,6 +1049,7 @@ class _SessionRow extends StatefulWidget {
 
 class _SessionRowState extends State<_SessionRow> {
   bool _hovered = false;
+  bool _menuOpen = false;
 
   String _formatRelativeTime(BuildContext context, int rawTs) {
     if (rawTs <= 0) return '';
@@ -1018,7 +1068,7 @@ class _SessionRowState extends State<_SessionRow> {
     final l10n = context.l10n;
     final session = widget.session;
     final isArchived = session.archivedAt != null;
-    final showMenu = _hovered || widget.active;
+    final showMenu = _hovered || _menuOpen;
     final relTime = _formatRelativeTime(context, session.updatedAt);
 
     return Padding(
@@ -1161,114 +1211,147 @@ class _SessionRowState extends State<_SessionRow> {
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Container(
+                              key: ValueKey('sidebar_mode_badge_${session.sessionId}'),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 0.5,
+                                horizontal: 5,
+                                vertical: 1,
                               ),
                               decoration: BoxDecoration(
-                                color: palette.warningBg,
+                                color: palette.bgSubtle,
                                 borderRadius: BorderRadius.circular(RuyiRadius.xs),
-                                border: Border.all(color: palette.warningBorder),
+                                border: Border.all(color: palette.borderHairline),
                               ),
-                                child: Text(
-                                  session.mode.toUpperCase(),
-                                  style: RuyiTextStyles.micro.copyWith(
-                                    letterSpacing: 0.25,
-                                    fontWeight: FontWeight.w600,
-                                    color: palette.warning,
-                                  ),
+                              child: Text(
+                                switch (session.mode) {
+                                  'dry-run' => tr(
+                                      context,
+                                      en: 'Dry-run',
+                                      zh: '预演',
+                                    ),
+                                  'replay' => tr(
+                                      context,
+                                      en: 'Replay',
+                                      zh: '回放',
+                                    ),
+                                  _ => session.mode.toUpperCase(),
+                                },
+                                style: RuyiTextStyles.micro.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textSecondary,
                                 ),
+                              ),
                             ),
                           ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 4),
-                  if (showMenu)
-                    SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: PopupMenuButton<String>(
-                          tooltip: l10n.sessionActions,
-                          icon: HugeIcon(
-                            icon: RuyiIcons.more,
-                            size: 14,
-                            color: palette.textMuted,
-                          ),
-                          iconSize: 14,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                          onSelected: (act) {
-                            switch (act) {
-                              case 'rename':
-                                widget.onRename();
-                              case 'pin':
-                                widget.onTogglePin();
-                              case 'copy_id':
-                                widget.onCopyId();
-                              case 'reveal':
-                                widget.onReveal?.call();
-                              case 'archive':
-                                widget.onArchive();
-                              case 'export':
-                                widget.onExport();
-                              case 'delete':
-                                widget.onDelete();
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'rename',
-                              child: Text(l10n.rename),
-                            ),
-                            PopupMenuItem(
-                              value: 'pin',
-                              child: Text(
-                                widget.pinned
-                                    ? tr(context, en: 'Unpin', zh: '取消置顶')
-                                    : tr(context, en: 'Pin', zh: '置顶'),
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: AnimatedSwitcher(
+                      duration: RuyiMotion.effective(context, RuyiMotion.micro),
+                      switchInCurve: RuyiMotion.curve,
+                      switchOutCurve: RuyiMotion.curve,
+                      child: showMenu
+                          ? Align(
+                              key: const ValueKey('session_row_menu'),
+                              alignment: Alignment.centerRight,
+                              child: PopupMenuButton<String>(
+                                tooltip: l10n.sessionActions,
+                                icon: HugeIcon(
+                                  icon: RuyiIcons.more,
+                                  size: 14,
+                                  color: palette.textMuted,
+                                ),
+                                iconSize: 14,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                onOpened: () => setState(() => _menuOpen = true),
+                                onCanceled: () => setState(() => _menuOpen = false),
+                                onSelected: (act) {
+                                  if (_menuOpen) {
+                                    setState(() => _menuOpen = false);
+                                  }
+                                  switch (act) {
+                                    case 'rename':
+                                      widget.onRename();
+                                    case 'pin':
+                                      widget.onTogglePin();
+                                    case 'copy_id':
+                                      widget.onCopyId();
+                                    case 'reveal':
+                                      widget.onReveal?.call();
+                                    case 'archive':
+                                      widget.onArchive();
+                                    case 'export':
+                                      widget.onExport();
+                                    case 'delete':
+                                      widget.onDelete();
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'rename',
+                                    child: Text(l10n.rename),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'pin',
+                                    child: Text(
+                                      widget.pinned
+                                          ? tr(context, en: 'Unpin', zh: '取消置顶')
+                                          : tr(context, en: 'Pin', zh: '置顶'),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'copy_id',
+                                    child: Text(l10n.copySessionId),
+                                  ),
+                                  if (widget.onReveal != null)
+                                    PopupMenuItem(
+                                      value: 'reveal',
+                                      child: Text(l10n.revealInFinder),
+                                    ),
+                                  PopupMenuItem(
+                                    value: 'archive',
+                                    child: Text(
+                                      isArchived ? l10n.unarchive : l10n.archive,
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'export',
+                                    child: Text(l10n.exportJsonl),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text(l10n.deleteAction),
+                                  ),
+                                ],
                               ),
-                            ),
-                            PopupMenuItem(
-                              value: 'copy_id',
-                              child: Text(l10n.copySessionId),
-                            ),
-                            if (widget.onReveal != null)
-                              PopupMenuItem(
-                                value: 'reveal',
-                                child: Text(l10n.revealInFinder),
-                              ),
-                            PopupMenuItem(
-                              value: 'archive',
-                              child: Text(isArchived ? l10n.unarchive : l10n.archive),
-                            ),
-                            PopupMenuItem(
-                              value: 'export',
-                              child: Text(l10n.exportJsonl),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text(l10n.deleteAction),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  else if (relTime.isNotEmpty)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 24),
-                      child: Text(
-                        relTime,
-                        textAlign: TextAlign.right,
-                        style: RuyiTextStyles.micro.copyWith(
-                          
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          color: palette.textMuted,
-                        ),
-                      ),
+                            )
+                          : relTime.isEmpty
+                              ? const SizedBox.shrink(
+                                  key: ValueKey('session_row_time_empty'),
+                                )
+                              : Align(
+                                  key: const ValueKey('session_row_time'),
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    relTime,
+                                    textAlign: TextAlign.right,
+                                    style: RuyiTextStyles.micro.copyWith(
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: palette.textMuted,
+                                    ),
+                                  ),
+                                ),
                     ),
+                  ),
                 ],
               ),
             ),

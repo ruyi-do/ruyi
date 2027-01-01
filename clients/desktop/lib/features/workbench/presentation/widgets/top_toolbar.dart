@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,11 +6,8 @@ import 'package:path/path.dart' as p;
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_strings.dart';
-import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
-import '../../../host_connection/presentation/bloc/host_event.dart';
-import '../../../host_connection/presentation/bloc/host_state.dart';
 import '../../domain/entities/workbench_entities.dart';
 import 'worktree_branch_badge.dart';
 import '../bloc/workbench_bloc.dart';
@@ -28,7 +24,6 @@ class TopToolbar extends StatelessWidget {
     required this.onGoBack,
     required this.onGoForward,
     required this.onOpenAuth,
-    required this.onOpenHost,
     this.onToggleInspector,
     this.sidebarWidth = 288,
     this.pluginsOpen = false,
@@ -43,7 +38,6 @@ class TopToolbar extends StatelessWidget {
   final VoidCallback onGoBack;
   final VoidCallback onGoForward;
   final VoidCallback onOpenAuth;
-  final VoidCallback onOpenHost;
   final VoidCallback? onToggleInspector;
 
   @override
@@ -62,11 +56,8 @@ class TopToolbar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           AnimatedContainer(
-            duration: RuyiMotion.effective(
-              context,
-              const Duration(milliseconds: 220),
-            ),
-            curve: Curves.easeOutCubic,
+            duration: RuyiMotion.effective(context, RuyiMotion.panel),
+            curve: RuyiMotion.curve,
             width: pluginsOpen ? sidebarWidth : (sidebarOpen ? sidebarWidth : collapsedWidth),
             height: double.infinity,
             padding: const EdgeInsets.only(left: 88, right: 8),
@@ -172,21 +163,34 @@ class TopToolbar extends StatelessWidget {
                             if (activeSession != null && activeSession.mode != 'real') ...[
                               const SizedBox(width: 6),
                               Container(
+                                key: const ValueKey('topbar_mode_badge'),
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: palette.warningBg,
+                                  color: palette.bgSubtle,
                                   borderRadius: BorderRadius.circular(RuyiRadius.sm),
-                                  border: Border.all(
-                                    color: palette.warningBorder.withValues(alpha: 0.8),
-                                  ),
+                                  border: Border.all(color: palette.borderHairline),
                                 ),
-                                child: Text(
-                                  activeSession.mode.toUpperCase(),
-                                  style: RuyiTextStyles.micro.copyWith(
-                                    letterSpacing: 0.35,
-                                    fontWeight: FontWeight.w700,
-                                    color: palette.warning,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    HugeIcon(
+                                      icon: activeSession.mode == 'replay'
+                                          ? RuyiIcons.retry
+                                          : RuyiIcons.test,
+                                      size: 12,
+                                      color: palette.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      activeSession.mode == 'replay'
+                                          ? tr(context, en: 'Replay', zh: '回放')
+                                          : tr(context, en: 'Dry-run', zh: '预演'),
+                                      style: RuyiTextStyles.micro.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -346,194 +350,6 @@ class TopToolbar extends StatelessWidget {
                       },
                     ),
                   ),
-                  BlocBuilder<HostBloc, HostState>(
-                    builder: (context, hostState) {
-                      final sseError = context.select(
-                        (WorkbenchBloc b) {
-                          final msg = b.state.errorMessage;
-                          return (msg != null && msg.startsWith('SSE stream error:'))
-                              ? msg
-                              : null;
-                        },
-                      );
-                      final hostError = hostState.errorMessage;
-                      final hasBothErrors = sseError != null && hostError != null;
-                      final connError = hasBothErrors
-                          ? '$sseError\n\n$hostError'
-                          : (sseError ?? hostError);
-                      final ep = hostState.endpoint;
-                      final statusColor = connError != null
-                          ? palette.error
-                          : hostState.isConnected
-                              ? palette.success
-                              : hostState.isConnecting
-                                  ? palette.warning
-                                  : palette.error;
-                      final isTimeout = sseError != null &&
-                          sseError.toLowerCase().contains('timeout');
-                      final baseShortLabel = sseError != null
-                          ? (isTimeout
-                              ? tr(context, en: 'Stream timeout', zh: '流超时')
-                              : tr(context, en: 'Stream error', zh: '流异常'))
-                          : tr(context, en: 'Host error', zh: '连接异常');
-                      final connShortLabel =
-                          hasBothErrors ? '$baseShortLabel (2)' : baseShortLabel;
-                      final chipColor = isTimeout ? palette.warning : palette.error;
-                      final chipBg = isTimeout ? palette.warningBg : palette.errorBg;
-                      final chipBorder = isTimeout
-                          ? palette.warningBorder.withValues(alpha: 0.85)
-                          : palette.errorBorder.withValues(alpha: 0.8);
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (connError != null) ...[
-                            Tooltip(
-                              message: connError,
-                              child: Container(
-                                padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
-                                decoration: BoxDecoration(
-                                  color: chipBg,
-                                  border: Border.all(
-                                    color: chipBorder,
-                                  ),
-                                  borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    InkWell(
-                                      onTap: () => showDialog<void>(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          backgroundColor: palette.bgCanvas,
-                                          surfaceTintColor: Colors.transparent,
-                                          title: Text(
-                                            connShortLabel,
-                                            style: RuyiTextStyles.title.copyWith(
-                                              
-                                              fontWeight: FontWeight.w600,
-                                              color: palette.textPrimary,
-                                            ),
-                                          ),
-                                          content: SizedBox(
-                                            width: 440,
-                                            child: SelectableText(
-                                              connError,
-                                              style: RuyiTextStyles.mono.copyWith(
-                                                
-                                                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                                                color: palette.error,
-                                              ),
-                                            ),
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () {
-                                                Clipboard.setData(
-                                                  ClipboardData(text: connError),
-                                                );
-                                                RuyiToast.show(
-                                                  ctx,
-                                                  ctx.l10n.copied,
-                                                  kind: RuyiToastKind.success,
-                                                );
-                                              },
-                                              child: Text(ctx.l10n.copy),
-                                            ),
-                                            TextButton(
-                                              onPressed: () {
-                                                Navigator.of(ctx).pop();
-                                                context
-                                                    .read<WorkbenchBloc>()
-                                                    .add(const WorkbenchKernelHealthRequested());
-                                              },
-                                              child: Text(ctx.l10n.retry),
-                                            ),
-                                            TextButton(
-                                              onPressed: () {
-                                                Navigator.of(ctx).pop();
-                                                onOpenHost();
-                                              },
-                                              child: Text(ctx.l10n.hostConnection),
-                                            ),
-                                            FilledButton(
-                                              onPressed: () => Navigator.of(ctx).pop(),
-                                              child: Text(ctx.l10n.close),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          HugeIcon(
-                                            icon: isTimeout
-                                                ? RuyiIcons.timer
-                                                : RuyiIcons.error,
-                                            size: 12,
-                                            color: chipColor,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          ConstrainedBox(
-                                            constraints: const BoxConstraints(maxWidth: 110),
-                                            child: Text(
-                                              connShortLabel,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: RuyiTextStyles.caption.copyWith(
-                                                
-                                                fontWeight: FontWeight.w500,
-                                                color: chipColor,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 2),
-                                    InkWell(
-                                      onTap: () {
-                                        if (sseError != null) {
-                                          context
-                                              .read<WorkbenchBloc>()
-                                              .add(const WorkbenchErrorCleared());
-                                        }
-                                        if (hostError != null) {
-                                          context
-                                              .read<HostBloc>()
-                                              .add(const HostErrorCleared());
-                                        }
-                                      },
-                                      borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(2),
-                                        child: HugeIcon(
-                                          icon: RuyiIcons.close,
-                                          size: 12,
-                                          color: chipColor,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          _HostStatusPill(
-                            statusColor: statusColor,
-                            label: hostState.isConnecting
-                                ? l10n.startingHost
-                                : ep == null
-                                    ? l10n.disconnected
-                                    : (ep.managed ? l10n.localLabel : l10n.remoteLabel),
-                            onTap: onOpenHost,
-                          ),
-                        ],
-                      );
-                    },
-                  ),
                   const SizedBox(width: 6),
                   if (!pluginsOpen)
                     BlocSelector<WorkbenchBloc, WorkbenchState, bool>(
@@ -555,82 +371,6 @@ class TopToolbar extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _HostStatusPill extends StatefulWidget {
-  const _HostStatusPill({
-    required this.statusColor,
-    required this.label,
-    required this.onTap,
-  });
-
-  final Color statusColor;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  State<_HostStatusPill> createState() => _HostStatusPillState();
-}
-
-class _HostStatusPillState extends State<_HostStatusPill> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: RuyiMotion.effective(context, RuyiMotion.instant),
-          curve: RuyiMotion.curve,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: _hovered ? palette.bgHover : palette.bgSidebar,
-            border: Border.all(
-              color: _hovered ? palette.borderStrong : palette.borderHairline,
-            ),
-            borderRadius: RuyiRadius.radiusPill,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: widget.statusColor,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: widget.statusColor.withValues(alpha: 0.35),
-                      blurRadius: 4,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 190),
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: RuyiTextStyles.caption.copyWith(
-                    color: _hovered ? palette.textPrimary : palette.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

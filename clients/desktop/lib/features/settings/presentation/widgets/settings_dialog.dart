@@ -42,11 +42,13 @@ class SettingsDialog extends StatefulWidget {
     this.onOpenProviderKeys,
     this.providers = const [],
     this.diagnosticsClient,
+    this.hooksClient,
   });
 
   final VoidCallback? onOpenProviderKeys;
   final List<ProviderEntity> providers;
   final RuyiApiClient? diagnosticsClient;
+  final RuyiApiClient? hooksClient;
 
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
@@ -96,14 +98,24 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return BlocBuilder<SettingsCubit, SettingsState>(
       builder: (context, state) {
         final cubit = context.read<SettingsCubit>();
-        return Dialog(
-          elevation: 0,
-          backgroundColor: palette.bgCanvas,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(RuyiRadius.lg),
-            side: BorderSide(color: palette.borderHairline),
-          ),
+        return Focus(
+          autofocus: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape) {
+              Navigator.of(context).maybePop();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Dialog(
+            elevation: 0,
+            backgroundColor: palette.bgCanvas,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(RuyiRadius.lg),
+              side: BorderSide(color: palette.borderHairline),
+            ),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
             width: 720,
@@ -123,6 +135,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _SettingsHeader(
+                        key: const ValueKey('settings_header'),
                         palette: palette,
                         title: _sectionTitle(context, _active),
                         onClose: () => Navigator.of(context).pop(),
@@ -145,7 +158,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
                               ),
                             _SettingsSection.extensions =>
                               const ExtensionsSettingsPane(),
-                            _SettingsSection.hooks => const HooksSettingsPane(),
+                            _SettingsSection.hooks => HooksSettingsPane(
+                                client: widget.hooksClient,
+                                onOpenExtensions: () => setState(
+                                  () => _active = _SettingsSection.extensions,
+                                ),
+                              ),
                             _SettingsSection.schedules => SchedulesSettingsPane(
                                 defaultWorkspaceRoot: defaultWorkspaceRoot,
                               ),
@@ -177,27 +195,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           },
                         ),
                       ),
-                      Divider(height: 1, color: palette.borderHairline),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            FilledButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              child: Text(l10n.done),
-                            ),
-                          ],
-                        ),
-                      ),
                     ],
                   ),
                 ),
               ],
             ),
+          ),
           ),
         );
       },
@@ -210,7 +213,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
       _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
       _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
       _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
-      _SettingsSection.hooks => tr(context, en: 'Hooks', zh: 'Hooks'),
+      _SettingsSection.hooks => tr(context, en: 'Hook', zh: 'Hook'),
       _SettingsSection.schedules => tr(context, en: 'Schedules', zh: '定时任务'),
       _SettingsSection.keys => l10n.providersSection,
       _SettingsSection.updates => l10n.updatesSection,
@@ -283,7 +286,7 @@ class _SettingsSidebar extends StatelessWidget {
                         _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
                         _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
                         _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
-                        _SettingsSection.hooks => tr(context, en: 'Hooks', zh: 'Hooks'),
+                        _SettingsSection.hooks => tr(context, en: 'Hook', zh: 'Hook'),
                         _SettingsSection.schedules => tr(context, en: 'Schedules', zh: '定时任务'),
                         _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
@@ -316,6 +319,17 @@ class _SettingsSidebar extends StatelessWidget {
                 ),
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: Text(
+              tr(
+                context,
+                en: 'Changes are saved automatically',
+                zh: '更改会自动保存',
+              ),
+              style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
+            ),
+          ),
         ],
       ),
     );
@@ -402,6 +416,7 @@ class _NavItem extends StatelessWidget {
 
 class _SettingsHeader extends RuyiDialogHeader {
   const _SettingsHeader({
+    super.key,
     required super.palette,
     required super.title,
     required super.onClose,
@@ -447,20 +462,6 @@ class _GeneralPane extends StatelessWidget {
         _SettingsCard(
           palette: palette,
           children: [
-            _SettingsRow(
-              palette: palette,
-              title: l10n.themeSection,
-              trailing: _CompactSegments<ThemeMode>(
-                palette: palette,
-                value: state.themeMode,
-                items: [
-                  (ThemeMode.system, RuyiIcons.desktop, l10n.themeSystem),
-                  (ThemeMode.light, RuyiIcons.lightMode, l10n.themeLight),
-                  (ThemeMode.dark, RuyiIcons.darkMode, l10n.themeDark),
-                ],
-                onChanged: cubit.setThemeMode,
-              ),
-            ),
             _SettingsRow(
               palette: palette,
               title: l10n.languageSection,
@@ -601,8 +602,8 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       title: context.l10n.clearUnusedBlobs,
       message: tr(
         context,
-        en: 'Unreferenced blob files under ~/.ruyi/blobs will be deleted. Session events are not modified.',
-        zh: '将删除 ~/.ruyi/blobs 下不再被任何事件引用的 Blob 文件，不会修改会话事件记录。',
+        en: 'Unused cache files under ~/.ruyi/blobs will be deleted. Session events are not modified.',
+        zh: '将删除 ~/.ruyi/blobs 下不再被任何事件引用的缓存文件，不会修改会话事件记录。',
       ),
       confirmLabel: context.l10n.clearUnusedBlobs,
       danger: true,
@@ -621,8 +622,8 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
         _statusOk = true;
         _status = tr(
           context,
-          en: 'Deleted $count unused blobs',
-          zh: '已清理 $count 个未引用 Blob',
+          en: 'Deleted $count unused cache files',
+          zh: '已清理 $count 个无用缓存文件',
         );
       });
     } catch (e) {
@@ -658,7 +659,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
     if (!mounted) return;
     RuyiToast.show(
       context,
-      tr(context, en: 'Diagnostics copied (no secrets included)', zh: '已复制诊断信息（不含密钥）'),
+      tr(context, en: 'Diagnostics copied (no secrets included)', zh: '已复制诊断报告（不含密钥）'),
       kind: RuyiToastKind.success,
     );
   }
@@ -710,7 +711,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     child: Text(
-                      tr(context, en: 'Check', zh: '检查'),
+                      tr(context, en: 'Run health check', zh: '环境自检'),
                       style: RuyiTextStyles.label,
                     ),
                   ),
@@ -732,7 +733,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     child: Text(
-                      tr(context, en: 'Copy diagnostics', zh: '复制诊断信息'),
+                      tr(context, en: 'Copy diagnostics', zh: '复制诊断报告'),
                       style: RuyiTextStyles.label,
                     ),
                   ),
@@ -827,6 +828,7 @@ String _formatProviderHealthSummary(
 
 class _CompactSegments<T> extends RuyiCompactSegments<T> {
   const _CompactSegments({
+    super.key,
     required super.palette,
     required super.value,
     required super.items,
@@ -1444,7 +1446,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ThemePreviewCard(palette: palette, config: config),
+        _ThemePreviewCard(palette: palette),
         const SizedBox(height: RuyiSpace.lg),
         _SettingsCard(
           palette: palette,
@@ -1453,6 +1455,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
               palette: palette,
               title: l10n.themeSection,
               trailing: _CompactSegments<ThemeMode>(
+                key: const ValueKey('settings_theme_mode'),
                 palette: palette,
                 value: state.themeMode,
                 items: [
@@ -1472,6 +1475,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                 zh: '更清晰的边框与更高的文字对比度',
               ),
               trailing: _CompactSegments<RuyiContrast>(
+                key: const ValueKey('settings_contrast'),
                 palette: palette,
                 value: config.contrast,
                 items: [
@@ -1490,6 +1494,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                 zh: '禁用非必要的动画与页面切换过渡',
               ),
               trailing: Switch(
+                key: const ValueKey('settings_reduce_motion'),
                 value: config.reduceMotion,
                 onChanged: cubit.setReduceMotion,
               ),
@@ -1519,6 +1524,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                     children: [
                       for (final preset in RuyiAccentPreset.all)
                         _AccentSwatch(
+                          key: ValueKey('settings_accent_${preset.id}'),
                           palette: palette,
                           color: brightness == Brightness.dark
                               ? preset.darkAccent
@@ -1677,6 +1683,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
 
 class _AccentSwatch extends StatelessWidget {
   const _AccentSwatch({
+    super.key,
     required this.palette,
     required this.color,
     required this.label,
@@ -1739,17 +1746,16 @@ class _AccentSwatch extends StatelessWidget {
 class _ThemePreviewCard extends StatelessWidget {
   const _ThemePreviewCard({
     required this.palette,
-    required this.config,
   });
 
   final RuyiPalette palette;
-  final RuyiThemeConfig config;
 
   @override
   Widget build(BuildContext context) {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
     return Container(
-      height: 108,
+      key: const ValueKey('settings_theme_preview'),
+      height: 72,
       decoration: BoxDecoration(
         color: palette.bgCanvas,
         borderRadius: BorderRadius.circular(RuyiRadius.lg),
@@ -1759,33 +1765,34 @@ class _ThemePreviewCard extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 88,
+            width: 56,
             color: palette.bgSidebar,
-            padding: const EdgeInsets.all(RuyiSpace.sm),
+            padding: const EdgeInsets.all(8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  height: 8,
-                  width: 48,
+                  height: 6,
+                  width: 32,
                   decoration: BoxDecoration(
                     color: palette.accent,
                     borderRadius: BorderRadius.circular(RuyiRadius.pill),
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 5),
                 Container(
-                  height: 6,
-                  width: 64,
+                  height: 5,
+                  width: 32,
                   decoration: BoxDecoration(
                     color: palette.borderStrong,
                     borderRadius: BorderRadius.circular(RuyiRadius.pill),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 5),
                 Container(
-                  height: 6,
-                  width: 42,
+                  height: 5,
+                  width: 22,
                   decoration: BoxDecoration(
                     color: palette.borderHairline,
                     borderRadius: BorderRadius.circular(RuyiRadius.pill),
@@ -1797,60 +1804,52 @@ class _ThemePreviewCard extends StatelessWidget {
           VerticalDivider(width: 1, color: palette.borderHairline),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.all(RuyiSpace.md),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          tr(context, en: 'Live preview', zh: '实时预览'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: RuyiTextStyles.caption.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.accent,
-                          borderRadius: BorderRadius.circular(RuyiRadius.sm),
-                        ),
-                        child: Text(
-                          tr(context, en: 'Primary', zh: '主按钮'),
-                          style: RuyiTextStyles.micro.copyWith(
-                            color: onPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                   Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: palette.bgCode,
-                      borderRadius: BorderRadius.circular(RuyiRadius.sm),
-                      border: Border.all(color: palette.borderHairline),
+                      color: palette.accent,
+                      borderRadius: BorderRadius.circular(RuyiRadius.pill),
                     ),
                     child: Text(
-                      'const theme = "${config.codeFontFamily}";',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.monoStyle.copyWith(
-                        color: palette.textPrimary,
+                      tr(context, en: 'Primary', zh: '主按钮'),
+                      style: RuyiTextStyles.micro.copyWith(color: onPrimary),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: palette.accentSoft,
+                        borderRadius: RuyiRadius.radiusMd,
                       ),
+                      child: Text(
+                        tr(context, en: 'Shape the next step', zh: '一起推进下一步'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.micro.copyWith(
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    tr(
+                      context,
+                      en: 'Ready when you are — here is the plan.',
+                      zh: '已准备好，这是接下来的计划。',
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textSecondary,
                     ),
                   ),
                 ],

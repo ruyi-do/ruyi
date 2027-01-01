@@ -112,6 +112,16 @@ class RuyiSpace {
   static const double xxxl = 32;
 }
 
+/// Layout widths for the workbench reading column and composer.
+class RuyiLayout {
+  const RuyiLayout._();
+
+  static const double timelineMaxWidth = 760;
+  static const double proseMaxWidth = 640;
+  static const double userBubbleMaxWidth = 560;
+  static const double composerMaxWidth = 760;
+}
+
 /// Corner radius tokens.
 class RuyiRadius {
   const RuyiRadius._();

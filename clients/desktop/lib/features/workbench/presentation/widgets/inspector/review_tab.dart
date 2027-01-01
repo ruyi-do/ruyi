@@ -538,39 +538,53 @@ class _DiffInspectorState extends State<_DiffInspector> {
     BuildContext context,
     WorkbenchState state,
     RuyiPalette palette,
+    int worktreeDirtyCount,
   ) {
+    final scope = state.session.diffScope;
+    final title = switch (scope) {
+      'turn' => tr(context, en: 'No files changed in this turn', zh: '本轮未修改任何文件'),
+      'session' => tr(
+          context,
+          en: 'No file changes in this session',
+          zh: '本会话暂无文件变更',
+        ),
+      _ => tr(context, en: 'No uncommitted changes', zh: '工作区没有未提交变更'),
+    };
+    final showSwitchToWorktree = scope != 'worktree' && worktreeDirtyCount > 0;
     return InspectorEmptyState(
       icon: RuyiIcons.fileDiff,
-      title: context.l10n.noFileDifferences,
+      title: title,
       description: tr(
         context,
-        en: 'Switch scope above or select another snapshot to compare.',
-        zh: '可切换上方范围或选择其他快照进行对比。',
+        en: 'Switch scope above, or review changes in another scope.',
+        zh: '可切换上方范围，或查看其他范围的改动。',
       ),
       actions: [
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 28),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            side: BorderSide(color: palette.borderHairline),
-            foregroundColor: palette.accent,
-            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
-            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+        if (showSwitchToWorktree)
+          FilledButton(
+            key: const ValueKey('review_view_uncommitted'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              backgroundColor: palette.accent,
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
+              textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
+              shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+            ),
+            onPressed: () {
+              setState(() => _selectedFile = null);
+              context
+                  .read<WorkbenchBloc>()
+                  .add(const WorkbenchDiffScopeChanged(scope: 'worktree'));
+            },
+            child: Text(
+              tr(
+                context,
+                en: 'View uncommitted ($worktreeDirtyCount)',
+                zh: '查看未提交变更 ($worktreeDirtyCount)',
+              ),
+            ),
           ),
-          onPressed: () {
-            final nextScope =
-                state.session.diffScope == 'worktree' ? 'session' : 'worktree';
-            setState(() => _selectedFile = null);
-            context
-                .read<WorkbenchBloc>()
-                .add(WorkbenchDiffScopeChanged(scope: nextScope));
-          },
-          child: Text(
-            state.session.diffScope == 'worktree'
-                ? tr(context, en: 'View session changes', zh: '查看本会话变更')
-                : tr(context, en: 'View uncommitted', zh: '查看未提交变更'),
-          ),
-        ),
       ],
     );
   }
@@ -837,7 +851,6 @@ class _DiffInspectorState extends State<_DiffInspector> {
         final bool? knownDirty = activeWorktree != null && activeWorktree.exists
             ? activeWorktree.dirty
             : (state.gitStatus != null && state.gitStatus!.isRepo ? state.gitStatus!.dirty : null);
-        final canCommit = state.activeSessionId != null && isRealSession && (knownDirty == null || knownDirty);
         final diff = state.session.activeDiff;
         _ensureDiffParsed(diff?.diff);
         final sections = _cachedDiffSections;
@@ -864,6 +877,20 @@ class _DiffInspectorState extends State<_DiffInspector> {
             state.session.lastPreSnapId != null || state.session.stagedRevertSeq != null;
         final showUntracked =
             diff != null && untrackedPaths.isNotEmpty && _selectedFile == null;
+        final scope = state.session.diffScope;
+        final currentScopeHasDiff =
+            visibleSections.isNotEmpty || untrackedPaths.isNotEmpty;
+        final worktreeDirtyCount = state.gitStatus != null &&
+                state.gitStatus!.isRepo &&
+                state.gitStatus!.dirty
+            ? state.gitStatus!.changedCount
+            : 0;
+        final canCommit = state.activeSessionId != null &&
+            isRealSession &&
+            (knownDirty == null || knownDirty) &&
+            (currentScopeHasDiff || scope == 'worktree');
+        final downgradeCommit =
+            !currentScopeHasDiff && scope != 'worktree' && worktreeDirtyCount > 0;
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -980,20 +1007,48 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         message: canCommit
                             ? tr(context, en: 'Commit workspace changes', zh: '提交工作区更改')
                             : tr(context, en: 'No uncommitted changes to commit', zh: '没有可提交的未提交改动'),
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            backgroundColor: palette.accent,
-                            foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                            disabledBackgroundColor: palette.bgSubtle,
-                            disabledForegroundColor: palette.textMuted,
-                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
-                            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
-                          ),
-                          onPressed: canCommit ? () => _openCommitDialog(context) : null,
-                          child: Text(tr(context, en: 'Commit changes', zh: '提交更改')),
-                        ),
+                        child: downgradeCommit
+                            ? OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 28),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  side: BorderSide(color: palette.borderHairline),
+                                  foregroundColor: palette.textPrimary,
+                                  disabledForegroundColor: palette.textMuted,
+                                  textStyle: RuyiTextStyles.caption.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: RuyiRadius.radiusMd,
+                                  ),
+                                ),
+                                onPressed:
+                                    canCommit ? () => _openCommitDialog(context) : null,
+                                child: Text(
+                                  tr(context, en: 'Commit changes', zh: '提交更改'),
+                                ),
+                              )
+                            : FilledButton(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 28),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  backgroundColor: palette.accent,
+                                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                                  disabledBackgroundColor: palette.bgSubtle,
+                                  disabledForegroundColor: palette.textMuted,
+                                  textStyle: RuyiTextStyles.caption.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: RuyiRadius.radiusMd,
+                                  ),
+                                ),
+                                onPressed:
+                                    canCommit ? () => _openCommitDialog(context) : null,
+                                child: Text(
+                                  tr(context, en: 'Commit changes', zh: '提交更改'),
+                                ),
+                              ),
                       ),
                     ],
                   ),
@@ -1080,6 +1135,84 @@ class _DiffInspectorState extends State<_DiffInspector> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  if (state.session.snapshots.isEmpty)
+                                    SizedBox(
+                                      key: const ValueKey('snapshot_history_static'),
+                                      height: 36,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: RuyiSpace.md,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Flexible(
+                                              flex: 3,
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      tr(
+                                                        context,
+                                                        en: 'Snapshot history',
+                                                        zh: '快照历史',
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: RuyiTextStyles.caption
+                                                          .copyWith(
+                                                        color: palette.textSecondary,
+                                                        fontWeight: FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: palette.bgCanvas,
+                                                      borderRadius: BorderRadius.circular(
+                                                        RuyiRadius.pill,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      '0',
+                                                      style: RuyiTextStyles.caption
+                                                          .copyWith(
+                                                        color: palette.textMuted,
+                                                        fontFeatures: const [
+                                                          FontFeature.tabularFigures(),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              flex: 2,
+                                              child: Text(
+                                                tr(
+                                                  context,
+                                                  en: 'No snapshots',
+                                                  zh: '暂无快照',
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: TextAlign.right,
+                                                style: RuyiTextStyles.caption.copyWith(
+                                                  color: palette.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  else ...[
                                   InkWell(
                                     onTap: () => setState(
                                       () => _snapshotsExpanded = !_snapshotsExpanded,
@@ -1136,18 +1269,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                       height: 1,
                                       color: palette.borderHairline.withValues(alpha: 0.7),
                                     ),
-                                    if (state.session.snapshots.isEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.all(RuyiSpace.md),
-                                        child: Text(
-                                          l10n.noSnapshotsRecorded,
-                                          style: RuyiTextStyles.caption.copyWith(
-                                            color: palette.textMuted,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Padding(
+                                    Padding(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: RuyiSpace.sm,
                                           vertical: 6,
@@ -1244,6 +1366,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                           ],
                                         ),
                                       ),
+                                  ],
                                   ],
                                 ],
                               ),
@@ -1369,10 +1492,20 @@ class _DiffInspectorState extends State<_DiffInspector> {
                               ],
                               const SizedBox(height: RuyiSpace.md),
                               if (visibleSections.isEmpty && untrackedPaths.isEmpty)
-                                _buildEmptyDiffState(context, state, palette),
+                                _buildEmptyDiffState(
+                                  context,
+                                  state,
+                                  palette,
+                                  worktreeDirtyCount,
+                                ),
                             ] else ...[
                               const SizedBox(height: RuyiSpace.lg),
-                              _buildEmptyDiffState(context, state, palette),
+                              _buildEmptyDiffState(
+                                context,
+                                state,
+                                palette,
+                                worktreeDirtyCount,
+                              ),
                             ],
                           ],
                         ),

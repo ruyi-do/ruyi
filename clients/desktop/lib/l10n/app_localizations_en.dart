@@ -22,10 +22,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newSession => 'New Session';
 
   @override
-  String get newRealSession => 'New Real Session';
+  String get newRealSession => 'New session';
 
   @override
-  String get newDryRunSession => 'New Dry-Run Session';
+  String get newDryRunSession => 'New dry-run session';
 
   @override
   String get openWorkspace => 'Open Workspace…';
@@ -34,7 +34,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providerKeysMenu => 'Provider Keys…';
 
   @override
-  String get preferencesMenu => 'Appearance & Language…';
+  String get preferencesMenu => 'Settings…';
 
   @override
   String get commandPaletteMenu => 'Command Palette…';
@@ -132,10 +132,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get configureKey => 'Configure Key';
 
   @override
-  String get search => 'Search';
+  String get search => 'Filter sessions';
 
   @override
-  String get hideSearch => 'Hide Search';
+  String get hideSearch => 'Hide filter';
 
   @override
   String get filterSessionsHint => 'Filter sessions…';
@@ -271,7 +271,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String tokensAndCache(String totalTokens, int cachePct) {
-    return '$totalTokens · Cache $cachePct%';
+    return 'Total $totalTokens · Cache $cachePct%';
   }
 
   @override
@@ -458,7 +458,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get openPolicyCmd => 'Open Policy & Rules';
 
   @override
-  String get settingsTitle => 'Appearance & Language';
+  String get settingsTitle => 'Settings';
 
   @override
   String get themeSection => 'Theme';
@@ -802,7 +802,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dataManagement => 'Data management';
 
   @override
-  String get clearUnusedBlobs => 'Clean unused blobs';
+  String get clearUnusedBlobs => 'Clean unused cache';
 
   @override
   String get updateChannel => 'Update channel';

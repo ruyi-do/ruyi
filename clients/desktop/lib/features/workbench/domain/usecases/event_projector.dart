@@ -126,7 +126,14 @@ class EventProjectorIndex {
           _adjustDeniedApproval(card.turnIndex, 1);
         }
       case TimelineCardKind.audit:
-        if (card.title == 'fs/observed') {
+        if (card.title == 'request/header') {
+          final turnIdx = card.turnIndex;
+          if (turnIdx != null) {
+            latestRequestHeaderIdxByTurn[turnIdx] = idx;
+          } else {
+            latestRequestHeaderNullTurnIdx = idx;
+          }
+        } else if (card.title == 'fs/observed') {
           final turnIdx = card.turnIndex;
           if (turnIdx != null) {
             observedAuditIdxByTurn.putIfAbsent(turnIdx, () => idx);
@@ -157,14 +164,7 @@ class EventProjectorIndex {
           lastUserPrompt = raw;
         }
       case TimelineCardKind.system:
-        if (card.title == 'request/header') {
-          final turnIdx = card.turnIndex;
-          if (turnIdx != null) {
-            latestRequestHeaderIdxByTurn[turnIdx] = idx;
-          } else {
-            latestRequestHeaderNullTurnIdx = idx;
-          }
-        }
+        break;
       case TimelineCardKind.assistant:
         final turnIdx = card.turnIndex;
         if (turnIdx != null) {
@@ -493,7 +493,7 @@ class EventProjector {
               seq: ev.seq,
               endSeq: ev.seq,
               turnIndex: turnIdx,
-              kind: TimelineCardKind.system,
+              kind: TimelineCardKind.audit,
               title: 'request/header',
               body: label,
               model: headerModel,

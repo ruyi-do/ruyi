@@ -22,10 +22,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get newSession => '新建会话';
 
   @override
-  String get newRealSession => '新建真实会话';
+  String get newRealSession => '新建会话';
 
   @override
-  String get newDryRunSession => '新建演练会话 (Dry-Run)';
+  String get newDryRunSession => '新建预演会话';
 
   @override
   String get openWorkspace => '打开工作区…';
@@ -34,7 +34,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get providerKeysMenu => '模型密钥…';
 
   @override
-  String get preferencesMenu => '外观与语言…';
+  String get preferencesMenu => '设置…';
 
   @override
   String get commandPaletteMenu => '命令面板…';
@@ -132,10 +132,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get configureKey => '配置密钥';
 
   @override
-  String get search => '搜索';
+  String get search => '筛选会话';
 
   @override
-  String get hideSearch => '收起搜索';
+  String get hideSearch => '收起筛选';
 
   @override
   String get filterSessionsHint => '筛选会话…';
@@ -253,7 +253,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String tokensAndCache(String totalTokens, int cachePct) {
-    return '$totalTokens · 缓存命中 $cachePct%';
+    return '累计 $totalTokens · 缓存 $cachePct%';
   }
 
   @override
@@ -438,7 +438,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get openPolicyCmd => '打开策略与规则';
 
   @override
-  String get settingsTitle => '外观与语言';
+  String get settingsTitle => '设置';
 
   @override
   String get themeSection => '主题外观';
@@ -773,7 +773,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dataManagement => '数据管理';
 
   @override
-  String get clearUnusedBlobs => '清理未引用 Blob';
+  String get clearUnusedBlobs => '清理无用缓存';
 
   @override
   String get updateChannel => '更新通道';
