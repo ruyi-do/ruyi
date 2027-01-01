@@ -1261,10 +1261,86 @@ class _CardItemState extends State<_CardItem> {
     return card.body.toLowerCase().contains('context canceled');
   }
 
+  ({int steps, int toolCalls, bool? ok}) _subagentTraceStats(String trace) {
+    var steps = 0;
+    var toolCalls = 0;
+    bool? ok;
+    for (final raw in trace.split('\n')) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (RegExp(r'^step \d+\b').hasMatch(line)) steps += 1;
+      if (RegExp(r'^\d+ → ').hasMatch(line)) toolCalls += 1;
+      if (line.contains('subagent completed')) {
+        ok = true;
+      } else if (line.contains('subagent failed')) {
+        ok = false;
+      }
+      if (steps == 0) {
+        final completionMatch = RegExp(r'· (\d+) steps?\b').firstMatch(line);
+        if (completionMatch != null) {
+          steps = int.tryParse(completionMatch.group(1) ?? '') ?? steps;
+        }
+      }
+    }
+    return (steps: steps, toolCalls: toolCalls, ok: ok);
+  }
+
+  String _subagentTraceSummary(BuildContext context, String trace) {
+    final stats = _subagentTraceStats(trace);
+    if (stats.ok == false && stats.steps == 0) {
+      return tr(context, en: 'Subagent failed', zh: '子代理失败');
+    }
+    final parts = <String>[tr(context, en: 'Subagent', zh: '子代理')];
+    if (stats.steps > 0) {
+      parts.add(
+        tr(
+          context,
+          en: '${stats.steps} step${stats.steps == 1 ? '' : 's'}',
+          zh: '${stats.steps} 步',
+        ),
+      );
+    }
+    if (stats.toolCalls > 0) {
+      parts.add(
+        tr(
+          context,
+          en: '${stats.toolCalls} tool${stats.toolCalls == 1 ? '' : 's'}',
+          zh: '${stats.toolCalls} 次工具',
+        ),
+      );
+    }
+    if (stats.ok == null && stats.steps == 0) {
+      parts.add(tr(context, en: 'running', zh: '运行中'));
+    }
+    return parts.join(' · ');
+  }
+
   Widget _buildSubagentTrace(BuildContext context) {
     final trace = widget.card.subagentTrace;
     if (trace == null || trace.isEmpty) return const SizedBox.shrink();
     final palette = context.palette;
+    final stats = _subagentTraceStats(trace);
+    final lines = trace
+        .split('\n')
+        .map((line) => line.trimRight())
+        .where((line) => line.trim().isNotEmpty)
+        .toList(growable: false);
+    var previewLine = lines.isEmpty ? '' : lines.last.trim();
+    for (var i = lines.length - 1; i >= 0; i--) {
+      final candidate = lines[i].trim();
+      if (candidate.contains('subagent completed') ||
+          candidate.contains('subagent failed') ||
+          candidate.startsWith('✓') ||
+          candidate.startsWith('✗')) {
+        previewLine = candidate;
+        break;
+      }
+    }
+    final statusColor = stats.ok == true
+        ? palette.success
+        : stats.ok == false
+            ? palette.error
+            : palette.textMuted;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(
@@ -1273,6 +1349,7 @@ class _CardItemState extends State<_CardItem> {
           Row(
             children: [
               InkWell(
+                key: const ValueKey('subagent-trace-toggle'),
                 borderRadius: BorderRadius.circular(RuyiRadius.xs),
                 onTap: () => setState(() => _traceExpanded = !_traceExpanded),
                 child: Padding(
@@ -1317,6 +1394,31 @@ class _CardItemState extends State<_CardItem> {
               ),
             ],
           ),
+          if (!_traceExpanded && previewLine.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              decoration: BoxDecoration(
+                color: palette.bgSubtle.withValues(alpha: 0.4),
+                borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                border: Border.all(
+                  color: palette.borderHairline.withValues(alpha: 0.6),
+                ),
+              ),
+              child: Text(
+                previewLine,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: RuyiTextStyles.caption.copyWith(
+                  height: 1.4,
+                  fontFamily: RuyiTextStyles.monoFamily,
+                  fontFamilyFallback: RuyiTextStyles.monoFallback,
+                  color: statusColor,
+                ),
+              ),
+            ),
+          ],
           if (_traceExpanded) ...[
             const SizedBox(height: 4),
             Container(
@@ -1329,17 +1431,77 @@ class _CardItemState extends State<_CardItem> {
                   color: palette.borderHairline.withValues(alpha: 0.7),
                 ),
               ),
-              child: SelectableText(
-                trace,
-                style: RuyiTextStyles.caption.copyWith(
-                  height: 1.45,
-                  fontFamily: RuyiTextStyles.monoFamily,
-                  fontFamilyFallback: RuyiTextStyles.monoFallback,
-                  color: palette.textSecondary,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final rawLine in lines)
+                    _buildSubagentTraceLine(context, rawLine),
+                ],
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubagentTraceLine(BuildContext context, String rawLine) {
+    final palette = context.palette;
+    final leading = rawLine.length - rawLine.trimLeft().length;
+    final line = rawLine.trim();
+    final isCompletion = line.contains('subagent completed') || line.startsWith('✓');
+    final isFailure = line.contains('subagent failed') || line.startsWith('✗');
+    final isStarted = line.startsWith('↳');
+    final isToolCall = RegExp(r'^\d+ → ').hasMatch(line);
+    final isToolResult = RegExp(r'^\d+ ← ').hasMatch(line);
+    final icon = isCompletion
+        ? RuyiIcons.statusSuccess
+        : isFailure
+            ? RuyiIcons.unavailable
+            : isStarted
+                ? RuyiIcons.sparkles
+                : isToolCall
+                    ? RuyiIcons.tool
+                    : isToolResult
+                        ? RuyiIcons.arrowRight
+                        : null;
+    final color = isCompletion
+        ? palette.success
+        : isFailure
+            ? palette.error
+            : isStarted
+                ? palette.textPrimary
+                : palette.textSecondary;
+    final display = isStarted && line.startsWith('↳ ')
+        ? line.substring(2)
+        : line;
+    final indent = leading >= 4 ? 14.0 : (leading >= 2 ? 8.0 : 0.0);
+    return Padding(
+      padding: EdgeInsets.only(bottom: 2, left: indent),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (icon != null) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 2.5),
+              child: HugeIcon(icon: icon, size: 11, color: color),
+            ),
+            const SizedBox(width: 5),
+          ],
+          Expanded(
+            child: Text(
+              display,
+              style: RuyiTextStyles.caption.copyWith(
+                height: 1.45,
+                fontFamily: RuyiTextStyles.monoFamily,
+                fontFamilyFallback: RuyiTextStyles.monoFallback,
+                fontWeight: isStarted || isCompletion || isFailure
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: color,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1768,6 +1930,9 @@ class _CardItemState extends State<_CardItem> {
           !isReasoning && card.toolArgs != null && card.toolOutput != null;
       final hasSubagentTrace =
           card.subagentTrace != null && card.subagentTrace!.isNotEmpty;
+      final subagentTraceStats = hasSubagentTrace
+          ? _subagentTraceStats(card.subagentTrace!)
+          : null;
       final approvalOutcome = widget.approvalOutcome;
       final isApprovalDenied = !isReasoning && approvalOutcome == 'error';
       final approvalBadge = approvalOutcome == 'error'
@@ -2175,6 +2340,38 @@ class _CardItemState extends State<_CardItem> {
                           ),
                         ] else
                           const Spacer(),
+                        if (subagentTraceStats != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (subagentTraceStats.ok == true
+                                      ? palette.success
+                                      : subagentTraceStats.ok == false
+                                          ? palette.error
+                                          : palette.textMuted)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                            ),
+                            child: Text(
+                              _subagentTraceSummary(
+                                context,
+                                card.subagentTrace!,
+                              ),
+                              style: RuyiTextStyles.micro.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: subagentTraceStats.ok == true
+                                    ? palette.success
+                                    : subagentTraceStats.ok == false
+                                        ? palette.error
+                                        : palette.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
                         if (approvalBadge != null) ...[
                           const SizedBox(width: 6),
                           Container(

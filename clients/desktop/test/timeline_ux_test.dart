@@ -1103,4 +1103,98 @@ void main() {
     expect(find.textContaining('effect/Snapshot · toolCall:snapshot_post'), findsOneWidget);
     await _close(tester, h);
   });
+
+  testWidgets('subagent tool card shows step summary, preview, and structured trace',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'tool/call', data: {
+        'turn': 1,
+        'callId': 'c1',
+        'name': 'subagent',
+        'argumentsRaw': '{"task":"find answer"}',
+      }),
+      EventEntity(seq: 3, time: 102, type: 'subagent/started', data: {
+        'parentCallId': 'c1',
+        'taskId': 'sub_1_1_2',
+        'turn': 1,
+        'parentStep': 1,
+        'mode': 'read',
+        'maxSteps': 4,
+        'task': 'find answer',
+      }),
+      EventEntity(seq: 4, time: 103, type: 'subagent/step', data: {
+        'parentCallId': 'c1',
+        'taskId': 'sub_1_1_2',
+        'turn': 1,
+        'step': 1,
+        'finishReason': 'tool_calls',
+        'text': '',
+        'toolCallCount': 1,
+      }),
+      EventEntity(seq: 5, time: 104, type: 'subagent/tool-call', data: {
+        'parentCallId': 'c1',
+        'taskId': 'sub_1_1_2',
+        'turn': 1,
+        'step': 1,
+        'childCallId': 'cc1',
+        'name': 'read',
+        'argumentsRaw': '{"path":"secret.txt"}',
+      }),
+      EventEntity(seq: 6, time: 105, type: 'subagent/tool-result', data: {
+        'parentCallId': 'c1',
+        'taskId': 'sub_1_1_2',
+        'turn': 1,
+        'step': 1,
+        'childCallId': 'cc1',
+        'name': 'read',
+        'ok': true,
+        'text': 'answer is 42',
+        'failureCode': '',
+      }),
+      EventEntity(seq: 7, time: 106, type: 'subagent/step', data: {
+        'parentCallId': 'c1',
+        'taskId': 'sub_1_1_2',
+        'turn': 1,
+        'step': 2,
+        'finishReason': 'stop',
+        'text': 'child summary',
+        'toolCallCount': 0,
+      }),
+      EventEntity(seq: 8, time: 107, type: 'subagent/completed', data: {
+        'parentCallId': 'c1',
+        'taskId': 'sub_1_1_2',
+        'turn': 1,
+        'mode': 'read',
+        'ok': true,
+        'code': '',
+        'steps': 2,
+        'wrote': false,
+        'summary': 'child summary',
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Subagent · 2 steps · 1 tool'), findsOneWidget);
+    await tester.tap(find.text('subagent'));
+    await tester.pump();
+    expect(
+      find.textContaining('✓ subagent completed · read · 2 steps'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('subagent started'), findsNothing);
+
+    final traceToggle = tester.widget<InkWell>(
+      find.byKey(const ValueKey('subagent-trace-toggle')),
+    );
+    traceToggle.onTap?.call();
+    await tester.pump();
+    expect(find.textContaining('subagent started'), findsOneWidget);
+    expect(find.textContaining('read (secret.txt)'), findsOneWidget);
+    expect(find.textContaining('read ok: answer is 42'), findsOneWidget);
+    await _close(tester, h);
+  });
 }
