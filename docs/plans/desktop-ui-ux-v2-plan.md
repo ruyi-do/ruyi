@@ -449,6 +449,8 @@ class RuyiLayout {
 3. **工程门禁**：`flutter analyze` 0 issue、`flutter test` 全绿；`cd tests/go && go test -count=1 ./...` 通过（文档/契约守护）；不新增依赖，不改 `protocol/`、`host-go/`、`kernel/` 行为与架构守护测试。
 4. **停止条件**：C 类实验若使可发现性下降或耗时改善 <20%，停止推进并回退该实验；A 类确定性修复（调试分界线、`ea` 误报、`⌘N`、命令中心泄漏、重试不重连）无论实验结果如何都保留。
 
+> 本轮实拍截图、工程门禁与修复记录见 [desktop-ui-ux-v2-verification.md](./desktop-ui-ux-v2-verification.md)。
+
 ---
 
 ## 10. 置信度、反证与对独立审查的取舍
