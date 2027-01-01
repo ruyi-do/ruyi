@@ -419,6 +419,9 @@ class _TimelinePaneState extends State<TimelinePane> {
         final hasRunningTool = _derivedHasRunningTool;
         final hasDiffSummary = diff != null && diff.paths.isNotEmpty;
         final showJump = !_pinnedToBottom && visibleCards.isNotEmpty;
+        final showOlderEvents = !filtering &&
+            (state.session.hasOlderEvents ||
+                state.session.loadingEarlierEvents);
 
         final hasStreaming =
             !filtering &&
@@ -460,6 +463,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                         final tailCount = (showOptimistic ? 1 : 0) +
                             (hasStreaming ? 1 : 0) +
                             (showWaiting ? 1 : 0);
+                        final olderCount = showOlderEvents ? 1 : 0;
                         return LayoutBuilder(
                           builder: (context, listConstraints) {
                             const baseLeft = 24.0;
@@ -479,11 +483,16 @@ class _TimelinePaneState extends State<TimelinePane> {
                             baseRight,
                             16,
                           ),
-                          itemCount: grouped.length + tailCount,
+                          itemCount: olderCount + grouped.length + tailCount,
                           itemBuilder: (context, index) {
                             Widget cardWidget;
-                            if (index < grouped.length) {
-                              final entry = grouped[index];
+                            final contentIndex = showOlderEvents ? index - 1 : index;
+                            if (showOlderEvents && index == 0) {
+                              cardWidget = _LoadEarlierEventsButton(
+                                loading: state.session.loadingEarlierEvents,
+                              );
+                            } else if (contentIndex < grouped.length) {
+                              final entry = grouped[contentIndex];
                               if (entry.length > 1) {
                                 cardWidget = _ToolGroupCard(
                                   key: ValueKey('${state.activeSessionId ?? ''}:grp:${entry.first.seq}:$index'),
@@ -501,7 +510,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                     isTurnEnd ? state.session.trustByTurn[card.turnIndex] : null;
                                 if (trust != null) {
                                   String? messageText;
-                                  for (var j = index - 1; j >= 0; j--) {
+                                  for (var j = contentIndex - 1; j >= 0; j--) {
                                     final prev = grouped[j].first;
                                     if (card.turnIndex != null &&
                                         prev.turnIndex != null &&
@@ -522,8 +531,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 } else {
                                   bool hasTurnFooter = false;
                                   if (card.kind == TimelineCardKind.assistant &&
-                                      index + 1 < grouped.length) {
-                                    final nextEntry = grouped[index + 1];
+                                      contentIndex + 1 < grouped.length) {
+                                    final nextEntry = grouped[contentIndex + 1];
                                     if (nextEntry.length == 1) {
                                       final nextCard = nextEntry.first;
                                       final nextIsTurnEnd =
@@ -553,7 +562,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 }
                               }
                             } else {
-                              var tailIndex = index - grouped.length;
+                              var tailIndex = contentIndex - grouped.length;
                               if (showOptimistic && tailIndex == 0) {
                                 cardWidget = _OptimisticUserBubble(text: optimistic);
                               } else {
@@ -1204,6 +1213,50 @@ class _GoalBanner extends StatelessWidget {
         style: RuyiTextStyles.caption.copyWith(
           color: color,
           fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadEarlierEventsButton extends StatelessWidget {
+  const _LoadEarlierEventsButton({required this.loading});
+
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: TextButton.icon(
+          key: const ValueKey('load-earlier-events'),
+          onPressed: loading
+              ? null
+              : () => context
+                  .read<WorkbenchBloc>()
+                  .add(const WorkbenchLoadEarlierEventsRequested()),
+          icon: loading
+              ? const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 1.6),
+                )
+              : HugeIcon(
+                  icon: RuyiIcons.arrowUp,
+                  size: 13,
+                  color: palette.textSecondary,
+                ),
+          label: Text(
+            loading
+                ? tr(context, en: 'Loading earlier events…', zh: '正在加载更早消息…')
+                : tr(context, en: 'Load earlier events', zh: '加载更早消息'),
+            style: RuyiTextStyles.caption.copyWith(
+              color: palette.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
       ),
     );

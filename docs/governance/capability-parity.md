@@ -76,7 +76,7 @@
 | `sec.secrets` | 密钥存储 0600、敏感目录与导出脱敏 | 2 | 已实现 | host-go/httpapi/export_redact.go; README 安全约束 |
 | `ws.session` | 会话创建、归档、删除与导出 | 1 | 已实现 | host-go/httpapi/server.go |
 | `ws.resume` | 会话恢复、分叉与中断 | 1 | 已实现 | host-go/httpapi handleResumeSession/ForkSession/Interrupt |
-| `ws.log` | 追加式 SQLite 事件日志与崩溃恢复 | 1 | 已实现 | host-go/eventstore/store.go; host-go/ehabi/recovery.go |
+| `ws.log` | 追加式 SQLite 事件日志与崩溃恢复 | 1 | 已实现 | host-go/eventstore/store.go（含 ReadTail/ReadPage）; host-go/ehabi/recovery.go; GET /sessions/{id}/events?tail=200 与桌面端最近 200 事件窗口 + 加载更早消息 |
 | `ws.worktree` | Worktree 隔离、提交与合并 | 1 | 已实现 | host-go/httpapi worktree routes; clients/desktop |
 | `ws.diff` | Shadow-Git 快照、Diff、Hunk 回滚与两段式 Revert | 1 | 已实现 | host-go/snapshot; host-go/httpapi hunk_revert.go |
 | `ws.search` | 全局与会话内搜索 | 1 | 已实现 | GET /sessions/search（eventstore SearchSessionMessagesPage 全文匹配用户/助手/工具结果与会话标题，支持 limit/offset 分页与 user/assistant/tool/title 过滤）+ 侧栏会话过滤 + 命令面板会话/工作区文件/消息全文搜索与按类型筛选加载更多 |

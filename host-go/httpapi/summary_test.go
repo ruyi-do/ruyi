@@ -171,6 +171,16 @@ func TestHandleGetEventsPagination(t *testing.T) {
 		t.Fatalf("backward page failed: code=%d hasMore=%v events=%+v", code, hasMore, tail)
 	}
 
+	// tail reads the newest events directly without requiring a client cursor.
+	latest, hasMore, code := getPage("?tail=3")
+	if code != http.StatusOK || len(latest) != 3 || !hasMore || latest[0].Seq != 7 || latest[2].Seq != 9 {
+		t.Fatalf("tail read failed: code=%d hasMore=%v events=%+v", code, hasMore, latest)
+	}
+	fullTail, hasMore, code := getPage("?tail=20")
+	if code != http.StatusOK || len(fullTail) != 10 || hasMore || fullTail[0].Seq != 0 || fullTail[9].Seq != 9 {
+		t.Fatalf("full tail read failed: code=%d hasMore=%v len=%d", code, hasMore, len(fullTail))
+	}
+
 	// Final backward page with after bound sets hasMore=false.
 	head, hasMore, code := getPage("?after=4&before=7&limit=3")
 	if code != http.StatusOK || len(head) != 2 || hasMore || head[0].Seq != 5 || head[1].Seq != 6 {
@@ -178,7 +188,10 @@ func TestHandleGetEventsPagination(t *testing.T) {
 	}
 
 	// Invalid parameters return 400.
-	for _, q := range []string{"?before=-1", "?limit=0", "?limit=1001"} {
+	for _, q := range []string{
+		"?before=-1", "?limit=0", "?limit=1001",
+		"?tail=0", "?tail=1001", "?tail=5&before=3", "?tail=5&after=0",
+	} {
 		if _, _, code := getPage(q); code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for %s, got %d", q, code)
 		}

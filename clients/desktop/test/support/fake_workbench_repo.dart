@@ -2,13 +2,15 @@ import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entiti
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 
 /// Reusable in-memory WorkbenchRepository for desktop widget/bloc tests.
-class FakeWorkbenchRepo implements WorkbenchRepository {
+class FakeWorkbenchRepo
+    implements WorkbenchRepository, SessionEventPagingRepository {
   FakeWorkbenchRepo({
     List<SessionEntity>? sessions,
     this.worktrees = const <WorktreeStatusEntity>[],
     this.workspaceFiles = const <WorkspaceFileEntity>[],
     this.sessionSearchHits = const <SessionSearchHitEntity>[],
     this.sessionSearchDelays = const <String, Duration>{},
+    this.sessionEvents = const <EventEntity>[],
     this.savedRules = const <RuleEntity>[],
     this.approvals = const <ApprovalEntity>[],
     this.promptError,
@@ -20,6 +22,9 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
   final List<WorkspaceFileEntity> workspaceFiles;
   final List<SessionSearchHitEntity> sessionSearchHits;
   final Map<String, Duration> sessionSearchDelays;
+  final List<EventEntity> sessionEvents;
+  final List<({String sessionId, int? beforeSeq, int limit})> sessionEventPageCalls =
+      [];
   Object? sessionSearchError;
   final List<({String query, int limit})> sessionSearchCalls = [];
   final List<RuleEntity> savedRules;
@@ -239,6 +244,25 @@ class FakeWorkbenchRepo implements WorkbenchRepository {
   @override
   Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1}) =>
       const Stream<EventEntity>.empty();
+
+  @override
+  Future<SessionEventsPageEntity> getSessionEventsPage(
+    String sessionId, {
+    int limit = 200,
+    int? beforeSeq,
+  }) async {
+    sessionEventPageCalls.add(
+      (sessionId: sessionId, beforeSeq: beforeSeq, limit: limit),
+    );
+    final matching = beforeSeq == null
+        ? List<EventEntity>.from(sessionEvents)
+        : sessionEvents.where((e) => e.seq < beforeSeq).toList(growable: false);
+    final start = (matching.length - limit).clamp(0, matching.length);
+    return SessionEventsPageEntity(
+      events: matching.sublist(start),
+      hasMore: start > 0,
+    );
+  }
 
   @override
   Stream<List<SessionSummaryEntity>> subscribeSummaries() =>

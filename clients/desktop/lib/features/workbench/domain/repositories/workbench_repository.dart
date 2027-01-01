@@ -1,5 +1,15 @@
 import '../entities/workbench_entities.dart';
 
+/// Optional event-paging surface for hosts that expose bounded transcript
+/// reads. Keeping it separate lets lightweight test repositories omit paging.
+abstract interface class SessionEventPagingRepository {
+  Future<SessionEventsPageEntity> getSessionEventsPage(
+    String sessionId, {
+    int limit = 200,
+    int? beforeSeq,
+  });
+}
+
 abstract interface class WorkbenchRepository {
   Future<({String defaultModel, List<ProviderEntity> providers})> listProviders();
   Future<({String defaultModel, List<ModelEntity> models})> listModels({String? provider});

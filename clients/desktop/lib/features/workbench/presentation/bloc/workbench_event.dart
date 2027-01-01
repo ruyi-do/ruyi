@@ -348,6 +348,10 @@ final class WorkbenchEventsReceived extends WorkbenchEvent {
   List<Object?> get props => [sessionId, events];
 }
 
+final class WorkbenchLoadEarlierEventsRequested extends WorkbenchEvent {
+  const WorkbenchLoadEarlierEventsRequested();
+}
+
 final class WorkbenchStreamDeltasReceived extends WorkbenchEvent {
   const WorkbenchStreamDeltasReceived({
     required this.sessionId,

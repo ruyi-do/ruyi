@@ -17,7 +17,7 @@ ruyi-host --host 127.0.0.1 --port 8788 \
 
 1. `POST /sessions` 创建会话。请求体可省略字段：`{"workspaceRoots":["/path/to/project"],"mode":"real"}`。`mode` 取 `real`、`dry-run`、`replay`；`worktree: true` 会创建会话隔离的工作树。响应返回的 `sessionId` 是后续所有调用的路径参数。
 2. `POST /sessions/{id}/prompt` 投递提示词，请求体 `{"text":"...","delivery":"queue","idempotencyKey":"client-req-1"}`。`delivery` 为 `queue` 时在安全边界开始新回合，为 `steer` 时在工具步骤边界注入；带上幂等键可安全重试，不会重复入队。
-3. `GET /sessions/{id}/events?after=-1&limit=200` 读取追加式事件日志，响应为 `{"events":[...]}`；`after` 是上次看到的最大 `seq`。需要实时更新时连接 `GET /sessions/{id}/stream?afterSeq=-1`，响应为 `text/event-stream`。
+3. `GET /sessions/{id}/events?after=-1&limit=200` 按 `seq` 正序读取追加式事件日志，响应为 `{"events":[...],"hasMore":false}`；`after` 是上次看到的最大 `seq`。要直接读取最新尾部而不从显式游标开始，使用 `GET /sessions/{id}/events?tail=200`（响应 `hasMore` 表示前面还有更早事件）；`before=<seq>&limit=200` 可按 `seq` 向前翻页，`tail` 不能与 `after`/`before` 同用。需要实时更新时连接 `GET /sessions/{id}/stream?after=-1`，响应为 `text/event-stream`。
 
 会话消息与工具调用全部落盘，因此客户端可以断线重连后按 `seq` 增量读取，不需要本地数据库。
 

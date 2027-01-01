@@ -5,6 +5,8 @@ import '../../domain/entities/workbench_entities.dart';
 class SessionViewState extends Equatable {
   const SessionViewState({
     this.lastSeq = -1,
+    this.hasOlderEvents = false,
+    this.loadingEarlierEvents = false,
     this.turnRunning = false,
     this.turn = 0,
     this.step = 0,
@@ -40,6 +42,8 @@ class SessionViewState extends Equatable {
   });
 
   final int lastSeq;
+  final bool hasOlderEvents;
+  final bool loadingEarlierEvents;
   final bool turnRunning;
   final int turn;
   final int step;
@@ -75,6 +79,8 @@ class SessionViewState extends Equatable {
 
   SessionViewState copyWith({
     int? lastSeq,
+    bool? hasOlderEvents,
+    bool? loadingEarlierEvents,
     bool? turnRunning,
     int? turn,
     int? step,
@@ -123,6 +129,8 @@ class SessionViewState extends Equatable {
   }) {
     return SessionViewState(
       lastSeq: lastSeq ?? this.lastSeq,
+      hasOlderEvents: hasOlderEvents ?? this.hasOlderEvents,
+      loadingEarlierEvents: loadingEarlierEvents ?? this.loadingEarlierEvents,
       turnRunning: turnRunning ?? this.turnRunning,
       turn: turn ?? this.turn,
       step: step ?? this.step,
@@ -204,6 +212,8 @@ class SessionViewState extends Equatable {
   @override
   List<Object?> get props => [
         lastSeq,
+        hasOlderEvents,
+        loadingEarlierEvents,
         turnRunning,
         turn,
         step,

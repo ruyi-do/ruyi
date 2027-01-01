@@ -496,7 +496,7 @@
       "name": "追加式 SQLite 事件日志与崩溃恢复",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/eventstore/store.go; host-go/ehabi/recovery.go"
+      "evidence": "host-go/eventstore/store.go（含 ReadTail/ReadPage）; host-go/ehabi/recovery.go; GET /sessions/{id}/events?tail=200 与桌面端最近 200 事件窗口 + 加载更早消息"
     },
     {
       "id": "ws.worktree",

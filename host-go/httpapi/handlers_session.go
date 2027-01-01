@@ -537,6 +537,19 @@ func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	tail := 0
+	if raw := strings.TrimSpace(q.Get("tail")); raw != "" {
+		if q.Get("after") != "" || q.Get("before") != "" {
+			writeError(w, http.StatusBadRequest, "INVALID_TAIL", "tail cannot be combined with after or before")
+			return
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 1000 {
+			writeError(w, http.StatusBadRequest, "INVALID_TAIL", "tail must be an integer between 1 and 1000")
+			return
+		}
+		tail = n
+	}
 	after := -1
 	if raw := q.Get("after"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -567,7 +580,9 @@ func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
 	var events []eventstore.Event
 	var hasMore bool
 	var err error
-	if before < 0 && limit == 0 {
+	if tail > 0 {
+		events, hasMore, err = s.store.ReadTail(sid, tail)
+	} else if before < 0 && limit == 0 {
 		events, err = s.store.ReadAfter(sid, after)
 	} else {
 		events, hasMore, err = s.store.ReadPage(sid, after, before, limit)

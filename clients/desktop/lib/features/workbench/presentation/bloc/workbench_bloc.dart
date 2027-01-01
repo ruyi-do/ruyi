@@ -28,6 +28,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   WorkbenchBloc({
     required WorkbenchRepository repository,
     this._projector = const EventProjector(),
+    this.transcriptPageSize = 200,
   })  : _repo = repository,
         super(const WorkbenchState()) {
     _sessionEvents = SessionEventConnection(
@@ -99,6 +100,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchInspectorTabSelected>(_onInspectorTabSelected);
     on<WorkbenchErrorCleared>(_onErrorCleared);
     on<WorkbenchEventsReceived>(_onEventsReceived);
+    on<WorkbenchLoadEarlierEventsRequested>(_onLoadEarlierEventsRequested);
     on<WorkbenchStreamDeltasReceived>(_onStreamDeltasReceived);
     on<WorkbenchStreamErrorOccurred>(_onStreamError);
     on<WorkbenchSummariesReceived>(_onSummariesReceived);
@@ -127,6 +129,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
 
   final WorkbenchRepository _repo;
   final EventProjector _projector;
+  final int transcriptPageSize;
   late final SessionEventConnection _sessionEvents;
 
   StreamSubscription<List<SessionSummaryEntity>>? _summarySub;
@@ -139,6 +142,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   int _selectToken = 0;
   String? _lastActiveSessionId;
   final Map<String, SessionViewState> _sessionCache = <String, SessionViewState>{};
+  final Map<String, List<EventEntity>> _eventWindows =
+      <String, List<EventEntity>>{};
   static const int _maxCachedSessions = 12;
 
   void _saveActiveToCache() {
@@ -147,7 +152,9 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     _sessionCache.remove(sid);
     _sessionCache[sid] = state.session;
     while (_sessionCache.length > _maxCachedSessions) {
-      _sessionCache.remove(_sessionCache.keys.first);
+      final evicted = _sessionCache.keys.first;
+      _sessionCache.remove(evicted);
+      _eventWindows.remove(evicted);
     }
   }
 
@@ -250,6 +257,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelStream();
     await _cancelSummaries();
     _sessionCache.clear();
+    _eventWindows.clear();
     ++_selectToken;
     final currentActive = state.activeSessionId;
     if (currentActive != null && currentActive.isNotEmpty) {
@@ -278,6 +286,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelStream();
     await _cancelSummaries();
     _sessionCache.clear();
+    _eventWindows.clear();
     ++_selectToken;
     final currentActive = state.activeSessionId;
     if (currentActive != null && currentActive.isNotEmpty) {
@@ -514,7 +523,107 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
 
     await _refreshSessionAuxiliary(sid, emit);
     if (token != _selectToken || state.activeSessionId != sid) return;
-    _sessionEvents.connect(sid, afterSeq: selectedSession.lastSeq);
+    if (cached == null) {
+      await _loadRecentEventWindow(sid, token, emit);
+      if (token != _selectToken || state.activeSessionId != sid) return;
+    }
+    _sessionEvents.connect(sid, afterSeq: state.session.lastSeq);
+  }
+
+  ProjectionOutcome _projectTranscriptFromScratch(
+    List<EventEntity> events, {
+    required SessionViewState base,
+    required bool runningSeed,
+  }) {
+    return _projector.applyBatch(
+      events: events,
+      lastSeq: -1,
+      turnRunning: runningSeed,
+      turn: 0,
+      step: 0,
+      preset: base.preset,
+      approvalPolicy: base.approvalPolicy,
+      activeModel: base.activeModel,
+      lastPreSnapId: base.lastPreSnapId,
+      lastPreSnapSeq: base.lastPreSnapSeq,
+      stagedRevertSeq: base.stagedRevertSeq,
+    );
+  }
+
+  List<EventEntity> _mergeEventWindow(
+    List<EventEntity> older,
+    List<EventEntity> newer,
+  ) {
+    final bySeq = <int, EventEntity>{};
+    for (final event in older) {
+      bySeq[event.seq] = event;
+    }
+    for (final event in newer) {
+      bySeq[event.seq] = event;
+    }
+    final seqs = bySeq.keys.toList()..sort();
+    return seqs.map((seq) => bySeq[seq]!).toList(growable: false);
+  }
+
+  Future<void> _loadRecentEventWindow(
+    String sessionId,
+    int token,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final repo = _repo;
+    if (repo case final SessionEventPagingRepository pager) {
+      try {
+        final page = await pager.getSessionEventsPage(
+          sessionId,
+          limit: transcriptPageSize,
+        );
+        if (token != _selectToken || state.activeSessionId != sessionId) return;
+        _eventWindows[sessionId] = List<EventEntity>.from(page.events);
+        if (page.events.isEmpty) {
+          emit(state.copyWith(
+            session: state.session.copyWith(
+              hasOlderEvents: page.hasMore,
+              loadingEarlierEvents: false,
+            ),
+          ));
+          return;
+        }
+        final runningSeed =
+            state.sessionSummaries[sessionId]?.turnRunning ??
+                state.session.turnRunning;
+        final outcome = _projectTranscriptFromScratch(
+          page.events,
+          base: state.session,
+          runningSeed: runningSeed,
+        );
+        emit(state.copyWith(
+          session: state.session.copyWith(
+            lastSeq: page.events.last.seq,
+            turnRunning: outcome.turnRunning,
+            turn: outcome.turn,
+            step: outcome.step,
+            cards: outcome.updatedCards,
+            trustByTurn: outcome.trustByTurn,
+            planSteps: outcome.planSteps,
+            goal: outcome.goal,
+            clearGoal: outcome.goal == null,
+            hasOlderEvents: page.hasMore,
+            loadingEarlierEvents: false,
+          ),
+        ));
+      } catch (_) {
+        // Older hosts without bounded event pagination still work via SSE replay.
+        if (token == _selectToken && state.activeSessionId == sessionId) {
+          emit(state.copyWith(
+            session: state.session.copyWith(
+              hasOlderEvents: false,
+              loadingEarlierEvents: false,
+            ),
+          ));
+        }
+      }
+      return;
+    }
   }
 
   Future<SnapshotDiffEntity?> _computeScopedDiff(
@@ -642,6 +751,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final fresh = event.events.where((e) => e.seq > state.session.lastSeq).toList()
       ..sort((a, b) => a.seq.compareTo(b.seq));
     if (fresh.isEmpty) return;
+    _eventWindows[event.sessionId] = _mergeEventWindow(
+      _eventWindows[event.sessionId] ?? const <EventEntity>[],
+      fresh,
+    );
 
     final outcome = _projector.applyBatch(
       events: fresh,
@@ -734,6 +847,84 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           sessionId: sid,
         ),
       );
+    }
+  }
+
+  Future<void> _onLoadEarlierEventsRequested(
+    WorkbenchLoadEarlierEventsRequested event,
+    Emitter<WorkbenchState> emit,
+  ) async {
+    final sid = state.activeSessionId;
+    final repo = _repo;
+    if (sid == null ||
+        sid.isEmpty ||
+        !state.session.hasOlderEvents ||
+        state.session.loadingEarlierEvents ||
+        repo is! SessionEventPagingRepository) {
+      return;
+    }
+    final pager = repo as SessionEventPagingRepository;
+    final window = _eventWindows[sid];
+    if (window == null || window.isEmpty) {
+      emit(state.copyWith(
+        session: state.session.copyWith(
+          hasOlderEvents: false,
+          loadingEarlierEvents: false,
+        ),
+      ));
+      return;
+    }
+    final oldestSeq = window.first.seq;
+    emit(state.copyWith(
+      clearError: true,
+      session: state.session.copyWith(loadingEarlierEvents: true),
+    ));
+    try {
+      final page = await pager.getSessionEventsPage(
+        sid,
+        limit: transcriptPageSize,
+        beforeSeq: oldestSeq,
+      );
+      if (state.activeSessionId != sid) return;
+      final currentWindow =
+          _eventWindows[sid] ?? const <EventEntity>[];
+      if (page.events.isEmpty) {
+        emit(state.copyWith(
+          session: state.session.copyWith(
+            hasOlderEvents: false,
+            loadingEarlierEvents: false,
+          ),
+        ));
+        return;
+      }
+      final merged = _mergeEventWindow(page.events, currentWindow);
+      _eventWindows[sid] = merged;
+      final outcome = _projectTranscriptFromScratch(
+        merged,
+        base: state.session,
+        runningSeed: state.session.turnRunning,
+      );
+      emit(state.copyWith(
+        session: state.session.copyWith(
+          turnRunning: outcome.turnRunning,
+          turn: outcome.turn,
+          step: outcome.step,
+          cards: outcome.updatedCards,
+          trustByTurn: outcome.trustByTurn,
+          planSteps: outcome.planSteps,
+          goal: outcome.goal,
+          clearGoal: outcome.goal == null,
+          hasOlderEvents: page.hasMore,
+          loadingEarlierEvents: false,
+        ),
+      ));
+    } catch (e) {
+      if (state.activeSessionId == sid) {
+        emit(state.copyWith(
+          errorMessage: e.toString(),
+          session: state.session.copyWith(loadingEarlierEvents: false),
+        ));
+      }
     }
   }
 
@@ -1210,6 +1401,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     await _cancelStream();
+    _eventWindows.remove(sessionId);
     ++_selectToken;
     unawaited(MacosBridge.setDockBadge(
       _globalPendingCount(activeSessionId: sessionId, activePending: 0),

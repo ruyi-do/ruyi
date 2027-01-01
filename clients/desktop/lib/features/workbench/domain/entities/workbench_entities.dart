@@ -947,6 +947,20 @@ class SessionSearchPageEntity extends Equatable {
   List<Object?> get props => [hits, hasMore, nextOffset];
 }
 
+/// One bounded page of raw session events used to window long transcripts.
+class SessionEventsPageEntity extends Equatable {
+  const SessionEventsPageEntity({
+    this.events = const <EventEntity>[],
+    this.hasMore = false,
+  });
+
+  final List<EventEntity> events;
+  final bool hasMore;
+
+  @override
+  List<Object?> get props => [events, hasMore];
+}
+
 class GitStatusFileEntity extends Equatable {
   const GitStatusFileEntity({
     required this.path,

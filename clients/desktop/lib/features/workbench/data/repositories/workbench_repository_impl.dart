@@ -14,7 +14,8 @@ List<T> _decodeList<T>(
       .toList(growable: false);
 }
 
-class WorkbenchRepositoryImpl implements WorkbenchRepository {
+class WorkbenchRepositoryImpl
+    implements WorkbenchRepository, SessionEventPagingRepository {
   WorkbenchRepositoryImpl({required this._apiManager});
 
   final RuyiApiClientManager _apiManager;
@@ -508,6 +509,41 @@ class WorkbenchRepositoryImpl implements WorkbenchRepository {
         .requireClient()
         .subscribeRaw(sessionId, afterSeq: afterSeq)
         .map(WorkbenchDtos.eventFromJson);
+  }
+
+  @override
+  Future<SessionEventsPageEntity> getSessionEventsPage(
+    String sessionId, {
+    int limit = 200,
+    int? beforeSeq,
+  }) async {
+    final params = <String>[
+      if (beforeSeq == null)
+        'tail=$limit'
+      else ...<String>[
+        'before=$beforeSeq',
+        'limit=$limit',
+      ],
+    ];
+    final data = await _apiManager.requireClient().requestJson(
+          'GET',
+          '/sessions/${Uri.encodeComponent(sessionId)}/events?${params.join('&')}',
+        );
+    final raw = data['events'];
+    final events = raw is List
+        ? raw
+            .whereType<Map>()
+            .map(
+              (e) => WorkbenchDtos.eventFromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList(growable: false)
+        : const <EventEntity>[];
+    return SessionEventsPageEntity(
+      events: events,
+      hasMore: data['hasMore'] == true,
+    );
   }
 
   static SessionSummaryEntity _summaryFromJson(Map<String, dynamic> raw) {

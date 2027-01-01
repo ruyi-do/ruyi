@@ -825,6 +825,37 @@ func (s *Store) ReadPage(sessionID string, afterSeq, beforeSeq, limit int) ([]Ev
 	return out, hasMore, nil
 }
 
+// ReadTail returns the newest limit events for sessionID in ascending seq
+// order. hasOlder is true when events with smaller seq exist before the
+// returned window.
+func (s *Store) ReadTail(sessionID string, limit int) ([]Event, bool, error) {
+	if limit <= 0 {
+		return []Event{}, false, nil
+	}
+	const cols = `SELECT seq, time, type, payload_json, ignorable, surface_op_json, source_event_seqs_json FROM event`
+	rows, err := s.db.Query(
+		cols+` WHERE session_id = ? ORDER BY seq DESC LIMIT ?`,
+		sessionID, limit+1,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	out, err := scanEvents(rows)
+	if err != nil {
+		return nil, false, err
+	}
+	hasOlder := false
+	if len(out) > limit {
+		hasOlder = true
+		out = out[:limit]
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, hasOlder, nil
+}
+
 // LatestFsObservedHash returns the most recent contentHash recorded by fs/observed for path in sessionID.
 func (s *Store) LatestFsObservedHash(sessionID, path string) (string, bool, error) {
 	var hash string
