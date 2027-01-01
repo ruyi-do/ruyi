@@ -65,6 +65,7 @@ Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作�
 - `POST /extensions/{id}/enabled`：请求体 `{"enabled": true|false}`，更新该用户级扩展的 `enabled` 字段并校验后原子写回；扩展不存在返回 `404 NOT_FOUND`。
 - `DELETE /extensions/{id}`：删除 `$RUYI_HOME/extensions/<id>.json`；不存在返回 `404 NOT_FOUND`。
 - `GET /subagents`：返回通过校验的子代理清单，响应带 `runtimeEnabled: true`、`runtimeStatus: "parallel-runtime"`、`runtimeNotice: "子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板"`。
+- `GET /sessions/{id}/subagents`：从会话事件日志（`subagent/started`、`subagent/step`、`subagent/completed`）只读投影本会话的子代理运行状态列表（桌面端右侧边栏 **终端 → 子代理 / Agents** 分段消费）。
 
 安装示例：
 
