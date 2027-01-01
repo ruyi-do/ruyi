@@ -131,4 +131,28 @@ func TestHandleSubagentsRunEndpoint(t *testing.T) {
 	if len(out.Results) != 2 || !out.Results[0].OK || !out.Results[1].OK {
 		t.Fatalf("unexpected results: %+v", out.Results)
 	}
+
+	// Projection endpoint exposes completed runs from the event log.
+	listResp, err := http.Get(srv.URL + "/sessions/" + sess + "/subagents")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listResp.Body.Close()
+	if listResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /sessions/%s/subagents status = %d", sess, listResp.StatusCode)
+	}
+	var listed struct {
+		Subagents []sessionSubagentProjection `json:"subagents"`
+	}
+	if err := json.NewDecoder(listResp.Body).Decode(&listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Subagents) != 2 {
+		t.Fatalf("projected subagents count = %d, want 2: %+v", len(listed.Subagents), listed.Subagents)
+	}
+	for _, item := range listed.Subagents {
+		if item.Status != "completed" {
+			t.Fatalf("expected completed status, got %+v", item)
+		}
+	}
 }

@@ -172,6 +172,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /hooks", s.handleGetHooks)
 	s.mux.HandleFunc("PUT /hooks", s.handlePutHooks)
 	s.mux.HandleFunc("GET /subagents", s.handleListSubagents)
+	s.mux.HandleFunc("GET /sessions/{id}/subagents", s.handleListSessionSubagents)
 	s.mux.HandleFunc("POST /sessions/{id}/subagents/run", s.handleSubagentsRun)
 	s.mux.HandleFunc("GET /teams", s.handleListTeams)
 	s.mux.HandleFunc("POST /teams", s.handleCreateTeam)
@@ -360,6 +361,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/extensions/{id}/enabled":     map[string]any{"post": map[string]string{"summary": "Enable or disable a user extension manifest"}},
 			"/hooks":                       map[string]any{"get": map[string]string{"summary": "List user lifecycle hook entries from hooks.json"}, "put": map[string]string{"summary": "Validate and replace user lifecycle hook entries in hooks.json"}},
 			"/subagents":                   map[string]any{"get": map[string]string{"summary": "List subagent manifests (host parallel runtime; built-in kernel subagent uses fixed template)"}},
+			"/sessions/{id}/subagents":     map[string]any{"get": map[string]string{"summary": "List session subagent runs projected from the event log"}},
 			"/sessions/{id}/subagents/run": map[string]any{"post": map[string]string{"summary": "Run parallel subagents with isolated git worktrees"}},
 			"/teams": map[string]any{
 				"get":  map[string]string{"summary": "List agent teams"},
