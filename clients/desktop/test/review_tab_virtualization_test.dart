@@ -131,12 +131,12 @@ void main() {
             theme: buildRuyiLightTheme(),
             home: Scaffold(
               body: SizedBox(
-                width: 380,
+                width: 600,
                 height: 720,
                 child: InspectorPane(
                   selectedTab: InspectorTabKind.review,
                   onSelectTab: (_) {},
-                  width: 380,
+                  width: 600,
                 ),
               ),
             ),

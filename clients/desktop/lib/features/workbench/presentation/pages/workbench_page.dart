@@ -157,7 +157,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       if (!mounted) return;
       setState(() {
         if (sw != null) _sidebarWidth = sw.clamp(200.0, 360.0);
-        if (iw != null) _inspectorWidth = iw.clamp(260.0, 520.0);
+        if (iw != null) _inspectorWidth = iw.clamp(260.0, 720.0);
       });
     } catch (_) {
       // Layout preferences are optional.
@@ -1278,7 +1278,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                                         WorkbenchPanelLayout
                                                                             .resizeHandleWidth
                                                                     : 0.0))
-                                                            .clamp(260.0, 520.0);
+                                                            .clamp(260.0, 720.0);
                                                         _inspectorWidth = (_inspectorWidth - dx)
                                                             .clamp(260.0, maxInspectorWidth);
                                                       }),

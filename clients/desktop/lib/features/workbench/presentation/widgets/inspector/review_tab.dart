@@ -216,11 +216,12 @@ class _DiffInspectorState extends State<_DiffInspector> {
 
   List<_ReviewDiffEntry> _ensureFlatEntries(
     List<DiffFileSection> allSections,
-    List<DiffFileSection> visibleSections,
-  ) {
+    List<DiffFileSection> visibleSections, {
+    required bool splitMode,
+  }) {
     if (identical(_flatCacheSectionsRef, allSections) &&
         _flatCacheSelectedFile == _selectedFile &&
-        _flatCacheSplitMode == _splitMode &&
+        _flatCacheSplitMode == splitMode &&
         _flatCacheCollapsedVersion == _collapsedVersion &&
         identical(_flatCacheCommentsRef, _comments)) {
       return _cachedFlatEntries;
@@ -251,7 +252,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
             firstLineNo: firstLineNo,
           ),
         );
-      } else if (_splitMode) {
+      } else if (splitMode) {
         final splitRows = _splitRowsFor(sec);
         entries.add(
           _ReviewFileHeaderEntry(
@@ -324,7 +325,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
     _cachedFlatEntries = entries;
     _flatCacheSectionsRef = allSections;
     _flatCacheSelectedFile = _selectedFile;
-    _flatCacheSplitMode = _splitMode;
+    _flatCacheSplitMode = splitMode;
     _flatCacheCollapsedVersion = _collapsedVersion;
     _flatCacheCommentsRef = _comments;
     return entries;
@@ -467,6 +468,27 @@ class _DiffInspectorState extends State<_DiffInspector> {
     );
   }
 
+  void _sendAllCommentsToChat() {
+    if (_comments.isEmpty) return;
+    final buf = StringBuffer(
+      tr(context, en: 'Review comments:\n', zh: '评审意见：\n'),
+    );
+    for (final comment in _comments) {
+      final at = comment.line != null ? '${comment.path}:${comment.line}' : comment.path;
+      buf.writeln('- @$at — ${comment.body}');
+    }
+    context.read<WorkbenchBloc>().add(WorkbenchDraftAppended(buf.toString()));
+    RuyiToast.show(
+      context,
+      tr(
+        context,
+        en: '${_comments.length} review comments added to composer',
+        zh: '已将 ${_comments.length} 条评审意见添加到输入框',
+      ),
+      kind: RuyiToastKind.success,
+    );
+  }
+
   Future<void> _confirmRevertFile(String path, String snapshotId) async {
     final ok = await showRuyiConfirmDialog(
       context,
@@ -577,6 +599,13 @@ class _DiffInspectorState extends State<_DiffInspector> {
       case _ReviewUnifiedLineEntry():
         final line = entry.numberedLine.line;
         final isHunk = line.kind == DiffLineKind.hunk;
+        final lineNo = isHunk
+            ? entry.hunkStartLine
+            : (entry.numberedLine.newNumber ?? entry.numberedLine.oldNumber);
+        final canCommentLine = isHunk ||
+            line.kind == DiffLineKind.added ||
+            line.kind == DiffLineKind.removed ||
+            line.kind == DiffLineKind.context;
         return Container(
           key: ValueKey('review-diff-row:${entry.section.path}:u:${entry.rowIndex}'),
           margin: entry.isLastInCard
@@ -598,8 +627,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
             line: line,
             oldNo: entry.numberedLine.oldNumber,
             newNo: entry.numberedLine.newNumber,
-            onComment: isHunk
-                ? () => _addReviewComment(entry.section.path, entry.hunkStartLine)
+            alwaysShowActions: isHunk,
+            onComment: canCommentLine
+                ? () => _addReviewComment(entry.section.path, lineNo)
                 : null,
             onRevert: isHunk && workspaceRoot.isNotEmpty
                 ? () => _revertHunk(
@@ -617,6 +647,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
         if (row.isHunk && row.left != null) {
           content = _DiffLineRow(
             line: row.left!.line,
+            alwaysShowActions: true,
             onComment: () => _addReviewComment(entry.section.path, entry.hunkStartLine),
           );
         } else {
@@ -631,6 +662,10 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         oldNo: row.left!.oldNumber,
                         showOldNumber: true,
                         showNewNumber: false,
+                        onComment: () => _addReviewComment(
+                          entry.section.path,
+                          row.left!.oldNumber,
+                        ),
                       ),
               ),
               const SizedBox(width: 4),
@@ -642,6 +677,10 @@ class _DiffInspectorState extends State<_DiffInspector> {
                         newNo: row.right!.newNumber,
                         showOldNumber: false,
                         showNewNumber: true,
+                        onComment: () => _addReviewComment(
+                          entry.section.path,
+                          row.right!.newNumber,
+                        ),
                       ),
               ),
             ],
@@ -810,9 +849,6 @@ class _DiffInspectorState extends State<_DiffInspector> {
                 !sections.any((s) => s.path == _selectedFile))
             ? sections
             : sections.where((s) => s.path == _selectedFile).toList(growable: false);
-        final flatEntries = diff == null || visibleSections.isEmpty
-            ? const <_ReviewDiffEntry>[]
-            : _ensureFlatEntries(sections, visibleSections);
         final revertSnapshotId = (diff != null &&
                 diff.fromSnapshotId.isNotEmpty &&
                 diff.fromSnapshotId != 'HEAD' &&
@@ -826,8 +862,20 @@ class _DiffInspectorState extends State<_DiffInspector> {
         final showUntracked =
             diff != null && untrackedPaths.isNotEmpty && _selectedFile == null;
 
-        return Column(
-          children: [
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            const minSplitDiffWidth = 560.0;
+            final allowSplit = constraints.maxWidth >= minSplitDiffWidth;
+            final effectiveSplitMode = allowSplit && _splitMode;
+            final flatEntries = diff == null || visibleSections.isEmpty
+                ? const <_ReviewDiffEntry>[]
+                : _ensureFlatEntries(
+                    sections,
+                    visibleSections,
+                    splitMode: effectiveSplitMode,
+                  );
+            return Column(
+              children: [
             Container(
               width: double.infinity,
               color: palette.bgSidebar.withValues(alpha: 0.5),
@@ -1229,13 +1277,24 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                       children: [
                                         _CompactSegment(
                                           label: l10n.unifiedMode,
-                                          selected: !_splitMode,
+                                          selected: !effectiveSplitMode,
                                           onTap: () => setState(() => _splitMode = false),
                                         ),
-                                        _CompactSegment(
-                                          label: l10n.splitMode,
-                                          selected: _splitMode,
-                                          onTap: () => setState(() => _splitMode = true),
+                                        Tooltip(
+                                          message: allowSplit
+                                              ? l10n.splitMode
+                                              : tr(
+                                                  context,
+                                                  en: 'Widen the panel (≥ 560px) to use split diff',
+                                                  zh: '拉宽面板（≥ 560px）以使用分栏对比',
+                                                ),
+                                          child: _CompactSegment(
+                                            label: l10n.splitMode,
+                                            selected: effectiveSplitMode,
+                                            onTap: allowSplit
+                                                ? () => setState(() => _splitMode = true)
+                                                : null,
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1432,7 +1491,70 @@ class _DiffInspectorState extends State<_DiffInspector> {
                 ),
               ),
             ),
+            if (_comments.isNotEmpty)
+              Container(
+                key: const ValueKey('review_comments_dock'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RuyiSpace.md,
+                  vertical: RuyiSpace.sm,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.bgSidebar,
+                  border: Border(
+                    top: BorderSide(
+                      color: palette.borderHairline.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    HugeIcon(
+                      icon: RuyiIcons.newChat,
+                      size: 13.5,
+                      color: palette.accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        tr(
+                          context,
+                          en: '${_comments.length} review ${_comments.length == 1 ? 'comment' : 'comments'}',
+                          zh: '已暂存 ${_comments.length} 条评审意见',
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.caption.copyWith(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: RuyiSpace.sm),
+                    FilledButton(
+                      key: const ValueKey('review_send_all_comments_btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        backgroundColor: palette.accent,
+                        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                        textStyle: RuyiTextStyles.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: RuyiRadius.radiusMd,
+                        ),
+                      ),
+                      onPressed: _sendAllCommentsToChat,
+                      child: Text(
+                        tr(context, en: 'Send to chat', zh: '发送到对话'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
+        );
+          },
         );
       },
     );
@@ -1639,11 +1761,12 @@ class _CompactSegment extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final enabled = onTap != null;
     return InkWell(
       onTap: onTap,
       borderRadius: RuyiRadius.radiusXs,
@@ -1659,7 +1782,9 @@ class _CompactSegment extends StatelessWidget {
           label,
           style: RuyiTextStyles.caption.copyWith(
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? palette.textPrimary : palette.textSecondary,
+            color: !enabled
+                ? palette.textMuted.withValues(alpha: 0.6)
+                : (selected ? palette.textPrimary : palette.textSecondary),
           ),
         ),
       ),
@@ -1761,13 +1886,14 @@ class _DiffFilterPillState extends State<_DiffFilterPill> {
   }
 }
 
-class _DiffLineRow extends StatelessWidget {
+class _DiffLineRow extends StatefulWidget {
   const _DiffLineRow({
     required this.line,
     this.oldNo,
     this.newNo,
     this.showOldNumber = true,
     this.showNewNumber = true,
+    this.alwaysShowActions = false,
     this.onComment,
     this.onRevert,
   });
@@ -1777,12 +1903,21 @@ class _DiffLineRow extends StatelessWidget {
   final int? newNo;
   final bool showOldNumber;
   final bool showNewNumber;
+  final bool alwaysShowActions;
   final VoidCallback? onComment;
   final VoidCallback? onRevert;
 
   @override
+  State<_DiffLineRow> createState() => _DiffLineRowState();
+}
+
+class _DiffLineRowState extends State<_DiffLineRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final line = widget.line;
     final (bg, fg) = switch (line.kind) {
       DiffLineKind.added => (palette.bgDiffAdded, palette.diffAddedText),
       DiffLineKind.removed => (palette.bgDiffRemoved, palette.diffRemovedText),
@@ -1803,81 +1938,93 @@ class _DiffLineRow extends StatelessWidget {
       color: palette.textMuted.withValues(alpha: 0.75),
     );
     final plain = line.kind == DiffLineKind.fileHeader || line.kind == DiffLineKind.hunk;
-    return Container(
-      width: double.infinity,
-      color: bg,
-      padding: EdgeInsets.symmetric(
-        horizontal: line.kind == DiffLineKind.hunk ? 6 : 4,
-        vertical: line.kind == DiffLineKind.hunk ? 4 : 1,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (showNumbers && (showOldNumber || showNewNumber)) ...[
-            if (showOldNumber)
-              SizedBox(
-                width: 26,
-                child: Text(
-                  oldNo?.toString() ?? '',
-                  textAlign: TextAlign.right,
-                  style: numStyle,
-                ),
-              ),
-            if (showOldNumber && showNewNumber) const SizedBox(width: 2),
-            if (showNewNumber)
-              SizedBox(
-                width: 26,
-                child: Text(
-                  newNo?.toString() ?? '',
-                  textAlign: TextAlign.right,
-                  style: numStyle,
-                ),
-              ),
-            const SizedBox(width: 6),
-          ],
-          Expanded(
-            child: plain
-                ? Text(
-                    line.text,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: lineStyle,
-                  )
-                : Text.rich(
-                    highlightCode(line.text, palette: palette, baseStyle: lineStyle),
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
+    final showActions = widget.alwaysShowActions || _hovered;
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
+      child: Container(
+        width: double.infinity,
+        color: bg,
+        padding: EdgeInsets.symmetric(
+          horizontal: line.kind == DiffLineKind.hunk ? 6 : 4,
+          vertical: line.kind == DiffLineKind.hunk ? 4 : 1,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (showNumbers && (widget.showOldNumber || widget.showNewNumber)) ...[
+              if (widget.showOldNumber)
+                SizedBox(
+                  width: 26,
+                  child: Text(
+                    widget.oldNo?.toString() ?? '',
+                    textAlign: TextAlign.right,
+                    style: numStyle,
                   ),
-          ),
-          if (onComment != null)
-            InkWell(
-              onTap: onComment,
-              borderRadius: RuyiRadius.radiusXs,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                child: HugeIcon(
-                  icon: RuyiIcons.newChat,
-                  size: 12,
-                  color: palette.textMuted,
+                ),
+              if (widget.showOldNumber && widget.showNewNumber) const SizedBox(width: 2),
+              if (widget.showNewNumber)
+                SizedBox(
+                  width: 26,
+                  child: Text(
+                    widget.newNo?.toString() ?? '',
+                    textAlign: TextAlign.right,
+                    style: numStyle,
+                  ),
+                ),
+              const SizedBox(width: 6),
+            ],
+            Expanded(
+              child: plain
+                  ? Text(
+                      line.text,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: lineStyle,
+                    )
+                  : Text.rich(
+                      highlightCode(line.text, palette: palette, baseStyle: lineStyle),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+            ),
+            if (widget.onComment != null && showActions)
+              Tooltip(
+                message: tr(context, en: 'Add review comment', zh: '添加评审评论'),
+                child: InkWell(
+                  onTap: widget.onComment,
+                  borderRadius: RuyiRadius.radiusXs,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    child: HugeIcon(
+                      icon: widget.alwaysShowActions ? RuyiIcons.newChat : RuyiIcons.plus,
+                      size: 12,
+                      color: widget.alwaysShowActions ? palette.textMuted : palette.accent,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          if (onRevert != null)
-            InkWell(
-              onTap: onRevert,
-              borderRadius: RuyiRadius.radiusXs,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                child: HugeIcon(
-                  icon: RuyiIcons.undo,
-                  size: 12,
-                  color: palette.warning,
+            if (widget.onRevert != null && showActions)
+              InkWell(
+                onTap: widget.onRevert,
+                borderRadius: RuyiRadius.radiusXs,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  child: HugeIcon(
+                    icon: RuyiIcons.undo,
+                    size: 12,
+                    color: palette.warning,
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
