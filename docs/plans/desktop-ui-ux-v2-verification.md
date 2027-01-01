@@ -1,25 +1,25 @@
 # Desktop 视觉与交互优化 v2 · 验收记录
 
-本记录对应 [desktop-ui-ux-v2-plan.md](./desktop-ui-ux-v2-plan.md)（PR-1…PR-5）与实现提交 `118942e`。截图与修复均来自本机 `clients/desktop` Debug 构建，使用隔离的 `RUYI_HOME` 与演示会话数据库（`ses_demo_sidebar`、`ses_demo_eventstore`、`ses_demo_dryrun` 加 1 个因刷新目录而新建的空会话），不包含真实用户数据。
+本记录对应 [desktop-ui-ux-v2-plan.md](./desktop-ui-ux-v2-plan.md)（PR-1…PR-5）与实现提交 `118942e`。截图与修复均来自本机 `clients/desktop` Debug 构建，使用隔离的 `RUYI_HOME` 与演示会话数据库（`ses_demo_sidebar`、`ses_demo_eventstore`、`ses_demo_dryrun` 加 1 个因刷新目录而新建的空会话），不包含真实用户数据。共 19 张功能截图 + 8 张精确尺寸主题矩阵截图。
 
 ## 1. 工程门禁
 
 | 门禁 | 命令 | 结果 |
 | :--- | :--- | :--- |
-| 静态分析 | `cd clients/desktop && flutter analyze lib/features/workbench` | No issues found |
+| 静态分析 | `cd clients/desktop && flutter analyze` | No issues found |
 | Flutter 单测 | `cd clients/desktop && flutter test` | 303 tests passed（含本次新增 1 条滚动回归测试） |
 | 契约/架构守护 | `cd tests/go && go test -count=1 ./...` | 通过 |
 | 构建 | `cd clients/desktop && flutter build macos --debug` | 通过（嵌 `ruyi-host` / `ruyi_kernel`） |
-| 依赖与边界 | `git diff --stat` | 仅 `clients/desktop/**` 与文档；无新增依赖，未改 `protocol/`、`host-go/`、`kernel/` |
+| 依赖与边界 | 改动范围核对 | 仅 `clients/desktop/**` 与文档/截图；无新增依赖，未改 `protocol/`、`host-go/`、`kernel/` |
 
 ## 2. 截图矩阵
 
-### 2.1 视口说明（如实记录）
+### 2.1 视口说明
 
-- 宽视口：**1445×856**（与画廊一致，约等于计划的 1440×900；截图缩至 1440 宽）— `01-timeline-light-wide.jpg`。
-- 窄视口：**980×674**（应用 `minSize` 980×640 附近，比计划的 1280×800 横向更严格；同组截图缩至 1440 宽）。
-- 计划要求的 **1280×800 精确窗口截图未取得**：本机窗口被 NSWindow frame autosave 固定为上次退出时的 `980×674`，自动化环境无法可靠改写系统窗口尺寸；因此用「1445×856 宽视口 + 980×674 最窄视口」覆盖与 1280×800 相同的布局断点（>1100 宽与 <1100 窄两档）。窄视口下仍无正文遮挡（见 §3 修复后截图）。
+- 精确矩阵：**1440×900** 与 **1280×800** 两档，窗口由 macOS Accessibility API 实测调整到目标 points 尺寸；均以同一演示会话「预演批量压缩图片」拍摄浅色 / 深色 / 高对比 / 减少动态四组，共 8 张（§2.3）。Retina 2x 原图截取后缩至对应逻辑尺寸，`sips` 核对输出分别为 `1440×900` 与 `1280×800`。
+- 补充功能矩阵：**1445×856**（宽视口）与 **980×674**（`minSize` 附近，比 1280×800 更窄）用于逐页面核对 §1–§6 的 19 张功能截图；980 宽下仍无正文遮挡（见 §3 修复后截图）。
 - 主题四组：浅色 / 深色 / 高对比 / 减少动态均已切换并实拍；减少动态只影响动画过程，静态画面与标准一致，另附外观页开关状态。
+- 1280×800 的高对比截图捕捉到模型响应超时状态，可同时验证高对比边框与内联错误卡在 Composer 上方的完整可见性。
 
 ### 2.2 对照清单
 
@@ -47,6 +47,15 @@
 
 > 说明：17/18 的实拍早于 §3 的滚动修复，因此图 17 底部可见被 Composer 截断的错误卡顶边；修复后的同状态见 02。
 
+### 2.3 精确尺寸主题矩阵
+
+| 视口 | 浅色 | 深色 | 高对比 | 减少动态 |
+| :--- | :--- | :--- | :--- | :--- |
+| 1440×900 | [matrix-1440x900-light.jpg](./assets/desktop-ui-ux-v2/matrix-1440x900-light.jpg) | [matrix-1440x900-dark.jpg](./assets/desktop-ui-ux-v2/matrix-1440x900-dark.jpg) | [matrix-1440x900-high-contrast.jpg](./assets/desktop-ui-ux-v2/matrix-1440x900-high-contrast.jpg) | [matrix-1440x900-reduced-motion.jpg](./assets/desktop-ui-ux-v2/matrix-1440x900-reduced-motion.jpg) |
+| 1280×800 | [matrix-1280x800-light.jpg](./assets/desktop-ui-ux-v2/matrix-1280x800-light.jpg) | [matrix-1280x800-dark.jpg](./assets/desktop-ui-ux-v2/matrix-1280x800-dark.jpg) | [matrix-1280x800-high-contrast.jpg](./assets/desktop-ui-ux-v2/matrix-1280x800-high-contrast.jpg) | [matrix-1280x800-reduced-motion.jpg](./assets/desktop-ui-ux-v2/matrix-1280x800-reduced-motion.jpg) |
+
+核对结论：两档尺寸下正文列宽、气泡、Composer 与检查器边界均未遮挡或裁切；浅色 / 深色 / 高对比的字号、对比度和语义色正常；减少动态开关生效，静态布局与标准浅色一致；1280×800 高对比下的错误卡完整位于 Composer 上方。
+
 ## 3. 实拍发现与修复
 
 ### 3.1 已修复：内联错误卡出现时时间线不自动滚动到可见位置（阻断项）
@@ -72,9 +81,8 @@
   - 不将 PR-4 的内联错误卡与 §8.6 的 popover 方案做最终取舍；
   - 不推进 §8.6 的任何 C 类实验（空闲隐藏「即时插入」、移除「完成」、默认折叠运行环境、隐藏 tok/s、合并调用卡等）；
   - 不在缺少任务测试证据时宣称 PR-4 交互优于旧模态。
-- 计划要求的 1280×800 精确窗口截图见 §2.1 的替代说明。
 
 ## 5. 结论
 
 - PR-1…PR-5 的代码实现、单测与工程门禁均已通过；截图实拍核对未发现字号回退或图标缺失，唯一阻断项（内联错误卡被遮）已修复并补回归测试。
-- 目标的自动可验证部分已完成；剩余 5 人任务测试与 1280×800 精确窗口复拍属于外部条件未满足的验收项，状态保持「待人工验证」。
+- 自动可验证部分已完成，包括 1440×900 与 1280×800 精确窗口、四主题矩阵的全量复拍；剩余 5 人任务测试属于外部条件未满足的验收项，状态保持「待人工验证」。
