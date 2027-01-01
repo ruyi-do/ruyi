@@ -49,12 +49,50 @@ func TestWorkspaceFileCRUDAndSafety(t *testing.T) {
 		t.Fatalf("expected 400 for unconfigured root, got %d %s", w.Code, w.Body.String())
 	}
 
-	// Create -> Write -> Rename -> Delete round-trip.
+	// Create -> Write -> Read -> Rename -> Delete round-trip.
 	if w := post(http.MethodPost, "/workspace/files/create", map[string]any{"root": ws, "path": "notes/hello.txt", "content": "hi"}); w.Code != http.StatusOK {
 		t.Fatalf("create failed: %d %s", w.Code, w.Body.String())
 	}
 	if w := post(http.MethodPut, "/workspace/files/write", map[string]any{"root": ws, "path": "notes/hello.txt", "content": "updated"}); w.Code != http.StatusOK {
 		t.Fatalf("write failed: %d %s", w.Code, w.Body.String())
+	}
+	getRead := func(query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/workspace/files/read?"+query, nil)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		return w
+	}
+	if w := getRead("root=" + ws + "&path=../escape.txt"); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for read traversal, got %d %s", w.Code, w.Body.String())
+	}
+	if w := getRead("root=" + ws + "&path=.git/config"); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for read .git, got %d %s", w.Code, w.Body.String())
+	}
+	if w := getRead("root=" + otherRoot + "&path=x.txt"); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for read unconfigured root, got %d %s", w.Code, w.Body.String())
+	}
+	if w := getRead("root=" + ws + "&path=notes/missing.txt"); w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing file, got %d %s", w.Code, w.Body.String())
+	}
+	if w := getRead("root=" + ws + "&path=notes"); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for reading directory, got %d %s", w.Code, w.Body.String())
+	}
+	if w := getRead("root=" + ws + "&path=notes/hello.txt&maxBytes=4"); w.Code != http.StatusOK {
+		t.Fatalf("read failed: %d %s", w.Code, w.Body.String())
+	} else {
+		var resp struct {
+			OK        bool   `json:"ok"`
+			Path      string `json:"path"`
+			Content   string `json:"content"`
+			Truncated bool   `json:"truncated"`
+			Size      int64  `json:"size"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if !resp.OK || resp.Path != "notes/hello.txt" || resp.Content != "upda" || !resp.Truncated || resp.Size != 7 {
+			t.Fatalf("unexpected truncated read response: %+v", resp)
+		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(ws, "notes", "hello.txt")); err != nil || string(raw) != "updated" {
 		t.Fatalf("unexpected content: %q err=%v", string(raw), err)

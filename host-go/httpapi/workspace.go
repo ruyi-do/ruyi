@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -452,6 +453,70 @@ func (s *Server) resolveSafeWorkspacePath(rootRaw, relRaw string) (string, strin
 		return "", "", "path escapes workspace root"
 	}
 	return target, filepath.ToSlash(cleanRel), ""
+}
+
+func (s *Server) handleWorkspaceFileRead(w http.ResponseWriter, r *http.Request) {
+	const defaultMaxReadBytes = 256 * 1024
+	const hardMaxReadBytes = 2 * 1024 * 1024
+	q := r.URL.Query()
+	root := q.Get("root")
+	relReq := q.Get("path")
+	if strings.TrimSpace(relReq) == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", "path is required")
+		return
+	}
+	maxBytes := defaultMaxReadBytes
+	if rawMax := strings.TrimSpace(q.Get("maxBytes")); rawMax != "" {
+		n, err := strconv.Atoi(rawMax)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_MAX_BYTES", "maxBytes must be a positive integer")
+			return
+		}
+		if n > hardMaxReadBytes {
+			n = hardMaxReadBytes
+		}
+		maxBytes = n
+	}
+	target, rel, msg := s.resolveSafeWorkspacePath(root, relReq)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", msg)
+		return
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "file does not exist")
+		return
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		writeError(w, http.StatusBadRequest, "SYMLINK_DENIED", "refusing to read symlink")
+		return
+	}
+	if info.IsDir() {
+		writeError(w, http.StatusBadRequest, "IS_DIRECTORY", "cannot read content of a directory")
+		return
+	}
+	f, err := os.Open(target)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "READ_FAILED", err.Error())
+		return
+	}
+	defer f.Close()
+	buf, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)+1))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "READ_FAILED", err.Error())
+		return
+	}
+	truncated := len(buf) > maxBytes
+	if truncated {
+		buf = buf[:maxBytes]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"path":      rel,
+		"content":   string(buf),
+		"truncated": truncated,
+		"size":      info.Size(),
+	})
 }
 
 func (s *Server) handleWorkspaceFileCreate(w http.ResponseWriter, r *http.Request) {

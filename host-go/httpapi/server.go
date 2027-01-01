@@ -153,6 +153,7 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /sessions/summary/stream", s.handleSessionsSummaryStream)
 	s.mux.HandleFunc("GET /sessions/search", s.handleSearchSessions)
 	s.mux.HandleFunc("GET /workspace/files", s.handleWorkspaceFiles)
+	s.mux.HandleFunc("GET /workspace/files/read", s.handleWorkspaceFileRead)
 	s.mux.HandleFunc("POST /workspace/files/create", s.handleWorkspaceFileCreate)
 	s.mux.HandleFunc("PUT /workspace/files/write", s.handleWorkspaceFileWrite)
 	s.mux.HandleFunc("POST /workspace/files/rename", s.handleWorkspaceFileRename)
@@ -380,6 +381,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/browser/status":                 map[string]any{"get": map[string]string{"summary": "Get headless browser availability and URL"}},
 			"/sessions/{id}/browser/action":                 map[string]any{"post": map[string]string{"summary": "Execute a controlled headless browser action"}},
 			"/workspace/files":                              map[string]any{"get": map[string]string{"summary": "List workspace files (gitignore-aware)"}},
+			"/workspace/files/read":                         map[string]any{"get": map[string]string{"summary": "Read a text file inside the workspace (bounded)"}},
 			"/workspace/files/create":                       map[string]any{"post": map[string]string{"summary": "Create a file or directory inside the workspace"}},
 			"/workspace/files/write":                        map[string]any{"put": map[string]string{"summary": "Overwrite an existing file inside the workspace"}},
 			"/workspace/files/rename":                       map[string]any{"post": map[string]string{"summary": "Rename or move a path inside the workspace"}},
