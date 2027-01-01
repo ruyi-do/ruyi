@@ -87,6 +87,8 @@ class _TimelinePaneState extends State<TimelinePane> {
   String _searchQuery = '';
   int _searchHitIndex = 0;
   bool _pinnedToBottom = true;
+  bool _scrollToBottomScheduled = false;
+  bool _scrollCalibrationScheduled = false;
   bool _diffSummaryExpanded = false;
   Timer? _focusHighlightTimer;
   int? _highlightedSeq;
@@ -256,14 +258,33 @@ class _TimelinePaneState extends State<TimelinePane> {
     _scheduleFocusReveal();
   }
 
+  void _scheduleScrollToBottom() {
+    if (_scrollToBottomScheduled) return;
+    _scrollToBottomScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToBottomScheduled = false;
+      if (!mounted || !_pinnedToBottom || _pendingFocusSeq != null) return;
+      _scrollToBottom();
+    });
+  }
+
   void _scrollToBottom({bool animate = true}) {
     if (!widget.scrollController.hasClients) return;
     final pos = widget.scrollController.position;
-    pos.jumpTo(pos.maxScrollExtent);
+    final prevMaxExtent = pos.maxScrollExtent;
+    if ((prevMaxExtent - pos.pixels).abs() > 0.5) {
+      pos.jumpTo(prevMaxExtent);
+    }
+    if (_scrollCalibrationScheduled) return;
+    _scrollCalibrationScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.scrollController.hasClients || !_pinnedToBottom) return;
+      _scrollCalibrationScheduled = false;
+      if (!mounted || !widget.scrollController.hasClients || !_pinnedToBottom) {
+        return;
+      }
       final settled = widget.scrollController.position;
-      if ((settled.maxScrollExtent - settled.pixels).abs() > 1) {
+      if (settled.maxScrollExtent > prevMaxExtent + 0.5 &&
+          (settled.maxScrollExtent - settled.pixels).abs() > 1) {
         settled.jumpTo(settled.maxScrollExtent);
       }
     });
@@ -437,9 +458,7 @@ class _TimelinePaneState extends State<TimelinePane> {
             (state.session.cards.isNotEmpty ||
                 hasStreaming ||
                 (state.session.optimisticPrompt ?? '').trim().isNotEmpty)) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _scrollToBottom(animate: cardsChanged),
-          );
+          _scheduleScrollToBottom();
         }
       },
       buildWhen: TimelinePane.shouldRebuild,

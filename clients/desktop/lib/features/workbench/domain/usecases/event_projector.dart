@@ -40,6 +40,179 @@ class ProjectionOutcome {
   final GoalEntity? goal;
 }
 
+/// Incremental lookup index for [EventProjector.applyBatch] that avoids
+/// rescanning historical [TimelineCard] lists on every appended event batch.
+///
+/// The index binds to the exact card list reference it was built or updated
+/// against; if a caller passes a different card list (e.g. after session
+/// switch, revert, fork, or event-window reset), [EventProjector.applyBatch]
+/// automatically rebuilds the index in a single O(M) pass so index drift
+/// cannot occur.
+class EventProjectorIndex {
+  final Map<String, int> callIndex = <String, int>{};
+  final Set<int> runningToolIndices = <int>{};
+  final Map<String, int> effectCardIndex = <String, int>{};
+  final Map<String, int> approvalCardIndex = <String, int>{};
+  final Map<String, int> subagentAuditIndex = <String, int>{};
+  final Map<int, int> observedAuditIdxByTurn = <int, int>{};
+  final Map<int, int> deniedApprovalsByTurn = <int, int>{};
+  int deniedApprovalsNullTurn = 0;
+  final Map<int, int> latestRequestHeaderIdxByTurn = <int, int>{};
+  int latestRequestHeaderNullTurnIdx = -1;
+  final Map<int, int> latestAssistantIdxByTurn = <int, int>{};
+  int planCardIdx = -1;
+  String? lastUserPrompt;
+
+  List<TimelineCard>? _boundCards;
+  int _boundLength = -1;
+  int _rebuildCount = 0;
+
+  /// Number of full-list index rebuilds performed by this instance.
+  int get rebuildCount => _rebuildCount;
+
+  bool isSyncedWith(List<TimelineCard> cards) {
+    return _boundCards != null &&
+        identical(_boundCards, cards) &&
+        _boundLength == cards.length;
+  }
+
+  void bindTo(List<TimelineCard> cards) {
+    _boundCards = cards;
+    _boundLength = cards.length;
+  }
+
+  void clear() {
+    callIndex.clear();
+    runningToolIndices.clear();
+    effectCardIndex.clear();
+    approvalCardIndex.clear();
+    subagentAuditIndex.clear();
+    observedAuditIdxByTurn.clear();
+    deniedApprovalsByTurn.clear();
+    deniedApprovalsNullTurn = 0;
+    latestRequestHeaderIdxByTurn.clear();
+    latestRequestHeaderNullTurnIdx = -1;
+    latestAssistantIdxByTurn.clear();
+    planCardIdx = -1;
+    lastUserPrompt = null;
+    _boundCards = null;
+    _boundLength = -1;
+  }
+
+  void rebuildFrom(List<TimelineCard> cards) {
+    clear();
+    _rebuildCount++;
+    for (var i = 0; i < cards.length; i++) {
+      indexCard(cards[i], i);
+    }
+    bindTo(cards);
+  }
+
+  void indexCard(TimelineCard card, int idx) {
+    final cid = card.callId;
+    switch (card.kind) {
+      case TimelineCardKind.tool:
+        if (card.toolStatus == 'running') {
+          runningToolIndices.add(idx);
+        }
+        if (cid != null && cid.isNotEmpty) {
+          callIndex[cid] = idx;
+        }
+      case TimelineCardKind.approval:
+        if (cid != null && cid.isNotEmpty) {
+          approvalCardIndex[cid] = idx;
+        }
+        if (card.toolStatus == 'error') {
+          _adjustDeniedApproval(card.turnIndex, 1);
+        }
+      case TimelineCardKind.audit:
+        if (card.title == 'fs/observed') {
+          final turnIdx = card.turnIndex;
+          if (turnIdx != null) {
+            observedAuditIdxByTurn.putIfAbsent(turnIdx, () => idx);
+          }
+        } else {
+          if (cid != null && cid.isNotEmpty) {
+            effectCardIndex[cid] = idx;
+          }
+          if (card.title == 'subagent') {
+            final meta = card.meta;
+            if (meta != null && meta.startsWith('subagent:')) {
+              subagentAuditIndex.putIfAbsent(
+                meta.substring('subagent:'.length),
+                () => idx,
+              );
+            }
+          }
+        }
+      case TimelineCardKind.plan:
+        if (planCardIdx < 0) {
+          planCardIdx = idx;
+        }
+      case TimelineCardKind.user:
+        final raw = (card.rawPrompt != null && card.rawPrompt!.isNotEmpty)
+            ? card.rawPrompt!
+            : card.body;
+        if (raw.trim().isNotEmpty) {
+          lastUserPrompt = raw;
+        }
+      case TimelineCardKind.system:
+        if (card.title == 'request/header') {
+          final turnIdx = card.turnIndex;
+          if (turnIdx != null) {
+            latestRequestHeaderIdxByTurn[turnIdx] = idx;
+          } else {
+            latestRequestHeaderNullTurnIdx = idx;
+          }
+        }
+      case TimelineCardKind.assistant:
+        final turnIdx = card.turnIndex;
+        if (turnIdx != null) {
+          latestAssistantIdxByTurn[turnIdx] = idx;
+        }
+      case TimelineCardKind.reasoning:
+      case TimelineCardKind.error:
+        break;
+    }
+  }
+
+  void updateApprovalStatus({
+    required int? turnIndex,
+    required String? previousStatus,
+    required String newStatus,
+  }) {
+    final wasError = previousStatus == 'error';
+    final isError = newStatus == 'error';
+    if (wasError == isError) return;
+    _adjustDeniedApproval(turnIndex, isError ? 1 : -1);
+  }
+
+  int deniedApprovalsForTurn(int turnIdx) {
+    return (deniedApprovalsByTurn[turnIdx] ?? 0) + deniedApprovalsNullTurn;
+  }
+
+  int latestRequestHeaderIdxForTurn(int turnIdx) {
+    final byTurn = latestRequestHeaderIdxByTurn[turnIdx] ?? -1;
+    return byTurn >= latestRequestHeaderNullTurnIdx
+        ? byTurn
+        : latestRequestHeaderNullTurnIdx;
+  }
+
+  void _adjustDeniedApproval(int? turnIndex, int delta) {
+    if (turnIndex == null) {
+      deniedApprovalsNullTurn =
+          (deniedApprovalsNullTurn + delta).clamp(0, 1 << 30);
+    } else {
+      final next = (deniedApprovalsByTurn[turnIndex] ?? 0) + delta;
+      if (next <= 0) {
+        deniedApprovalsByTurn.remove(turnIndex);
+      } else {
+        deniedApprovalsByTurn[turnIndex] = next;
+      }
+    }
+  }
+}
+
 /// Pure deterministic event-to-view projection (zero Flutter/IO dependencies).
 ///
 /// Trust-by-turn map is keyed by kernel turn number (`turn/start.data.turn`,
@@ -49,7 +222,6 @@ class ProjectionOutcome {
 /// seq (`startSeq`) so rollback targets revert before the turn's work.
 class EventProjector {
   const EventProjector();
-
 
   ProjectionOutcome applyBatch({
     required List<EventEntity> events,
@@ -67,6 +239,7 @@ class EventProjector {
     Map<int, TurnTrustStats> existingTrustByTurn = const {},
     List<PlanStep> existingPlanSteps = const [],
     GoalEntity? existingGoal,
+    EventProjectorIndex? index,
   }) {
     var nextTurnRunning = turnRunning;
     var nextTurn = turn;
@@ -83,26 +256,16 @@ class EventProjector {
     var notifyUser = false;
     final added = <TimelineCard>[];
     final merged = List<TimelineCard>.from(existingCards);
-    final callIndex = <String, int>{};
-    final runningToolIndices = <int>{};
-    final effectCardIndex = <String, int>{};
-    final approvalCardIndex = <String, int>{};
-    final subagentAuditIndex = <String, int>{};
-    for (var i = 0; i < merged.length; i++) {
-      final card = merged[i];
-      if (card.kind == TimelineCardKind.tool && card.toolStatus == 'running') {
-        runningToolIndices.add(i);
-      }
-      final cid = card.callId;
-      if (cid != null && cid.isNotEmpty) {
-        if (card.kind == TimelineCardKind.tool) callIndex[cid] = i;
-        if (card.kind == TimelineCardKind.approval) approvalCardIndex[cid] = i;
-        if (card.kind == TimelineCardKind.audit &&
-            card.title != 'fs/observed') {
-          effectCardIndex[cid] = i;
-        }
-      }
+    final idxState = index ?? EventProjectorIndex();
+    if (!idxState.isSyncedWith(existingCards)) {
+      idxState.rebuildFrom(merged);
     }
+    final callIndex = idxState.callIndex;
+    final runningToolIndices = idxState.runningToolIndices;
+    final effectCardIndex = idxState.effectCardIndex;
+    final approvalCardIndex = idxState.approvalCardIndex;
+    final subagentAuditIndex = idxState.subagentAuditIndex;
+    final observedAuditIdxByTurn = idxState.observedAuditIdxByTurn;
 
     final nextTrust = <int, TurnTrustStats>{...existingTrustByTurn};
     final turnStartTimes = <int, int>{};
@@ -112,8 +275,6 @@ class EventProjector {
     final lastEffectUsageSig = <int, String>{};
     final observedPathsByTurn = <int, Set<String>>{};
     final baseObservedCounts = <int, int>{};
-    final observedAuditIdxByTurn = <int, int>{};
-    var planCardIdx = merged.indexWhere((c) => c.kind == TimelineCardKind.plan);
 
     TurnTrustStats trustFor(int turnIdx) =>
         nextTrust[turnIdx] ?? TurnTrustStats(turnIndex: turnIdx);
@@ -126,13 +287,7 @@ class EventProjector {
       added.add(card);
       final idx = merged.length;
       merged.add(card);
-      if (card.kind == TimelineCardKind.tool && card.toolStatus == 'running') {
-        runningToolIndices.add(idx);
-      }
-      final cid = card.callId;
-      if (cid != null && cid.isNotEmpty && card.kind == TimelineCardKind.tool) {
-        callIndex[cid] = idx;
-      }
+      idxState.indexCard(card, idx);
     }
 
     void upsertAuditByEffectId(TimelineCard card) {
@@ -171,17 +326,8 @@ class EventProjector {
       }
       final cardKey = parentCallId.isNotEmpty ? parentCallId : taskId;
       if (cardKey.isEmpty) return;
-      var idx = subagentAuditIndex[cardKey];
-      if (idx == null) {
-        idx = merged.indexWhere((c) =>
-            c.kind == TimelineCardKind.audit &&
-            c.title == 'subagent' &&
-            c.meta == 'subagent:$cardKey');
-        if (idx >= 0) {
-          subagentAuditIndex[cardKey] = idx;
-        }
-      }
-      if (idx >= 0 && idx < merged.length) {
+      final idx = subagentAuditIndex[cardKey];
+      if (idx != null && idx < merged.length) {
         final prev = merged[idx];
         merged[idx] = prev.copyWith(
           body: appendTraceLine(prev.body, line),
@@ -206,18 +352,7 @@ class EventProjector {
       ));
     }
 
-    String? findLastUserPrompt() {
-      for (var i = merged.length - 1; i >= 0; i--) {
-        final c = merged[i];
-        if (c.kind == TimelineCardKind.user) {
-          final raw = (c.rawPrompt != null && c.rawPrompt!.isNotEmpty)
-              ? c.rawPrompt!
-              : c.body;
-          if (raw.trim().isNotEmpty) return raw;
-        }
-      }
-      return null;
-    }
+    String? findLastUserPrompt() => idxState.lastUserPrompt;
 
     var cursor = lastSeq;
 
@@ -288,14 +423,7 @@ class EventProjector {
               endedAtMs: ev.time > 0 ? ev.time : prevTrust.endedAtMs,
             ),
           );
-          var deniedApprovals = 0;
-          for (final card in merged) {
-            if (card.kind == TimelineCardKind.approval &&
-                card.toolStatus == 'error' &&
-                (card.turnIndex == endedTurn || card.turnIndex == null)) {
-              deniedApprovals += 1;
-            }
-          }
+          final deniedApprovals = idxState.deniedApprovalsForTurn(endedTurn);
           if (deniedApprovals > 0 &&
               (nextApproval == 'never' || deniedApprovals >= 2)) {
             appendCard(TimelineCard(
@@ -481,26 +609,21 @@ class EventProjector {
             ),
           );
           if (usage != null && cardInTokens != null && cardInTokens > 0) {
-            for (var i = merged.length - 1; i >= 0; i--) {
-              final candidate = merged[i];
-              if (candidate.kind != TimelineCardKind.system ||
-                  candidate.title != 'request/header' ||
-                  (candidate.turnIndex != turnIdx &&
-                      candidate.turnIndex != null)) {
-                continue;
+            final headerIdx = idxState.latestRequestHeaderIdxForTurn(turnIdx);
+            if (headerIdx >= 0 && headerIdx < merged.length) {
+              final candidate = merged[headerIdx];
+              if (candidate.inputTokens == null) {
+                final firstCachePct = cardCacheTokens != null
+                    ? ((cardCacheTokens / cardInTokens) * 100).clamp(0.0, 100.0)
+                    : null;
+                merged[headerIdx] = candidate.copyWith(
+                  inputTokens: cardInTokens,
+                  outputTokens: cardOutTokens,
+                  cacheReadTokens: cardCacheTokens,
+                  cacheHitPercent: firstCachePct,
+                  durationMs: cardDur,
+                );
               }
-              if (candidate.inputTokens != null) break;
-              final firstCachePct = cardCacheTokens != null
-                  ? ((cardCacheTokens / cardInTokens) * 100).clamp(0.0, 100.0)
-                  : null;
-              merged[i] = candidate.copyWith(
-                inputTokens: cardInTokens,
-                outputTokens: cardOutTokens,
-                cacheReadTokens: cardCacheTokens,
-                cacheHitPercent: firstCachePct,
-                durationMs: cardDur,
-              );
-              break;
             }
           }
 
@@ -568,19 +691,16 @@ class EventProjector {
           } else if (usage != null) {
             // Token-only update still attaches metrics to the latest assistant card
             // of this turn if present so Trust Bar fields stay current.
-            for (var i = merged.length - 1; i >= 0; i--) {
-              if (merged[i].kind == TimelineCardKind.assistant &&
-                  merged[i].turnIndex == turnIdx) {
-                merged[i] = merged[i].copyWith(
-                  inputTokens: nextIn,
-                  outputTokens: nextOut,
-                  cacheReadTokens: nextCache,
-                  cacheHitPercent: hitPct,
-                  durationMs: nextDur,
-                  endSeq: ev.seq,
-                );
-                break;
-              }
+            final assistantIdx = idxState.latestAssistantIdxByTurn[turnIdx];
+            if (assistantIdx != null && assistantIdx < merged.length) {
+              merged[assistantIdx] = merged[assistantIdx].copyWith(
+                inputTokens: nextIn,
+                outputTokens: nextOut,
+                cacheReadTokens: nextCache,
+                cacheHitPercent: hitPct,
+                durationMs: nextDur,
+                endSeq: ev.seq,
+              );
             }
           }
           cardInTokens = null;
@@ -951,13 +1071,10 @@ class EventProjector {
           final sample = paths.take(3).join(', ');
           final summaryBody = '$count file${count == 1 ? '' : 's'} observed'
               '${sample.isNotEmpty ? ' ($sample${paths.length > 3 ? ', …' : ''})' : ''}';
-          final obsIdx = observedAuditIdxByTurn[turnIdx] ??
-              merged.indexWhere((c) =>
-                  c.kind == TimelineCardKind.audit &&
-                  c.title == 'fs/observed' &&
-                  c.turnIndex == turnIdx);
-          if (obsIdx >= 0 && merged[obsIdx].title == 'fs/observed') {
-            observedAuditIdxByTurn[turnIdx] = obsIdx;
+          final obsIdx = observedAuditIdxByTurn[turnIdx];
+          if (obsIdx != null &&
+              obsIdx < merged.length &&
+              merged[obsIdx].title == 'fs/observed') {
             merged[obsIdx] = merged[obsIdx].copyWith(
               body: summaryBody,
               endSeq: ev.seq,
@@ -1129,12 +1246,18 @@ class EventProjector {
           if (aid != null && aid.isNotEmpty) {
             final idx = approvalCardIndex[aid];
             if (idx != null && idx < merged.length) {
+              final prev = merged[idx];
               final resolvedStatus = outcome == 'allowed-once'
                   ? 'ok'
                   : outcome == 'rejected'
                       ? 'error'
                       : 'interrupted';
-              merged[idx] = merged[idx].copyWith(
+              idxState.updateApprovalStatus(
+                turnIndex: prev.turnIndex,
+                previousStatus: prev.toolStatus,
+                newStatus: resolvedStatus,
+              );
+              merged[idx] = prev.copyWith(
                 toolStatus: resolvedStatus,
                 meta: outcome,
                 endSeq: ev.seq,
@@ -1209,10 +1332,11 @@ class EventProjector {
               body: bodyLines,
               meta: explanation.isEmpty ? null : explanation,
             );
-            if (planCardIdx >= 0) {
-              merged[planCardIdx] = planCard.copyWith(seq: merged[planCardIdx].seq);
+            if (idxState.planCardIdx >= 0 && idxState.planCardIdx < merged.length) {
+              final existingPlan = merged[idxState.planCardIdx];
+              merged[idxState.planCardIdx] = planCard.copyWith(seq: existingPlan.seq);
             } else {
-              planCardIdx = merged.length;
+              idxState.planCardIdx = merged.length;
               appendCard(planCard);
             }
           }
@@ -1255,6 +1379,8 @@ class EventProjector {
         );
       }
     }
+
+    idxState.bindTo(merged);
 
     return ProjectionOutcome(
       turnRunning: nextTurnRunning,

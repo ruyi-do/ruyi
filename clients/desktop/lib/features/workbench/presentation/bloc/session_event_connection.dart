@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
+
 import '../../domain/entities/workbench_entities.dart';
 
 class SessionEventConnection {
@@ -10,9 +12,17 @@ class SessionEventConnection {
     required this.onEvents,
     required this.onDeltas,
     required this.onError,
+    this.frameAligned = true,
   });
 
-  static const Duration _batchWindow = Duration(milliseconds: 24);
+  /// Short coalescing window before latching onto the next VSync BeginFrame.
+  /// Keeps high-frequency streaming deltas aligned to display refresh (60Hz/120Hz)
+  /// while still batching bursts that arrive within the same frame window.
+  static const Duration _frameCoalesceWindow = Duration(milliseconds: 8);
+
+  /// Fallback batching window when no Flutter [SchedulerBinding] is active
+  /// (e.g. pure Dart unit tests).
+  static const Duration _fallbackBatchWindow = Duration(milliseconds: 16);
 
   final Stream<EventEntity> Function(String sessionId, int afterSeq) subscribe;
   final int Function(String sessionId) latestSeq;
@@ -24,9 +34,11 @@ class SessionEventConnection {
       String reasoningDelta,
     ) onDeltas;
   final void Function(String sessionId, Object error) onError;
+  final bool frameAligned;
 
   StreamSubscription<EventEntity>? _subscription;
   Timer? _batchTimer;
+  int? _frameCallbackId;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
   int _generation = 0;
@@ -37,10 +49,47 @@ class SessionEventConnection {
 
   String? get sessionId => _sessionId;
 
-  void connect(String sessionId, {required int afterSeq}) {
-    _generation++;
+  static SchedulerBinding? _maybeSchedulerBinding() {
+    try {
+      return SchedulerBinding.instance;
+    } on Object catch (_) {
+      return null;
+    }
+  }
+
+  void _cancelPendingFlush() {
     _batchTimer?.cancel();
     _batchTimer = null;
+    final frameId = _frameCallbackId;
+    if (frameId != null) {
+      _frameCallbackId = null;
+      _maybeSchedulerBinding()?.cancelFrameCallbackWithId(frameId);
+    }
+  }
+
+  void _scheduleFlush(String sessionId, int generation) {
+    if (_batchTimer != null || _frameCallbackId != null) return;
+    final binding = frameAligned ? _maybeSchedulerBinding() : null;
+    if (binding != null) {
+      _batchTimer = Timer(_frameCoalesceWindow, () {
+        _batchTimer = null;
+        if (generation != _generation || _sessionId != sessionId) return;
+        _frameCallbackId = binding.scheduleFrameCallback((_) {
+          _frameCallbackId = null;
+          _flushBatch(sessionId, generation);
+        });
+      });
+      return;
+    }
+    _batchTimer = Timer(
+      _fallbackBatchWindow,
+      () => _flushBatch(sessionId, generation),
+    );
+  }
+
+  void connect(String sessionId, {required int afterSeq}) {
+    _generation++;
+    _cancelPendingFlush();
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempts = 0;
@@ -54,8 +103,7 @@ class SessionEventConnection {
   Future<void> disconnect() async {
     _generation++;
     _sessionId = null;
-    _batchTimer?.cancel();
-    _batchTimer = null;
+    _cancelPendingFlush();
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempts = 0;
@@ -111,23 +159,16 @@ class SessionEventConnection {
         } else {
           _pendingTextDelta.write(text);
         }
-        _batchTimer ??= Timer(
-          _batchWindow,
-          () => _flushBatch(sessionId, generation),
-        );
+        _scheduleFlush(sessionId, generation);
       }
       return;
     }
     _pendingEvents.add(event);
-    _batchTimer ??= Timer(
-      _batchWindow,
-      () => _flushBatch(sessionId, generation),
-    );
+    _scheduleFlush(sessionId, generation);
   }
 
   void _flushBatch(String sessionId, int generation) {
-    _batchTimer?.cancel();
-    _batchTimer = null;
+    _cancelPendingFlush();
     if (generation != _generation || _sessionId != sessionId) {
       _pendingEvents.clear();
       _pendingTextDelta.clear();

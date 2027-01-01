@@ -24,6 +24,46 @@ Map<String, WorktreeStatusEntity> _worktreesToMap(List<WorktreeStatusEntity> ite
   return out;
 }
 
+bool _isStrictlyIncreasingSeq(List<EventEntity> events) {
+  for (var i = 1; i < events.length; i++) {
+    if (events[i].seq <= events[i - 1].seq) return false;
+  }
+  return true;
+}
+
+/// Merges two event lists in ascending `seq` order, deduplicating by `seq`
+/// (with [newer] taking precedence on duplicate `seq`).
+///
+/// Fast path: skips map allocation and O(M log M) sorting when inputs are
+/// strictly increasing and non-overlapping (`older.last.seq < newer.first.seq`).
+List<EventEntity> mergeEventWindow(
+  List<EventEntity> older,
+  List<EventEntity> newer,
+) {
+  if (older.isEmpty) {
+    if (_isStrictlyIncreasingSeq(newer)) {
+      return List<EventEntity>.of(newer);
+    }
+  } else if (newer.isEmpty) {
+    if (_isStrictlyIncreasingSeq(older)) {
+      return List<EventEntity>.of(older);
+    }
+  } else if (older.last.seq < newer.first.seq &&
+      _isStrictlyIncreasingSeq(older) &&
+      _isStrictlyIncreasingSeq(newer)) {
+    return <EventEntity>[...older, ...newer];
+  }
+  final bySeq = <int, EventEntity>{};
+  for (final event in older) {
+    bySeq[event.seq] = event;
+  }
+  for (final event in newer) {
+    bySeq[event.seq] = event;
+  }
+  final seqs = bySeq.keys.toList()..sort();
+  return seqs.map((seq) => bySeq[seq]!).toList();
+}
+
 class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   WorkbenchBloc({
     required WorkbenchRepository repository,
@@ -144,6 +184,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   final Map<String, SessionViewState> _sessionCache = <String, SessionViewState>{};
   final Map<String, List<EventEntity>> _eventWindows =
       <String, List<EventEntity>>{};
+  final Map<String, EventProjectorIndex> _projectorIndices =
+      <String, EventProjectorIndex>{};
   static const int _maxCachedSessions = 12;
 
   void _saveActiveToCache() {
@@ -155,6 +197,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       final evicted = _sessionCache.keys.first;
       _sessionCache.remove(evicted);
       _eventWindows.remove(evicted);
+      _projectorIndices.remove(evicted);
     }
   }
 
@@ -258,6 +301,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelSummaries();
     _sessionCache.clear();
     _eventWindows.clear();
+    _projectorIndices.clear();
     ++_selectToken;
     final currentActive = state.activeSessionId;
     if (currentActive != null && currentActive.isNotEmpty) {
@@ -287,6 +331,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _cancelSummaries();
     _sessionCache.clear();
     _eventWindows.clear();
+    _projectorIndices.clear();
     ++_selectToken;
     final currentActive = state.activeSessionId;
     if (currentActive != null && currentActive.isNotEmpty) {
@@ -552,8 +597,10 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     List<EventEntity> events, {
     required SessionViewState base,
     required bool runningSeed,
+    String? sessionId,
   }) {
-    return _projector.applyBatch(
+    final index = EventProjectorIndex();
+    final outcome = _projector.applyBatch(
       events: events,
       lastSeq: -1,
       turnRunning: runningSeed,
@@ -565,23 +612,19 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       lastPreSnapId: base.lastPreSnapId,
       lastPreSnapSeq: base.lastPreSnapSeq,
       stagedRevertSeq: base.stagedRevertSeq,
+      index: index,
     );
+    if (sessionId != null && sessionId.isNotEmpty) {
+      _projectorIndices[sessionId] = index;
+    }
+    return outcome;
   }
 
   List<EventEntity> _mergeEventWindow(
     List<EventEntity> older,
     List<EventEntity> newer,
-  ) {
-    final bySeq = <int, EventEntity>{};
-    for (final event in older) {
-      bySeq[event.seq] = event;
-    }
-    for (final event in newer) {
-      bySeq[event.seq] = event;
-    }
-    final seqs = bySeq.keys.toList()..sort();
-    return seqs.map((seq) => bySeq[seq]!).toList(growable: false);
-  }
+  ) =>
+      mergeEventWindow(older, newer);
 
   Future<void> _loadRecentEventWindow(
     String sessionId,
@@ -629,6 +672,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
           events,
           base: state.session,
           runningSeed: runningSeed,
+          sessionId: sessionId,
         );
         emit(state.copyWith(
           session: state.session.copyWith(
@@ -742,6 +786,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       extended.events,
       base: state.session,
       runningSeed: state.session.turnRunning,
+      sessionId: sessionId,
     );
     emit(state.copyWith(
       session: state.session.copyWith(
@@ -881,14 +926,36 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     if (event.sessionId != state.activeSessionId) return;
-    final fresh = event.events.where((e) => e.seq > state.session.lastSeq).toList()
-      ..sort((a, b) => a.seq.compareTo(b.seq));
+    final fresh = <EventEntity>[];
+    var freshStrictlyIncreasing = true;
+    var prevSeq = state.session.lastSeq;
+    for (final e in event.events) {
+      if (e.seq <= state.session.lastSeq) continue;
+      if (e.seq <= prevSeq) freshStrictlyIncreasing = false;
+      prevSeq = e.seq;
+      fresh.add(e);
+    }
     if (fresh.isEmpty) return;
-    _eventWindows[event.sessionId] = _mergeEventWindow(
-      _eventWindows[event.sessionId] ?? const <EventEntity>[],
-      fresh,
-    );
+    if (!freshStrictlyIncreasing) {
+      fresh.sort((a, b) => a.seq.compareTo(b.seq));
+    }
+    final existingWindow = _eventWindows[event.sessionId];
+    if (existingWindow != null &&
+        existingWindow.isNotEmpty &&
+        freshStrictlyIncreasing &&
+        existingWindow.last.seq < fresh.first.seq) {
+      existingWindow.addAll(fresh);
+    } else {
+      _eventWindows[event.sessionId] = _mergeEventWindow(
+        existingWindow ?? const <EventEntity>[],
+        fresh,
+      );
+    }
 
+    final projectorIndex = _projectorIndices.putIfAbsent(
+      event.sessionId,
+      EventProjectorIndex.new,
+    );
     final outcome = _projector.applyBatch(
       events: fresh,
       lastSeq: state.session.lastSeq,
@@ -905,6 +972,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       existingTrustByTurn: state.session.trustByTurn,
       existingPlanSteps: state.session.planSteps,
       existingGoal: state.session.goal,
+      index: projectorIndex,
     );
 
     final nextCards = outcome.updatedCards;
@@ -1036,6 +1104,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         merged,
         base: state.session,
         runningSeed: state.session.turnRunning,
+        sessionId: sid,
       );
       emit(state.copyWith(
         session: state.session.copyWith(
@@ -1535,6 +1604,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) async {
     await _cancelStream();
     _eventWindows.remove(sessionId);
+    _projectorIndices.remove(sessionId);
     ++_selectToken;
     unawaited(MacosBridge.setDockBadge(
       _globalPendingCount(activeSessionId: sessionId, activePending: 0),
@@ -1572,6 +1642,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   ) async {
     try {
       await _repo.deleteSession(event.sessionId, cleanupWorktree: event.cleanupWorktree);
+      _projectorIndices.remove(event.sessionId);
       if (state.activeSessionId == event.sessionId) {
         await _clearActiveSessionView(event.sessionId, emit);
       }
