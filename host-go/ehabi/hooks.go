@@ -234,7 +234,17 @@ func (s *Server) runHook(h hookEntry, payload hookPayload) (hookRunResult, error
 	return runHookCommand(s.roots, s.hookTimeout, h, payload)
 }
 
-func runHookCommand(roots []string, configuredTimeout time.Duration, h hookEntry, payload hookPayload) (hookRunResult, error) {
+func runHookCommand(roots []string, configuredTimeout time.Duration, h hookEntry, payload hookPayload) (res hookRunResult, err error) {
+	started := time.Now()
+	defer func() {
+		extensions.RecordHookRuntime(
+			h.Event,
+			time.Since(started).Milliseconds(),
+			res.ExitCode,
+			err,
+			res.TimedOut,
+		)
+	}()
 	workdir := "."
 	if len(roots) > 0 {
 		workdir = roots[0]

@@ -122,7 +122,10 @@ func (s *Server) handleGetHooks(w http.ResponseWriter, _ *http.Request) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			writeJSON(w, http.StatusOK, map[string]any{"hooks": []HookConfigEntry{}})
+			writeJSON(w, http.StatusOK, map[string]any{
+				"hooks":   []HookConfigEntry{},
+				"runtime": extensions.HookRuntimeSnapshot(),
+			})
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
@@ -141,7 +144,10 @@ func (s *Server) handleGetHooks(w http.ResponseWriter, _ *http.Request) {
 		}
 		hooks = append(hooks, entry)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hooks": hooks})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"hooks":   hooks,
+		"runtime": extensions.HookRuntimeSnapshot(),
+	})
 }
 
 func (s *Server) handlePutHooks(w http.ResponseWriter, r *http.Request) {

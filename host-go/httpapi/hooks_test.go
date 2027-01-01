@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ruyi.local/host/extensions"
 )
 
 func TestHooksConfigAPIRoundTripAndLimits(t *testing.T) {
@@ -113,5 +115,33 @@ func TestHooksConfigAPISurfacesMalformedFile(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(body["error"]), "hook 1") {
 		t.Fatalf("malformed hooks error should identify the entry: %+v", body)
+	}
+}
+
+func TestHooksConfigAPIExposesRuntimeStats(t *testing.T) {
+	extensions.ResetHookRuntimeStats()
+	t.Cleanup(extensions.ResetHookRuntimeStats)
+	extensions.RecordHookRuntime("preTool", 9, 0, nil, false)
+	extensions.RecordHookRuntime("postTool", 4, 3, nil, false)
+
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	ts := httptest.NewServer(New(Options{}))
+	defer ts.Close()
+
+	resp, body := doExtensionRequest(t, http.MethodGet, ts.URL+"/hooks", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /hooks = %d %+v", resp.StatusCode, body)
+	}
+	runtime, _ := body["runtime"].(map[string]any)
+	if runtime["total"] != float64(2) || runtime["ok"] != float64(1) || runtime["nonZero"] != float64(1) {
+		t.Fatalf("GET /hooks runtime = %+v", runtime)
+	}
+	byEvent, _ := runtime["byEvent"].(map[string]any)
+	if pre, _ := byEvent["preTool"].(map[string]any); pre["total"] != float64(1) {
+		t.Fatalf("preTool runtime = %+v", pre)
+	}
+	if post, _ := byEvent["postTool"].(map[string]any); post["nonZero"] != float64(1) {
+		t.Fatalf("postTool runtime = %+v", post)
 	}
 }

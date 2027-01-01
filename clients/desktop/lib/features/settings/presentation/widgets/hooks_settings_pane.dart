@@ -132,6 +132,80 @@ class ExtensionHookEntry {
   }
 }
 
+class HookRuntimeCounters {
+  const HookRuntimeCounters({
+    this.total = 0,
+    this.ok = 0,
+    this.nonZero = 0,
+    this.errors = 0,
+    this.timeouts = 0,
+    this.totalDurationMs = 0,
+    this.lastDurationMs = 0,
+    this.lastRunAtUnixMs = 0,
+    this.lastExitCode = 0,
+  });
+
+  final int total;
+  final int ok;
+  final int nonZero;
+  final int errors;
+  final int timeouts;
+  final int totalDurationMs;
+  final int lastDurationMs;
+  final int lastRunAtUnixMs;
+  final int lastExitCode;
+
+  int get issues => nonZero + errors;
+
+  factory HookRuntimeCounters.fromJson(Map<String, dynamic> json) {
+    int intValue(Object? value) => value is num ? value.toInt() : 0;
+    return HookRuntimeCounters(
+      total: intValue(json['total']),
+      ok: intValue(json['ok']),
+      nonZero: intValue(json['nonZero']),
+      errors: intValue(json['errors']),
+      timeouts: intValue(json['timeouts']),
+      totalDurationMs: intValue(json['totalDurationMs']),
+      lastDurationMs: intValue(json['lastDurationMs']),
+      lastRunAtUnixMs: intValue(json['lastRunAtUnixMs']),
+      lastExitCode: intValue(json['lastExitCode']),
+    );
+  }
+}
+
+class HookRuntimeSnapshot {
+  const HookRuntimeSnapshot({
+    required this.sinceUnixMs,
+    required this.totals,
+    this.byEvent = const <String, HookRuntimeCounters>{},
+  });
+
+  final int sinceUnixMs;
+  final HookRuntimeCounters totals;
+  final Map<String, HookRuntimeCounters> byEvent;
+
+  factory HookRuntimeSnapshot.fromJson(Map<String, dynamic> json) {
+    final rawByEvent = json['byEvent'];
+    final byEvent = <String, HookRuntimeCounters>{};
+    if (rawByEvent is Map) {
+      for (final entry in rawByEvent.entries) {
+        if (entry.value is Map) {
+          byEvent[entry.key.toString()] = HookRuntimeCounters.fromJson(
+            (entry.value as Map).map((k, v) => MapEntry(k.toString(), v)),
+          );
+        }
+      }
+    }
+    return HookRuntimeSnapshot(
+      sinceUnixMs: json['sinceUnixMs'] is num
+          ? (json['sinceUnixMs'] as num).toInt()
+          : 0,
+      totals: HookRuntimeCounters.fromJson(json),
+      byEvent: byEvent,
+    );
+  }
+}
+
 class HooksSettingsPane extends StatefulWidget {
   const HooksSettingsPane({super.key, this.client});
 
@@ -144,6 +218,7 @@ class HooksSettingsPane extends StatefulWidget {
 class _HooksSettingsPaneState extends State<HooksSettingsPane> {
   List<HookConfigEntry> _hooks = const <HookConfigEntry>[];
   List<ExtensionHookEntry> _extensionHooks = const <ExtensionHookEntry>[];
+  HookRuntimeSnapshot? _runtime;
   bool _loading = true;
   bool _saving = false;
   String? _togglingExtensionId;
@@ -170,6 +245,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
         _error = null;
         _hooks = const <HookConfigEntry>[];
         _extensionHooks = const <ExtensionHookEntry>[];
+        _runtime = null;
       });
       return;
     }
@@ -190,6 +266,12 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 )
                 .toList(growable: false)
           : const <HookConfigEntry>[];
+      final rawRuntime = res['runtime'];
+      final runtime = rawRuntime is Map
+          ? HookRuntimeSnapshot.fromJson(
+              rawRuntime.map((k, v) => MapEntry(k.toString(), v)),
+            )
+          : null;
       var extensionHooks = const <ExtensionHookEntry>[];
       try {
         final extRes = await client.requestJson('GET', '/extensions');
@@ -212,6 +294,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       setState(() {
         _hooks = entries;
         _extensionHooks = extensionHooks;
+        _runtime = runtime;
         _loading = false;
       });
     } catch (e) {
@@ -460,6 +543,10 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
           ],
         ),
         const SizedBox(height: 12),
+        if (_runtime != null) ...[
+          _HookRuntimeBanner(palette: palette, runtime: _runtime!),
+          const SizedBox(height: 12),
+        ],
         if (_hooks.isEmpty)
           RuyiSettingsCard(
             palette: palette,
@@ -562,6 +649,148 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
             ],
           ),
       ],
+    );
+  }
+}
+
+class _HookRuntimeBanner extends StatelessWidget {
+  const _HookRuntimeBanner({required this.palette, required this.runtime});
+
+  final RuyiPalette palette;
+  final HookRuntimeSnapshot runtime;
+
+  @override
+  Widget build(BuildContext context) {
+    final totals = runtime.totals;
+    final hasIssues = totals.issues > 0;
+    final summary = totals.total == 0
+        ? tr(
+            context,
+            en: 'No hook executions since host start.',
+            zh: '宿主启动后尚未执行 hook。',
+          )
+        : tr(
+            context,
+            en: '${totals.total} runs · ${totals.ok} ok · ${totals.nonZero} non-zero · ${totals.errors} errors',
+            zh: '${totals.total} 次执行 · 成功 ${totals.ok} · 非零退出 ${totals.nonZero} · 错误 ${totals.errors}',
+          );
+    final events = runtime.byEvent.entries
+        .where((entry) => entry.value.total > 0)
+        .toList(growable: false)
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return Container(
+      key: const ValueKey('hook-runtime-summary'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: palette.bgSubtle,
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
+        border: Border.all(color: palette.borderHairline),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          HugeIcon(
+            icon: hasIssues ? RuyiIcons.info : RuyiIcons.verified,
+            size: 15,
+            color: totals.errors > 0
+                ? palette.error
+                : hasIssues
+                    ? palette.warning
+                    : palette.textMuted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr(context, en: 'Hook runtime activity', zh: 'Hook 运行统计'),
+                  style: RuyiTextStyles.caption.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  summary,
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+                if (events.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: [
+                      for (final entry in events)
+                        _RuntimeEventPill(
+                          palette: palette,
+                          event: entry.key,
+                          counters: entry.value,
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  tr(
+                    context,
+                    en: 'In-memory counters since host start; reset on restart.',
+                    zh: '仅统计当前宿主进程，重启后清零。',
+                  ),
+                  style: RuyiTextStyles.micro.copyWith(
+                    color: palette.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RuntimeEventPill extends StatelessWidget {
+  const _RuntimeEventPill({
+    required this.palette,
+    required this.event,
+    required this.counters,
+  });
+
+  final RuyiPalette palette;
+  final String event;
+  final HookRuntimeCounters counters;
+
+  @override
+  Widget build(BuildContext context) {
+    final issues = counters.issues;
+    final color = counters.errors > 0
+        ? palette.error
+        : issues > 0
+            ? palette.warning
+            : palette.textSecondary;
+    final label = issues == 0
+        ? '$event ×${counters.total}'
+        : tr(
+            context,
+            en: '$event ×${counters.total} · $issues issues',
+            zh: '$event ×${counters.total} · $issues 个异常',
+          );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
+      ),
+      child: Text(
+        label,
+        style: RuyiTextStyles.micro.copyWith(
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 }

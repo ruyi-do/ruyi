@@ -35,6 +35,34 @@ class _FakeHooksClient extends RuyiApiClient {
             'priority': 5,
           },
         ],
+        'runtime': <String, dynamic>{
+          'sinceUnixMs': 1700000000000,
+          'total': 5,
+          'ok': 3,
+          'nonZero': 1,
+          'errors': 1,
+          'timeouts': 0,
+          'totalDurationMs': 120,
+          'lastDurationMs': 9,
+          'lastRunAtUnixMs': 1700000005000,
+          'lastExitCode': -1,
+          'byEvent': <String, dynamic>{
+            'preTool': <String, dynamic>{
+              'total': 4,
+              'ok': 2,
+              'nonZero': 1,
+              'errors': 1,
+              'timeouts': 0,
+            },
+            'postTool': <String, dynamic>{
+              'total': 1,
+              'ok': 1,
+              'nonZero': 0,
+              'errors': 0,
+              'timeouts': 0,
+            },
+          },
+        },
       };
     }
     if (method == 'GET' && path == '/extensions') {
@@ -120,6 +148,32 @@ void main() {
     }
   });
 
+  test('HookRuntimeSnapshot parses totals and per-event counters', () {
+    final snapshot = HookRuntimeSnapshot.fromJson(const <String, dynamic>{
+      'sinceUnixMs': 100,
+      'total': 3,
+      'ok': 2,
+      'nonZero': 1,
+      'errors': 0,
+      'byEvent': <String, dynamic>{
+        'preTool': <String, dynamic>{
+          'total': 3,
+          'ok': 2,
+          'nonZero': 1,
+        },
+      },
+    });
+    expect(snapshot.sinceUnixMs, 100);
+    expect(snapshot.totals.total, 3);
+    expect(snapshot.totals.issues, 1);
+    expect(snapshot.byEvent['preTool']!.nonZero, 1);
+
+    final fallback = HookRuntimeSnapshot.fromJson(const <String, dynamic>{});
+    expect(fallback.sinceUnixMs, 0);
+    expect(fallback.totals.total, 0);
+    expect(fallback.byEvent, isEmpty);
+  });
+
   testWidgets('SettingsDialog Hooks tab renders disconnected state', (
     tester,
   ) async {
@@ -172,7 +226,9 @@ void main() {
           ...GlobalMaterialLocalizations.delegates,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: HooksSettingsPane(client: client)),
+        home: Scaffold(
+          body: SingleChildScrollView(child: HooksSettingsPane(client: client)),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -182,6 +238,10 @@ void main() {
     expect(find.text('Workspace hook'), findsOneWidget);
     expect(find.text('Notes skill'), findsNothing);
     expect(find.text('Read-only'), findsOneWidget);
+    expect(find.text('Hook runtime activity'), findsOneWidget);
+    expect(find.textContaining('5 runs'), findsOneWidget);
+    expect(find.textContaining('preTool ×4 · 2 issues'), findsOneWidget);
+    expect(find.text('postTool ×1'), findsOneWidget);
 
     final editableSwitch = tester.widget<Switch>(
       find.byKey(const ValueKey('ext-hook-switch-lint-on-write')),
