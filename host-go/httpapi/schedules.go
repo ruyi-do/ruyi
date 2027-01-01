@@ -31,6 +31,7 @@ type scheduleBody struct {
 	Prompt        *string `json:"prompt"`
 	WorkspaceRoot *string `json:"workspaceRoot"`
 	Cron          *string `json:"cron"`
+	Timezone      *string `json:"timezone"`
 	Enabled       *bool   `json:"enabled"`
 }
 
@@ -60,9 +61,11 @@ func scheduleViewOf(sc scheduler.Schedule, now time.Time) scheduleView {
 	v := scheduleView{Schedule: sc}
 	if sc.Enabled {
 		if c, err := scheduler.ParseCron(sc.Cron); err == nil {
-			if next, err := c.Next(now); err == nil {
-				ms := next.UnixMilli()
-				v.NextRunAt = &ms
+			if loc, err := scheduler.ScheduleLocation(sc.Timezone); err == nil {
+				if next, err := c.NextIn(now, loc); err == nil {
+					ms := next.UnixMilli()
+					v.NextRunAt = &ms
+				}
 			}
 		}
 	}
@@ -78,6 +81,9 @@ func validateScheduleFields(sc *scheduler.Schedule) *scheduleValidationError {
 	}
 	if _, err := scheduler.ParseCron(sc.Cron); err != nil {
 		return &scheduleValidationError{"INVALID_CRON", err.Error()}
+	}
+	if _, err := scheduler.ScheduleLocation(sc.Timezone); err != nil {
+		return &scheduleValidationError{"INVALID_TIMEZONE", "timezone must be a valid IANA name (for example Asia/Shanghai) or empty for host local time"}
 	}
 	if sc.WorkspaceRoot != "" {
 		if !filepath.IsAbs(sc.WorkspaceRoot) {
@@ -123,6 +129,9 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Cron != nil {
 		sc.Cron = strings.TrimSpace(*body.Cron)
+	}
+	if body.Timezone != nil {
+		sc.Timezone = strings.TrimSpace(*body.Timezone)
 	}
 	if body.Enabled != nil {
 		sc.Enabled = *body.Enabled
@@ -175,6 +184,9 @@ func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Cron != nil {
 			sc.Cron = strings.TrimSpace(*body.Cron)
+		}
+		if body.Timezone != nil {
+			sc.Timezone = strings.TrimSpace(*body.Timezone)
 		}
 		if body.Enabled != nil {
 			sc.Enabled = *body.Enabled
@@ -321,6 +333,10 @@ func (s *Server) FireDue(now time.Time) int {
 		if err != nil {
 			continue
 		}
+		loc, err := scheduler.ScheduleLocation(sc.Timezone)
+		if err != nil {
+			continue
+		}
 		ref := sc.CreatedAt
 		if ref <= 0 {
 			ref = now.UnixMilli()
@@ -328,7 +344,7 @@ func (s *Server) FireDue(now time.Time) int {
 		if sc.LastRunAt != nil {
 			ref = *sc.LastRunAt
 		}
-		due, err := c.Next(time.UnixMilli(ref))
+		due, err := c.NextIn(time.UnixMilli(ref), loc)
 		if err != nil || due.After(now) {
 			continue
 		}

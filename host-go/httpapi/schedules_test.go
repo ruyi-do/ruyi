@@ -224,6 +224,7 @@ func TestScheduleCreateValidation(t *testing.T) {
 		{"relative-root", `{"name":"x","prompt":"hi","cron":"* * * * *","workspaceRoot":"relative/dir"}`, "INVALID_WORKSPACE_ROOT"},
 		{"missing-root", `{"name":"x","prompt":"hi","cron":"* * * * *","workspaceRoot":"/definitely/not/here/ruyi"}`, "INVALID_WORKSPACE_ROOT"},
 		{"file-root", fmt.Sprintf(`{"name":"x","prompt":"hi","cron":"* * * * *","workspaceRoot":%q}`, fileAsRoot), "INVALID_WORKSPACE_ROOT"},
+		{"bad-timezone", `{"name":"x","prompt":"hi","cron":"* * * * *","timezone":"Mars/Olympus"}`, "INVALID_TIMEZONE"},
 		{"malformed-json", `{bad`, "INVALID_BODY"},
 	}
 	for _, tc := range cases {
@@ -288,6 +289,73 @@ func scheduleInputText(t *testing.T, raw json.RawMessage) string {
 	}
 	text, _ := m["text"].(string)
 	return text
+}
+
+func TestScheduleTimezoneAndFireDue(t *testing.T) {
+	ws := t.TempDir()
+	srv, store, ts, _ := newScheduleTestHost(t, []string{ws})
+	const tz = "Pacific/Kiritimati"
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		t.Fatalf("load %s: %v", tz, err)
+	}
+	created := createSchedule(t, ts.URL, fmt.Sprintf(`{"name":"tz","prompt":"run tz","cron":"0 9 * * *","timezone":%q}`, tz))
+	id := created["id"].(string)
+	if created["timezone"] != tz {
+		t.Fatalf("timezone not echoed: %v", created)
+	}
+	nextMs := int64(created["nextRunAt"].(float64))
+	localNext := time.UnixMilli(nextMs).In(loc)
+	if localNext.Hour() != 9 || localNext.Minute() != 0 {
+		t.Fatalf("nextRunAt in %s = %v, want 09:00", tz, localNext)
+	}
+
+	// FireDue evaluates the cron schedule in the task timezone, not host local.
+	if fired := srv.FireDue(time.UnixMilli(nextMs).Add(-time.Minute)); fired != 0 {
+		t.Fatalf("FireDue before due fired=%d, want 0", fired)
+	}
+	if fired := srv.FireDue(time.UnixMilli(nextMs)); fired != 1 {
+		t.Fatalf("FireDue at due fired=%d, want 1", fired)
+	}
+	sessions, _ := store.ListSessions(false)
+	if len(sessions) != 1 {
+		t.Fatalf("expected 1 session, got %d", len(sessions))
+	}
+	inputs, _ := store.ListInputs(sessions[0].SessionID, "")
+	if len(inputs) != 1 || scheduleInputText(t, inputs[0].Content) != "run tz" {
+		t.Fatalf("unexpected fired inputs: %+v", inputs)
+	}
+
+	// PATCH can change the timezone (UTC here) and clear it back to host local.
+	resp, patched := doScheduleJSON(t, http.MethodPatch, ts.URL+"/schedules/"+id, `{"timezone":"UTC"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH timezone status=%d body=%v", resp.StatusCode, patched)
+	}
+	utcNext := time.UnixMilli(int64(patched["nextRunAt"].(float64))).UTC()
+	if patched["timezone"] != "UTC" || utcNext.Hour() != 9 || utcNext.Minute() != 0 {
+		t.Fatalf("patched UTC next = %v (%v)", utcNext, patched)
+	}
+	resp, cleared := doScheduleJSON(t, http.MethodPatch, ts.URL+"/schedules/"+id, `{"timezone":""}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH clear timezone status=%d body=%v", resp.StatusCode, cleared)
+	}
+	if cleared["timezone"] != "" {
+		t.Fatalf("cleared timezone = %v, want empty", cleared["timezone"])
+	}
+	localNextMs := int64(cleared["nextRunAt"].(float64))
+	hostNext := time.UnixMilli(localNextMs).In(time.Local)
+	if hostNext.Hour() != 9 || hostNext.Minute() != 0 {
+		t.Fatalf("host-local next = %v, want 09:00 local", hostNext)
+	}
+
+	// Invalid timezone on update is rejected without changing stored state.
+	resp, out := doScheduleJSON(t, http.MethodPatch, ts.URL+"/schedules/"+id, `{"timezone":"Not/AZone"}`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("PATCH invalid timezone status=%d body=%v", resp.StatusCode, out)
+	}
+	if errObj, _ := out["error"].(map[string]any); errObj["code"] != "INVALID_TIMEZONE" {
+		t.Fatalf("unexpected error: %v", out)
+	}
 }
 
 func TestFireDueCreatesSessionOnce(t *testing.T) {

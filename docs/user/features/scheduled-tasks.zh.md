@@ -15,6 +15,7 @@
       "prompt": "总结当前工作区的未提交改动，并列出接下来的三个待办。",
       "workspaceRoot": "/Users/me/project",
       "cron": "0 9 * * 1-5",
+      "timezone": "Asia/Shanghai",
       "enabled": true,
       "createdAt": 1798659913758,
       "lastRunAt": null
@@ -30,17 +31,18 @@
 - `prompt`：每次触发时投递的提示词，非空且不超过 8 KiB（8192 字节）。
 - `workspaceRoot`：新会话的工作区根目录；为空表示使用宿主启动时的默认工作区根目录（main 的 `-workspace`，未指定则为宿主进程 cwd）。非空时必须是已存在的绝对目录路径。
 - `cron`：标准 5 字段 cron 表达式，见下一节。
+- `timezone`：执行 cron 的 IANA 时区名（例如 `Asia/Shanghai`、`UTC`）；空字符串表示使用宿主本地时区（`time.Local`）。非法时区名会被拒绝。
 - `enabled`：是否参与自动调度；创建时省略默认为 `true`。禁用的任务仍可手动 `run-now`。
 - `createdAt`：创建时间，Unix 毫秒。
 - `lastRunAt`：最近一次成功触发时间，Unix 毫秒；从未触发为 `null`。
 - `lastError`：可选字段，仅在最近一次触发失败时出现，记录错误信息；成功触发后清除。
-- `nextRunAt`：仅出现在 HTTP 响应中，由宿主按当前时间与 `cron` 计算，Unix 毫秒；禁用或无法计算时为 `null`，不写回磁盘。
+- `nextRunAt`：仅出现在 HTTP 响应中，由宿主按当前时间与 `cron`、`timezone` 计算，Unix 毫秒；禁用或无法计算时为 `null`，不写回磁盘。
 
-加载文件时会安全忽略损坏的 JSON 与非法条目（缺少 id、prompt 为空或超过上限、cron 无效、workspaceRoot 非绝对路径、重复 id），不会阻止宿主启动。`schedules.json` 由单个宿主进程独占管理，不支持多个宿主进程同时写同一文件。
+加载文件时会安全忽略损坏的 JSON 与非法条目（缺少 id、prompt 为空或超过上限、cron 无效、timezone 非法、workspaceRoot 非绝对路径、重复 id），不会阻止宿主启动。`schedules.json` 由单个宿主进程独占管理，不支持多个宿主进程同时写同一文件。
 
 ## cron 字段
 
-使用标准 5 字段：`分钟 小时 日 月 星期`，按宿主本地时区（`time.Local`）计算，不支持时区字段。
+使用标准 5 字段：`分钟 小时 日 月 星期`，按任务 `timezone` 指定时区计算（IANA 名称，如 `Asia/Shanghai`；留空使用宿主本地时区 `time.Local`），并正确处理夏令时切换。
 
 | 写法 | 含义 |
 | :--- | :--- |
@@ -78,11 +80,12 @@ curl -X POST http://127.0.0.1:8788/schedules \
     "prompt": "总结当前工作区的未提交改动，并列出接下来的三个待办。",
     "workspaceRoot": "/Users/me/project",
     "cron": "0 9 * * 1-5",
+    "timezone": "Asia/Shanghai",
     "enabled": true
   }'
 ```
 
-成功返回 `201` 与创建后的任务对象（含 `id`、`createdAt`、`lastRunAt:null`、`nextRunAt`）。`name`、`workspaceRoot`、`enabled` 可省略；`enabled` 省略为 `true`。校验失败返回 `400`：`INVALID_PROMPT`（prompt 为空或超过 8 KiB）、`INVALID_CRON`（cron 非法）、`INVALID_WORKSPACE_ROOT`（非绝对路径、不存在或不是目录）、`INVALID_BODY`（JSON 非法）。持久化写入失败返回 `500 SCHEDULE_STORE_ERROR`。
+成功返回 `201` 与创建后的任务对象（含 `id`、`createdAt`、`lastRunAt:null`、`nextRunAt`）。`name`、`workspaceRoot`、`timezone`、`enabled` 可省略；`timezone` 省略为空字符串（宿主本地时区），`enabled` 省略为 `true`。校验失败返回 `400`：`INVALID_PROMPT`（prompt 为空或超过 8 KiB）、`INVALID_CRON`（cron 非法）、`INVALID_TIMEZONE`（时区名不是合法 IANA 名称）、`INVALID_WORKSPACE_ROOT`（非绝对路径、不存在或不是目录）、`INVALID_BODY`（JSON 非法）。持久化写入失败返回 `500 SCHEDULE_STORE_ERROR`。
 
 ### 更新任务：PUT / PATCH /schedules/{id}
 
@@ -92,7 +95,7 @@ curl -X PATCH http://127.0.0.1:8788/schedules/sch_08e25c931087b732 \
   -d '{"enabled": false, "cron": "30 8 * * 1-5"}'
 ```
 
-PUT 与 PATCH 行为一致：只更新请求体中出现的字段（`name`、`prompt`、`workspaceRoot`、`cron`、`enabled`），未出现的字段保持不变；`workspaceRoot` 可显式设为空字符串以恢复使用默认工作区根目录。校验规则与创建相同，校验失败返回 `400` 且不修改已保存的任务；未知 id 返回 `404 SCHEDULE_NOT_FOUND`。成功返回 `200` 与更新后的任务对象。
+PUT 与 PATCH 行为一致：只更新请求体中出现的字段（`name`、`prompt`、`workspaceRoot`、`cron`、`timezone`、`enabled`），未出现的字段保持不变；`workspaceRoot` 可显式设为空字符串以恢复使用默认工作区根目录，`timezone` 可显式设为空字符串以恢复使用宿主本地时区。校验规则与创建相同，校验失败返回 `400` 且不修改已保存的任务；未知 id 返回 `404 SCHEDULE_NOT_FOUND`。成功返回 `200` 与更新后的任务对象。
 
 ### 删除任务：DELETE /schedules/{id}
 
@@ -127,9 +130,9 @@ curl -X POST http://127.0.0.1:8788/schedules/sch_08e25c931087b732/run-now
 
 ## 限制与已知边界
 
-- 桌面端 **设置 → 定时任务** 支持创建、编辑、启停、立即运行与删除；任务仍由宿主进程执行，关闭桌面端不会停止调度。
+- 桌面端 **设置 → 定时任务** 支持创建、编辑（含时区）、启停、立即运行与删除，任务行显示下次 / 上次时间、时区与最近错误；任务仍由宿主进程执行，关闭桌面端不会停止调度。
 - 宿主必须处于运行状态才会触发；本功能不安装系统级守护进程或 launchd/systemd 服务。
-- 不支持秒级粒度、时区覆写、cron 月份/星期英文缩写及 `@daily` 等宏。
+- 不支持秒级粒度、cron 月份/星期英文缩写及 `@daily` 等宏。
 - 每个任务每次触发都会新建一个 real 会话，不会自动归档或删除历史会话，也不会复用已有会话。
 - prompt 以纯文本投递，不支持按任务配置附件、模型路由、thinking 或审批策略；新会话使用宿主当时的默认配置。
 - 错过的时间点不会逐个补跑；宿主恢复后每个到期任务最多触发一次。

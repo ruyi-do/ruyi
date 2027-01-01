@@ -16,6 +16,7 @@ class _FakeSchedulesClient extends RuyiApiClient {
       prompt: 'Summarize open work',
       workspaceRoot: '/tmp/project',
       cron: '0 9 * * 1-5',
+      timezone: 'Asia/Shanghai',
       enabled: true,
       createdAt: 1700000000000,
       nextRunAt: 1900000000000,
@@ -45,6 +46,7 @@ class _FakeSchedulesClient extends RuyiApiClient {
         prompt: payload['prompt'] as String,
         workspaceRoot: payload['workspaceRoot'] as String? ?? '',
         cron: payload['cron'] as String,
+        timezone: payload['timezone'] as String? ?? '',
         enabled: payload['enabled'] == true,
         createdAt: 1700000001000,
       );
@@ -69,6 +71,7 @@ class _FakeSchedulesClient extends RuyiApiClient {
         prompt: payload['prompt'] as String,
         workspaceRoot: payload['workspaceRoot'] as String? ?? '',
         cron: payload['cron'] as String,
+        timezone: payload['timezone'] as String? ?? '',
         enabled: payload['enabled'] == true,
         createdAt: entries[index].createdAt,
       );
@@ -101,12 +104,14 @@ void main() {
       'prompt': 'Summarize',
       'workspaceRoot': '/tmp/project',
       'cron': '0 9 * * *',
+      'timezone': 'Europe/Berlin',
       'enabled': true,
       'createdAt': 1700000000000,
       'lastRunAt': null,
       'nextRunAt': 1900000000000,
     });
     expect(entry.id, 'sch_1');
+    expect(entry.timezone, 'Europe/Berlin');
     expect(entry.nextRunAt, 1900000000000);
     expect(entry.lastRunAt, isNull);
     expect(entry.toRequestJson(), <String, dynamic>{
@@ -114,6 +119,7 @@ void main() {
       'prompt': 'Summarize',
       'workspaceRoot': '/tmp/project',
       'cron': '0 9 * * *',
+      'timezone': 'Europe/Berlin',
       'enabled': true,
     });
   });
@@ -165,6 +171,7 @@ void main() {
     expect(find.text('Weekday summary'), findsOneWidget);
     expect(find.text('0 9 * * 1-5'), findsOneWidget);
     expect(find.text('/tmp/project'), findsOneWidget);
+    expect(find.text('Zone Asia/Shanghai'), findsOneWidget);
 
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
@@ -176,16 +183,31 @@ void main() {
     expect(client.calls, contains('POST /schedules/sch_1/run-now'));
     expect(find.text('Weekday summary'), findsOneWidget);
 
+    // Editing the schedule exposes the prefilled timezone and persists changes.
+    await tester.tap(find.byTooltip('Edit schedule').first);
+    await tester.pumpAndSettle();
+    final editFields = find.byType(TextField);
+    expect(editFields, findsNWidgets(5));
+    expect(tester.widget<TextField>(editFields.at(2)).controller?.text, 'Asia/Shanghai');
+    await tester.enterText(editFields.at(2), 'UTC');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('PUT /schedules/sch_1'));
+    expect(client.entries.first.timezone, 'UTC');
+    expect(find.text('Zone UTC'), findsOneWidget);
+
     await tester.tap(find.text('Add schedule'));
     await tester.pumpAndSettle();
     final fields = find.byType(TextField);
-    expect(fields, findsNWidgets(4));
+    expect(fields, findsNWidgets(5));
     await tester.enterText(fields.at(0), 'Nightly cleanup');
-    await tester.enterText(fields.at(3), 'Clean up stale branches');
+    await tester.enterText(fields.at(2), 'Europe/Berlin');
+    await tester.enterText(fields.at(4), 'Clean up stale branches');
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
     expect(client.calls, contains('POST /schedules'));
     expect(find.text('Nightly cleanup'), findsOneWidget);
+    expect(client.entries.last.timezone, 'Europe/Berlin');
 
     await tester.tap(find.byTooltip('Delete schedule').first);
     await tester.pumpAndSettle();

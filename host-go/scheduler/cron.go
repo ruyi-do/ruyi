@@ -150,21 +150,40 @@ func (c *Cron) dayMatches(t time.Time) bool {
 // searches at most five years ahead and returns an error when no matching
 // time exists (for example February 31st).
 func (c *Cron) Next(after time.Time) (time.Time, error) {
-	loc := time.Local
+	return c.NextIn(after, time.Local)
+}
+
+// NextIn returns the first time strictly after the given time that matches
+// the cron expression, evaluated in loc (time.Local when loc is nil). It
+// searches at most five years ahead and returns an error when no matching
+// time exists (for example February 31st).
+func (c *Cron) NextIn(after time.Time, loc *time.Location) (time.Time, error) {
+	if loc == nil {
+		loc = time.Local
+	}
 	local := after.In(loc)
 	t := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, loc).Add(time.Minute)
 	limit := local.AddDate(maxSearchYears, 0, 0)
+	advance := func(next time.Time) {
+		if next.After(t) {
+			t = next
+		} else {
+			// Wall-clock targets inside a DST gap can resolve to an earlier
+			// instant; always make strictly forward progress.
+			t = t.Add(time.Hour)
+		}
+	}
 	for !t.After(limit) {
 		if c.month&(1<<uint(t.Month())) == 0 {
-			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc)
+			advance(time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc))
 			continue
 		}
 		if !c.dayMatches(t) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc)
+			advance(time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc))
 			continue
 		}
 		if c.hour&(1<<uint(t.Hour())) == 0 {
-			t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, loc)
+			advance(time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, loc))
 			continue
 		}
 		if c.minute&(1<<uint(t.Minute())) == 0 {

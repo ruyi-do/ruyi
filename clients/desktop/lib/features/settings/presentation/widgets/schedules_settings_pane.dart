@@ -16,6 +16,7 @@ class ScheduleConfigEntry {
     required this.prompt,
     this.workspaceRoot = '',
     required this.cron,
+    this.timezone = '',
     this.enabled = true,
     this.createdAt = 0,
     this.lastRunAt,
@@ -28,6 +29,7 @@ class ScheduleConfigEntry {
   final String prompt;
   final String workspaceRoot;
   final String cron;
+  final String timezone;
   final bool enabled;
   final int createdAt;
   final int? lastRunAt;
@@ -43,6 +45,7 @@ class ScheduleConfigEntry {
       prompt: stringValue(json['prompt']),
       workspaceRoot: stringValue(json['workspaceRoot']),
       cron: stringValue(json['cron']),
+      timezone: stringValue(json['timezone']),
       enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
       createdAt: nullableInt(json['createdAt']) ?? 0,
       lastRunAt: nullableInt(json['lastRunAt']),
@@ -57,6 +60,7 @@ class ScheduleConfigEntry {
     'prompt': prompt,
     'workspaceRoot': workspaceRoot,
     'cron': cron,
+    'timezone': timezone,
     'enabled': enabled,
     if (createdAt > 0) 'createdAt': createdAt,
     'lastRunAt': lastRunAt,
@@ -69,6 +73,7 @@ class ScheduleConfigEntry {
     'prompt': prompt,
     'workspaceRoot': workspaceRoot,
     'cron': cron,
+    'timezone': timezone,
     'enabled': enabled,
   };
 
@@ -78,6 +83,7 @@ class ScheduleConfigEntry {
     String? prompt,
     String? workspaceRoot,
     String? cron,
+    String? timezone,
     bool? enabled,
     int? createdAt,
     int? lastRunAt,
@@ -90,6 +96,7 @@ class ScheduleConfigEntry {
       prompt: prompt ?? this.prompt,
       workspaceRoot: workspaceRoot ?? this.workspaceRoot,
       cron: cron ?? this.cron,
+      timezone: timezone ?? this.timezone,
       enabled: enabled ?? this.enabled,
       createdAt: createdAt ?? this.createdAt,
       lastRunAt: lastRunAt ?? this.lastRunAt,
@@ -667,6 +674,19 @@ class _ScheduleRow extends StatelessWidget {
                           color: palette.textMuted,
                         ),
                       ),
+                    if (entry.timezone.trim().isNotEmpty)
+                      Text(
+                        tr(
+                          context,
+                          en: 'Zone ${entry.timezone.trim()}',
+                          zh: '时区 ${entry.timezone.trim()}',
+                        ),
+                        style: RuyiTextStyles.caption.copyWith(
+                          color: palette.textMuted,
+                          fontFamily: RuyiTextStyles.monoFamily,
+                          fontFamilyFallback: RuyiTextStyles.monoFallback,
+                        ),
+                      ),
                   ],
                 ),
                 if (entry.lastError.isNotEmpty) ...[
@@ -747,6 +767,9 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
   late final TextEditingController _cronCtrl = TextEditingController(
     text: widget.existing?.cron ?? '0 9 * * 1-5',
   );
+  late final TextEditingController _timezoneCtrl = TextEditingController(
+    text: widget.existing?.timezone ?? '',
+  );
   late final TextEditingController _workspaceCtrl = TextEditingController(
     text: widget.existing?.workspaceRoot ?? '',
   );
@@ -760,6 +783,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _cronCtrl.dispose();
+    _timezoneCtrl.dispose();
     _workspaceCtrl.dispose();
     _promptCtrl.dispose();
     super.dispose();
@@ -767,6 +791,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
 
   void _save() {
     final cron = _cronCtrl.text.trim();
+    final timezone = _timezoneCtrl.text.trim();
     final prompt = _promptCtrl.text.trim();
     final workspace = _workspaceCtrl.text.trim();
     if (cron.isEmpty) {
@@ -798,6 +823,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
         prompt: prompt,
         workspaceRoot: workspace,
         cron: cron,
+        timezone: timezone,
         enabled: _enabled,
         createdAt: widget.existing?.createdAt ?? 0,
         lastRunAt: widget.existing?.lastRunAt,
@@ -874,6 +900,33 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
                     ],
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _timezoneCtrl,
+                style: RuyiTextStyles.mono.copyWith(
+                  color: palette.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  labelText: tr(
+                    context,
+                    en: 'Timezone (optional IANA name)',
+                    zh: '时区（可选 IANA 名称）',
+                  ),
+                  hintText: 'Asia/Shanghai',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                tr(
+                  context,
+                  en: 'Cron is evaluated in this timezone. Leave empty to use the host local timezone.',
+                  zh: 'Cron 按该时区计算；留空表示使用宿主本地时区。',
+                ),
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textSecondary,
+                ),
               ),
               const SizedBox(height: 12),
               TextField(

@@ -29,10 +29,26 @@ type Schedule struct {
 	Prompt        string `json:"prompt"`
 	WorkspaceRoot string `json:"workspaceRoot"`
 	Cron          string `json:"cron"`
+	Timezone      string `json:"timezone"`
 	Enabled       bool   `json:"enabled"`
 	CreatedAt     int64  `json:"createdAt"`
 	LastRunAt     *int64 `json:"lastRunAt"`
 	LastError     string `json:"lastError,omitempty"`
+}
+
+// ScheduleLocation resolves a schedule's IANA timezone name. An empty name
+// means the host local timezone (time.Local). Invalid names return an error
+// wrapping ErrInvalid.
+func ScheduleLocation(name string) (*time.Location, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return time.Local, nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid timezone %q", ErrInvalid, name)
+	}
+	return loc, nil
 }
 
 type fileDoc struct {
@@ -102,6 +118,9 @@ func validateSchedule(sc Schedule) error {
 	}
 	if _, err := ParseCron(sc.Cron); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if _, err := ScheduleLocation(sc.Timezone); err != nil {
+		return err
 	}
 	if sc.WorkspaceRoot != "" && !filepath.IsAbs(sc.WorkspaceRoot) {
 		return fmt.Errorf("%w: workspaceRoot must be absolute", ErrInvalid)

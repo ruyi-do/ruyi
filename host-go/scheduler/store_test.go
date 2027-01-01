@@ -93,10 +93,11 @@ func TestStoreSkipsInvalidFileAndEntries(t *testing.T) {
 
 	doc := map[string]any{
 		"schedules": []any{
-			map[string]any{"id": "sch_ok", "name": "ok", "prompt": "p", "cron": "*/5 * * * *", "enabled": true, "createdAt": 1, "lastRunAt": nil},
+			map[string]any{"id": "sch_ok", "name": "ok", "prompt": "p", "cron": "*/5 * * * *", "timezone": "Asia/Shanghai", "enabled": true, "createdAt": 1, "lastRunAt": nil},
 			map[string]any{"id": "", "prompt": "p", "cron": "* * * * *"},
 			map[string]any{"id": "sch_noprompt", "prompt": " ", "cron": "* * * * *"},
 			map[string]any{"id": "sch_badcron", "prompt": "p", "cron": "nope"},
+			map[string]any{"id": "sch_badtz", "prompt": "p", "cron": "* * * * *", "timezone": "Mars/Olympus"},
 			map[string]any{"id": "sch_relroot", "prompt": "p", "cron": "* * * * *", "workspaceRoot": "relative/path"},
 			map[string]any{"id": "sch_ok", "prompt": "duplicate", "cron": "* * * * *"},
 			map[string]any{"id": "sch_bigprompt", "prompt": strings.Repeat("x", MaxPromptBytes+1), "cron": "* * * * *"},
@@ -111,7 +112,7 @@ func TestStoreSkipsInvalidFileAndEntries(t *testing.T) {
 		t.Fatalf("Open with invalid entries: %v", err)
 	}
 	list := st.List()
-	if len(list) != 1 || list[0].ID != "sch_ok" || list[0].Prompt != "p" {
+	if len(list) != 1 || list[0].ID != "sch_ok" || list[0].Prompt != "p" || list[0].Timezone != "Asia/Shanghai" {
 		t.Fatalf("invalid entries not skipped correctly: %+v", list)
 	}
 }

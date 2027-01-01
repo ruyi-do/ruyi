@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -62,6 +63,75 @@ func TestCronNextNoMatchWithinBound(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("Next search took too long: %v", elapsed)
+	}
+}
+
+func TestCronNextInTimezone(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("load America/New_York: %v", err)
+	}
+	tokyo, err := time.LoadLocation("Asia/Tokyo")
+	if err != nil {
+		t.Fatalf("load Asia/Tokyo: %v", err)
+	}
+	c := mustParseCron(t, "0 9 * * *")
+	// Monday 2026-01-05 12:00 UTC is 07:00 in New York.
+	after := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+
+	got, err := c.NextIn(after, ny)
+	if err != nil {
+		t.Fatalf("NextIn(New_York): %v", err)
+	}
+	want := time.Date(2026, 1, 5, 9, 0, 0, 0, ny)
+	if !got.Equal(want) {
+		t.Fatalf("New_York next = %v, want %v", got, want)
+	}
+
+	got, err = c.NextIn(after, tokyo)
+	if err != nil {
+		t.Fatalf("NextIn(Tokyo): %v", err)
+	}
+	want = time.Date(2026, 1, 6, 9, 0, 0, 0, tokyo)
+	if !got.Equal(want) {
+		t.Fatalf("Tokyo next = %v, want %v", got, want)
+	}
+
+	// 2026-03-08 02:00 America/New_York jumps to 03:00 EDT: 09:00 is UTC-4.
+	afterDST := time.Date(2026, 3, 7, 15, 0, 0, 0, time.UTC)
+	got, err = c.NextIn(afterDST, ny)
+	if err != nil {
+		t.Fatalf("NextIn(New_York DST): %v", err)
+	}
+	want = time.Date(2026, 3, 8, 9, 0, 0, 0, ny)
+	if !got.Equal(want) || got.UTC().Hour() != 13 {
+		t.Fatalf("New_York DST next = %v, want %v (13:00 UTC)", got.UTC(), want.UTC())
+	}
+
+	got, err = c.NextIn(after, nil)
+	if err != nil {
+		t.Fatalf("NextIn(nil): %v", err)
+	}
+	want, err = c.Next(after)
+	if err != nil {
+		t.Fatalf("Next: %v", err)
+	}
+	if !got.Equal(want) {
+		t.Fatalf("NextIn(nil) = %v, want Next = %v", got, want)
+	}
+}
+
+func TestScheduleLocation(t *testing.T) {
+	loc, err := ScheduleLocation("")
+	if err != nil || loc != time.Local {
+		t.Fatalf("empty location = %v, %v; want time.Local", loc, err)
+	}
+	loc, err = ScheduleLocation(" Asia/Shanghai ")
+	if err != nil || loc.String() != "Asia/Shanghai" {
+		t.Fatalf("Asia/Shanghai location = %v, %v", loc, err)
+	}
+	if _, err := ScheduleLocation("Mars/Olympus"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid timezone error = %v, want ErrInvalid", err)
 	}
 }
 
