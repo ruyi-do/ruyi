@@ -32,6 +32,11 @@ type routedStreamRequest struct {
 	ResolveMessages   func(def provider.ProviderDefinition, modelID string) []adapter.Message
 	RequireStopFinish bool
 	SkipEmptyAuth     bool
+	HookSessionID     string
+	HookEffectID      string
+	HookMessageCount  int
+	HookToolCount     int
+	SkipLLMHooks      bool
 }
 
 type routedStreamResult struct {
@@ -63,23 +68,50 @@ type attemptOutcome struct {
 
 func (s *Server) streamWithRouting(ctx context.Context, req routedStreamRequest) routedStreamResult {
 	start := time.Now()
-	finishRes := func(r routedStreamResult) routedStreamResult {
-		if d := time.Since(start).Milliseconds(); d > 0 {
-			r.DurationMs = d
-		}
-		return r
-	}
 
 	if s.providers == nil {
-		return finishRes(routedStreamResult{
+		return routedStreamResult{
 			FailureCode: "PROVIDER_UNAVAILABLE",
 			FailureMsg:  "provider registry not configured",
-		})
+		}
 	}
 
 	primaryRef := strings.TrimSpace(req.PrimaryRef)
 	if primaryRef == "" {
 		primaryRef = s.providers.DefaultModel()
+	}
+
+	sessionID := strings.TrimSpace(req.HookSessionID)
+	if sessionID == "" {
+		sessionID = s.sessionID
+	}
+	hooksEnabled := !req.SkipLLMHooks
+	if hooksEnabled {
+		messageCount := req.HookMessageCount
+		if messageCount == 0 {
+			messageCount = len(req.Messages)
+		}
+		toolCount := req.HookToolCount
+		if toolCount == 0 {
+			toolCount = len(req.Tools)
+		}
+		if code, msg := s.runPreLLMHooks(sessionID, req.HookEffectID, primaryRef, messageCount, toolCount); code != "" {
+			return routedStreamResult{
+				FinishReason: "error",
+				FailureCode:  code,
+				FailureMsg:   msg,
+			}
+		}
+	}
+
+	finishRes := func(r routedStreamResult) routedStreamResult {
+		if d := time.Since(start).Milliseconds(); d > 0 {
+			r.DurationMs = d
+		}
+		if hooksEnabled {
+			s.runPostLLMHooks(sessionID, r, primaryRef, req.HookEffectID)
+		}
+		return r
 	}
 
 	routing := s.providers.Routing()

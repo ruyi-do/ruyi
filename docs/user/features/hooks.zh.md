@@ -125,12 +125,12 @@
 
 ## preLLM / postLLM：模型调用前后
 
-`preLLM` 在每次真实 `llm.call` 完成能力校验后、向模型服务商发起请求前执行：
+`preLLM` 在每次真实路由模型调用向服务商发起请求前执行，覆盖 `llm.call`、`compact.summarize` 模型摘要与子代理循环的每一步；`llm.call` 在能力校验完成后触发，`compact.summarize` 与子代理分别使用 `compact.summarize:<hash>` 与 `subagent-<taskId>-step-<n>` 作为 `effectId`：
 
 - 退出码为 `0`：放行，stdout/stderr 忽略。
 - 退出码非 `0`：阻断本次模型调用，返回 `finishReason: "error"` 与 `failure.code: "HOOK_BLOCKED"`，不会请求服务商；执行失败或超时为 `HOOK_FAILED`。
 
-`postLLM` 在模型调用（含重试与 fallback）结束后执行，用于日志、成本或审计观测；无论退出码如何都不会改变模型结果，stdout/stderr 不会进入对话。dry-run 与 replay 路径不执行 `preLLM` / `postLLM`。
+`postLLM` 在模型调用（含重试与 fallback）结束后执行，用于日志、成本或审计观测；无论退出码如何都不会改变模型结果，stdout/stderr 不会进入对话。`compact.summarize` 被 `preLLM` 阻断时会回退为机械摘要并在 `fallbackReason` 中记录 `HOOK_BLOCKED`，子代理会以 `HOOK_BLOCKED` 失败返回。dry-run 与 replay 路径不执行 `preLLM` / `postLLM`。
 
 ## 沙箱与限制
 

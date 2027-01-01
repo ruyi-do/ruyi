@@ -356,6 +356,8 @@ func (s *Server) execSubagentLoop(ctx context.Context, cfg subagentLoopConfig) (
 			ThinkingMode:   cfg.thinkingMode,
 			Messages:       messages,
 			Tools:          tools,
+			HookSessionID:  cfg.sessionID,
+			HookEffectID:   fmt.Sprintf("subagent-%s-step-%d", cfg.taskID, step),
 		})
 		tel.steps = step
 		tel.durationMs += rr.DurationMs

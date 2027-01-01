@@ -79,9 +79,6 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	if err := s.verifyLlmCapability(sessionID, def.ID+"/"+parsed.ModelID, p.Token); err != nil {
 		return okResp(id, llmFailure("CAPABILITY_DENIED", capabilityErrorMessage(err)))
 	}
-	if code, msg := s.runPreLLMHooks(sessionID, p.EffectID, primaryRef, len(p.Request.Messages), len(p.Request.Tools)); code != "" {
-		return okResp(id, llmFailure(code, msg))
-	}
 	callCtx, cleanup := s.trackActive(ctx, id, p.EffectID)
 	defer cleanup()
 
@@ -99,16 +96,19 @@ func (s *Server) handleLlmCall(ctx context.Context, id, rawParams json.RawMessag
 	}
 
 	rr := s.streamWithRouting(callCtx, routedStreamRequest{
-		PrimaryRef:     primaryRef,
-		PromptCacheKey: "ruyi-" + sessionID,
-		ThinkingMode:   p.Request.Config.ThinkingMode,
-		Tools:          llmToolSchemas(p.Request.Tools),
-		OnDelta:        emitDelta,
+		PrimaryRef:       primaryRef,
+		PromptCacheKey:   "ruyi-" + sessionID,
+		ThinkingMode:     p.Request.Config.ThinkingMode,
+		Tools:            llmToolSchemas(p.Request.Tools),
+		OnDelta:          emitDelta,
+		HookSessionID:    sessionID,
+		HookEffectID:     p.EffectID,
+		HookMessageCount: len(p.Request.Messages),
+		HookToolCount:    len(p.Request.Tools),
 		ResolveMessages: func(candDef provider.ProviderDefinition, modelID string) []adapter.Message {
 			return s.resolveAttachmentBlocks(p.Request.Messages, modelVision(candDef, modelID))
 		},
 	})
-	s.runPostLLMHooks(sessionID, rr, primaryRef, p.EffectID)
 	if rr.OK {
 		res := llmSuccessResult(rr)
 		s.fixtures.RecordEffect(key, res)

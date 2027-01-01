@@ -249,6 +249,8 @@ func (s *Server) handleCompactSummarize(ctx context.Context, id, rawParams json.
 			MaxTextBytes:      maxCompactSummaryBytes,
 			RequireStopFinish: true,
 			SkipEmptyAuth:     true,
+			HookSessionID:     s.sessionID,
+			HookEffectID:      key,
 		})
 		durationMs = rr.DurationMs
 		promptTok, outTok, cacheRead, cacheWrite = rr.PromptTokens, rr.OutputTokens, rr.CacheRead, rr.CacheWrite
