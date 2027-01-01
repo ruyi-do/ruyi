@@ -227,8 +227,9 @@ void main() {
       (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);
     final h = await _pumpWorkbench(tester, repo);
-    expect(find.byKey(const ValueKey('show_session_panel_btn')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    expect(find.byKey(const ValueKey('show_session_panel_btn')), findsNothing);
+    expect(find.byKey(const ValueKey('toggle_inspector_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('toggle_inspector_btn')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('overview_entry_diff')), findsOneWidget);
     expect(find.byKey(const ValueKey('overview_entry_files')), findsOneWidget);
@@ -246,21 +247,21 @@ void main() {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);
     final h = await _pumpWorkbench(tester, repo);
 
-    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    h.wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.overview));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));
     await tester.pumpAndSettle();
     expect(find.text('Snapshot history'), findsOneWidget);
     expect(find.text('Commit changes'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    h.wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.overview));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('overview_entry_files')));
     await tester.pumpAndSettle();
     expect(find.text('Filter files…'), findsOneWidget);
     expect(find.text('No matching files'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    h.wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.overview));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('overview_entry_terminal')));
     await tester.pumpAndSettle();
@@ -276,7 +277,7 @@ void main() {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);
     final h = await _pumpWorkbench(tester, repo);
 
-    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    h.wbBloc.add(const WorkbenchInspectorTabSelected(InspectorTabKind.overview));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));
     await tester.pumpAndSettle();
@@ -307,7 +308,7 @@ void main() {
   testWidgets('inspector replaces a blank tab and reuses an existing tab', (tester) async {
     final repo = FakeWorkbenchRepo(sessions: const [_session]);
     final h = await _pumpWorkbench(tester, repo);
-    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.tap(find.byKey(const ValueKey('toggle_inspector_btn')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('overview_entry_diff')));

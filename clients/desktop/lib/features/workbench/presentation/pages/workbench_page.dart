@@ -1095,7 +1095,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                     onOpenAuth: _openAuthDialog,
                     onOpenHost: _openHostDialog,
                     onToggleInspector: _toggleInspector,
-                    onSelectInspectorTab: _openInspectorTab,
                   ),
                   Expanded(
                     child: Stack(
