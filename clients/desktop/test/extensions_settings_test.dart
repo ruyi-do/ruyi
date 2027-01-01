@@ -12,6 +12,7 @@ class _FakeExtensionsClient extends RuyiApiClient {
   final List<String> calls = <String>[];
   bool enabled = true;
   bool deleted = false;
+  bool failSubagents = false;
 
   @override
   Future<Map<String, dynamic>> requestJson(
@@ -62,6 +63,28 @@ class _FakeExtensionsClient extends RuyiApiClient {
     if (method == 'DELETE' && path == '/extensions/lint-on-write') {
       deleted = true;
       return <String, dynamic>{'ok': true};
+    }
+    if (method == 'GET' && path == '/subagents') {
+      if (failSubagents) {
+        throw StateError('subagent manifests unavailable');
+      }
+      return <String, dynamic>{
+        'subagents': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'reviewer',
+            'name': 'README reviewer',
+            'description': 'Checks repository conventions.',
+            'model': 'mock/m1',
+            'maxSteps': 6,
+            'readonly': true,
+            'systemPrompt': 'Review the requested files carefully.',
+            'allowedTools': <String>['read'],
+          },
+        ],
+        'runtimeEnabled': true,
+        'runtimeStatus': 'parallel-runtime',
+        'runtimeNotice': 'subagent manifests run through subagent.parallel',
+      };
     }
     throw StateError('unexpected request $method $path');
   }
@@ -115,6 +138,28 @@ void main() {
     expect(skill.toJson()['skillPath'], 'release-notes-skill');
   });
 
+  test('SubagentManifestEntry parses runtime fields with safe defaults', () {
+    final entry = SubagentManifestEntry.fromJson(const <String, dynamic>{
+      'id': 'reviewer',
+      'name': 'Reviewer',
+      'readonly': true,
+      'maxSteps': 6,
+      'allowedTools': <String>['read', 'list_dir'],
+    });
+    expect(entry.id, 'reviewer');
+    expect(entry.name, 'Reviewer');
+    expect(entry.readonly, isTrue);
+    expect(entry.maxSteps, 6);
+    expect(entry.allowedTools, orderedEquals(<String>['read', 'list_dir']));
+    expect(entry.model, isEmpty);
+
+    final fallback = SubagentManifestEntry.fromJson(const <String, dynamic>{});
+    expect(fallback.id, isEmpty);
+    expect(fallback.readonly, isFalse);
+    expect(fallback.maxSteps, 0);
+    expect(fallback.allowedTools, isEmpty);
+  });
+
   testWidgets('ExtensionsSettingsPane renders disconnected state', (
     tester,
   ) async {
@@ -159,6 +204,16 @@ void main() {
     expect(find.text('hook'), findsOneWidget);
     expect(find.text('fs.write'), findsOneWidget);
     expect(find.text('hook and skill runtimes are enabled'), findsOneWidget);
+    expect(find.text('Subagent manifests'), findsOneWidget);
+    expect(find.text('README reviewer'), findsOneWidget);
+    expect(find.text('reviewer · mock/m1'), findsOneWidget);
+    expect(find.text('read-only'), findsOneWidget);
+    expect(find.text('≤ 6 steps'), findsOneWidget);
+    expect(find.text('read'), findsOneWidget);
+    expect(
+      find.text('subagent manifests run through subagent.parallel'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
@@ -173,4 +228,33 @@ void main() {
     expect(find.text('No extension manifests'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'ExtensionsSettingsPane keeps extensions visible when subagents fail',
+    (tester) async {
+      final client = _FakeExtensionsClient()..failSubagents = true;
+      addTearDown(client.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRuyiLightTheme(),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ExtensionsSettingsPane(client: client)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lint on write'), findsOneWidget);
+      expect(find.text('Could not load subagent manifests'), findsOneWidget);
+      expect(
+        find.textContaining('subagent manifests unavailable'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

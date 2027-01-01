@@ -173,6 +173,45 @@ class ExtensionConfigEntry {
   }
 }
 
+class SubagentManifestEntry {
+  const SubagentManifestEntry({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.model = '',
+    this.maxSteps = 0,
+    this.readonly = false,
+    this.systemPrompt = '',
+    this.allowedTools = const <String>[],
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final String model;
+  final int maxSteps;
+  final bool readonly;
+  final String systemPrompt;
+  final List<String> allowedTools;
+
+  factory SubagentManifestEntry.fromJson(Map<String, dynamic> json) {
+    String stringValue(Object? value) => value is String ? value : '';
+    final rawTools = json['allowedTools'];
+    return SubagentManifestEntry(
+      id: stringValue(json['id']),
+      name: stringValue(json['name']),
+      description: stringValue(json['description']),
+      model: stringValue(json['model']),
+      maxSteps: json['maxSteps'] is num ? (json['maxSteps'] as num).toInt() : 0,
+      readonly: json['readonly'] == true,
+      systemPrompt: stringValue(json['systemPrompt']),
+      allowedTools: rawTools is List
+          ? rawTools.map((entry) => entry.toString()).toList(growable: false)
+          : const <String>[],
+    );
+  }
+}
+
 class ExtensionsSettingsPane extends StatefulWidget {
   const ExtensionsSettingsPane({super.key, this.client});
 
@@ -184,11 +223,15 @@ class ExtensionsSettingsPane extends StatefulWidget {
 
 class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
   List<ExtensionConfigEntry> _extensions = const <ExtensionConfigEntry>[];
+  List<SubagentManifestEntry> _subagents = const <SubagentManifestEntry>[];
   bool _loading = true;
   bool _saving = false;
   String? _error;
+  String? _subagentError;
   String _runtimeNotice = '';
   bool _runtimeEnabled = false;
+  String _subagentRuntimeNotice = '';
+  bool _subagentRuntimeEnabled = false;
 
   RuyiApiClient? _currentClient() {
     if (widget.client != null) return widget.client;
@@ -210,14 +253,19 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
         _loading = false;
         _error = null;
         _extensions = const <ExtensionConfigEntry>[];
+        _subagents = const <SubagentManifestEntry>[];
+        _subagentError = null;
         _runtimeNotice = '';
         _runtimeEnabled = false;
+        _subagentRuntimeNotice = '';
+        _subagentRuntimeEnabled = false;
       });
       return;
     }
     setState(() {
       _loading = true;
       _error = null;
+      _subagentError = null;
     });
     try {
       final res = await client.requestJson('GET', '/extensions');
@@ -232,13 +280,42 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                 )
                 .toList(growable: false)
           : const <ExtensionConfigEntry>[];
+      var subagents = const <SubagentManifestEntry>[];
+      var subagentRuntimeEnabled = false;
+      var subagentRuntimeNotice = '';
+      String? subagentError;
+      try {
+        final subRes = await client.requestJson('GET', '/subagents');
+        final rawSubagents = subRes['subagents'];
+        if (rawSubagents is List) {
+          subagents = rawSubagents
+              .whereType<Map>()
+              .map(
+                (e) => SubagentManifestEntry.fromJson(
+                  e.map((k, v) => MapEntry(k.toString(), v)),
+                ),
+              )
+              .where((entry) => entry.id.isNotEmpty)
+              .toList(growable: false);
+        }
+        subagentRuntimeEnabled = subRes['runtimeEnabled'] == true;
+        subagentRuntimeNotice = subRes['runtimeNotice'] is String
+            ? subRes['runtimeNotice'] as String
+            : '';
+      } catch (e) {
+        subagentError = e.toString();
+      }
       if (!mounted) return;
       setState(() {
         _extensions = entries;
+        _subagents = subagents;
+        _subagentError = subagentError;
         _runtimeEnabled = res['runtimeEnabled'] == true;
         _runtimeNotice = res['runtimeNotice'] is String
             ? res['runtimeNotice'] as String
             : '';
+        _subagentRuntimeEnabled = subagentRuntimeEnabled;
+        _subagentRuntimeNotice = subagentRuntimeNotice;
         _loading = false;
       });
     } catch (e) {
@@ -586,6 +663,117 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                 ),
             ],
           ),
+        const SizedBox(height: 24),
+        Text(
+          tr(context, en: 'Subagent manifests', zh: '子代理清单'),
+          style: RuyiTextStyles.body.copyWith(
+            fontWeight: FontWeight.w600,
+            color: palette.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          tr(
+            context,
+            en: 'Read-only list of ~/.ruyi/subagents and workspace .ruyi/subagents manifests resolved by subagent.parallel. The built-in kernel subagent tool uses a fixed template.',
+            zh: '只读展示 ~/.ruyi/subagents 与工作区 .ruyi/subagents 中由 subagent.parallel 解析的清单；内核内置 subagent 工具仍使用固定模板。',
+          ),
+          style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
+        ),
+        if (_subagentRuntimeNotice.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.bgSubtle,
+              borderRadius: BorderRadius.circular(RuyiRadius.md),
+              border: Border.all(color: palette.borderHairline),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                HugeIcon(
+                  icon: _subagentRuntimeEnabled
+                      ? RuyiIcons.verified
+                      : RuyiIcons.info,
+                  size: 15,
+                  color: _subagentRuntimeEnabled
+                      ? palette.success
+                      : palette.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _subagentRuntimeNotice,
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        if (_subagentError != null)
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr(
+                        context,
+                        en: 'Could not load subagent manifests',
+                        zh: '无法读取子代理清单',
+                      ),
+                      style: RuyiTextStyles.body.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: palette.error,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _subagentError!,
+                      style: RuyiTextStyles.caption.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          )
+        else if (_subagents.isEmpty)
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  tr(
+                    context,
+                    en: 'No subagent manifests. Add JSON files under ~/.ruyi/subagents or <workspace>/.ruyi/subagents.',
+                    zh: '尚未配置子代理清单；可在 ~/.ruyi/subagents 或 <workspace>/.ruyi/subagents 下添加 JSON 文件。',
+                  ),
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          )
+        else
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              for (final entry in _subagents)
+                _SubagentRow(palette: palette, entry: entry),
+            ],
+          ),
       ],
     );
   }
@@ -762,6 +950,124 @@ class _ExtensionPill extends StatelessWidget {
       child: Text(
         label,
         style: RuyiTextStyles.caption.copyWith(color: foreground),
+      ),
+    );
+  }
+}
+
+class _SubagentRow extends StatelessWidget {
+  const _SubagentRow({required this.palette, required this.entry});
+
+  final RuyiPalette palette;
+  final SubagentManifestEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final modeColor = entry.readonly ? palette.success : palette.warning;
+    final toolsLabel = entry.allowedTools.isEmpty
+        ? tr(context, en: 'Mode-default tools', zh: '按模式默认工具')
+        : entry.allowedTools.join(', ');
+    final modelLabel = entry.model.isEmpty
+        ? tr(context, en: 'default model', zh: '默认模型')
+        : entry.model;
+    final stepsLabel = entry.maxSteps > 0
+        ? tr(
+            context,
+            en: '≤ ${entry.maxSteps} steps',
+            zh: '上限 ${entry.maxSteps} 步',
+          )
+        : tr(context, en: 'default step limit', zh: '默认步数上限');
+    return Padding(
+      key: ValueKey('subagent-manifest-${entry.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: modeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+            ),
+            child: HugeIcon(
+              icon: RuyiIcons.connected,
+              size: 16,
+              color: modeColor,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        entry.name.isEmpty ? entry.id : entry.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _ExtensionPill(
+                      palette: palette,
+                      label: entry.readonly
+                          ? tr(context, en: 'read-only', zh: '只读')
+                          : tr(context, en: 'read/write', zh: '可读写'),
+                      color: modeColor,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${entry.id} · $modelLabel',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textMuted,
+                  ),
+                ),
+                if (entry.description.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    entry.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 4,
+                  children: [
+                    _ExtensionPill(palette: palette, label: stepsLabel),
+                    _ExtensionPill(palette: palette, label: toolsLabel),
+                  ],
+                ),
+                if (entry.systemPrompt.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    entry.systemPrompt,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

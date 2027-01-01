@@ -77,4 +77,4 @@ curl -X PUT http://127.0.0.1:<port>/extensions/block-rm \
 
 ## 桌面端
 
-**设置 → 扩展** 可管理用户级扩展清单：查看运行时状态与提示，新增/编辑/删除 `hook` / `skill` / `tool` / `agent` 清单，切换启停，并编辑 `kind` 专属字段、能力列表与 limits。工作区 `.ruyi/extensions` 与内置清单同页只读展示，避免误删工作区文件。插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。
+**设置 → 扩展** 可管理用户级扩展清单：查看运行时状态与提示，新增/编辑/删除 `hook` / `skill` / `tool` / `agent` 清单，切换启停，并编辑 `kind` 专属字段、能力列表与 limits。工作区 `.ruyi/extensions` 与内置清单同页只读展示，避免误删工作区文件；同页还只读列出 `GET /subagents` 返回的子代理清单（名称、ID、模型、步数上限、读写模式、工具与系统提示词摘要）及其运行时提示，子代理清单目前仍通过文件维护，暂无桌面新增/编辑/删除入口。插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。
