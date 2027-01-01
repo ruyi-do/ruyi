@@ -305,6 +305,21 @@
     }
     blockquote p { margin: 4px 0; color: inherit; }
 
+    /* Figures & Screenshots */
+    figure.shot {
+      margin: 18px 0 24px; padding: 0;
+      border: 1px solid var(--line); border-radius: 12px;
+      background: var(--card); overflow: hidden;
+    }
+    figure.shot img {
+      display: block; width: 100%; height: auto;
+    }
+    figure.shot figcaption {
+      padding: 10px 14px; border-top: 1px solid var(--line);
+      font-size: 12.5px; line-height: 1.5; color: var(--muted);
+      background: var(--bg-soft);
+    }
+
     /* Tables */
     .table-wrap {
       overflow-x: auto; margin: 16px 0 22px;
@@ -474,6 +489,7 @@
         { path: "user/index.zh.md", title: "用户文档总览", desc: "架构速览与阅读路径" },
         { path: "user/guide/installation.zh.md", title: "安装与运行", desc: "Release DMG、Gatekeeper、源码构建与附着宿主" },
         { path: "user/guide/quick-start.zh.md", title: "快速开始", desc: "配置密钥、选择工作区并完成首个任务" },
+        { path: "user/guide/screenshots.zh.md", title: "功能截图画廊", desc: "v0.10.0 桌面工作台 16 张功能截图" },
         { path: "user/guide/troubleshooting.zh.md", title: "常见排障", desc: "401 认证、找不到宿主、审批与 Revert 问题" },
       ]
     },
@@ -619,6 +635,16 @@
         continue;
       } else { flushQuote(); }
       if (!line) { closeList(); closeTable(); continue; }
+      {
+        const img = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+        if (img) {
+          closeList(); closeTable();
+          const caption = img[1].replace(/`/g, "");
+          const src = resolveRel(currentPath, img[2]);
+          out += `<figure class="shot"><img src="./${esc(src)}" alt="${esc(caption)}" loading="lazy" decoding="async" />${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}</figure>`;
+          continue;
+        }
+      }
       if (line.startsWith("|") && line.endsWith("|")) {
         closeList();
         const cells = line.slice(1, -1).split("|").map(c => c.trim());

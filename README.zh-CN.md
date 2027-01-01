@@ -36,6 +36,18 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 | **安全与隔离下限** | 审批 fail-closed、一次性 Capability Token、敏感目录硬拒绝、Seatbelt / `bwrap` 沙箱执行 |
 | **可追溯与可回滚** | Shadow-Git 快照 Diff、两段式 Revert / Redo、幂等崩溃恢复（不自动重派副作用） |
 
+## 功能截图
+
+以下为 `v0.10.0` 桌面工作台的代表性界面（使用隔离 `RUYI_HOME` 与演示会话，不含真实用户数据）：
+
+| 会话时间线与工具调用 | Composer 斜杠命令 |
+| :---: | :---: |
+| ![会话时间线：侧栏筛选、流式回复与工具调用分组](./docs/assets/screenshots/01-workbench-timeline.png) | ![Composer 斜杠命令菜单](./docs/assets/screenshots/02-composer-slash-commands.png) |
+| **模型选择器与上下文窗口** | **上下文窗口与一键压缩** |
+| ![模型选择器：Magpie 网关模型列表](./docs/assets/screenshots/04-model-picker.png) | ![上下文窗口用量面板](./docs/assets/screenshots/05-context-window.png) |
+
+更多界面（`@` 文件引用、命令中心与聚合搜索、工具调用详情、检查器、审查与快照、文件预览、终端、设置与 Hooks）见 [功能截图画廊](./docs/user/guide/screenshots.zh.md)。
+
 ## 快速开始
 
 ### 方式一：下载 DMG（macOS 15+ Apple Silicon）

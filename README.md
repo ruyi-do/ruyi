@@ -36,6 +36,18 @@ Ruyi stores all session facts in an **append-only SQLite event log**. A determin
 | **Security & isolation floor** | Fail-closed approvals, single-use Capability Tokens, hard denials on sensitive dirs, Seatbelt / `bwrap` sandboxing |
 | **Traceable & reversible** | Shadow-Git diffs, two-phase Revert / Redo, and idempotent crash recovery without replaying side effects |
 
+## Screenshots
+
+Representative views of the `v0.10.0` desktop workbench (captured with an isolated `RUYI_HOME` and demo sessions — no real user data):
+
+| Session timeline & tool calls | Composer slash commands |
+| :---: | :---: |
+| ![Session timeline with sidebar filters, streamed reply, and tool call group](./docs/assets/screenshots/01-workbench-timeline.png) | ![Composer slash command menu](./docs/assets/screenshots/02-composer-slash-commands.png) |
+| **Model picker** | **Context window & compaction** |
+| ![Model picker listing Magpie gateway models](./docs/assets/screenshots/04-model-picker.png) | ![Context window usage popover](./docs/assets/screenshots/05-context-window.png) |
+
+See the [screenshot gallery](./docs/user/guide/screenshots.zh.md) for the rest: `@` file mentions, command palette search, tool call details, inspector, review & snapshots, file preview, terminal, settings, and hooks.
+
 ## Quick Start
 
 ### Option 1: Release DMG (macOS 15+ Apple Silicon)
