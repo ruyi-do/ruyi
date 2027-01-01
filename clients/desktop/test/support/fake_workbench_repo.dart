@@ -58,6 +58,10 @@ class FakeWorkbenchRepo
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   @override
+  Future<List<SubagentRunEntity>> listSessionSubagents(String sessionId) async =>
+      const <SubagentRunEntity>[];
+
+  @override
   Future<({String content, bool truncated, int size})> readWorkspaceFile({
     String? root,
     required String path,

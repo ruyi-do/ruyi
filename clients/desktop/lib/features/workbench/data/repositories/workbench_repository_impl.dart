@@ -445,6 +445,15 @@ class WorkbenchRepositoryImpl
   }
 
   @override
+  Future<List<SubagentRunEntity>> listSessionSubagents(String sessionId) async {
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/sessions/${Uri.encodeComponent(sessionId)}/subagents',
+    );
+    return _decodeList(data['subagents'], SubagentRunEntity.fromJson);
+  }
+
+  @override
   Future<JobOutputEntity> getJobOutput(
     String sessionId,
     String jobId, {

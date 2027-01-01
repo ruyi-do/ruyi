@@ -1089,3 +1089,77 @@ class McpServerStatusEntity extends Equatable {
   List<Object?> get props =>
       [name, transport, target, enabled, status, toolCount, error, command, url, tools];
 }
+
+class SubagentRunEntity extends Equatable {
+  const SubagentRunEntity({
+    required this.id,
+    this.agent = '',
+    this.mode = '',
+    required this.status,
+    this.ok,
+    this.code = '',
+    this.steps = 0,
+    this.wrote = false,
+    this.merged = false,
+    this.mergeCommit = '',
+    this.usedModel = '',
+    this.durationMs = 0,
+    this.summary = '',
+    this.lastSeq = 0,
+  });
+
+  final String id;
+  final String agent;
+  final String mode;
+  final String status;
+  final bool? ok;
+  final String code;
+  final int steps;
+  final bool wrote;
+  final bool merged;
+  final String mergeCommit;
+  final String usedModel;
+  final int durationMs;
+  final String summary;
+  final int lastSeq;
+
+  factory SubagentRunEntity.fromJson(Map<String, dynamic> json) {
+    final rawSteps = json['steps'];
+    final rawDuration = json['durationMs'];
+    final rawLastSeq = json['lastSeq'];
+    return SubagentRunEntity(
+      id: (json['id'] as String?) ?? '',
+      agent: (json['agent'] as String?) ?? '',
+      mode: (json['mode'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'running',
+      ok: json['ok'] is bool ? json['ok'] as bool : null,
+      code: (json['code'] as String?) ?? '',
+      steps: rawSteps is num ? rawSteps.toInt() : 0,
+      wrote: json['wrote'] == true,
+      merged: json['merged'] == true,
+      mergeCommit: (json['mergeCommit'] as String?) ?? '',
+      usedModel: (json['usedModel'] as String?) ?? '',
+      durationMs: rawDuration is num ? rawDuration.toInt() : 0,
+      summary: (json['summary'] as String?) ?? '',
+      lastSeq: rawLastSeq is num ? rawLastSeq.toInt() : 0,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        id,
+        agent,
+        mode,
+        status,
+        ok,
+        code,
+        steps,
+        wrote,
+        merged,
+        mergeCommit,
+        usedModel,
+        durationMs,
+        summary,
+        lastSeq,
+      ];
+}

@@ -29,7 +29,7 @@ class InspectorTerminalTab extends StatefulWidget {
 }
 
 class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
-  int _mode = 0; // 0 = Shell (xterm), 1 = Jobs
+  int _mode = 0; // 0 = Shell (xterm), 1 = Jobs, 2 = Agents
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +73,13 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
                   selected: _mode == 1,
                   onTap: () => setState(() => _mode = 1),
                 ),
+                const SizedBox(width: 2),
+                _SubTabButton(
+                  icon: RuyiIcons.sparkles,
+                  label: tr(context, en: 'Agents', zh: '子代理'),
+                  selected: _mode == 2,
+                  onTap: () => setState(() => _mode = 2),
+                ),
               ],
             ),
           ),
@@ -80,11 +87,237 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
         Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
         Expanded(
           child: IndexedStack(
-            index: _mode.clamp(0, 1),
+            index: _mode.clamp(0, 2),
             children: [
               const _InteractiveShellPane(),
               widget.jobsBuilder(context),
+              _mode == 2 ? const _SessionSubagentsPane() : const SizedBox.shrink(),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SessionSubagentsPane extends StatefulWidget {
+  const _SessionSubagentsPane();
+
+  @override
+  State<_SessionSubagentsPane> createState() => _SessionSubagentsPaneState();
+}
+
+class _SessionSubagentsPaneState extends State<_SessionSubagentsPane> {
+  String? _loadedSessionId;
+  bool _loading = false;
+  String? _error;
+  List<SubagentRunEntity> _runs = const <SubagentRunEntity>[];
+
+  Future<void> _load(String sessionId) async {
+    if (sessionId.isEmpty || _loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _loadedSessionId = sessionId;
+    });
+    try {
+      final list = await sl<WorkbenchRepository>().listSessionSubagents(sessionId);
+      if (!mounted || _loadedSessionId != sessionId) return;
+      setState(() {
+        _runs = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || _loadedSessionId != sessionId) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final sessionId = context.select<WorkbenchBloc, String?>((b) => b.state.activeSessionId);
+    if (sessionId == null || sessionId.isEmpty) {
+      return InspectorEmptyState(
+        icon: RuyiIcons.sparkles,
+        title: tr(context, en: 'No active session', zh: '暂无活跃会话'),
+        description: tr(
+          context,
+          en: 'Select a session to view subagent runs.',
+          zh: '选择会话后可查看子代理运行记录。',
+        ),
+      );
+    }
+    if (_loadedSessionId != sessionId && !_loading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load(sessionId);
+      });
+    }
+    if (_loading && _runs.isEmpty) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
+    if (_error != null && _runs.isEmpty) {
+      return InspectorEmptyState(
+        icon: RuyiIcons.warning,
+        title: tr(context, en: 'Failed to load subagents', zh: '加载子代理失败'),
+        description: _error!,
+        actions: [
+          OutlinedButton(
+            onPressed: () => _load(sessionId),
+            child: Text(tr(context, en: 'Retry', zh: '重试')),
+          ),
+        ],
+      );
+    }
+    if (_runs.isEmpty) {
+      return InspectorEmptyState(
+        icon: RuyiIcons.sparkles,
+        title: tr(context, en: 'No subagent runs yet', zh: '暂无子代理运行记录'),
+        description: tr(
+          context,
+          en: 'Parallel and delegated subagent runs for this session will appear here.',
+          zh: '本会话触发的并行或委派子代理运行状态会显示在这里。',
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => _load(sessionId),
+            child: Text(tr(context, en: 'Refresh', zh: '刷新')),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            RuyiSpace.md,
+            RuyiSpace.sm,
+            RuyiSpace.sm,
+            RuyiSpace.xs,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tr(
+                    context,
+                    en: '${_runs.length} ${_runs.length == 1 ? 'run' : 'runs'}',
+                    zh: '共 ${_runs.length} 次运行',
+                  ),
+                  style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
+                ),
+              ),
+              IconButton(
+                tooltip: tr(context, en: 'Refresh', zh: '刷新'),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                icon: HugeIcon(
+                  icon: RuyiIcons.refresh,
+                  size: 13.5,
+                  color: palette.textSecondary,
+                ),
+                onPressed: _loading ? null : () => _load(sessionId),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(
+              RuyiSpace.md,
+              RuyiSpace.xs,
+              RuyiSpace.md,
+              RuyiSpace.md,
+            ),
+            itemCount: _runs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: RuyiSpace.xs),
+            itemBuilder: (context, index) {
+              final run = _runs[index];
+              final statusColor = switch (run.status) {
+                'completed' => palette.success,
+                'failed' => palette.error,
+                _ => palette.accent,
+              };
+              final title = run.agent.isNotEmpty ? run.agent : run.id;
+              final metaParts = <String>[
+                if (run.mode.isNotEmpty) run.mode,
+                if (run.steps > 0) '${run.steps} steps',
+                if (run.durationMs > 0) '${(run.durationMs / 1000).toStringAsFixed(1)}s',
+                if (run.merged) 'merged',
+              ];
+              return Container(
+                key: ValueKey('subagent_run_${run.id}'),
+                padding: const EdgeInsets.all(RuyiSpace.sm),
+                decoration: BoxDecoration(
+                  color: palette.bgSubtle.withValues(alpha: 0.45),
+                  borderRadius: RuyiRadius.radiusMd,
+                  border: Border.all(
+                    color: palette.borderHairline.withValues(alpha: 0.8),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: RuyiTextStyles.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                          ),
+                          child: Text(
+                            run.status,
+                            style: RuyiTextStyles.micro.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: statusColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (metaParts.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        metaParts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.mono.copyWith(
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                    if (run.summary.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        run.summary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.caption.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ],

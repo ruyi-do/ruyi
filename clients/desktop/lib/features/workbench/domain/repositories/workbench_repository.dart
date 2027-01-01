@@ -85,6 +85,7 @@ abstract interface class WorkbenchRepository {
   Future<void> cancelRevert(String sessionId, {int? targetSeq});
   Future<void> revertHunk(String sessionId, {required String path, required String patch});
   Future<List<JobEntity>> listJobs(String sessionId);
+  Future<List<SubagentRunEntity>> listSessionSubagents(String sessionId);
   Future<JobOutputEntity> getJobOutput(String sessionId, String jobId, {int offset = 0, int limit = 65536});
   Stream<({String event, Map<String, dynamic> data})> subscribeJobOutputStream(
     String sessionId,
