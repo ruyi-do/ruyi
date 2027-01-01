@@ -13,6 +13,7 @@ import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_re
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/timeline_pane.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
 import 'support/fake_workbench_repo.dart';
@@ -200,6 +201,92 @@ void main() {
         find.byKey(const ValueKey('timeline-focus-highlight')),
         findsOneWidget,
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.runAsync(() async {
+        await wb.close();
+        await host.close();
+      });
+    },
+  );
+
+  testWidgets(
+    'loading earlier events keeps the reading anchor in place',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final events = List<EventEntity>.generate(
+        24,
+        (index) => EventEntity(
+          seq: index,
+          time: 100 + index,
+          type: 'user/message',
+          data: {'text': 'anchor-$index ${'detail ' * 24}'},
+        ),
+      );
+      final repo = FakeWorkbenchRepo(
+        sessions: const [_session],
+        sessionEvents: events,
+      );
+      await sl.unregister<WorkbenchRepository>();
+      sl.registerSingleton<WorkbenchRepository>(repo);
+      final wb = WorkbenchBloc(repository: repo, transcriptPageSize: 8);
+      final host = sl<HostBloc>();
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<HostBloc>.value(value: host),
+            BlocProvider<WorkbenchBloc>.value(value: wb),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            theme: buildRuyiLightTheme(),
+            home: const WorkbenchPage(),
+          ),
+        ),
+      );
+      wb.add(const WorkbenchHostConnected());
+      await tester.pump();
+      await tester.pump();
+      await tester.runAsync(_settle);
+      await tester.pump();
+
+      expect(wb.state.session.cards.first.body, startsWith('anchor-16'));
+      final timelineList = find
+          .descendant(
+            of: find.byType(TimelinePane),
+            matching: find.byType(ListView),
+          )
+          .first;
+      final scrollable = find
+          .descendant(of: timelineList, matching: find.byType(Scrollable))
+          .first;
+      final pos = tester.state<ScrollableState>(scrollable).position;
+      pos.jumpTo(0);
+      await tester.pump();
+      await tester.pump();
+      expect(pos.pixels, 0);
+      final anchorBefore =
+          tester.getTopLeft(find.textContaining('anchor-16', findRichText: true).first).dy;
+
+      await tester.tap(find.byKey(const ValueKey('load-earlier-events')));
+      await tester.pump();
+      await tester.runAsync(_settle);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(pos.pixels, greaterThan(0));
+      final anchorAfter = tester
+          .getTopLeft(find.textContaining('anchor-16', findRichText: true).first)
+          .dy;
+      expect(anchorAfter, closeTo(anchorBefore, 6.0));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

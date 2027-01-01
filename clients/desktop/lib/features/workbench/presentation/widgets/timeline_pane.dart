@@ -64,6 +64,11 @@ class _TimelinePaneState extends State<TimelinePane> {
   int _focusScrollAttempts = 0;
   int? _focusGroupIndex;
   int _focusGroupCount = 0;
+  final Map<String, BuildContext> _anchorContexts = <String, BuildContext>{};
+  String? _prependAnchorKeyId;
+  double? _prependAnchorDy;
+  double? _prependAnchorAvgHeight;
+  int? _prependOldGroupCount;
   int _lastCardCount = 0;
   List<TimelineCard>? _derivedCardsSource;
   bool _derivedShowAudit = false;
@@ -136,6 +141,84 @@ class _TimelinePaneState extends State<TimelinePane> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _tryRevealFocus());
   }
 
+  void _beginLoadEarlierEvents() {
+    final sid = context.read<WorkbenchBloc>().state.activeSessionId ?? '';
+    String? anchorId;
+    double? anchorDy;
+    var heightSum = 0.0;
+    var heightCount = 0;
+    for (final entry in _derivedGrouped) {
+      final id = '$sid:${entry.first.seq}';
+      final box = _anchorContexts[id]?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      heightSum += box.size.height;
+      heightCount++;
+      if (anchorId != null) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      if (top + box.size.height <= 48) continue;
+      anchorId = id;
+      anchorDy = top;
+    }
+    _prependAnchorKeyId = anchorId;
+    _prependAnchorDy = anchorDy;
+    _prependAnchorAvgHeight =
+        heightCount > 0 ? heightSum / heightCount : null;
+    _prependOldGroupCount = _derivedGrouped.length;
+    context
+        .read<WorkbenchBloc>()
+        .add(const WorkbenchLoadEarlierEventsRequested());
+  }
+
+  void _schedulePrependAnchorRestore() {
+    if (_prependAnchorKeyId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final keyId = _prependAnchorKeyId;
+      final oldDy = _prependAnchorDy;
+      final avg = _prependAnchorAvgHeight;
+      final oldCount = _prependOldGroupCount;
+      if (keyId == null || oldDy == null || !widget.scrollController.hasClients) {
+        _clearPrependAnchor();
+        return;
+      }
+      final added =
+          oldCount == null ? 0 : _derivedGrouped.length - oldCount;
+      if (added > 0 && avg != null && avg > 0) {
+        final pos = widget.scrollController.position;
+        widget.scrollController.jumpTo(
+          (pos.pixels + added * avg)
+              .clamp(pos.minScrollExtent, pos.maxScrollExtent),
+        );
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _refinePrependAnchor(keyId, oldDy),
+        );
+        return;
+      }
+      _refinePrependAnchor(keyId, oldDy);
+    });
+  }
+
+  void _refinePrependAnchor(String keyId, double oldDy) {
+    if (!mounted) return;
+    _clearPrependAnchor();
+    if (!widget.scrollController.hasClients) return;
+    final box = _anchorContexts[keyId]?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return;
+    final delta = box.localToGlobal(Offset.zero).dy - oldDy;
+    if (delta.abs() < 0.5) return;
+    final pos = widget.scrollController.position;
+    widget.scrollController.jumpTo(
+      (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent),
+    );
+  }
+
+  void _clearPrependAnchor() {
+    _prependAnchorKeyId = null;
+    _prependAnchorDy = null;
+    _prependAnchorAvgHeight = null;
+    _prependOldGroupCount = null;
+  }
+
   void _tryRevealFocus() {
     if (!mounted || _pendingFocusSeq == null) return;
     final anchorContext = _focusAnchorKey.currentContext;
@@ -182,6 +265,7 @@ class _TimelinePaneState extends State<TimelinePane> {
           _pendingFocusSeq = null;
           _highlightedSeq = null;
           _focusScrollAttempts = 0;
+          _clearPrependAnchor();
           focusChanged = true;
         }
         if (state.timelineFocusNonce != _lastFocusNonce) {
@@ -204,6 +288,11 @@ class _TimelinePaneState extends State<TimelinePane> {
         }
         final cardsChanged = state.session.cards.length != _lastCardCount;
         _lastCardCount = state.session.cards.length;
+        if (cardsChanged &&
+            !state.session.loadingEarlierEvents &&
+            _prependAnchorKeyId != null) {
+          _schedulePrependAnchorRestore();
+        }
         if (cardsChanged && _pendingFocusSeq != null) {
           _scheduleFocusReveal();
         }
@@ -576,6 +665,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                             if (showOlderEvents && index == 0) {
                               cardWidget = _LoadEarlierEventsButton(
                                 loading: state.session.loadingEarlierEvents,
+                                onLoad: _beginLoadEarlierEvents,
                               );
                             } else if (contentIndex < grouped.length) {
                               final entry = grouped[contentIndex];
@@ -667,7 +757,14 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 focusGroupIndex == contentIndex;
                             final showFocusHighlight =
                                 isFocusTarget && _highlightedSeq != null;
-                            return Center(
+                            final groupAnchorId = contentIndex >= 0 &&
+                                    contentIndex < grouped.length
+                                ? '${state.activeSessionId ?? ''}:${grouped[contentIndex].first.seq}'
+                                : null;
+                            return _AnchorProbe(
+                              anchorId: groupAnchorId,
+                              registry: _anchorContexts,
+                              child: Center(
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(maxWidth: 820),
                                 child: SizedBox(
@@ -707,7 +804,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                   ),
                                 ),
                               ),
-                            );
+                            ));
                           },
                         );
                           },
@@ -1340,9 +1437,10 @@ class _GoalBanner extends StatelessWidget {
 }
 
 class _LoadEarlierEventsButton extends StatelessWidget {
-  const _LoadEarlierEventsButton({required this.loading});
+  const _LoadEarlierEventsButton({required this.loading, required this.onLoad});
 
   final bool loading;
+  final VoidCallback onLoad;
 
   @override
   Widget build(BuildContext context) {
@@ -1352,11 +1450,7 @@ class _LoadEarlierEventsButton extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 14),
         child: TextButton.icon(
           key: const ValueKey('load-earlier-events'),
-          onPressed: loading
-              ? null
-              : () => context
-                  .read<WorkbenchBloc>()
-                  .add(const WorkbenchLoadEarlierEventsRequested()),
+          onPressed: loading ? null : onLoad,
           icon: loading
               ? const SizedBox(
                   width: 12,
@@ -1381,6 +1475,60 @@ class _LoadEarlierEventsButton extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AnchorProbe extends StatefulWidget {
+  const _AnchorProbe({
+    required this.anchorId,
+    required this.registry,
+    required this.child,
+  });
+
+  final String? anchorId;
+  final Map<String, BuildContext> registry;
+  final Widget child;
+
+  @override
+  State<_AnchorProbe> createState() => _AnchorProbeState();
+}
+
+class _AnchorProbeState extends State<_AnchorProbe> {
+  String? _registered;
+
+  @override
+  void initState() {
+    super.initState();
+    _register();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnchorProbe oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_registered == widget.anchorId) return;
+    if (_registered != null && widget.registry[_registered] == context) {
+      widget.registry.remove(_registered);
+    }
+    _registered = null;
+    _register();
+  }
+
+  void _register() {
+    final id = widget.anchorId;
+    if (id == null) return;
+    widget.registry[id] = context;
+    _registered = id;
+  }
+
+  @override
+  void dispose() {
+    if (_registered != null && widget.registry[_registered] == context) {
+      widget.registry.remove(_registered);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _CardItem extends StatefulWidget {
