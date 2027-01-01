@@ -649,6 +649,32 @@ class WorkbenchRepositoryImpl
   }
 
   @override
+  Future<({String content, bool truncated, int size})> readWorkspaceFile({
+    String? root,
+    required String path,
+    int maxBytes = 256 * 1024,
+  }) async {
+    final params = <String, String>{
+      if (root != null && root.isNotEmpty) 'root': root,
+      'path': path,
+      'maxBytes': '$maxBytes',
+    };
+    final qs = params.entries
+        .map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
+        .join('&');
+    final data = await _apiManager.requireClient().requestJson(
+      'GET',
+      '/workspace/files/read?$qs',
+    );
+    final rawSize = data['size'];
+    return (
+      content: (data['content'] as String?) ?? '',
+      truncated: data['truncated'] == true,
+      size: rawSize is num ? rawSize.toInt() : 0,
+    );
+  }
+
+  @override
   Future<void> createWorkspaceFile({
     String? root,
     required String path,

@@ -67,6 +67,8 @@ class _InspectorPaneState extends State<InspectorPane> {
   late List<_InspectorOpenTab> _tabs;
   late int _activeTabId;
   final Set<InspectorTabKind> _mountedKinds = <InspectorTabKind>{};
+  String? _pendingOpenFile;
+  int _pendingOpenFileSeq = 0;
 
   @override
   void initState() {
@@ -165,6 +167,15 @@ class _InspectorPaneState extends State<InspectorPane> {
     _activateOrOpenKind(kind);
   }
 
+  void _openFileInFilesTab(String relativePath) {
+    if (relativePath.isEmpty) return;
+    setState(() {
+      _pendingOpenFile = relativePath;
+      _pendingOpenFileSeq++;
+    });
+    _openFromLauncher(InspectorTabKind.files);
+  }
+
   Widget _buildTab(InspectorTabKind kind) {
     return switch (kind) {
       InspectorTabKind.overview => SingleChildScrollView(
@@ -174,13 +185,18 @@ class _InspectorPaneState extends State<InspectorPane> {
             onSelectTab: _openFromLauncher,
           ),
         ),
-      InspectorTabKind.review => const _DiffInspector(),
+      InspectorTabKind.review => _DiffInspector(
+          onOpenFile: _openFileInFilesTab,
+        ),
       InspectorTabKind.terminal => _mountedKinds.contains(InspectorTabKind.terminal)
           ? InspectorTerminalTab(
               jobsBuilder: (_) => const _JobsInspector(),
             )
           : const SizedBox.shrink(),
-      InspectorTabKind.files => const _FilesInspector(),
+      InspectorTabKind.files => _FilesInspector(
+          openFileRequest: _pendingOpenFile,
+          openFileSeq: _pendingOpenFileSeq,
+        ),
       InspectorTabKind.browser => _mountedKinds.contains(InspectorTabKind.browser)
           ? const InspectorPreviewTab()
           : const SizedBox.shrink(),

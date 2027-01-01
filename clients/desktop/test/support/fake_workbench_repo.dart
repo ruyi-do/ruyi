@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
 import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 
@@ -53,6 +56,28 @@ class FakeWorkbenchRepo
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  Future<({String content, bool truncated, int size})> readWorkspaceFile({
+    String? root,
+    required String path,
+    int maxBytes = 256 * 1024,
+  }) async {
+    if (root != null && root.isNotEmpty) {
+      final f = File('$root/$path');
+      if (f.existsSync()) {
+        final raw = await f.readAsBytes();
+        final truncated = raw.length > maxBytes;
+        final slice = truncated ? raw.sublist(0, maxBytes) : raw;
+        return (
+          content: utf8.decode(slice, allowMalformed: true),
+          truncated: truncated,
+          size: raw.length,
+        );
+      }
+    }
+    return (content: '', truncated: false, size: 0);
+  }
 
   @override
   Future<({String defaultModel, List<ProviderEntity> providers})> listProviders() async =>

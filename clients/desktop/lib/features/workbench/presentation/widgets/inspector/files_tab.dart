@@ -53,7 +53,13 @@ List<({int depth, _FileTreeEntry node})> _visibleFileTree(
 }
 
 class _FilesInspector extends StatefulWidget {
-  const _FilesInspector();
+  const _FilesInspector({
+    this.openFileRequest,
+    this.openFileSeq = 0,
+  });
+
+  final String? openFileRequest;
+  final int openFileSeq;
 
   @override
   State<_FilesInspector> createState() => _FilesInspectorState();
@@ -69,6 +75,24 @@ class _FilesInspectorState extends State<_FilesInspector> {
   String _loadedRoot = '';
   String? _openedFile;
   final Set<String> _collapsedDirs = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openFileRequest != null && widget.openFileRequest!.isNotEmpty) {
+      _openedFile = widget.openFileRequest;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _FilesInspector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.openFileSeq != oldWidget.openFileSeq &&
+        widget.openFileRequest != null &&
+        widget.openFileRequest!.isNotEmpty) {
+      setState(() => _openedFile = widget.openFileRequest);
+    }
+  }
 
   @override
   void dispose() {

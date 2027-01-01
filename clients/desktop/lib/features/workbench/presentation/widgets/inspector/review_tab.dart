@@ -89,7 +89,9 @@ final class _ReviewCommentEntry extends _ReviewDiffEntry {
 }
 
 class _DiffInspector extends StatefulWidget {
-  const _DiffInspector();
+  const _DiffInspector({this.onOpenFile});
+
+  final ValueChanged<String>? onOpenFile;
 
   @override
   State<_DiffInspector> createState() => _DiffInspectorState();
@@ -592,6 +594,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
           revertSnapshotId: revertSnapshotId,
           onToggleCollapsed: () => _toggleFileCollapsed(entry.section.path),
           onAddComment: () => _addReviewComment(entry.section.path, entry.firstLineNo),
+          onOpenFile: widget.onOpenFile,
           onRevertFile: revertSnapshotId == null
               ? null
               : () => _confirmRevertFile(entry.section.path, revertSnapshotId),
@@ -1425,11 +1428,17 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                     borderRadius: RuyiRadius.radiusSm,
                                     onTap: workspaceRoot.isEmpty
                                         ? null
-                                        : () => showRuyiFilePreview(
-                                              context,
-                                              workspaceRoot: workspaceRoot,
-                                              relativePath: filePath,
-                                            ),
+                                        : () {
+                                            if (widget.onOpenFile != null) {
+                                              widget.onOpenFile!(filePath);
+                                            } else {
+                                              showRuyiFilePreview(
+                                                context,
+                                                workspaceRoot: workspaceRoot,
+                                                relativePath: filePath,
+                                              );
+                                            }
+                                          },
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 4,
@@ -1570,6 +1579,7 @@ class _ReviewFileHeaderRow extends StatelessWidget {
     required this.onToggleCollapsed,
     required this.onAddComment,
     required this.onRevertFile,
+    this.onOpenFile,
   });
 
   final _ReviewFileHeaderEntry entry;
@@ -1579,6 +1589,7 @@ class _ReviewFileHeaderRow extends StatelessWidget {
   final VoidCallback onToggleCollapsed;
   final VoidCallback onAddComment;
   final VoidCallback? onRevertFile;
+  final ValueChanged<String>? onOpenFile;
 
   @override
   Widget build(BuildContext context) {
@@ -1730,11 +1741,15 @@ class _ReviewFileHeaderRow extends StatelessWidget {
                 case 'comment':
                   onAddComment();
                 case 'preview':
-                  await showRuyiFilePreview(
-                    context,
-                    workspaceRoot: workspaceRoot,
-                    relativePath: sec.path,
-                  );
+                  if (onOpenFile != null) {
+                    onOpenFile!(sec.path);
+                  } else {
+                    await showRuyiFilePreview(
+                      context,
+                      workspaceRoot: workspaceRoot,
+                      relativePath: sec.path,
+                    );
+                  }
                 case 'editor':
                   if (fullPath != null) {
                     await MacosBridge.openInEditor(fullPath!, line: entry.firstLineNo);

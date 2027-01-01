@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -118,32 +117,28 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
       _truncated = false;
       _dirty = false;
     });
-    final file = File(_fullPath);
-    if (!await file.exists()) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = tr(context, en: 'File not found on disk', zh: '磁盘上未找到该文件');
-      });
-      return;
-    }
     if (_isImage) {
+      final file = File(_fullPath);
+      if (!await file.exists()) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = tr(context, en: 'File not found on disk', zh: '磁盘上未找到该文件');
+        });
+        return;
+      }
       if (!mounted) return;
       setState(() => _loading = false);
       return;
     }
     try {
-      final raf = await file.open();
-      late final List<int> rawBytes;
-      try {
-        rawBytes = await raf.read(_maxTextBytes + 1);
-      } finally {
-        await raf.close();
-      }
+      final result = await sl<WorkbenchRepository>().readWorkspaceFile(
+        root: widget.workspaceRoot,
+        path: widget.relativePath,
+        maxBytes: _maxTextBytes,
+      );
       if (!mounted) return;
-      final truncated = rawBytes.length > _maxTextBytes;
-      final capped = truncated ? rawBytes.sublist(0, _maxTextBytes) : rawBytes;
-      final slice = utf8.decode(capped, allowMalformed: true);
+      final slice = result.content;
       if (_isTable) {
         final delim = p.extension(_fullPath).toLowerCase() == '.tsv' ? '\t' : ',';
         final lines = slice.split('\n').where((l) => l.trim().isNotEmpty).take(200).toList();
@@ -155,7 +150,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
         _editCtrl.text = slice;
       }
       setState(() {
-        _truncated = truncated;
+        _truncated = result.truncated;
         _loading = false;
       });
     } catch (e) {

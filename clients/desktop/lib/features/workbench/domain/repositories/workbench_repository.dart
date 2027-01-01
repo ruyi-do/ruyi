@@ -105,6 +105,11 @@ abstract interface class WorkbenchRepository {
     int offset = 0,
     String? type,
   });
+  Future<({String content, bool truncated, int size})> readWorkspaceFile({
+    String? root,
+    required String path,
+    int maxBytes = 256 * 1024,
+  });
   Future<void> createWorkspaceFile({String? root, required String path, bool isDir = false, String content = ''});
   Future<void> writeWorkspaceFile({String? root, required String path, required String content});
   Future<void> renameWorkspaceFile({String? root, required String from, required String to});
