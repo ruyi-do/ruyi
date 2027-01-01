@@ -358,7 +358,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/extensions/{id}":             map[string]any{"put": map[string]string{"summary": "Create or update a user extension manifest"}, "delete": map[string]string{"summary": "Delete a user extension manifest"}},
 			"/extensions/{id}/enabled":     map[string]any{"post": map[string]string{"summary": "Enable or disable a user extension manifest"}},
 			"/hooks":                       map[string]any{"get": map[string]string{"summary": "List user lifecycle hook entries from hooks.json"}, "put": map[string]string{"summary": "Validate and replace user lifecycle hook entries in hooks.json"}},
-			"/subagents":                   map[string]any{"get": map[string]string{"summary": "List subagent manifests (config-validation preview only; runtime not enabled)"}},
+			"/subagents":                   map[string]any{"get": map[string]string{"summary": "List subagent manifests (host parallel runtime; built-in kernel subagent uses fixed template)"}},
 			"/sessions/{id}/subagents/run": map[string]any{"post": map[string]string{"summary": "Run parallel subagents with isolated git worktrees"}},
 			"/teams": map[string]any{
 				"get":  map[string]string{"summary": "List agent teams"},

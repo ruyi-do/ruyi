@@ -1,8 +1,8 @@
 # 扩展与子代理
 
-> 状态：**hook / skill 扩展运行时已启用**；**tool / agent 扩展仍为配置校验预览**；**子代理清单为配置校验预览，运行时暂未启用**。
+> 状态：**hook / skill 扩展运行时已启用**；**tool / agent 扩展仍为配置校验预览**；**子代理清单已接入宿主 `subagent.parallel` 运行时（内核内置顺序 `subagent` 工具仍使用固定模板）**。
 
-Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作区 `.ruyi/extensions`、`.ruyi/subagents` 下的 JSON 清单。已启用的 `kind: "hook"` 扩展作为工具生命周期钩子运行，已启用的 `kind: "skill"` 扩展作为技能进入技能索引并可被 `skill` 工具加载；`kind: "tool"` 与 `kind: "agent"` 扩展仍然只做配置校验，不会执行或注入会话。子代理清单仍为配置校验预览，模型侧内置 `subagent` 工具不读取这些清单，见 [智能体工具](./agent-tools.zh.md)。
+Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作区 `.ruyi/extensions`、`.ruyi/subagents` 下的 JSON 清单。已启用的 `kind: "hook"` 扩展作为工具生命周期钩子运行，已启用的 `kind: "skill"` 扩展作为技能进入技能索引并可被 `skill` 工具加载；`kind: "tool"` 与 `kind: "agent"` 扩展仍然只做配置校验，不会执行或注入会话。子代理清单由宿主并行子代理运行时（`subagent.parallel` / `POST /sessions/{id}/subagents/run`）在任务通过 `agent` 引用时加载；内核内置顺序 `subagent` 工具仍使用固定模板，不读取这些清单，见 [智能体工具](./agent-tools.zh.md)。
 
 ## 扩展清单
 
@@ -50,11 +50,13 @@ Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作�
 
 `kind: "tool"` 与 `kind: "agent"` 仍为保留类型，只校验公共字段，不要求专属字段，也不会执行或注入会话。
 
-## 子代理清单
+## 子代理清单（宿主并行运行时）
 
-子代理清单仍为配置校验预览，运行时暂未启用。`~/.ruyi/subagents/*.json` 可用字段：`id`、`name`、`description`、`model`、`maxSteps`、`readonly`、`systemPrompt`、`allowedTools`。
+宿主并行子代理在每次 `subagent.parallel` 或 `POST /sessions/{id}/subagents/run` 调用时读取 `$RUYI_HOME/subagents/*.json` 与 `<workspace>/.ruyi/subagents/*.json`，同 ID 以先读取的用户目录条目为准。可用字段：`id`、`name`、`description`、`model`、`maxSteps`、`readonly`、`systemPrompt`、`allowedTools`。
 
 校验规则：`systemPrompt` 必填；`maxSteps` 取值 0..64；`allowedTools` 只能是 `read`、`write`、`edit`、`patch`、`shell`、`lsp`、`question`；`readonly: true` 时只允许 `read`、`lsp`、`question`。
+
+任务通过 `tasks[].agent` 引用清单 ID。命中后，`systemPrompt` 覆盖默认系统提示词；`allowedTools` 同时过滤模型可见的工具 schema 并在执行时二次拒绝未允许工具（`CAPABILITY_DENIED`），其中 `read` 同时允许 `list_dir`；`model` 非空时覆盖批次默认模型；`maxSteps` 作为上限，任务 `maxSteps` 可进一步收紧，最终仍受运行时 16 步硬上限约束；`readonly: true` 时指定 `mode: "write"` 会直接返回 `CAPABILITY_DENIED`，未指定则按 `read` 运行。宿主并行运行时当前实际提供 `read`、`list_dir`、`write`、`edit` 四种工具，清单中的 `shell`、`lsp`、`question` 不会暴露给该运行时。未知 ID 返回 `AGENT_NOT_FOUND` 且不调用模型；结果与 `subagent/completed` 审计事件带 `agent` 字段。内核内置顺序 `subagent` 工具仍使用固定模板，不读取这些清单。
 
 ## 接口
 
@@ -62,7 +64,7 @@ Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作�
 - `PUT /extensions/{id}`：安装或替换用户级扩展清单，请求体为扩展清单 JSON。路径 `id` 必须匹配扩展 ID 规则；请求体省略 `id` 时自动补为路径值，提供且不一致时返回 `400 ID_MISMATCH`；校验失败返回 `400 INVALID_EXTENSION_SPEC`（超出硬上限为 `400 HARD_LIMIT_OVERRIDE`）。写入 `$RUYI_HOME/extensions/<id>.json`（文件权限 `0600`，目录权限 `0700`，临时文件 + rename 原子替换）。
 - `POST /extensions/{id}/enabled`：请求体 `{"enabled": true|false}`，更新该用户级扩展的 `enabled` 字段并校验后原子写回；扩展不存在返回 `404 NOT_FOUND`。
 - `DELETE /extensions/{id}`：删除 `$RUYI_HOME/extensions/<id>.json`；不存在返回 `404 NOT_FOUND`。
-- `GET /subagents`：返回通过校验的子代理清单，响应带 `runtimeEnabled: false`、`runtimeStatus: "config-validation-preview"`、`runtimeNotice: "配置校验预览，运行时暂未启用"`。
+- `GET /subagents`：返回通过校验的子代理清单，响应带 `runtimeEnabled: true`、`runtimeStatus: "parallel-runtime"`、`runtimeNotice: "子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板"`。
 
 安装示例：
 
@@ -75,4 +77,4 @@ curl -X PUT http://127.0.0.1:<port>/extensions/block-rm \
 
 ## 桌面端
 
-**设置 → 扩展** 可管理用户级扩展清单：查看运行时状态与提示，新增/编辑/删除 `hook` / `skill` / `tool` / `agent` 清单，切换启停，并编辑 `kind` 专属字段、能力列表与 limits。工作区 `.ruyi/extensions` 与内置清单同页只读展示，避免误删工作区文件。插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理：配置校验预览，运行时暂未启用」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。
+**设置 → 扩展** 可管理用户级扩展清单：查看运行时状态与提示，新增/编辑/删除 `hook` / `skill` / `tool` / `agent` 清单，切换启停，并编辑 `kind` 专属字段、能力列表与 limits。工作区 `.ruyi/extensions` 与内置清单同页只读展示，避免误删工作区文件。插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。

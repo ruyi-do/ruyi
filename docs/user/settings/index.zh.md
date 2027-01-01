@@ -25,7 +25,7 @@
 
 ## Extensions
 
-**设置 → 扩展** 管理用户级 `~/.ruyi/extensions/*.json`：支持新增、编辑、启停与删除 `hook` / `skill` / `tool` / `agent` 清单，并校验 ID、能力列表与 limits。`hook` 与 `skill` 保存后立即进入运行时；`tool` / `agent` 仍为配置校验预览。工作区 `.ruyi/extensions` 条目会在同一页面只读展示。对应 HTTP API 为 `GET /extensions`、`PUT /extensions/{id}`、`POST /extensions/{id}/enabled` 与 `DELETE /extensions/{id}`，行为见[扩展与子代理](../features/extensions-subagents.zh.md)。
+**设置 → 扩展** 管理用户级 `~/.ruyi/extensions/*.json`：支持新增、编辑、启停与删除 `hook` / `skill` / `tool` / `agent` 清单，并校验 ID、能力列表与 limits。`hook` 与 `skill` 保存后立即进入运行时；`tool` / `agent` 仍为配置校验预览。工作区 `.ruyi/extensions` 条目会在同一页面只读展示。对应 HTTP API 为 `GET /extensions`、`PUT /extensions/{id}`、`POST /extensions/{id}/enabled` 与 `DELETE /extensions/{id}`；子代理清单则由 `GET /subagents`、`subagent.parallel` 与 `POST /sessions/{id}/subagents/run` 消费，行为见[扩展与子代理](../features/extensions-subagents.zh.md)。
 
 ## Schedules
 
@@ -36,4 +36,4 @@
 - 导出会话日志、快照或 OTLP JSON spans：`GET /sessions/{id}/export?format=jsonl|json|otlp`
 - 查看完整无头 HTTP + SSE 路由定义：`GET /openapi.json`
 - 隐私与本地存储路径说明：[隐私与数据流](../../privacy.zh.md)
-- hook / skill 扩展清单运行时已启用；tool / agent 扩展与子代理清单仍只有配置校验预览（运行时暂未启用），见[扩展与子代理](../features/extensions-subagents.zh.md)。
+- hook / skill 扩展清单运行时已启用；tool / agent 扩展清单仍只有配置校验预览；子代理清单已接入宿主 `subagent.parallel` 运行时（内核内置 `subagent` 工具仍使用固定模板），见[扩展与子代理](../features/extensions-subagents.zh.md)。

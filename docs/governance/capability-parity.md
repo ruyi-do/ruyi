@@ -1,6 +1,6 @@
 # Ruyi 能力对标与 90% 覆盖计分卡
 
-更新时间：2026-12-31。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
+更新时间：2027-01-01。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
 **加权覆盖度：97.7%**（107.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
@@ -31,7 +31,7 @@
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20)且每次续跑前重读目标，maxRounds 耗尽后停止续跑并完成回合；桌面目标条提供暂停/恢复/停止入口 + goal.pause/goal.resume/goal.clear control，paused 状态参与续跑判断；live_kernel_goal_test.go 覆盖续跑、中途取消与暂停后恢复，live_kernel_goal_restart_test.go 覆盖 file-backed SQLite 关闭重开后的跨进程状态保留与续跑完成，live_kernel_reliability_test.go 覆盖 maxRounds 耗尽 |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试并在耗尽时记录 notice 收尾; live_kernel_verify_test.go + live_kernel_reliability_test.go（连续失败达到上限） |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 子循环（read 只读，write 可写/编辑/patch）; live_kernel_subagent_test.go + live_kernel_subagent_write_test.go + live_kernel_subagent_coverage_test.go（搜索/技能派发、读模式拒绝写入、写模式 patch、plan 拒绝写、maxSteps 耗尽父循环续跑）+ live_kernel_subagent_cancel_test.go（子请求取消传播到父回合并终止而不续跑） |
-| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 已实现 | host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go（含部分失败隔离与成功兄弟合并）+ subagents_run_test.go |
+| `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 已实现 | host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule；tasks[].agent 解析用户/工作区子代理清单，应用 systemPrompt、allowedTools 双重过滤、model、maxSteps 上限与 readonly 拒绝写）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go（含部分失败隔离、成功兄弟合并与清单运行时）+ subagents_run_test.go |
 | `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 已实现 | host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go |
 | `jobs.notice` | 后台作业完成通知与输出句柄 | 2 | 已实现 | host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource |
 | `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 已实现 | kernel/runtime.blood job_output/job_input/job_kill tools; host-go/ehabi/job_control.go shell.exec op=job_*; live_kernel_job_test.go |
@@ -50,7 +50,7 @@
 | `ext.skills` | 技能发现、启停与系统上下文索引 | 2 | 已实现 | host-go/skills; host-go/ehabi/systemcontext.go |
 | `ext.skilltool` | 模型自动技能调用（Skill 工具） | 2 | 已实现 | kernel skill tool; host-go/ehabi/skill.go; live_kernel_skill_test.go |
 | `ext.hooks` | 生命周期 hooks 与命令拦截 | 2 | 已实现 | host-go/ehabi/hooks.go 生命周期事件 preTool/postTool/userPromptSubmit/stop/preLLM/postLLM：preTool/postTool 覆盖 write/edit/patch/shell/read/list_dir/glob/grep/skill（只读工具仅模型调用带 callId 触发，含只读子代理且不污染父会话 fs/observed），priority 排序，patch 多路径 paths；userPromptSubmit 支持阻断（422 HOOK_BLOCKED/HOOK_FAILED）与 <hook-context> 注入并保留 displayText；stop 在 completed 回合结束时支持非零退出触发 stop-hook 续跑，传递 stopHookActive 且连续续跑上限 3 次；preLLM/postLLM 统一接入 streamWithRouting，覆盖 llm.call、compact.summarize 与子代理循环，preLLM 可阻断（HOOK_BLOCKED/HOOK_FAILED），postLLM 观测 usedModel/finishReason/ok/usage/durationMs 且不影响结果；GET/PUT /hooks 校验并原子写入 hooks.json；GET /extensions 返回 editable 标记，桌面 Hooks 页列出 hook 扩展并支持用户级条目启停（工作区只读）；kernel append hookOutput/映射 stop-hook source；live_kernel_hooks_test.go + live_kernel_subagent_hooks_test.go + live_kernel_lifecycle_hooks_test.go；httpapi/prompt_hooks_test.go + extensions_api_test.go；ehabi/llm_hooks_test.go；桌面设置 Hooks 与扩展编辑页支持六类事件；docs/user/features/hooks.zh.md |
-| `ext.plugins` | 扩展/插件运行时与分发 | 2 | 已实现 | extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、工作区只读展示）；tool/agent manifest 仍预留；docs/user/features/extensions-subagents.zh.md |
+| `ext.plugins` | 扩展/插件运行时与分发 | 2 | 已实现 | extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；子代理清单由宿主 subagent.parallel 消费（GET /subagents runtimeEnabled=true / parallel-runtime，支持 agent 引用、systemPrompt、allowedTools、model、maxSteps、readonly）；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、工作区只读展示）；tool/agent 扩展 manifest 仍预留；docs/user/features/extensions-subagents.zh.md |
 | `ext.schedule` | 定时任务与自动化触发 | 1 | 已实现 | host-go/scheduler cron + JSON store; httpapi /schedules CRUD/run-now + StartScheduler; 桌面设置定时任务管理页（创建/编辑/启停/立即运行/删除）; httpapi/schedules_test.go 覆盖到期触发经 StartSession 启动真实内核并完成模型回复; docs/user/features/scheduled-tasks.zh.md |
 | `ext.sdk` | 对外 SDK、headless CLI 或集成 API 文档 | 1 | 已实现 | docs/user/guide/api-integration.zh.md + GET /openapi.json; 会话/提示词/SSE/审批/作业/定时任务端点与 Python 示例 |
 | `ctx.prompt` | 系统提示词与行为规范 | 2 | 已实现 | kernel/runtime.blood base_system_prompt 101 词 |

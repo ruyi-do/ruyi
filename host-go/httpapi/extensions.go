@@ -253,8 +253,9 @@ func (s *Server) handleExtensionDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// handleListSubagents lists validated subagent manifests. This is a configuration
-// validation preview only: the host does not run subagents.
+// handleListSubagents lists validated subagent manifests. The host parallel
+// subagent runtime resolves these manifests; the kernel built-in sequential
+// subagent tool still uses its fixed template.
 func (s *Server) handleListSubagents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"subagents":      extensions.LoadSubagentsFromDirs(s.subagentDirs(r.URL.Query().Get("root"))),

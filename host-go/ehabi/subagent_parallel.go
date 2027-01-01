@@ -13,6 +13,7 @@ import (
 
 	"ruyi.local/host/adapter"
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/extensions"
 	"ruyi.local/host/provider"
 	"ruyi.local/host/snapshot"
 )
@@ -39,6 +40,9 @@ type SubagentTask struct {
 	Task     string `json:"task"`
 	Mode     string `json:"mode,omitempty"`     // "read" (default) | "write"
 	MaxSteps int    `json:"maxSteps,omitempty"` // 1..16, default 8
+	// Agent optionally references a subagent manifest id from
+	// ~/.ruyi/subagents or <workspace>/.ruyi/subagents.
+	Agent string `json:"agent,omitempty"`
 }
 
 // SubagentUsage aggregates token counts across a child subagent's LLM steps.
@@ -51,16 +55,17 @@ type SubagentUsage struct {
 
 // SubagentTaskResult captures the outcome of one child task.
 type SubagentTaskResult struct {
-	ID           string        `json:"id"`
-	Mode         string        `json:"mode"`
-	OK           bool          `json:"ok"`
-	Code         string        `json:"code,omitempty"`
-	Text         string        `json:"text"`
-	Wrote        bool          `json:"wrote"`
-	WorktreePath string        `json:"worktreePath,omitempty"`
-	Branch       string        `json:"branch,omitempty"`
-	Merged       bool          `json:"merged,omitempty"`
-	MergeCommit  string        `json:"mergeCommit,omitempty"`
+	ID                string        `json:"id"`
+	Agent             string        `json:"agent,omitempty"`
+	Mode              string        `json:"mode"`
+	OK                bool          `json:"ok"`
+	Code              string        `json:"code,omitempty"`
+	Text              string        `json:"text"`
+	Wrote             bool          `json:"wrote"`
+	WorktreePath      string        `json:"worktreePath,omitempty"`
+	Branch            string        `json:"branch,omitempty"`
+	Merged            bool          `json:"merged,omitempty"`
+	MergeCommit       string        `json:"mergeCommit,omitempty"`
 	CleanedUp         bool          `json:"cleanedUp,omitempty"`
 	Error             string        `json:"error,omitempty"`
 	Steps             int           `json:"steps,omitempty"`
@@ -147,6 +152,7 @@ func (s *Server) RunParallelSubagents(ctx context.Context, sessionID string, req
 		thinkingMode: thinkingMode,
 		preset:       preset,
 		merge:        req.Merge,
+		agents:       s.loadSubagentSpecs(repoRoot),
 		policy: subagentPolicyContext{
 			approval:   approval,
 			savedRules: savedRules,
@@ -200,7 +206,23 @@ type subagentRunConfig struct {
 	thinkingMode string
 	preset       string
 	merge        bool
+	agents       map[string]extensions.SubagentSpec
 	policy       subagentPolicyContext
+}
+
+func (s *Server) loadSubagentSpecs(repoRoot string) map[string]extensions.SubagentSpec {
+	dirs := make([]string, 0, 2)
+	if home := provider.RuyiHome(os.Getenv); home != "" {
+		dirs = append(dirs, filepath.Join(home, "subagents"))
+	}
+	if strings.TrimSpace(repoRoot) != "" {
+		dirs = append(dirs, filepath.Join(repoRoot, ".ruyi", "subagents"))
+	}
+	out := make(map[string]extensions.SubagentSpec)
+	for _, spec := range extensions.LoadSubagentsFromDirs(dirs) {
+		out[spec.ID] = spec
+	}
+	return out
 }
 
 func (s *Server) runOneIsolatedSubagent(ctx context.Context, cfg subagentRunConfig, task SubagentTask) (res SubagentTaskResult) {
@@ -209,6 +231,27 @@ func (s *Server) runOneIsolatedSubagent(ctx context.Context, cfg subagentRunConf
 		ID:   task.ID,
 		Mode: mode,
 	}
+	agentID := strings.TrimSpace(task.Agent)
+	var spec *extensions.SubagentSpec
+	if agentID != "" {
+		found, ok := cfg.agents[agentID]
+		if !ok {
+			res.Code = "AGENT_NOT_FOUND"
+			res.Error = fmt.Sprintf("subagent manifest %q not found", agentID)
+			return res
+		}
+		spec = &found
+		res.Agent = agentID
+		if spec.ReadOnly {
+			if mode == "write" {
+				res.Code = "CAPABILITY_DENIED"
+				res.Error = fmt.Sprintf("readonly subagent manifest %q cannot run in write mode", agentID)
+				return res
+			}
+			mode = "read"
+			res.Mode = mode
+		}
+	}
 	taskText := strings.TrimSpace(task.Task)
 	if taskText == "" {
 		res.Code = "INVALID_TASK"
@@ -216,11 +259,24 @@ func (s *Server) runOneIsolatedSubagent(ctx context.Context, cfg subagentRunConf
 		return res
 	}
 	maxSteps := task.MaxSteps
+	if spec != nil && spec.MaxSteps > 0 && (maxSteps <= 0 || maxSteps > spec.MaxSteps) {
+		maxSteps = spec.MaxSteps
+	}
 	if maxSteps <= 0 {
 		maxSteps = defaultSubagentMaxSteps
 	}
 	if maxSteps > maxSubagentMaxSteps {
 		maxSteps = maxSubagentMaxSteps
+	}
+	modelRef := cfg.modelRef
+	systemPrompt := ""
+	var allowedTools []string
+	if spec != nil {
+		if strings.TrimSpace(spec.Model) != "" {
+			modelRef = strings.TrimSpace(spec.Model)
+		}
+		systemPrompt = spec.SystemPrompt
+		allowedTools = spec.AllowedTools
 	}
 
 	// Enforce parent plan preset: write-mode subagents are denied immediately.
@@ -270,12 +326,14 @@ func (s *Server) runOneIsolatedSubagent(ctx context.Context, cfg subagentRunConf
 	summary, wrote, tel, errCode, err := s.execSubagentLoop(ctx, subagentLoopConfig{
 		sessionID:    cfg.sessionID,
 		childRoot:    childRoot,
-		modelRef:     cfg.modelRef,
+		modelRef:     modelRef,
 		thinkingMode: cfg.thinkingMode,
 		mode:         mode,
 		taskID:       task.ID,
 		taskText:     taskText,
 		maxSteps:     maxSteps,
+		systemPrompt: systemPrompt,
+		allowedTools: allowedTools,
 		policy:       cfg.policy,
 	})
 	res.Wrote = wrote
@@ -326,6 +384,8 @@ type subagentLoopConfig struct {
 	taskID       string
 	taskText     string
 	maxSteps     int
+	systemPrompt string
+	allowedTools []string
 	policy       subagentPolicyContext
 }
 
@@ -334,8 +394,14 @@ func (s *Server) execSubagentLoop(ctx context.Context, cfg subagentLoopConfig) (
 	if cfg.mode == "write" {
 		sysPrompt = "You are an isolated workspace subagent with write access in your own git worktree. Use read, list_dir, write, and edit to complete the task. Always read a file before editing it. Finish with a concise summary of changes."
 	}
+	if strings.TrimSpace(cfg.systemPrompt) != "" {
+		sysPrompt = strings.TrimSpace(cfg.systemPrompt)
+	}
 
 	tools := subagentToolSchemas(cfg.mode)
+	if len(cfg.allowedTools) > 0 {
+		tools = filterSubagentTools(tools, cfg.allowedTools)
+	}
 	messages := []adapter.Message{
 		{Role: "system", Content: sysPrompt},
 		{Role: "user", Content: cfg.taskText},
@@ -415,6 +481,7 @@ func (s *Server) execSubagentLoop(ctx context.Context, cfg subagentLoopConfig) (
 			taskID:    cfg.taskID,
 			policy:    cfg.policy,
 			observed:  observed,
+			allowed:   cfg.allowedTools,
 		}
 		for _, tc := range rr.ToolCalls {
 			out, didWrite := execSubagentChildTool(ctx, toolEnv, tc.Name, tc.ArgumentsRaw)
@@ -462,6 +529,9 @@ func (s *Server) recordSubagentCompletedEvent(sessionID string, res *SubagentTas
 		"merged":     res.Merged,
 		"durationMs": res.DurationMs,
 	}
+	if res.Agent != "" {
+		data["agent"] = res.Agent
+	}
 	if res.MergeCommit != "" {
 		data["mergeCommit"] = res.MergeCommit
 	}
@@ -501,9 +571,13 @@ type subagentToolEnv struct {
 	taskID    string
 	policy    subagentPolicyContext
 	observed  map[string]bool
+	allowed   []string
 }
 
 func execSubagentChildTool(ctx context.Context, env subagentToolEnv, name, rawArgs string) (output string, wrote bool) {
+	if len(env.allowed) > 0 && !subagentToolAllowed(env.allowed, name) {
+		return fmt.Sprintf("CAPABILITY_DENIED: tool %s is not allowed by agent manifest", name), false
+	}
 	switch name {
 	case "read":
 		var a struct {
@@ -616,6 +690,28 @@ func execSubagentChildTool(ctx context.Context, env subagentToolEnv, name, rawAr
 	default:
 		return fmt.Sprintf("CAPABILITY_DENIED: tool %s is not allowed in %s-mode subagent", name, env.mode), false
 	}
+}
+
+func subagentToolAllowed(allowed []string, name string) bool {
+	for _, tool := range allowed {
+		if tool == name {
+			return true
+		}
+		if tool == "read" && name == "list_dir" {
+			return true
+		}
+	}
+	return false
+}
+
+func filterSubagentTools(schemas []adapter.ToolSchema, allowed []string) []adapter.ToolSchema {
+	out := make([]adapter.ToolSchema, 0, len(schemas))
+	for _, schema := range schemas {
+		if subagentToolAllowed(allowed, schema.Function.Name) {
+			out = append(out, schema)
+		}
+	}
+	return out
 }
 
 func resolveSubagentPath(root, raw string) (fullPath, relPath string, err error) {

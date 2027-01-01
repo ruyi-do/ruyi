@@ -10,7 +10,7 @@ import (
 )
 
 // GET /extensions reflects the hook/skill extension runtime; GET /subagents
-// stays a configuration-validation preview with truthful wording.
+// reflects the host parallel-subagent manifest runtime.
 func TestExtensionListsRuntimeStatus(t *testing.T) {
 	t.Setenv("RUYI_HOME", t.TempDir())
 	ts := httptest.NewServer(New(Options{}))
@@ -22,7 +22,7 @@ func TestExtensionListsRuntimeStatus(t *testing.T) {
 		status, notice string
 	}{
 		{"/extensions", "extensions", true, extensions.RuntimeStatus, extensions.RuntimeNotice},
-		{"/subagents", "subagents", false, extensions.SubagentRuntimeStatus, extensions.SubagentRuntimeNotice},
+		{"/subagents", "subagents", true, extensions.SubagentRuntimeStatus, extensions.SubagentRuntimeNotice},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			resp, err := http.Get(ts.URL + tc.path)
@@ -54,7 +54,7 @@ func TestExtensionListsRuntimeStatus(t *testing.T) {
 	if extensions.RuntimeStatus != "hook-skill-runtime" {
 		t.Fatalf("extension runtime status drifted: %q", extensions.RuntimeStatus)
 	}
-	if extensions.SubagentRuntimeNotice != "配置校验预览，运行时暂未启用" {
+	if extensions.SubagentRuntimeNotice != "子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板" {
 		t.Fatalf("subagent runtime notice drifted: %q", extensions.SubagentRuntimeNotice)
 	}
 }

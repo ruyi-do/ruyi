@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -415,6 +416,103 @@ func TestRunParallelSubagentsRoutingFallbackAndTelemetry(t *testing.T) {
 	}
 	if primaryHits != 1 || backupHits != 1 {
 		t.Fatalf("expected primary=1 backup=1, got primary=%d backup=%d", primaryHits, backupHits)
+	}
+}
+
+func TestParallelSubagentManifestRuntime(t *testing.T) {
+	repo := initParallelSubagentRepo(t)
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	subagentDir := filepath.Join(ruyiHome, "subagents")
+	if err := os.MkdirAll(subagentDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"id":"reviewer","name":"Reviewer","maxSteps":2,"readonly":true,"systemPrompt":"MANIFEST_REVIEWER_PROMPT","allowedTools":["read"]}`
+	if err := os.WriteFile(filepath.Join(subagentDir, "reviewer.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls atomic.Int32
+	srv, _, _, sess := newParallelSubagentTestServer(t, repo, func(w http.ResponseWriter, r *http.Request) {
+		call := calls.Add(1)
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		var reqBody struct {
+			Tools []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
+		}
+		if err := json.Unmarshal(raw, &reqBody); err != nil {
+			t.Errorf("decode model request: %v", err)
+		}
+		toolNames := make(map[string]bool, len(reqBody.Tools))
+		for _, tool := range reqBody.Tools {
+			toolNames[tool.Function.Name] = true
+		}
+		if !strings.Contains(body, "MANIFEST_REVIEWER_PROMPT") {
+			t.Errorf("request missing manifest system prompt: %s", body)
+		}
+		if !toolNames["read"] || !toolNames["list_dir"] {
+			t.Errorf("request missing allowed read tools: %v", toolNames)
+		}
+		if toolNames["write"] || toolNames["edit"] {
+			t.Errorf("readonly manifest must not receive write/edit schemas: %v", toolNames)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if call == 1 {
+			args, _ := json.Marshal(map[string]string{"path": "README.md", "content": "should not write\n"})
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_denied\",\"type\":\"function\",\"function\":{\"name\":\"write\",\"arguments\":%q}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", string(args))
+			return
+		}
+		if !strings.Contains(body, "CAPABILITY_DENIED") {
+			t.Errorf("disallowed tool call must be denied at execution time: %s", body)
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"manifest result\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":3}}\n\ndata: [DONE]\n\n")
+	})
+
+	res, err := srv.RunParallelSubagents(context.Background(), sess, ParallelSubagentsRequest{
+		Model: "mock/m1",
+		Tasks: []SubagentTask{{ID: "t1", Task: "inspect repo", Agent: "reviewer"}},
+	})
+	if err != nil {
+		t.Fatalf("RunParallelSubagents failed: %v", err)
+	}
+	if len(res.Results) != 1 || !res.Results[0].OK {
+		t.Fatalf("unexpected manifest subagent result: %+v", res.Results)
+	}
+	r := res.Results[0]
+	if r.Agent != "reviewer" || r.Mode != "read" || r.Text != "manifest result" || r.Steps != 2 || r.Wrote {
+		t.Fatalf("unexpected manifest subagent telemetry: %+v", r)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("model calls=%d, want 2", calls.Load())
+	}
+
+	missing, err := srv.RunParallelSubagents(context.Background(), sess, ParallelSubagentsRequest{
+		Model: "mock/m1",
+		Tasks: []SubagentTask{{ID: "t2", Task: "inspect", Agent: "missing-agent"}},
+	})
+	if err != nil {
+		t.Fatalf("RunParallelSubagents missing agent failed: %v", err)
+	}
+	if len(missing.Results) != 1 || missing.Results[0].Code != "AGENT_NOT_FOUND" || missing.Results[0].OK {
+		t.Fatalf("expected AGENT_NOT_FOUND, got %+v", missing.Results)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("unknown agent must not call model, calls=%d", calls.Load())
+	}
+
+	writeDenied, err := srv.RunParallelSubagents(context.Background(), sess, ParallelSubagentsRequest{
+		Model: "mock/m1",
+		Tasks: []SubagentTask{{ID: "t3", Task: "modify", Mode: "write", Agent: "reviewer"}},
+	})
+	if err != nil {
+		t.Fatalf("RunParallelSubagents readonly write failed: %v", err)
+	}
+	if len(writeDenied.Results) != 1 || writeDenied.Results[0].Code != "CAPABILITY_DENIED" || writeDenied.Results[0].OK {
+		t.Fatalf("expected CAPABILITY_DENIED for readonly write, got %+v", writeDenied.Results)
 	}
 }
 

@@ -13,13 +13,13 @@ const RuntimeNotice = "扩展运行时已启用：已启用的 hook 扩展在工
 // skill kinds (tool and agent kinds remain validation-only).
 const RuntimeEnabled = true
 
-// Subagent manifests are still configuration-validation previews: the host
-// does not execute subagent manifest definitions.
-const SubagentRuntimeStatus = "config-validation-preview"
+// Subagent manifests are honored by the host parallel subagent runtime.
+// The kernel's built-in sequential subagent tool still uses its fixed template.
+const SubagentRuntimeStatus = "parallel-runtime"
 
-// SubagentRuntimeNotice is the preview wording shown by GET /subagents and the
+// SubagentRuntimeNotice is the runtime wording shown by GET /subagents and the
 // desktop UI.
-const SubagentRuntimeNotice = "配置校验预览，运行时暂未启用"
+const SubagentRuntimeNotice = "子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板"
 
-// SubagentRuntimeEnabled is false in every build.
-const SubagentRuntimeEnabled = false
+// SubagentRuntimeEnabled reports that subagent.parallel resolves agent manifests.
+const SubagentRuntimeEnabled = true

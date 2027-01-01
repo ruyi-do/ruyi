@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-// Extensions now have a hook/skill runtime while tool/agent extension
-// manifests and subagent manifests remain configuration-validation previews.
+// Extensions have a hook/skill runtime and subagent manifests run through
+// subagent.parallel; tool/agent extension manifests remain validation-only.
 // This guard keeps the docs and desktop UI truthful about what runs.
 func TestExtensionRuntimeAndSubagentPreviewTruthfulness(t *testing.T) {
 	root := repoRoot(t)
-	const subagentNotice = "配置校验预览，运行时暂未启用"
+	const subagentNotice = "子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板"
 
 	docPath := filepath.Join(root, "docs", "user", "features", "extensions-subagents.zh.md")
 	doc, err := os.ReadFile(docPath)
@@ -21,8 +21,9 @@ func TestExtensionRuntimeAndSubagentPreviewTruthfulness(t *testing.T) {
 	}
 	for _, want := range []string{
 		"hook-skill-runtime",
-		"runtimeEnabled: false",
+		"runtimeEnabled: true",
 		subagentNotice,
+		"parallel-runtime",
 		"kind: \"skill\"",
 		"kind: \"hook\"",
 	} {

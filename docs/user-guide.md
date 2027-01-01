@@ -79,7 +79,7 @@ CGO_ENABLED=0 go build -trimpath -o .probe-out/ruyi-host ./host-go/cmd/ruyi-host
 - **Diff 与 Revert**：查看 Shadow-Git 快照差异（`GET /sessions/{id}/snapshots/diff`），执行 Stage / Commit / Cancel Revert 或 Redo；已提交的 Revert 会在模型历史投影中隐藏对应区间，原始事件日志不可改写。
 - **Jobs & PTY**：查看后台 shell/PTY 任务输出，向 stdin 写入输入或终止任务；单会话最多 4 个后台任务，输出 16 MiB 截断。
 - **Policy & Metrics**：查看与删除保存规则，查看 turns/steps/tokens、缓存命中率、系列冷启动归因与费用估算。
-- **扩展与子代理**：`~/.ruyi/extensions` 与工作区 `.ruyi/extensions` 中已启用的 hook / skill 扩展会运行（工具前后钩子与技能索引）；tool / agent 扩展以及 `~/.ruyi/subagents` 子代理清单仍为配置校验预览，**运行时暂未启用**。见[扩展与子代理](./user/features/extensions-subagents.zh.md)。
+- **扩展与子代理**：`~/.ruyi/extensions` 与工作区 `.ruyi/extensions` 中已启用的 hook / skill 扩展会运行（工具前后钩子与技能索引）；tool / agent 扩展仍为配置校验预览；`~/.ruyi/subagents` 与工作区 `.ruyi/subagents` 子代理清单已接入宿主 `subagent.parallel` 运行时，内核内置顺序 `subagent` 工具仍使用固定模板。见[扩展与子代理](./user/features/extensions-subagents.zh.md)。
 
 ## 5. 权限、模式与沙箱
 

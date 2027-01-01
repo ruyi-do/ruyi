@@ -734,8 +734,8 @@ class _PluginsViewState extends State<PluginsView> {
                     child: Text(
                       tr(
                         context,
-                        en: 'Extensions: hook / skill runtime enabled; tool / agent are validation previews only. Subagents: configuration-validation preview — runtime execution is not enabled yet.',
-                        zh: '扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理：配置校验预览，运行时暂未启用',
+                        en: 'Extensions: hook / skill runtime enabled; tool / agent are validation previews only. Subagents: agent manifests run through subagent.parallel; the built-in kernel subagent tool still uses its fixed template.',
+                        zh: '扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板',
                       ),
                       style: RuyiTextStyles.label.copyWith(
                         

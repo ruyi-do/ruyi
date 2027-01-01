@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-31",
+  "updated": "2027-01-01",
   "target": 0.9,
   "statusValues": {
     "implemented": 1,
@@ -136,7 +136,7 @@
       "name": "并行可写子代理与工作树隔离",
       "weight": 2,
       "status": "implemented",
-      "evidence": "host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go（含部分失败隔离与成功兄弟合并）+ subagents_run_test.go"
+      "evidence": "host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule；tasks[].agent 解析用户/工作区子代理清单，应用 systemPrompt、allowedTools 双重过滤、model、maxSteps 上限与 readonly 拒绝写）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go（含部分失败隔离、成功兄弟合并与清单运行时）+ subagents_run_test.go"
     },
     {
       "id": "delegate.teams",
@@ -288,7 +288,7 @@
       "name": "扩展/插件运行时与分发",
       "weight": 2,
       "status": "implemented",
-      "evidence": "extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、工作区只读展示）；tool/agent manifest 仍预留；docs/user/features/extensions-subagents.zh.md"
+      "evidence": "extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；子代理清单由宿主 subagent.parallel 消费（GET /subagents runtimeEnabled=true / parallel-runtime，支持 agent 引用、systemPrompt、allowedTools、model、maxSteps、readonly）；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、工作区只读展示）；tool/agent 扩展 manifest 仍预留；docs/user/features/extensions-subagents.zh.md"
     },
     {
       "id": "ext.schedule",

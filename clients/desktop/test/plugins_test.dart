@@ -121,7 +121,10 @@ Body
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('配置校验预览，运行时暂未启用'), findsOneWidget);
+    expect(
+      find.textContaining('子代理清单已接入 subagent.parallel 运行时'),
+      findsOneWidget,
+    );
     expect(find.text('academy-guide'), findsWidgets);
     expect(find.text('Academy Guide'), findsOneWidget);
     expect(find.text('>'), findsNothing);
