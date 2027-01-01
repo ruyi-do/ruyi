@@ -1197,4 +1197,44 @@ void main() {
     expect(find.textContaining('read ok: answer is 42'), findsOneWidget);
     await _close(tester, h);
   });
+
+  testWidgets('background job and question notices render readable labels',
+      (tester) async {
+    final repo = FakeWorkbenchRepo(sessions: const [_session]);
+    final h = await _pump(tester, repo);
+    h.wb.add(const WorkbenchEventsReceived('ses_tl', [
+      EventEntity(seq: 1, time: 100, type: 'turn/start', data: {'turn': 1}),
+      EventEntity(seq: 2, time: 101, type: 'job/started', data: {
+        'jobId': 'job_1',
+        'kind': 'shell',
+      }),
+      EventEntity(seq: 3, time: 102, type: 'job/exited', data: {
+        'jobId': 'job_1',
+        'exitCode': 0,
+      }),
+      EventEntity(seq: 4, time: 103, type: 'job/started', data: {
+        'jobId': 'job_2',
+        'kind': 'shell',
+      }),
+      EventEntity(seq: 5, time: 104, type: 'job/exited', data: {
+        'jobId': 'job_2',
+        'exitCode': 7,
+      }),
+      EventEntity(seq: 6, time: 105, type: 'job/killed', data: {
+        'jobId': 'job_2',
+      }),
+      EventEntity(seq: 7, time: 106, type: 'question/asked', data: {
+        'question': 'Which file should I edit?',
+      }),
+    ]));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Background job started · shell · job_1'), findsOneWidget);
+    expect(find.text('Background job finished · job_1'), findsOneWidget);
+    expect(find.text('Background job failed (exit 7) · job_2'), findsOneWidget);
+    expect(find.text('Background job stopped · job_2'), findsOneWidget);
+    expect(find.text('Question · Which file should I edit?'), findsOneWidget);
+    await _close(tester, h);
+  });
 }

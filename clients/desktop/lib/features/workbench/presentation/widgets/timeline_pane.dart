@@ -1691,6 +1691,56 @@ class _CardItemState extends State<_CardItem> {
         label = tr(context, en: 'Stopped at budget limit', zh: '达到预算上限已停止');
       } else if (rawLabel == 'error') {
         label = tr(context, en: 'Ended with error', zh: '因错误结束');
+      } else if (card.title == 'job/started') {
+        noticeRaw = rawLabel;
+        final kind = RegExp(r'\(([^)]*)\)').firstMatch(rawLabel)?.group(1)?.trim() ?? '';
+        final jobId = rawLabel
+            .replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '')
+            .trim();
+        label = [
+          tr(context, en: 'Background job started', zh: '后台任务已开始'),
+          if (kind.isNotEmpty) kind,
+          if (jobId.isNotEmpty) jobId,
+        ].join(' · ');
+      } else if (card.title == 'job/exited') {
+        noticeRaw = rawLabel;
+        final exitMatch = RegExp(r'\bexit=(-?\d+)\b').firstMatch(rawLabel);
+        final exitCode = int.tryParse(exitMatch?.group(1) ?? '');
+        final jobId = rawLabel
+            .replaceFirst(RegExp(r'\s*\bexit=-?\d+\b'), '')
+            .trim();
+        final status = exitCode == null
+            ? tr(context, en: 'Background job exited', zh: '后台任务已退出')
+            : exitCode == 0
+                ? tr(context, en: 'Background job finished', zh: '后台任务已完成')
+                : tr(
+                    context,
+                    en: 'Background job failed (exit $exitCode)',
+                    zh: '后台任务失败（退出码 $exitCode）',
+                  );
+        label = [status, if (jobId.isNotEmpty) jobId].join(' · ');
+      } else if (card.title == 'job/killed') {
+        noticeRaw = rawLabel;
+        label = rawLabel.isEmpty
+            ? tr(context, en: 'Background job stopped', zh: '后台任务已停止')
+            : tr(
+                context,
+                en: 'Background job stopped · $rawLabel',
+                zh: '后台任务已停止 · $rawLabel',
+              );
+      } else if (card.title == 'question/asked') {
+        noticeRaw = rawLabel;
+        final oneLine = rawLabel.replaceAll(RegExp(r'\s+'), ' ').trim();
+        final preview = oneLine.length > 72
+            ? '${oneLine.substring(0, 71)}…'
+            : oneLine;
+        label = preview.isEmpty
+            ? tr(context, en: 'Question asked', zh: '收到提问')
+            : tr(
+                context,
+                en: 'Question · $preview',
+                zh: '提问 · $preview',
+              );
       } else if (rawLabel.startsWith('[policy]')) {
         noticeRaw = rawLabel;
         final text = rawLabel.substring('[policy]'.length).trim();
