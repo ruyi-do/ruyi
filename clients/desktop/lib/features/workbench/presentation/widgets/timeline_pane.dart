@@ -54,6 +54,7 @@ class _TimelinePaneState extends State<TimelinePane> {
   final FocusNode _searchFocus = FocusNode();
   final GlobalKey _focusAnchorKey = GlobalKey();
   String _searchQuery = '';
+  int _searchHitIndex = 0;
   bool _pinnedToBottom = true;
   bool _diffSummaryExpanded = false;
   Timer? _focusHighlightTimer;
@@ -100,8 +101,12 @@ class _TimelinePaneState extends State<TimelinePane> {
         if (mounted) _searchFocus.requestFocus();
       });
     } else if (!widget.searchOpen && oldWidget.searchOpen) {
+      _focusHighlightTimer?.cancel();
       _searchCtrl.clear();
       _searchQuery = '';
+      _searchHitIndex = 0;
+      _highlightedSeq = null;
+      _pendingFocusSeq = null;
     }
   }
 
@@ -121,6 +126,52 @@ class _TimelinePaneState extends State<TimelinePane> {
     if (nearBottom != _pinnedToBottom) {
       setState(() => _pinnedToBottom = nearBottom);
     }
+  }
+
+  void _onSearchChanged(String value) {
+    _focusHighlightTimer?.cancel();
+    setState(() {
+      _searchQuery = value;
+      _searchHitIndex = 0;
+      _highlightedSeq = null;
+      _pendingFocusSeq = null;
+    });
+    if (value.trim().isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.scrollController.hasClients) return;
+      widget.scrollController.jumpTo(0);
+    });
+  }
+
+  void _clearSearch() {
+    _focusHighlightTimer?.cancel();
+    _searchCtrl.clear();
+    setState(() {
+      _searchQuery = '';
+      _searchHitIndex = 0;
+      _highlightedSeq = null;
+      _pendingFocusSeq = null;
+    });
+  }
+
+  void _stepSearchHit(int delta) {
+    final hits = _derivedDedupedCards;
+    if (!widget.searchOpen || _searchQuery.trim().isEmpty || hits.isEmpty) return;
+    final current = _searchHitIndex.clamp(0, hits.length - 1);
+    final next = (current + delta) % hits.length;
+    final seq = hits[next].seq;
+    setState(() {
+      _searchHitIndex = next;
+      _highlightedSeq = seq;
+      _pendingFocusSeq = seq;
+      _focusScrollAttempts = 0;
+    });
+    _focusHighlightTimer?.cancel();
+    _focusHighlightTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (!mounted) return;
+      setState(() => _highlightedSeq = null);
+    });
+    _scheduleFocusReveal();
   }
 
   void _scrollToBottom({bool animate = true}) {
@@ -582,6 +633,10 @@ class _TimelinePaneState extends State<TimelinePane> {
         }
         final visibleCards = _derivedVisibleCards;
         final dedupedCards = _derivedDedupedCards;
+        final searchHitCount = filtering ? dedupedCards.length : 0;
+        final searchHitIndex = searchHitCount == 0
+            ? 0
+            : _searchHitIndex.clamp(0, searchHitCount - 1);
         final approvalOutcomeByToolSeq = _derivedApprovalOutcome;
         final lastAssistantSeq = _derivedLastAssistantSeq;
         final grouped = _derivedGrouped;
@@ -827,7 +882,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                             shadowColor: context.tokens.overlayColor.withValues(alpha: 0.14),
                             borderRadius: RuyiRadius.radiusMd,
                             child: Container(
-                              width: 300,
+                              width: 360,
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
                                 borderRadius: RuyiRadius.radiusMd,
@@ -856,24 +911,52 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         ),
                                         hintStyle: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                                       ),
-                                      onChanged: (v) => setState(() => _searchQuery = v),
+                                      onChanged: _onSearchChanged,
+                                      onSubmitted: (_) => _stepSearchHit(1),
                                     ),
                                   ),
                                   if (filtering)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 4),
-                                      child: Text(
-                                        '${dedupedCards.length}',
-                                        style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '${searchHitIndex + 1} / $searchHitCount',
+                                          key: const ValueKey('timeline-search-position'),
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            color: palette.textMuted,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        _SearchNavButton(
+                                          key: const ValueKey('timeline-search-prev'),
+                                          icon: RuyiIcons.chevronUp,
+                                          tooltip: tr(
+                                            context,
+                                            en: 'Previous match',
+                                            zh: '上一个匹配',
+                                          ),
+                                          enabled: searchHitCount > 0,
+                                          onTap: () => _stepSearchHit(-1),
+                                        ),
+                                        _SearchNavButton(
+                                          key: const ValueKey('timeline-search-next'),
+                                          icon: RuyiIcons.chevronDown,
+                                          tooltip: tr(
+                                            context,
+                                            en: 'Next match',
+                                            zh: '下一个匹配',
+                                          ),
+                                          enabled: searchHitCount > 0,
+                                          onTap: () => _stepSearchHit(1),
+                                        ),
+                                      ],
                                     ),
                                   if (_searchQuery.isNotEmpty)
                                     InkWell(
+                                      key: const ValueKey('timeline-search-clear'),
                                       borderRadius: RuyiRadius.radiusSm,
-                                      onTap: () => setState(() {
-                                        _searchCtrl.clear();
-                                        _searchQuery = '';
-                                      }),
+                                      onTap: _clearSearch,
                                       child: Padding(
                                         padding: const EdgeInsets.all(2),
                                         child: HugeIcon(
@@ -4344,6 +4427,43 @@ class _AttachmentThumbnailsState extends State<_AttachmentThumbnails> {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _SearchNavButton extends StatelessWidget {
+  const _SearchNavButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final List<List<dynamic>> icon;
+  final String tooltip;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: RuyiRadius.radiusXs,
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.all(2),
+          child: HugeIcon(
+            icon: icon,
+            size: 14,
+            color: enabled
+                ? palette.textSecondary
+                : palette.textMuted.withValues(alpha: 0.4),
+          ),
+        ),
+      ),
     );
   }
 }
