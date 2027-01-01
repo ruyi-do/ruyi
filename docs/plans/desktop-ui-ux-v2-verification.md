@@ -1,6 +1,6 @@
 # Desktop 视觉与交互优化 v2 · 验收记录
 
-本记录对应 [desktop-ui-ux-v2-plan.md](./desktop-ui-ux-v2-plan.md)（PR-1…PR-5）与实现提交 `118942e`。截图与修复均来自本机 `clients/desktop` Debug 构建，使用隔离的 `RUYI_HOME` 与演示会话数据库（`ses_demo_sidebar`、`ses_demo_eventstore`、`ses_demo_dryrun` 加 1 个因刷新目录而新建的空会话），不包含真实用户数据。共 19 张功能截图 + 8 张精确尺寸主题矩阵截图。
+本记录对应 [desktop-ui-ux-v2-plan.md](./desktop-ui-ux-v2-plan.md)（PR-1…PR-5）与实现提交 `118942e`。截图与修复均来自本机 `clients/desktop` Debug 构建，使用隔离的 `RUYI_HOME` 与演示会话数据库（`ses_demo_sidebar`、`ses_demo_eventstore`、`ses_demo_dryrun` 加 1 个因刷新目录而新建的空会话），不包含真实用户数据。共 19 张功能截图 + 8 张精确尺寸主题矩阵截图 + 1 张审计分隔线精确补拍。
 
 ## 1. 工程门禁
 
@@ -20,6 +20,7 @@
 - 补充功能矩阵：**1445×856**（宽视口）与 **980×674**（`minSize` 附近，比 1280×800 更窄）用于逐页面核对 §1–§6 的 19 张功能截图；980 宽下仍无正文遮挡（见 §3 修复后截图）。
 - 主题四组：浅色 / 深色 / 高对比 / 减少动态均已切换并实拍；减少动态只影响动画过程，静态画面与标准一致，另附外观页开关状态。
 - 1280×800 的高对比截图捕捉到模型响应超时状态，可同时验证高对比边框与内联错误卡在 Composer 上方的完整可见性。
+- 审计分隔线补拍：在 1440×900 窗口下打开 `ses_demo_eventstore`、开启审计模式并滚到时间线顶部，实拍「请求系列 · 新建缓存序列」及中文缓存统计，见 §2.2 第 20 项。
 
 ### 2.2 对照清单
 
@@ -42,8 +43,9 @@
 | 15 | [15-settings-hooks-empty-light-narrow.jpg](./assets/desktop-ui-ux-v2/15-settings-hooks-empty-light-narrow.jpg) | 图 16 Hook · §3.2 | 0 Hook 合并为单卡「尚未配置任何 Hook」+「新建 Hook」/「浏览扩展」+ 一行统计提示；无小写 `hook`/`hooks`、无 `priority` 字段名 |
 | 16 | [16-settings-extensions-from-hooks-light-narrow.jpg](./assets/desktop-ui-ux-v2/16-settings-extensions-from-hooks-light-narrow.jpg) | §3.2「浏览扩展」跳转 | 点击后设置选中项切到「扩展」，标题同步变化 |
 | 17 | [17-eventstore-light-narrow.jpg](./assets/desktop-ui-ux-v2/17-eventstore-light-narrow.jpg) | 图 01 同会话正文 · §1（普通模式） | `request/header` 卡片在普通模式不出现（页内无「请求系列」「new series」）；代码块 / 表格 / 行内代码渲染正常 |
-| 18 | [18-audit-trace-light-narrow.jpg](./assets/desktop-ui-ux-v2/18-audit-trace-light-narrow.jpg) | 审计模式 · §1.1 | 开启「显示审计轨迹」后按钮变为「隐藏审计轨迹」，模式徽标出现；审计分隔线翻译由单测 `timeline_noise_reduction_test.dart` 覆盖 |
+| 18 | [18-audit-trace-light-narrow.jpg](./assets/desktop-ui-ux-v2/18-audit-trace-light-narrow.jpg) | 审计模式 · §1.1 | 开启「显示审计轨迹」后按钮变为「隐藏审计轨迹」，模式徽标出现；分隔线实拍见第 20 项 |
 | 19 | [19-file-search-light-narrow.jpg](./assets/desktop-ui-ux-v2/19-file-search-light-narrow.jpg) | 图 07 文件检索 · §2.6 | 搜索 `store.go` 命中 2 条，均为完整路径 + `go` 提示，无重复 basename |
+| 20 | [20-audit-series-divider-1440x900.jpg](./assets/desktop-ui-ux-v2/20-audit-series-divider-1440x900.jpg) | 审计模式分隔线 · §1.1（1440×900 精确补拍） | 显示中性色「请求系列 · 新建缓存序列」与「首请求 3.1k · 未缓存 432 · 命中 86%」，无英文 `new series`；同会话普通模式见第 17 项的隐藏结果 |
 
 > 说明：17/18 的实拍早于 §3 的滚动修复，因此图 17 底部可见被 Composer 截断的错误卡顶边；修复后的同状态见 02。
 
@@ -73,7 +75,6 @@
 1. **命令中心的文件结果语义**：选中文件结果会把 `@host-go/eventstore/store.go` 插入 Composer，而不是打开文件预览页（文件预览仍通过检查器「文件」Tab 或 `⌘4`「打开文件」进入）。任务测试需确认用户对「找到某个文件并打开」的预期；如需直接打开文件，应另开小改动。
 2. **980 最窄宽度底栏省略**：底栏 `累计 1.1K tok · 缓存 ...` 与分支名在 980 宽被省略号截断；1445 宽完整显示。属可接受的降级，计划目标宽度 1280 不在该档。
 3. **演示环境启动瞬间会话列表为空**：隔离 `RUYI_HOME` 首次启动偶发侧栏「暂无会话」但宿主已连接（`ruyi_kernel serve` 已启动）；触发一次目录刷新（新建会话）后 3 个演示会话恢复显示。与本次 UI 改动无直接代码关联，记录以便后续排查启动竞态。
-4. **审计模式实拍未覆盖分隔线**：`eventstore` 会话的请求系列分隔线位于滚动区上方，未滚动到该位置实拍；其行为（普通模式隐藏 + 审计模式显示「请求系列 · 新建缓存序列」）已由 `timeline_noise_reduction_test.dart` 断言覆盖。
 
 ## 4. 仍待人工完成（计划 §9.2）
 
@@ -85,4 +86,4 @@
 ## 5. 结论
 
 - PR-1…PR-5 的代码实现、单测与工程门禁均已通过；截图实拍核对未发现字号回退或图标缺失，唯一阻断项（内联错误卡被遮）已修复并补回归测试。
-- 自动可验证部分已完成，包括 1440×900 与 1280×800 精确窗口、四主题矩阵的全量复拍；剩余 5 人任务测试属于外部条件未满足的验收项，状态保持「待人工验证」。
+- 自动可验证部分已完成，包括 1440×900 与 1280×800 精确窗口、四主题矩阵与审计分隔线的全量实拍；剩余 5 人任务测试属于外部条件未满足的验收项，状态保持「待人工验证」。
