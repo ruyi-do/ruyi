@@ -29,7 +29,7 @@
 
 ## Extensions
 
-**设置 → 扩展** 管理用户级 `~/.ruyi/extensions/*.json`：支持新增、编辑、启停与删除 `hook` / `skill` / `tool` / `agent` 清单，并校验 ID、能力列表与 limits。`hook` 与 `skill` 保存后立即进入运行时；`tool` / `agent` 仍为配置校验预览。工作区 `.ruyi/extensions` 条目与 `GET /subagents` 子代理清单会在同一页面只读展示（子代理清单暂无桌面 CRUD）。对应 HTTP API 为 `GET /extensions`、`PUT /extensions/{id}`、`POST /extensions/{id}/enabled` 与 `DELETE /extensions/{id}`；子代理清单则由 `GET /subagents`、`subagent.parallel` 与 `POST /sessions/{id}/subagents/run` 消费，行为见[扩展与子代理](../features/extensions-subagents.zh.md)。
+**设置 → 扩展** 管理用户级 `~/.ruyi/extensions/*.json`：支持按类型筛选（全部 / hooks / skills / tools / agents）、对当前筛选下的可编辑条目批量全部启用或全部禁用，以及新增、编辑、启停与删除 `hook` / `skill` / `tool` / `agent` 清单，并校验 ID、能力列表与 limits。`hook` 与 `skill` 保存后立即进入运行时；`tool` / `agent` 仍为配置校验预览。工作区 `.ruyi/extensions` 条目与 `GET /subagents` 子代理清单会在同一页面只读展示（子代理清单暂无桌面 CRUD）。对应 HTTP API 为 `GET /extensions`、`PUT /extensions/{id}`、`POST /extensions/{id}/enabled` 与 `DELETE /extensions/{id}`；子代理清单则由 `GET /subagents`、`subagent.parallel` 与 `POST /sessions/{id}/subagents/run` 消费，行为见[扩展与子代理](../features/extensions-subagents.zh.md)。
 
 ## Schedules
 

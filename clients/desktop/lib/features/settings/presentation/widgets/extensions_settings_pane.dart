@@ -232,6 +232,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
   bool _runtimeEnabled = false;
   String _subagentRuntimeNotice = '';
   bool _subagentRuntimeEnabled = false;
+  String _kindFilter = 'all';
 
   RuyiApiClient? _currentClient() {
     if (widget.client != null) return widget.client;
@@ -356,6 +357,55 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  List<ExtensionConfigEntry> get _filteredExtensions {
+    if (_kindFilter == 'all') return _extensions;
+    return _extensions
+        .where((entry) => entry.kind == _kindFilter)
+        .toList(growable: false);
+  }
+
+  Future<void> _setAllEnabled(bool enabled) async {
+    final client = _currentClient();
+    if (client == null || _saving) return;
+    final targets = _filteredExtensions
+        .where((entry) => entry.editable && entry.enabled != enabled)
+        .toList(growable: false);
+    if (targets.isEmpty) return;
+    setState(() => _saving = true);
+    final updatedById = <String, ExtensionConfigEntry>{};
+    String? firstError;
+    for (final entry in targets) {
+      try {
+        final res = await client.requestJson(
+          'POST',
+          '/extensions/${Uri.encodeComponent(entry.id)}/enabled',
+          body: <String, dynamic>{'enabled': enabled},
+        );
+        final raw = res['extension'];
+        updatedById[entry.id] = raw is Map
+            ? ExtensionConfigEntry.fromJson(
+                raw.map((k, v) => MapEntry(k.toString(), v)),
+              )
+            : entry.copyWith(enabled: enabled);
+      } catch (e) {
+        firstError ??= e.toString();
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      if (updatedById.isNotEmpty) {
+        _extensions = [
+          for (final current in _extensions)
+            updatedById[current.id] ?? current,
+        ];
+      }
+      _saving = false;
+    });
+    if (firstError != null) {
+      RuyiToast.show(context, firstError, kind: RuyiToastKind.error);
     }
   }
 
@@ -611,6 +661,62 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
           ),
         ],
         const SizedBox(height: 12),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _ExtensionFilterChip(
+              key: const ValueKey('ext-kind-filter-all'),
+              label: tr(context, en: 'All', zh: '全部'),
+              selected: _kindFilter == 'all',
+              onTap: () => setState(() => _kindFilter = 'all'),
+            ),
+            for (final kind in kExtensionKinds)
+              _ExtensionFilterChip(
+                key: ValueKey('ext-kind-filter-$kind'),
+                label: '${kind}s',
+                selected: _kindFilter == kind,
+                onTap: () => setState(() => _kindFilter = kind),
+              ),
+            const SizedBox(width: 4),
+            OutlinedButton(
+              key: const ValueKey('ext-enable-all'),
+              onPressed: _saving ||
+                      _filteredExtensions.every(
+                        (entry) => !entry.editable || entry.enabled,
+                      )
+                  ? null
+                  : () => _setAllEnabled(true),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+              child: Text(
+                tr(context, en: 'Enable all', zh: '全部启用'),
+                style: RuyiTextStyles.caption,
+              ),
+            ),
+            OutlinedButton(
+              key: const ValueKey('ext-disable-all'),
+              onPressed: _saving ||
+                      _filteredExtensions.every(
+                        (entry) => !entry.editable || !entry.enabled,
+                      )
+                  ? null
+                  : () => _setAllEnabled(false),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+              child: Text(
+                tr(context, en: 'Disable all', zh: '全部禁用'),
+                style: RuyiTextStyles.caption,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         if (_extensions.isEmpty)
           RuyiSettingsCard(
             palette: palette,
@@ -648,11 +754,30 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
               ),
             ],
           )
+        else if (_filteredExtensions.isEmpty)
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  tr(
+                    context,
+                    en: 'No $_kindFilter extensions',
+                    zh: '没有 $_kindFilter 类型的扩展',
+                  ),
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          )
         else
           RuyiSettingsCard(
             palette: palette,
             children: [
-              for (final entry in _extensions)
+              for (final entry in _filteredExtensions)
                 _ExtensionRow(
                   palette: palette,
                   entry: entry,
@@ -775,6 +900,56 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
             ],
           ),
       ],
+    );
+  }
+}
+
+class _ExtensionFilterChip extends StatelessWidget {
+  const _ExtensionFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? palette.accent.withValues(alpha: 0.14)
+            : palette.bgCanvas,
+        borderRadius: BorderRadius.circular(RuyiRadius.sm),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(RuyiRadius.sm),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+              border: Border.all(
+                color: selected
+                    ? palette.accent.withValues(alpha: 0.55)
+                    : palette.borderHairline,
+              ),
+            ),
+            child: Text(
+              label,
+              style: RuyiTextStyles.caption.copyWith(
+                color: selected ? palette.accent : palette.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

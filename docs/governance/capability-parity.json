@@ -288,7 +288,7 @@
       "name": "扩展/插件运行时与分发",
       "weight": 2,
       "status": "implemented",
-      "evidence": "extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；子代理清单由宿主 subagent.parallel 消费（GET /subagents runtimeEnabled=true / parallel-runtime，支持 agent 引用、systemPrompt、allowedTools、model、maxSteps、readonly）；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、工作区只读展示，并只读列出子代理清单与运行时提示；subagents 加载失败不遮挡扩展管理）；tool/agent 扩展 manifest 仍预留；docs/user/features/extensions-subagents.zh.md"
+      "evidence": "extensions hook/skill 运行时（hooks loader + skills Roots）与 PUT/enabled/DELETE /extensions API；子代理清单由宿主 subagent.parallel 消费（GET /subagents runtimeEnabled=true / parallel-runtime，支持 agent 引用、systemPrompt、allowedTools、model、maxSteps、readonly）；桌面设置扩展管理页（新增/编辑/启停/删除、字段与 limits 校验、按 kind 筛选与批量启停可编辑条目、工作区只读展示，并只读列出子代理清单与运行时提示；subagents 加载失败不遮挡扩展管理）；tool/agent 扩展 manifest 仍预留；docs/user/features/extensions-subagents.zh.md"
     },
     {
       "id": "ext.schedule",

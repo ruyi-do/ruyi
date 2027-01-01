@@ -7,10 +7,13 @@ import 'package:ruyi_desktop/features/settings/presentation/widgets/hooks_settin
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
 class _FakeExtensionsClient extends RuyiApiClient {
-  _FakeExtensionsClient() : super(baseUrl: 'http://localhost');
+  _FakeExtensionsClient({this.includeSkill = false})
+      : super(baseUrl: 'http://localhost');
 
   final List<String> calls = <String>[];
+  final bool includeSkill;
   bool enabled = true;
+  bool skillEnabled = true;
   bool deleted = false;
   bool failSubagents = false;
 
@@ -39,6 +42,17 @@ class _FakeExtensionsClient extends RuyiApiClient {
                   'tools': <String>['write'],
                   'command': 'gofmt -w .',
                 },
+                if (includeSkill)
+                  <String, dynamic>{
+                    'id': 'notes-skill',
+                    'name': 'Release notes',
+                    'version': '0.2.0',
+                    'description': 'Writes release notes',
+                    'kind': 'skill',
+                    'enabled': skillEnabled,
+                    'capabilities': <String>['fs.read'],
+                    'skillPath': 'release-notes',
+                  },
               ],
         'runtimeEnabled': true,
         'runtimeNotice': 'hook and skill runtimes are enabled',
@@ -57,6 +71,20 @@ class _FakeExtensionsClient extends RuyiApiClient {
           'event': 'postTool',
           'tools': <String>['write'],
           'command': 'gofmt -w .',
+        },
+      };
+    }
+    if (method == 'POST' && path == '/extensions/notes-skill/enabled') {
+      skillEnabled = (body as Map<String, dynamic>)['enabled'] == true;
+      return <String, dynamic>{
+        'ok': true,
+        'extension': <String, dynamic>{
+          'id': 'notes-skill',
+          'name': 'Release notes',
+          'version': '0.2.0',
+          'kind': 'skill',
+          'enabled': skillEnabled,
+          'skillPath': 'release-notes',
         },
       };
     }
@@ -253,6 +281,66 @@ void main() {
       expect(
         find.textContaining('subagent manifests unavailable'),
         findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ExtensionsSettingsPane filters by kind and batch toggles editable entries',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = _FakeExtensionsClient(includeSkill: true)
+        ..skillEnabled = false;
+      addTearDown(client.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildRuyiLightTheme(),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ExtensionsSettingsPane(client: client)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lint on write'), findsOneWidget);
+      expect(find.text('Release notes'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ext-kind-filter-hook')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lint on write'), findsOneWidget);
+      expect(find.text('Release notes'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('ext-disable-all')));
+      await tester.pumpAndSettle();
+      expect(client.enabled, isFalse);
+      expect(client.skillEnabled, isFalse);
+      expect(
+        client.calls
+            .where((c) => c == 'POST /extensions/lint-on-write/enabled')
+            .length,
+        1,
+      );
+      expect(find.text('disabled'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ext-kind-filter-all')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ext-enable-all')));
+      await tester.pumpAndSettle();
+      expect(client.enabled, isTrue);
+      expect(client.skillEnabled, isTrue);
+      expect(
+        client.calls
+            .where((c) => c == 'POST /extensions/notes-skill/enabled')
+            .length,
+        1,
       );
       expect(tester.takeException(), isNull);
     },
