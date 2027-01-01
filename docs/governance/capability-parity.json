@@ -608,7 +608,7 @@
       "name": "多窗口、项目分组与多任务视图",
       "weight": 1,
       "status": "partial",
-      "evidence": "侧栏按工作区分组、会话 pin/unread/drafts 与多会话摘要流；缺独立多窗口与项目级视图"
+      "evidence": "侧栏按工作区分组并常驻会话数，分组折叠状态经 SharedPreferences 持久化；会话 pin/unread/drafts 与多会话摘要流；sidebar_project_view_test.dart；缺独立多窗口与项目级排序/设置"
     },
     {
       "id": "ui.platform",

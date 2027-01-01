@@ -90,7 +90,7 @@
 | `ui.search` | 命令面板与全局搜索 | 1 | 已实现 | clients/desktop command palette (_CommandPaletteDialog: actions/sessions/workspace files，消息搜索分页与类型筛选) + sidebar search/filter; Cmd+K |
 | `ui.notify` | 通知、Dock、菜单栏与系统集成 | 1 | 已实现 | macOS UNUserNotificationCenter postNotification + Dock badge (setDockBadge) + flashDock wired in workbench_bloc |
 | `ui.dist` | 签名、公证、自动更新与分发 | 1 | 已实现 | clients/desktop/lib/features/updater GitHub Release 更新检查/下载/.sha256 校验; 正式 release tag 强制 Developer ID 签名与公证，缺凭据失败; 打包脚本签名/公证/staple/spctl; 更新器替换前校验 codesign 与 Team ID |
-| `ui.multi` | 多窗口、项目分组与多任务视图 | 1 | 部分 | 侧栏按工作区分组、会话 pin/unread/drafts 与多会话摘要流；缺独立多窗口与项目级视图 |
+| `ui.multi` | 多窗口、项目分组与多任务视图 | 1 | 部分 | 侧栏按工作区分组并常驻会话数，分组折叠状态经 SharedPreferences 持久化；会话 pin/unread/drafts 与多会话摘要流；sidebar_project_view_test.dart；缺独立多窗口与项目级排序/设置 |
 | `ui.platform` | 跨平台客户端、IDE 插件、Web/移动与远程 | 1 | 缺失 | 仅 macOS 15+ arm64 桌面端 |
 | `eval.local` | 离线 24 项 oracle 评测 | 2 | 已实现 | tests/eval/tasks.json; make eval |
 | `eval.live` | 在线 LLM 评测、红队与防篡改 | 2 | 已实现 | tests/eval/live; README 在线评测表 |

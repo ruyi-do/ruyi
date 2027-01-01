@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
@@ -36,11 +39,43 @@ class SessionsSidebar extends StatefulWidget {
 }
 
 class _SessionsSidebarState extends State<SessionsSidebar> {
+  static const String _collapsedRootsPrefKey =
+      'ruyi.workbench.collapsed_workspace_roots';
+
   final TextEditingController _searchCtrl = TextEditingController();
   final Set<String> _collapsedRoots = <String>{};
   String _query = '';
   bool _searching = false;
   _SessionListFilter _filter = _SessionListFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadCollapsedRoots());
+  }
+
+  Future<void> _loadCollapsedRoots() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getStringList(_collapsedRootsPrefKey) ?? const <String>[];
+      if (!mounted || stored.isEmpty) return;
+      setState(() => _collapsedRoots.addAll(stored));
+    } catch (_) {
+      // Best-effort persistence; collapse state still works in memory.
+    }
+  }
+
+  Future<void> _persistCollapsedRoots() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _collapsedRootsPrefKey,
+        _collapsedRoots.toList(growable: false)..sort(),
+      );
+    } catch (_) {
+      // Best-effort persistence; ignore storage failures.
+    }
+  }
 
   @override
   void dispose() {
@@ -64,6 +99,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
         _collapsedRoots.add(root);
       }
     });
+    unawaited(_persistCollapsedRoots());
   }
 
   Future<void> _copySessionId(BuildContext context, String sessionId) async {
@@ -820,13 +856,12 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                           ),
                         ),
                       ),
-                      if (widget.collapsed && widget.sessions.isNotEmpty)
+                      if (widget.sessions.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(right: 4),
                           child: Text(
                             '${widget.sessions.length}',
                             style: RuyiTextStyles.micro.copyWith(
-                              
                               fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
                               color: palette.textMuted,
                             ),
