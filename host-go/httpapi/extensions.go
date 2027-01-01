@@ -128,8 +128,14 @@ func (s *Server) handleListExtensions(w http.ResponseWriter, r *http.Request) {
 			_ = reg.Register(m)
 		}
 	}
+	userDir := cleanAbsPath(s.userExtensionsDir())
+	listed := reg.List()
+	for i := range listed {
+		editable := listed[i].SourceDir != "" && cleanAbsPath(listed[i].SourceDir) == userDir
+		listed[i].Editable = &editable
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"extensions":     reg.List(),
+		"extensions":     listed,
 		"runtimeEnabled": extensions.RuntimeEnabled,
 		"runtimeStatus":  extensions.RuntimeStatus,
 		"runtimeNotice":  extensions.RuntimeNotice,

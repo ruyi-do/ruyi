@@ -54,6 +54,7 @@ class ExtensionConfigEntry {
     required this.kind,
     this.capabilities = const <String>[],
     this.enabled = true,
+    this.editable = true,
     this.maxSteps = 0,
     this.maxJobs = 0,
     this.maxFrameBytes = 0,
@@ -70,6 +71,7 @@ class ExtensionConfigEntry {
   final String kind;
   final List<String> capabilities;
   final bool enabled;
+  final bool editable;
   final int maxSteps;
   final int maxJobs;
   final int maxFrameBytes;
@@ -101,6 +103,7 @@ class ExtensionConfigEntry {
           : stringValue(json['kind']),
       capabilities: listValue(json['capabilities']),
       enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
+      editable: json['editable'] is bool ? json['editable'] as bool : true,
       maxSteps: intValue(limitMap['maxSteps']),
       maxJobs: intValue(limitMap['maxJobs']),
       maxFrameBytes: intValue(limitMap['maxFrameBytes']),
@@ -141,6 +144,7 @@ class ExtensionConfigEntry {
     String? kind,
     List<String>? capabilities,
     bool? enabled,
+    bool? editable,
     int? maxSteps,
     int? maxJobs,
     int? maxFrameBytes,
@@ -157,6 +161,7 @@ class ExtensionConfigEntry {
       kind: kind ?? this.kind,
       capabilities: capabilities ?? this.capabilities,
       enabled: enabled ?? this.enabled,
+      editable: editable ?? this.editable,
       maxSteps: maxSteps ?? this.maxSteps,
       maxJobs: maxJobs ?? this.maxJobs,
       maxFrameBytes: maxFrameBytes ?? this.maxFrameBytes,

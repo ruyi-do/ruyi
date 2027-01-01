@@ -3,12 +3,82 @@ import 'dart:io';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ruyi_desktop/core/network/ruyi_api_client.dart';
 import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/settings/data/datasources/settings_local_datasource.dart';
 import 'package:ruyi_desktop/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:ruyi_desktop/features/settings/presentation/widgets/hooks_settings_pane.dart';
 import 'package:ruyi_desktop/features/settings/presentation/widgets/settings_dialog.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
+
+class _FakeHooksClient extends RuyiApiClient {
+  _FakeHooksClient() : super(baseUrl: 'http://localhost');
+
+  final List<String> calls = <String>[];
+  bool enabled = true;
+
+  @override
+  Future<Map<String, dynamic>> requestJson(
+    String method,
+    String path, {
+    Object? body,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    calls.add('$method $path');
+    if (method == 'GET' && path == '/hooks') {
+      return <String, dynamic>{
+        'hooks': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'event': 'postTool',
+            'tools': <String>['write'],
+            'command': 'gofmt -w .',
+            'priority': 5,
+          },
+        ],
+      };
+    }
+    if (method == 'GET' && path == '/extensions') {
+      return <String, dynamic>{
+        'extensions': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'lint-on-write',
+            'name': 'Lint on write',
+            'version': '1.2.0',
+            'kind': 'hook',
+            'enabled': enabled,
+            'editable': true,
+            'event': 'postTool',
+            'tools': <String>['write'],
+            'command': 'gofmt -w .',
+          },
+          <String, dynamic>{
+            'id': 'ws-hook',
+            'name': 'Workspace hook',
+            'version': '1.0.0',
+            'kind': 'hook',
+            'enabled': true,
+            'editable': false,
+            'event': 'preTool',
+            'command': 'exit 0',
+          },
+          <String, dynamic>{
+            'id': 'notes-skill',
+            'name': 'Notes skill',
+            'version': '1.0.0',
+            'kind': 'skill',
+            'enabled': true,
+            'skillPath': 'notes',
+          },
+        ],
+      };
+    }
+    if (method == 'POST' && path == '/extensions/lint-on-write/enabled') {
+      enabled = (body as Map<String, dynamic>)['enabled'] == true;
+      return <String, dynamic>{'ok': true};
+    }
+    throw StateError('unexpected request $method $path');
+  }
+}
 
 void main() {
   test('HookConfigEntry round-trips JSON with defaults', () {
@@ -86,6 +156,48 @@ void main() {
 
     expect(find.text('Host API is not connected'), findsOneWidget);
     expect(find.textContaining('~/.ruyi/hooks.json'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HooksSettingsPane lists extension hooks and toggles user ones', (
+    tester,
+  ) async {
+    final client = _FakeHooksClient();
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRuyiLightTheme(),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: HooksSettingsPane(client: client)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('gofmt -w .'), findsNWidgets(2));
+    expect(find.text('Lint on write'), findsOneWidget);
+    expect(find.text('Workspace hook'), findsOneWidget);
+    expect(find.text('Notes skill'), findsNothing);
+    expect(find.text('Read-only'), findsOneWidget);
+
+    final editableSwitch = tester.widget<Switch>(
+      find.byKey(const ValueKey('ext-hook-switch-lint-on-write')),
+    );
+    expect(editableSwitch.value, isTrue);
+    await tester.tap(
+      find.byKey(const ValueKey('ext-hook-switch-lint-on-write')),
+    );
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('POST /extensions/lint-on-write/enabled'));
+    expect(client.enabled, isFalse);
+    expect(find.textContaining('Disabled'), findsOneWidget);
+    final readOnlySwitch = tester.widget<Switch>(
+      find.byKey(const ValueKey('ext-hook-switch-ws-hook')),
+    );
+    expect(readOnlySwitch.onChanged, isNull);
     expect(tester.takeException(), isNull);
   });
 }

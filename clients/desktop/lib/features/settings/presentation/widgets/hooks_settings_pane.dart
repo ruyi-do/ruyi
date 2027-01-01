@@ -81,8 +81,61 @@ class HookConfigEntry {
   }
 }
 
+class ExtensionHookEntry {
+  const ExtensionHookEntry({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.enabled,
+    this.editable = true,
+    this.event = '',
+    this.tools = const <String>[],
+    this.command = '',
+  });
+
+  final String id;
+  final String name;
+  final String kind;
+  final bool enabled;
+  final bool editable;
+  final String event;
+  final List<String> tools;
+  final String command;
+
+  factory ExtensionHookEntry.fromJson(Map<String, dynamic> json) {
+    final rawTools = json['tools'];
+    return ExtensionHookEntry(
+      id: json['id'] is String ? json['id'] as String : '',
+      name: json['name'] is String ? json['name'] as String : '',
+      kind: json['kind'] is String ? json['kind'] as String : '',
+      enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
+      editable: json['editable'] is bool ? json['editable'] as bool : true,
+      event: json['event'] is String ? json['event'] as String : '',
+      tools: rawTools is List
+          ? rawTools.map((e) => e.toString()).toList(growable: false)
+          : const <String>[],
+      command: json['command'] is String ? json['command'] as String : '',
+    );
+  }
+
+  ExtensionHookEntry copyWith({bool? enabled}) {
+    return ExtensionHookEntry(
+      id: id,
+      name: name,
+      kind: kind,
+      enabled: enabled ?? this.enabled,
+      editable: editable,
+      event: event,
+      tools: tools,
+      command: command,
+    );
+  }
+}
+
 class HooksSettingsPane extends StatefulWidget {
-  const HooksSettingsPane({super.key});
+  const HooksSettingsPane({super.key, this.client});
+
+  final RuyiApiClient? client;
 
   @override
   State<HooksSettingsPane> createState() => _HooksSettingsPaneState();
@@ -90,11 +143,14 @@ class HooksSettingsPane extends StatefulWidget {
 
 class _HooksSettingsPaneState extends State<HooksSettingsPane> {
   List<HookConfigEntry> _hooks = const <HookConfigEntry>[];
+  List<ExtensionHookEntry> _extensionHooks = const <ExtensionHookEntry>[];
   bool _loading = true;
   bool _saving = false;
+  String? _togglingExtensionId;
   String? _error;
 
   RuyiApiClient? _currentClient() {
+    if (widget.client != null) return widget.client;
     if (!sl.isRegistered<RuyiApiClientManager>()) return null;
     return sl<RuyiApiClientManager>().current;
   }
@@ -113,6 +169,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
         _loading = false;
         _error = null;
         _hooks = const <HookConfigEntry>[];
+        _extensionHooks = const <ExtensionHookEntry>[];
       });
       return;
     }
@@ -133,9 +190,28 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 )
                 .toList(growable: false)
           : const <HookConfigEntry>[];
+      var extensionHooks = const <ExtensionHookEntry>[];
+      try {
+        final extRes = await client.requestJson('GET', '/extensions');
+        final rawExt = extRes['extensions'];
+        if (rawExt is List) {
+          extensionHooks = rawExt
+              .whereType<Map>()
+              .map(
+                (e) => ExtensionHookEntry.fromJson(
+                  e.map((k, v) => MapEntry(k.toString(), v)),
+                ),
+              )
+              .where((e) => e.kind == 'hook' && e.id.isNotEmpty)
+              .toList(growable: false);
+        }
+      } catch (_) {
+        extensionHooks = const <ExtensionHookEntry>[];
+      }
       if (!mounted) return;
       setState(() {
         _hooks = entries;
+        _extensionHooks = extensionHooks;
         _loading = false;
       });
     } catch (e) {
@@ -174,6 +250,40 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       return false;
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _toggleExtensionHook(
+    ExtensionHookEntry entry,
+    bool enabled,
+  ) async {
+    final client = _currentClient();
+    if (client == null || _togglingExtensionId != null) return;
+    setState(() => _togglingExtensionId = entry.id);
+    try {
+      await client.requestJson(
+        'POST',
+        '/extensions/${Uri.encodeComponent(entry.id)}/enabled',
+        body: <String, dynamic>{'enabled': enabled},
+      );
+      if (!mounted) return;
+      setState(() {
+        _extensionHooks = [
+          for (final item in _extensionHooks)
+            if (item.id == entry.id) item.copyWith(enabled: enabled) else item,
+        ];
+      });
+      RuyiToast.show(
+        context,
+        tr(context, en: 'Extension hook updated', zh: '扩展 hook 已更新'),
+        kind: RuyiToastKind.success,
+      );
+    } catch (e) {
+      if (mounted) {
+        RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
+      }
+    } finally {
+      if (mounted) setState(() => _togglingExtensionId = null);
     }
   }
 
@@ -401,6 +511,56 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 ),
             ],
           ),
+        const SizedBox(height: 20),
+        Text(
+          tr(context, en: 'Extension hooks', zh: '扩展 hooks'),
+          style: RuyiTextStyles.body.copyWith(
+            fontWeight: FontWeight.w600,
+            color: palette.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          tr(
+            context,
+            en: 'Hook-kind manifests from ~/.ruyi/extensions (toggle here) and workspace .ruyi/extensions (read-only). Edit manifest contents in Extensions.',
+            zh: '来自 ~/.ruyi/extensions（可在此启停）与工作区 .ruyi/extensions（只读）的 hook 类型扩展清单；清单内容在“扩展”页管理。',
+          ),
+          style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
+        ),
+        const SizedBox(height: 8),
+        if (_extensionHooks.isEmpty)
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  tr(
+                    context,
+                    en: 'No extension hooks installed.',
+                    zh: '尚未安装扩展 hook。',
+                  ),
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          )
+        else
+          RuyiSettingsCard(
+            palette: palette,
+            children: [
+              for (final entry in _extensionHooks)
+                _ExtensionHookRow(
+                  palette: palette,
+                  entry: entry,
+                  busy: _togglingExtensionId != null,
+                  onToggle: (value) => _toggleExtensionHook(entry, value),
+                ),
+            ],
+          ),
       ],
     );
   }
@@ -498,6 +658,121 @@ class _HookRow extends StatelessWidget {
               icon: RuyiIcons.delete,
               size: 15,
               color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExtensionHookRow extends StatelessWidget {
+  const _ExtensionHookRow({
+    required this.palette,
+    required this.entry,
+    required this.busy,
+    required this.onToggle,
+  });
+
+  final RuyiPalette palette;
+  final ExtensionHookEntry entry;
+  final bool busy;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeColor = switch (entry.event) {
+      'preTool' => palette.warning,
+      'postTool' => palette.success,
+      'userPromptSubmit' => palette.blue,
+      _ => palette.textSecondary,
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
+            ),
+            child: Text(
+              entry.event.isEmpty ? 'hook' : entry.event,
+              style: RuyiTextStyles.caption.copyWith(
+                color: badgeColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        entry.name.isEmpty ? entry.id : entry.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: RuyiTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (!entry.editable) ...[
+                      const SizedBox(width: 6),
+                      _MetaPill(
+                        palette: palette,
+                        label: tr(context, en: 'Read-only', zh: '只读'),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    Switch(
+                      key: ValueKey('ext-hook-switch-${entry.id}'),
+                      value: entry.enabled,
+                      onChanged: (!entry.editable || busy)
+                          ? null
+                          : (value) => onToggle(value),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${entry.id} · ${entry.enabled ? tr(context, en: 'Enabled', zh: '已启用') : tr(context, en: 'Disabled', zh: '已停用')}',
+                  style: RuyiTextStyles.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+                if (hookEventUsesTools(entry.event)) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (entry.tools.isEmpty)
+                        _MetaPill(
+                          palette: palette,
+                          label: tr(context, en: 'All tools', zh: '全部工具'),
+                        )
+                      else
+                        for (final tool in entry.tools)
+                          _MetaPill(palette: palette, label: tool),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Text(
+                  entry.command,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: RuyiTextStyles.mono.copyWith(
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

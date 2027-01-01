@@ -27,7 +27,7 @@ Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作�
 }
 ```
 
-合并顺序固定：先 `$RUYI_HOME/hooks.json`，再 `$RUYI_HOME/extensions` 中已启用的 hook 扩展（按 `id` 排序），最后 `<workspace>/.ruyi/extensions` 中已启用的 hook 扩展（按 `id` 排序）。无效清单、`enabled: false` 的扩展以及非 `hook` 类型会被跳过；每次工具调用前重新读取清单，安装、启用或删除后无需重启宿主。
+合并顺序固定：先 `$RUYI_HOME/hooks.json`，再 `$RUYI_HOME/extensions` 中已启用的 hook 扩展（按 `id` 排序），最后 `<workspace>/.ruyi/extensions` 中已启用的 hook 扩展（按 `id` 排序）。无效清单、`enabled: false` 的扩展以及非 `hook` 类型会被跳过；每次工具调用前重新读取清单，安装、启用或删除后无需重启宿主。`GET /extensions` 的每项清单带 `editable` 标记：用户级 `~/.ruyi/extensions` 条目为 `true`，可在桌面 **设置 → Hooks** 中直接启停；工作区等只读来源为 `false`。
 
 ### Skill 扩展（运行时）
 

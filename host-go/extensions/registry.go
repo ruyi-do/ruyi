@@ -54,6 +54,9 @@ type Manifest struct {
 	// SourceDir is the directory holding the manifest file. It is filled by
 	// LoadFromDir and never serialized.
 	SourceDir string `json:"-"`
+	// Editable reports whether the manifest can be toggled or deleted through
+	// the user-level extension API. It is set by list handlers only.
+	Editable *bool `json:"editable,omitempty"`
 }
 
 var allowedKinds = map[string]bool{

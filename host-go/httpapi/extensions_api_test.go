@@ -91,6 +91,9 @@ func TestExtensionManagementInstallListToggleDelete(t *testing.T) {
 	if listed["id"] != "ext-hook" || listed["event"] != "preTool" || listed["command"] != "exit 1" {
 		t.Fatalf("listed extension = %+v", listed)
 	}
+	if listed["editable"] != true {
+		t.Fatalf("user extension must be editable: %+v", listed)
+	}
 
 	// Toggle enabled off and on.
 	resp, body = doExtensionRequest(t, http.MethodPost, ts.URL+"/extensions/ext-hook/enabled", `{"enabled":false}`)
@@ -145,6 +148,35 @@ func TestExtensionManagementInstallListToggleDelete(t *testing.T) {
 	}
 	if exts, _ := list["extensions"].([]any); len(exts) != 0 {
 		t.Fatalf("GET after delete = %+v", list["extensions"])
+	}
+}
+
+func TestListExtensionsMarksWorkspaceManifestsReadOnly(t *testing.T) {
+	ruyiHome := t.TempDir()
+	t.Setenv("RUYI_HOME", ruyiHome)
+	ws := t.TempDir()
+	wsExtDir := filepath.Join(ws, ".ruyi", "extensions")
+	if err := os.MkdirAll(wsExtDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"id":"ws-hook","name":"Workspace Hook","version":"1.0.0","kind":"hook","enabled":true,"event":"postTool","command":"exit 0"}`
+	if err := os.WriteFile(filepath.Join(wsExtDir, "ws-hook.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(New(Options{DefaultRoots: []string{ws}}))
+	defer ts.Close()
+
+	resp, list := doExtensionRequest(t, http.MethodGet, ts.URL+"/extensions", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /extensions = %d %+v", resp.StatusCode, list)
+	}
+	exts, _ := list["extensions"].([]any)
+	if len(exts) != 1 {
+		t.Fatalf("GET /extensions list = %+v", exts)
+	}
+	listed, _ := exts[0].(map[string]any)
+	if listed["id"] != "ws-hook" || listed["editable"] != false {
+		t.Fatalf("workspace extension should be read-only: %+v", listed)
 	}
 }
 
