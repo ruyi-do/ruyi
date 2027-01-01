@@ -40,7 +40,7 @@
 | `tools.search` | 目录列举、glob 与 grep 检索 | 1 | 已实现 | host-go/ehabi/search.go |
 | `tools.shell` | 沙箱 shell、PTY 与后台作业 | 2 | 已实现 | host-go/ehabi/tools.go; host-go/jobs; host-go/executil |
 | `tools.lsp` | LSP 定义、引用、悬停、符号与诊断 | 1 | 已实现 | host-go/lsp diagnostics op（pull + publishDiagnostics 回退）；kernel lsp 工具 enum 含 diagnostics；methods.json 契约同步；fake LSP 测试 |
-| `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 已实现 | host-go/mcpclient/synthetic.go 四个合成工具按 initialize 声明的 resources/prompts 能力暴露：list/read resources、list/get prompts，分页、命名冲突处理与错误映射；get_prompt 返回描述并结构化格式化文本/嵌入资源，图片/音频/blob 仅输出元数据；synthetic_test.go 覆盖能力过滤、结构化 prompt 与 live_kernel_mcp_test.go 测试覆盖 |
+| `tools.mcp` | MCP 工具接入、stdio/HTTP 与审批持久化 | 1 | 已实现 | host-go/mcpclient/synthetic.go 四个合成工具按 initialize 声明的 resources/prompts 能力暴露：list/read resources、list/get prompts，分页、命名冲突处理与错误映射；get_prompt 返回描述并结构化格式化文本/嵌入资源，图片/音频/blob 输出元数据摘要（字节数 + SHA-256 前缀），文本类 blob 解码返回 ≤2048 字节受限预览；synthetic_test.go 覆盖能力过滤、结构化 prompt 与 live_kernel_mcp_test.go 测试覆盖 |
 | `tools.skills` | 模型自动发现并调用 Skill | 2 | 已实现 | kernel/runtime.blood skill tool; host-go/ehabi/skill.go fs.read op=skill; host-go/skills ReadBody |
 | `tools.websearch` | 内置 Web 搜索 | 1 | 已实现 | host-go/ehabi/websearch.go fs.read op=websearch; kernel websearch tool + approval saved rule; live_kernel_websearch_test.go |
 | `tools.webfetch` | 受控网页抓取与 SSRF 校验 | 1 | 已实现 | host-go/ehabi/webfetch.go；默认关闭 |

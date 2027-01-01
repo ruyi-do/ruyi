@@ -258,6 +258,8 @@ func TestManagerSyntheticResourcesPromptsRoutingAndPagination(t *testing.T) {
 				return map[string]any{"contents": []map[string]any{{"uri": uri, "mimeType": "text/plain", "text": "resource body"}}}, nil
 			case "file:///bin":
 				return map[string]any{"contents": []map[string]any{{"uri": uri, "mimeType": "application/octet-stream", "blob": "AQIDBA=="}}}, nil
+			case "file:///note":
+				return map[string]any{"contents": []map[string]any{{"uri": uri, "mimeType": "text/plain; charset=utf-8", "blob": "aGVsbG8gYmxvYg=="}}}, nil
 			default:
 				return nil, &rpcError{Code: -32602, Message: "resource not found"}
 			}
@@ -356,8 +358,22 @@ func TestManagerSyntheticResourcesPromptsRoutingAndPagination(t *testing.T) {
 	if err != nil || isErr {
 		t.Fatalf("read_resource blob failed: out=%q isErr=%v err=%v", out, isErr, err)
 	}
-	if !strings.Contains(out, "base64") || !strings.Contains(out, "file:///bin") || !strings.Contains(out, "application/octet-stream") || strings.Contains(out, "AQIDBA==") {
+	if !strings.Contains(out, "base64") || !strings.Contains(out, "4 bytes") ||
+		!strings.Contains(out, "sha256 9f64a747e1b9") ||
+		!strings.Contains(out, "file:///bin") || !strings.Contains(out, "application/octet-stream") || strings.Contains(out, "AQIDBA==") {
 		t.Fatalf("expected blob base64 notice without raw blob payload, got %q", out)
+	}
+
+	out, isErr, err = mgr.CallTool(context.Background(), "alpha__read_resource", json.RawMessage(`{"uri":"file:///note"}`))
+	if err != nil || isErr {
+		t.Fatalf("read_resource text blob failed: out=%q isErr=%v err=%v", out, isErr, err)
+	}
+	if !strings.Contains(out, "binary resource decoded from base64") ||
+		!strings.Contains(out, "10 bytes") ||
+		!strings.Contains(out, "text preview decoded") ||
+		!strings.Contains(out, "hello blob") ||
+		strings.Contains(out, "aGVsbG8gYmxvYg==") {
+		t.Fatalf("expected decoded text blob preview, got %q", out)
 	}
 
 	out, isErr, err = mgr.CallTool(context.Background(), "alpha__list_prompts", json.RawMessage(`{}`))
@@ -405,16 +421,18 @@ func TestFormatPromptMessagesStructuredContent(t *testing.T) {
 		{Role: "user", Content: json.RawMessage(`{"type":"resource_link","uri":"file:///spec","name":"spec","mimeType":"text/markdown","description":"spec doc"}`)},
 		{Role: "user", Content: json.RawMessage(`{"type":"resource","resource":{"uri":"file:///spec","mimeType":"text/plain","text":"embedded body"}}`)},
 		{Role: "user", Content: json.RawMessage(`{"type":"resource","resource":{"uri":"file:///bin","mimeType":"application/octet-stream","blob":"AQIDBA=="}}`)},
+		{Role: "user", Content: json.RawMessage(`{"type":"resource","resource":{"uri":"file:///note","mimeType":"text/plain","blob":"aGVsbG8gYmxvYg=="}}`)},
 		{Role: "user", Content: json.RawMessage(`{"type":"future","payload":"secret"}`)},
 	})
 	for _, want := range []string{
 		"Description: review code",
 		"Review go",
-		"[image content: base64 8 chars, mimeType=image/png]",
-		"[audio content: base64 8 chars, mimeType=audio/wav]",
+		"[image content: base64 8 chars, 4 bytes, sha256 9f64a747e1b9, mimeType=image/png]",
+		"[audio content: base64 8 chars, 4 bytes, sha256 9f64a747e1b9, mimeType=audio/wav]",
 		"[resource link, uri=file:///spec, name=spec, mimeType=text/markdown, description=spec doc]",
 		"[embedded resource: uri=file:///spec, mimeType=text/plain]\nembedded body",
-		"[embedded binary resource omitted: base64 8 chars, uri=file:///bin, mimeType=application/octet-stream]",
+		"[embedded binary resource omitted: base64 8 chars, 4 bytes, sha256 9f64a747e1b9, uri=file:///bin, mimeType=application/octet-stream]",
+		"[embedded resource blob decoded from base64: base64 16 chars, 10 bytes, sha256 e997afd18e5f, text preview decoded, uri=file:///note, mimeType=text/plain]\nhello blob",
 		"[unsupported prompt content type=future]",
 	} {
 		if !strings.Contains(got, want) {

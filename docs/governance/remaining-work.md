@@ -35,7 +35,7 @@
 
 ### 工具与协议
 
-- **MCP resources/prompts 合成工具**：已按 `initialize` 声明的 `resources`/`prompts` 能力按需暴露对应合成工具（`mcpclient/synthetic_test.go` 覆盖能力过滤与未声明能力时的不可路由）；仍未连接真实 MCP 服务器做端到端测试（仅 fake HTTP MCP）；`read_resource` 对 blob 只返回省略提示、不返回二进制；`get_prompt` 返回描述并结构化格式化文本/嵌入文本资源，图片/音频/`resource_link`/嵌入 blob 仅输出元数据摘要；审批复用工具级规则而非独立资源级规则。
+- **MCP resources/prompts 合成工具**：已按 `initialize` 声明的 `resources`/`prompts` 能力按需暴露对应合成工具（`mcpclient/synthetic_test.go` 覆盖能力过滤与未声明能力时的不可路由）；仍未连接真实 MCP 服务器做端到端测试（仅 fake HTTP MCP）；`read_resource` 与 `get_prompt` 对二进制 blob 返回字符数、解码字节数与 SHA-256 摘要，对文本类 MIME 的合法 UTF-8 blob 解码返回最多 2048 字节受限预览（非文本/非法载荷不倾倒）；`get_prompt` 返回描述并结构化格式化文本/嵌入文本资源，图片、音频与 `resource_link` 输出元数据摘要；审批复用工具级规则而非独立资源级规则。
 - **MCP `isError` 修复**与**子代理写审批**已补 live kernel 测试（fake MCP/LLM），但未测真实外部服务器与桌面审批卡片。
 - **LSP diagnostics** 未对真实 gopls/pyright 等服务器验证；publishDiagnostics 回退为约 1.5 秒收集窗口，慢服务器可能返回空诊断；pull diagnostics 未做版本协商细节。
 - **Notebook** 不执行 cell、不生成 outputs（替换 code cell 时清空 outputs/execution_count），只做源码级读写；**PDF** 仅支持基础文本抽取，无 OCR（扫描件不可读）、无 CID/ToUnicode 字体映射、无 LZW 等滤镜、无版面重建；PDF 只读不可编辑。
