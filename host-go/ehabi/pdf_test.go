@@ -2,9 +2,11 @@ package ehabi
 
 import (
 	"bytes"
+	"compress/lzw"
 	"compress/zlib"
 	"context"
 	"encoding/ascii85"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -39,6 +41,70 @@ func ascii85PDF(t *testing.T, data []byte) []byte {
 	buf := make([]byte, ascii85.MaxEncodedLen(len(data)))
 	n := ascii85.Encode(buf, data)
 	return append(buf[:n], '~', '>')
+}
+
+// lzwPDF encodes data with the PDF/TIFF LZW flavor used by the decoder tests.
+func lzwPDF(t *testing.T, data []byte, earlyChange bool) []byte {
+	t.Helper()
+	early := 0
+	if earlyChange {
+		early = 1
+	}
+	var out []byte
+	bitBuf := 0
+	bitCount := 0
+	width := 9
+	writeCode := func(code int) {
+		bitBuf = (bitBuf << width) | code
+		bitCount += width
+		for bitCount >= 8 {
+			out = append(out, byte(bitBuf>>(bitCount-8)))
+			bitCount -= 8
+		}
+	}
+	table := map[string]int{}
+	nextCode := 258
+	writeCode(256)
+	codeOf := func(seq []byte) int {
+		if len(seq) == 1 {
+			return int(seq[0])
+		}
+		return table[string(seq)]
+	}
+	if len(data) > 0 {
+		w := []byte{data[0]}
+		for i := 1; i < len(data); i++ {
+			cand := make([]byte, 0, len(w)+1)
+			cand = append(cand, w...)
+			cand = append(cand, data[i])
+			if _, ok := table[string(cand)]; ok || len(cand) == 1 {
+				w = cand
+				continue
+			}
+			writeCode(codeOf(w))
+			if nextCode < 4096 {
+				table[string(cand)] = nextCode
+				nextCode++
+				// The encoder is one dictionary entry ahead of the decoder,
+				// so it widens one code later than the decoder's threshold.
+				if width < 12 && nextCode+early > (1<<width) {
+					width++
+				}
+			} else {
+				writeCode(256)
+				table = map[string]int{}
+				nextCode = 258
+				width = 9
+			}
+			w = []byte{data[i]}
+		}
+		writeCode(codeOf(w))
+	}
+	writeCode(257)
+	if bitCount > 0 {
+		out = append(out, byte(bitBuf<<(8-bitCount)))
+	}
+	return out
 }
 
 func utf16BEHexPDF(s string) string {
@@ -132,6 +198,24 @@ func TestExtractPDFTextFlateAndFilterChains(t *testing.T) {
 			filter: "/Filter [/ASCIIHexDecode /FlateDecode]",
 			want:   "Compressed PDF text",
 		},
+		{
+			name:   "lzw",
+			stream: lzwPDF(t, plain, true),
+			filter: "/Filter /LZWDecode",
+			want:   "Compressed PDF text",
+		},
+		{
+			name:   "ascii85_lzw",
+			stream: ascii85PDF(t, lzwPDF(t, plain, true)),
+			filter: "/Filter [/ASCII85Decode /LZWDecode]",
+			want:   "Compressed PDF text",
+		},
+		{
+			name:   "lzw_early_change_0",
+			stream: lzwPDF(t, plain, false),
+			filter: "/Filter /LZWDecode /DecodeParms << /EarlyChange 0 >>",
+			want:   "Compressed PDF text",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -143,6 +227,95 @@ func TestExtractPDFTextFlateAndFilterChains(t *testing.T) {
 				t.Fatalf("text = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestExtractPDFTextLZWGrowsCodeWidth(t *testing.T) {
+	text := strings.Repeat("abcdefghijklmnopqrstuvwxyz0123456789 ", 40)
+	stream := lzwPDF(t, []byte("BT ("+text+") Tj ET"), true)
+	got, err := ExtractPDFText(buildPDF(stream, "/Filter /LZWDecode", ""))
+	if err != nil {
+		t.Fatalf("ExtractPDFText LZW: %v", err)
+	}
+	if want := strings.TrimSpace(text); got != want {
+		t.Fatalf("LZW text length = %d, want %d", len(got), len(want))
+	}
+}
+
+func lzwTestBytes(n int) []byte {
+	data := make([]byte, n)
+	x := uint32(1)
+	for i := range data {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		data[i] = byte(x)
+	}
+	return data
+}
+
+func TestDecodePDFLZWMatchesIndependentEncoders(t *testing.T) {
+	// Produced by Pillow 12.2.0 TIFF LZW (EarlyChange=1) for a 420-byte
+	// grayscale row; it crosses the 9-to-10-bit code width boundary.
+	const (
+		pillowRaw = "AGHCI4XnRbAQcd4zlPV53T2R8W2KNFHuC5g8IJcc4EUut1zMcRlFrRlx9xCpwhv0TNGPIdtw+" +
+			"UKiB5E9JZF5+ofUOY7TaPtt34071IHhcotYKrwyL5/QQJFi83HjUYcxI5Bc7XrHCN6sA7e7KFWCT+l2wn" +
+			"KHffN3zAHaqyA6hz83r6gRWpBZ4mr2fsJ54mfsTedg8wfDf/tw9X/8cfZKAk7zeeZn4GXqfvh+/H7AIK6vM" +
+			"DGysjbBh8ECz4zFGcaMzgDGfM4DwJ3aF82fWRNx9n8AWJ1GCDa8ph3mb/hxCkOIQDgwqKFW/pCpPizWgP0J" +
+			"1qOoPQLEiPxgHEiFxRLjfIlZLS5c7V4PwJHvYBBAsKBQ9E2eqzgZbeCSxCofxHGrOAXwnKgsD/idsssc8V6w" +
+			"rkT+F8CWb8gRO8Fv5k4zFF6DqHwCKFKMascRbsughdt9AiJG95Sx0g4vz2+PzG4cPV7/oEHjEjLWdpO8XQkqV" +
+			"/Ofs9dYPRJ3zKllNu4KIt5njJxJLhd/J89ijJV+xyB5L9lzqYd50vMIIfpPo4e8Utglch8s"
+		pillowStrip = "gAAMLCEaFc5FWAQOLeGaUep5bo9SLxNqKGhRdwLTA8ECXDjgIouW5cZhxDJFVoZOL3CCpYQbehMaKPELb" +
+			"OD5ISiA6RHolSJ5fSHag5RzTND7NrfRo7aiBcJyRZYFS8GQvT7QICRMTzOLjKKHGIjSBcdp6Y4IbysAa3XYoK" +
+			"qCJ7pOzCOSHPrzO7MALaVYgHSHH43V6oCJaSBZcRqex+YR5cRndhNc5geYHYZ/fZwep/fhxexKAROeZ5cxncB" +
+			"ldR+fB+fh+YAgVyvGAxWSyGzBQ7BATPRjFDLGRjOADGPjOAbATraC7NT5ZCeeP4ALCdIwIGy8UwdcxvfBxBRDR" +
+			"BAHAwVChKz+SCpHwsayAfoJayjVA9ATERD8MAcJCFYoScY+ESLIWhcsgvAeYBIneMAICAWBQCgegmk8VYcAyNp" +
+			"wEkYgVA+Yg4woAp4E4VAWAefBOlkZYOHiLxYFcIh/AuYBLDeZAIh2YI3nMJwZgoLxBlQPgBBQKRGDUY4IjcZZ" +
+			"QEKbY+gEEQjHuShYmkBwXmeN5HmYNwOB6Lx/lAIJxgkGRrDsSZeC6BIVCueZPlma4sB6CS8lSMobHcBQRG8M5" +
+			"GE4JIXAuP4TmeMRGEqPxjhAPIXmyOZUkOPJpHmBAQn0J5RkOXgpGwEo5A+FiAg="
+	)
+	raw, err := base64.StdEncoding.DecodeString(pillowRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strip, err := base64.StdEncoding.DecodeString(pillowStrip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodePDFLZW(strip, true)
+	if err != nil {
+		t.Fatalf("decode pillow fixture: %v", err)
+	}
+	if !bytes.Equal(got, raw) {
+		t.Fatalf("decoded %d bytes, want %d", len(got), len(raw))
+	}
+
+	big := lzwTestBytes(30000)
+	var std bytes.Buffer
+	zw := lzw.NewWriter(&std, lzw.MSB, 8)
+	if _, err := zw.Write(big); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err = decodePDFLZW(std.Bytes(), false)
+	if err != nil {
+		t.Fatalf("decode compress/lzw stream: %v", err)
+	}
+	if !bytes.Equal(got, big) {
+		t.Fatalf("decoded %d bytes, want %d", len(got), len(big))
+	}
+
+	for _, early := range []bool{true, false} {
+		encoded := lzwPDF(t, big, early)
+		got, err = decodePDFLZW(encoded, early)
+		if err != nil {
+			t.Fatalf("early=%v: %v", early, err)
+		}
+		if !bytes.Equal(got, big) {
+			t.Fatalf("early=%v: decoded %d bytes, want %d", early, len(got), len(big))
+		}
 	}
 }
 
@@ -196,7 +369,8 @@ func TestExtractPDFTextErrors(t *testing.T) {
 		{name: "not_pdf", data: []byte("not a pdf"), wantCode: "PDF_INVALID"},
 		{name: "no_objects", data: []byte("%PDF-1.4\nnot really"), wantCode: "PDF_INVALID"},
 		{name: "encrypted", data: buildPDF([]byte("BT (secret) Tj ET"), "", "/Encrypt 9 0 R"), wantCode: "PDF_UNSUPPORTED"},
-		{name: "unsupported_filter", data: buildPDF([]byte("gibberish"), "/Filter /LZWDecode", ""), wantCode: "PDF_UNSUPPORTED"},
+		{name: "unsupported_filter", data: buildPDF([]byte("gibberish"), "/Filter /DCTDecode", ""), wantCode: "PDF_UNSUPPORTED"},
+		{name: "corrupt_lzw", data: buildPDF([]byte{0xff, 0xff, 0xff, 0xff}, "/Filter /LZWDecode", ""), wantCode: "PDF_INVALID"},
 		{name: "too_large", data: make([]byte, MaxPDFFileBytes+1), wantCode: "PDF_TOO_LARGE"},
 	}
 	for _, tc := range cases {

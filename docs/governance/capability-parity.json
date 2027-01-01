@@ -256,7 +256,7 @@
       "name": "Jupyter Notebook 与 PDF 读写",
       "weight": 1,
       "status": "implemented",
-      "evidence": "kernel notebook 工具（read/replace/insert/delete cell）+ host fs.read 支持 PDF 文本抽取（Flate/ASCII85/ASCIIHex，限 20MiB/64KiB，非 OCR）"
+      "evidence": "kernel notebook 工具（read/replace/insert/delete cell）+ host fs.read 支持 PDF 文本抽取（Flate/LZW/ASCII85/ASCIIHex，限 20MiB/64KiB，非 OCR）"
     },
     {
       "id": "ext.skills",

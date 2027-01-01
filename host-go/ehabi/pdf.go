@@ -48,8 +48,9 @@ func newPDFError(code, format string, args ...any) *PDFError {
 
 // ExtractPDFText extracts plain text from a PDF's page content streams using
 // only the Go standard library. It handles uncompressed, FlateDecode,
-// ASCIIHexDecode, and ASCII85Decode streams, literal and hex strings, TJ
-// arrays, and the Tj, ', and " text operators. The returned text is trimmed
+// LZWDecode (including EarlyChange), ASCIIHexDecode, and ASCII85Decode
+// streams, literal and hex strings, TJ arrays, and the Tj, ', and " text
+// operators. The returned text is trimmed
 // and capped at MaxPDFTextBytes minus the truncation marker; callers that need
 // the truncation flag use extractPDFText.
 func ExtractPDFText(data []byte) (string, error) {
@@ -94,7 +95,7 @@ func extractPDFText(data []byte) (string, bool, error) {
 			unsupportedStreams++
 			continue
 		}
-		decoded, err := decodePDFStream(obj.stream, filters)
+		decoded, err := decodePDFStream(obj.stream, filters, obj.dict)
 		if err != nil {
 			var pe *PDFError
 			if errors.As(err, &pe) && pe.Code == "PDF_UNSUPPORTED" {
@@ -399,7 +400,7 @@ func pdfFilterNames(dict []byte) ([]string, bool) {
 	return names, true
 }
 
-func decodePDFStream(data []byte, filters []string) ([]byte, error) {
+func decodePDFStream(data []byte, filters []string, dict []byte) ([]byte, error) {
 	out := data
 	for _, f := range filters {
 		switch f {
@@ -432,11 +433,122 @@ func decodePDFStream(data []byte, filters []string) ([]byte, error) {
 				return nil, err
 			}
 			out = dec
+		case "LZWDecode", "LZW":
+			dec, err := decodePDFLZW(out, pdfLZWEarlyChange(dict))
+			if err != nil {
+				return nil, err
+			}
+			out = dec
 		default:
 			return nil, newPDFError("PDF_UNSUPPORTED", "unsupported PDF filter %q", f)
 		}
 	}
 	return out, nil
+}
+
+func pdfLZWEarlyChange(dict []byte) bool {
+	idx := findPDFDictKey(dict, "EarlyChange")
+	if idx < 0 {
+		return true
+	}
+	pos := skipPDFSpace(dict, idx+len("/EarlyChange"))
+	start := pos
+	for pos < len(dict) && dict[pos] >= '0' && dict[pos] <= '9' {
+		pos++
+	}
+	if pos == start {
+		return true
+	}
+	n, err := strconv.Atoi(string(dict[start:pos]))
+	if err != nil {
+		return true
+	}
+	return n != 0
+}
+
+// decodePDFLZW decodes the PDF/TIFF variant of LZW (MSB-first codes, clear code
+// 256, EOD 257, 9-12 bit codes with early-change semantics).
+func decodePDFLZW(data []byte, earlyChange bool) ([]byte, error) {
+	const (
+		clearCode = 256
+		eodCode   = 257
+		maxWidth  = 12
+	)
+	early := 0
+	if earlyChange {
+		early = 1
+	}
+	table := make([][]byte, 0, 4096)
+	reset := func() {
+		table = table[:0]
+		for i := 0; i < 256; i++ {
+			table = append(table, []byte{byte(i)})
+		}
+		// Slots 256 (clear) and 257 (EOD) are reserved, so new entries start at 258.
+		table = append(table, nil, nil)
+	}
+	reset()
+	nextCode := 258
+	width := 9
+	bitPos := 0
+	totalBits := len(data) * 8
+	readCode := func() (int, bool) {
+		if bitPos+width > totalBits {
+			return 0, false
+		}
+		code := 0
+		for i := 0; i < width; i++ {
+			bit := (data[(bitPos+i)/8] >> (7 - uint((bitPos+i)%8))) & 1
+			code = (code << 1) | int(bit)
+		}
+		bitPos += width
+		return code, true
+	}
+	var out bytes.Buffer
+	var prev []byte
+	for {
+		code, ok := readCode()
+		if !ok {
+			break
+		}
+		if code == clearCode {
+			reset()
+			nextCode = 258
+			width = 9
+			prev = nil
+			continue
+		}
+		if code == eodCode {
+			break
+		}
+		var entry []byte
+		switch {
+		case code < len(table):
+			entry = table[code]
+		case code == len(table) && len(prev) > 0:
+			entry = make([]byte, 0, len(prev)+1)
+			entry = append(entry, prev...)
+			entry = append(entry, prev[0])
+		default:
+			return nil, newPDFError("PDF_INVALID", "invalid LZWDecode code %d", code)
+		}
+		if out.Len()+len(entry) > maxPDFDecodedStream {
+			return nil, newPDFError("PDF_TOO_LARGE", "decoded PDF stream exceeds %d bytes", maxPDFDecodedStream)
+		}
+		out.Write(entry)
+		if len(prev) > 0 && len(table) < 4096 {
+			seq := make([]byte, 0, len(prev)+1)
+			seq = append(seq, prev...)
+			seq = append(seq, entry[0])
+			table = append(table, seq)
+			nextCode++
+			if width < maxWidth && nextCode+early >= (1<<width) {
+				width++
+			}
+		}
+		prev = entry
+	}
+	return out.Bytes(), nil
 }
 
 func hexNibble(c byte) int {
