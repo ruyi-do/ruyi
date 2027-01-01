@@ -113,6 +113,7 @@ class _TimelinePaneState extends State<TimelinePane> {
   double? _prependAnchorAvgHeight;
   int? _prependOldGroupCount;
   int _lastCardCount = 0;
+  String? _lastErrorMessage;
   List<TimelineCard>? _derivedCardsSource;
   bool _derivedShowAudit = false;
   bool _derivedFiltering = false;
@@ -416,6 +417,7 @@ class _TimelinePaneState extends State<TimelinePane> {
     return BlocConsumer<WorkbenchBloc, WorkbenchState>(
       listenWhen: (p, n) =>
           p.activeSessionId != n.activeSessionId ||
+          p.errorMessage != n.errorMessage ||
           p.session.cards.length != n.session.cards.length ||
           p.session.streamingText.length != n.session.streamingText.length ||
           p.session.streamingReasoning.length != n.session.streamingReasoning.length ||
@@ -462,10 +464,14 @@ class _TimelinePaneState extends State<TimelinePane> {
         final hasStreaming =
             state.session.streamingText.isNotEmpty ||
                 state.session.streamingReasoning.isNotEmpty;
+        final errorAppeared = state.errorMessage != null &&
+            state.errorMessage != _lastErrorMessage;
+        _lastErrorMessage = state.errorMessage;
         if (_pendingFocusSeq == null &&
             _pinnedToBottom &&
             (state.session.cards.isNotEmpty ||
                 hasStreaming ||
+                errorAppeared ||
                 (state.session.optimisticPrompt ?? '').trim().isNotEmpty)) {
           _scheduleScrollToBottom();
         }

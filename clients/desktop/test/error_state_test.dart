@@ -9,10 +9,14 @@ import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_bloc.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_event.dart';
 import 'package:ruyi_desktop/features/workbench/domain/entities/workbench_entities.dart';
+import 'package:ruyi_desktop/features/workbench/domain/repositories/workbench_repository.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/session_view_state.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/session_error_view.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/timeline_pane.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/top_toolbar.dart';
 
 import 'support/fake_workbench_repo.dart';
@@ -26,6 +30,13 @@ const _session = SessionEntity(
   mode: 'real',
   title: 'Demo',
 );
+
+class _PushableWorkbenchBloc extends WorkbenchBloc {
+  _PushableWorkbenchBloc(WorkbenchRepository repository)
+      : super(repository: repository);
+
+  void push(WorkbenchState state) => emit(state);
+}
 
 Widget _pageFor(WorkbenchBloc wb, HostBloc host) {
   return MultiBlocProvider(
@@ -213,6 +224,78 @@ void main() {
         .element(find.byKey(const ValueKey('session_error_card')))
         .palette;
     expect(decoration.color, palette.errorBg);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('inline error card scrolls into view when transcript overflows',
+      (tester) async {
+    tester.view.physicalSize = const Size(980, 674);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repo = FakeWorkbenchRepo(sessions: const <SessionEntity>[_session]);
+    final wb = _PushableWorkbenchBloc(repo);
+    final host = HostBloc(repository: FakeHostRepository());
+    addTearDown(wb.close);
+    addTearDown(host.close);
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<HostBloc>.value(value: host),
+          BlocProvider<WorkbenchBloc>.value(value: wb),
+        ],
+        child: testMaterialApp(
+          Scaffold(
+            body: TimelinePane(scrollController: scrollController),
+          ),
+          locale: const Locale('zh'),
+        ),
+      ),
+    );
+
+    final cards = List<TimelineCard>.generate(
+      14,
+      (i) => TimelineCard(
+        seq: i + 1,
+        kind: TimelineCardKind.assistant,
+        title: 'step $i',
+        body: 'Step $i\n\n${'溢出内容行。' * 16}',
+      ),
+    );
+    wb.push(
+      WorkbenchState(
+        connected: true,
+        activeSessionId: 'ses_demo',
+        session: SessionViewState(cards: cards),
+      ),
+    );
+    await _pumpFrames(tester, 8);
+    expect(scrollController.position.maxScrollExtent, greaterThan(0));
+    expect(
+      scrollController.offset,
+      closeTo(scrollController.position.maxScrollExtent, 1.0),
+    );
+
+    wb.push(
+      WorkbenchState(
+        connected: true,
+        activeSessionId: 'ses_demo',
+        errorMessage:
+            'SSE stream error: TimeoutException after 0:00:10.000000: Future not completed',
+        session: SessionViewState(cards: cards),
+      ),
+    );
+    await _pumpFrames(tester, 10);
+
+    expect(find.byKey(const ValueKey('session_error_card')), findsOneWidget);
+    expect(
+      scrollController.offset,
+      closeTo(scrollController.position.maxScrollExtent, 1.0),
+    );
     expect(tester.takeException(), isNull);
   });
 }
