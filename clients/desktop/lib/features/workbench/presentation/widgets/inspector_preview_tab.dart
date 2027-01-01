@@ -14,7 +14,16 @@ import '../bloc/workbench_bloc.dart';
 import 'inspector_empty_state.dart';
 
 class InspectorPreviewTab extends StatefulWidget {
-  const InspectorPreviewTab({super.key});
+  const InspectorPreviewTab({
+    super.key,
+    this.htmlRequestPath,
+    this.htmlRequestContent,
+    this.htmlRequestSeq = 0,
+  });
+
+  final String? htmlRequestPath;
+  final String? htmlRequestContent;
+  final int htmlRequestSeq;
 
   @override
   State<InspectorPreviewTab> createState() => _InspectorPreviewTabState();
@@ -69,6 +78,38 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
           ),
         );
     }
+    if (widget.htmlRequestContent != null && widget.htmlRequestContent!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _loadHtmlArtifact(
+          widget.htmlRequestPath ?? 'preview.html',
+          widget.htmlRequestContent!,
+        );
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant InspectorPreviewTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.htmlRequestSeq != oldWidget.htmlRequestSeq &&
+        widget.htmlRequestContent != null &&
+        widget.htmlRequestContent!.isNotEmpty) {
+      _loadHtmlArtifact(
+        widget.htmlRequestPath ?? 'preview.html',
+        widget.htmlRequestContent!,
+      );
+    }
+  }
+
+  void _loadHtmlArtifact(String path, String html) {
+    setState(() {
+      _loading = false;
+      _loadError = null;
+      _currentUrl = path;
+      _urlCtrl.text = path;
+    });
+    _webViewCtrl?.loadHtmlString(html);
   }
 
   @override

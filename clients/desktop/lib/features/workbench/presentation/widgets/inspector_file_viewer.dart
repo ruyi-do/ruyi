@@ -26,11 +26,13 @@ class InspectorFileViewer extends StatefulWidget {
     required this.workspaceRoot,
     required this.relativePath,
     required this.onBack,
+    this.onOpenInPreview,
   });
 
   final String workspaceRoot;
   final String relativePath;
   final VoidCallback onBack;
+  final ValueChanged<({String path, String content})>? onOpenInPreview;
 
   @override
   State<InspectorFileViewer> createState() => _InspectorFileViewerState();
@@ -63,6 +65,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
   bool get _isTable => _tableExts.contains(p.extension(_fullPath).toLowerCase());
   bool get _isMermaid => {'.mmd', '.mermaid'}.contains(p.extension(_fullPath).toLowerCase());
   bool get _isMarkdown => {'.md', '.markdown', '.mdx'}.contains(p.extension(_fullPath).toLowerCase());
+  bool get _isHtml => {'.html', '.htm'}.contains(p.extension(_fullPath).toLowerCase());
 
   @override
   void initState() {
@@ -361,6 +364,24 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                       : Text(context.l10n.save),
                 ),
               ] else ...[
+                if (_isHtml && _text != null && widget.onOpenInPreview != null) ...[
+                  const SizedBox(width: 2),
+                  OutlinedButton(
+                    key: const ValueKey('file_viewer_open_preview_btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 26),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      side: BorderSide(color: palette.borderHairline),
+                      foregroundColor: palette.textPrimary,
+                      textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
+                      shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusSm),
+                    ),
+                    onPressed: () => widget.onOpenInPreview!(
+                      (path: widget.relativePath, content: _text!),
+                    ),
+                    child: Text(tr(context, en: 'Preview', zh: '预览')),
+                  ),
+                ],
                 const SizedBox(width: 2),
                 Material(
                   color: palette.accentSoft,

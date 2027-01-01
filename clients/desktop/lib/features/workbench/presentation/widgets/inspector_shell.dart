@@ -69,6 +69,9 @@ class _InspectorPaneState extends State<InspectorPane> {
   final Set<InspectorTabKind> _mountedKinds = <InspectorTabKind>{};
   String? _pendingOpenFile;
   int _pendingOpenFileSeq = 0;
+  String? _pendingPreviewPath;
+  String? _pendingPreviewHtml;
+  int _pendingPreviewSeq = 0;
 
   @override
   void initState() {
@@ -176,6 +179,16 @@ class _InspectorPaneState extends State<InspectorPane> {
     _openFromLauncher(InspectorTabKind.files);
   }
 
+  void _openHtmlInPreview(({String path, String content}) request) {
+    setState(() {
+      _pendingPreviewPath = request.path;
+      _pendingPreviewHtml = request.content;
+      _pendingPreviewSeq++;
+      _mountedKinds.add(InspectorTabKind.browser);
+    });
+    _openFromLauncher(InspectorTabKind.browser);
+  }
+
   Widget _buildTab(InspectorTabKind kind) {
     return switch (kind) {
       InspectorTabKind.overview => SingleChildScrollView(
@@ -196,9 +209,14 @@ class _InspectorPaneState extends State<InspectorPane> {
       InspectorTabKind.files => _FilesInspector(
           openFileRequest: _pendingOpenFile,
           openFileSeq: _pendingOpenFileSeq,
+          onOpenInPreview: _openHtmlInPreview,
         ),
       InspectorTabKind.browser => _mountedKinds.contains(InspectorTabKind.browser)
-          ? const InspectorPreviewTab()
+          ? InspectorPreviewTab(
+              htmlRequestPath: _pendingPreviewPath,
+              htmlRequestContent: _pendingPreviewHtml,
+              htmlRequestSeq: _pendingPreviewSeq,
+            )
           : const SizedBox.shrink(),
     };
   }

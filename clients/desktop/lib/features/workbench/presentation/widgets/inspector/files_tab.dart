@@ -56,10 +56,12 @@ class _FilesInspector extends StatefulWidget {
   const _FilesInspector({
     this.openFileRequest,
     this.openFileSeq = 0,
+    this.onOpenInPreview,
   });
 
   final String? openFileRequest;
   final int openFileSeq;
+  final ValueChanged<({String path, String content})>? onOpenInPreview;
 
   @override
   State<_FilesInspector> createState() => _FilesInspectorState();
@@ -261,6 +263,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
         workspaceRoot: root,
         relativePath: _openedFile!,
         onBack: () => setState(() => _openedFile = null),
+        onOpenInPreview: widget.onOpenInPreview,
       );
     }
 
