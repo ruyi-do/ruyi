@@ -135,4 +135,78 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'focusing an older search hit backfills its page and highlights it',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final events = List<EventEntity>.generate(
+        5,
+        (index) => EventEntity(
+          seq: index,
+          time: 100 + index,
+          type: 'user/message',
+          data: {'text': 'focus-message-$index'},
+        ),
+      );
+      final repo = FakeWorkbenchRepo(
+        sessions: const [_session],
+        sessionEvents: events,
+      );
+      await sl.unregister<WorkbenchRepository>();
+      sl.registerSingleton<WorkbenchRepository>(repo);
+      final wb = WorkbenchBloc(repository: repo, transcriptPageSize: 3);
+      final host = sl<HostBloc>();
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<HostBloc>.value(value: host),
+            BlocProvider<WorkbenchBloc>.value(value: wb),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('en'),
+            theme: buildRuyiLightTheme(),
+            home: const WorkbenchPage(),
+          ),
+        ),
+      );
+      wb.add(const WorkbenchHostConnected());
+      await tester.pump();
+      await tester.pump();
+      await tester.runAsync(_settle);
+      await tester.pump();
+      expect(wb.state.session.cards.map((card) => card.body), [
+        'focus-message-2',
+        'focus-message-3',
+        'focus-message-4',
+      ]);
+
+      wb.add(const WorkbenchSelectSessionRequested('ses_window', focusSeq: 0));
+      await tester.pump();
+      await tester.runAsync(_settle);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+
+      expect(wb.state.timelineFocusSeq, 0);
+      expect(wb.state.session.cards.first.body, 'focus-message-0');
+      expect(wb.state.session.hasOlderEvents, isFalse);
+      expect(
+        find.byKey(const ValueKey('timeline-focus-highlight')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.runAsync(() async {
+        await wb.close();
+        await host.close();
+      });
+    },
+  );
 }

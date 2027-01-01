@@ -2556,7 +2556,12 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
               : (m.sessionTitle.isNotEmpty ? m.sessionTitle : m.sessionId),
           hint: m.sessionTitle.isNotEmpty ? m.sessionTitle : m.sessionId,
           icon: _messageHitIcon(m.type),
-          run: () => widget.wbBloc.add(WorkbenchSelectSessionRequested(m.sessionId)),
+          run: () => widget.wbBloc.add(
+            WorkbenchSelectSessionRequested(
+              m.sessionId,
+              focusSeq: m.seq >= 0 ? m.seq : null,
+            ),
+          ),
         ),
     ];
   }

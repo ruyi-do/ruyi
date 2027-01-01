@@ -52,9 +52,18 @@ class _TimelinePaneState extends State<TimelinePane> {
   static const _diffParser = UnifiedDiffParser();
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final GlobalKey _focusAnchorKey = GlobalKey();
   String _searchQuery = '';
   bool _pinnedToBottom = true;
   bool _diffSummaryExpanded = false;
+  Timer? _focusHighlightTimer;
+  int? _highlightedSeq;
+  int? _pendingFocusSeq;
+  int _lastFocusNonce = 0;
+  String? _lastFocusSessionId;
+  int _focusScrollAttempts = 0;
+  int? _focusGroupIndex;
+  int _focusGroupCount = 0;
   int _lastCardCount = 0;
   List<TimelineCard>? _derivedCardsSource;
   bool _derivedShowAudit = false;
@@ -93,6 +102,7 @@ class _TimelinePaneState extends State<TimelinePane> {
 
   @override
   void dispose() {
+    _focusHighlightTimer?.cancel();
     widget.scrollController.removeListener(_onScroll);
     _searchCtrl.dispose();
     _searchFocus.dispose();
@@ -121,21 +131,87 @@ class _TimelinePaneState extends State<TimelinePane> {
     });
   }
 
+  void _scheduleFocusReveal() {
+    if (_pendingFocusSeq == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryRevealFocus());
+  }
+
+  void _tryRevealFocus() {
+    if (!mounted || _pendingFocusSeq == null) return;
+    final anchorContext = _focusAnchorKey.currentContext;
+    if (anchorContext != null) {
+      Scrollable.ensureVisible(
+        anchorContext,
+        alignment: 0.32,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+      _pendingFocusSeq = null;
+      _focusScrollAttempts = 0;
+      return;
+    }
+    if (_focusScrollAttempts >= 3 ||
+        !widget.scrollController.hasClients ||
+        _focusGroupCount <= 0) {
+      return;
+    }
+    final pos = widget.scrollController.position;
+    final maxIndex = (_focusGroupCount - 1).clamp(1, 1 << 30);
+    final targetIndex = (_focusGroupIndex ?? 0).clamp(0, maxIndex);
+    final target = (pos.maxScrollExtent * (targetIndex / maxIndex))
+        .clamp(0.0, pos.maxScrollExtent);
+    pos.jumpTo(target);
+    _focusScrollAttempts++;
+    _scheduleFocusReveal();
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<WorkbenchBloc, WorkbenchState>(
       listenWhen: (p, n) =>
+          p.activeSessionId != n.activeSessionId ||
           p.session.cards.length != n.session.cards.length ||
           p.session.streamingText.length != n.session.streamingText.length ||
           p.session.streamingReasoning.length != n.session.streamingReasoning.length ||
-          p.session.optimisticPrompt != n.session.optimisticPrompt,
+          p.session.optimisticPrompt != n.session.optimisticPrompt ||
+          p.timelineFocusNonce != n.timelineFocusNonce,
       listener: (context, state) {
+        var focusChanged = false;
+        if (state.activeSessionId != _lastFocusSessionId) {
+          _lastFocusSessionId = state.activeSessionId;
+          _pendingFocusSeq = null;
+          _highlightedSeq = null;
+          _focusScrollAttempts = 0;
+          focusChanged = true;
+        }
+        if (state.timelineFocusNonce != _lastFocusNonce) {
+          _lastFocusNonce = state.timelineFocusNonce;
+          final seq = state.timelineFocusSeq;
+          if (seq != null && seq >= 0) {
+            _highlightedSeq = seq;
+            _pendingFocusSeq = seq;
+            _focusScrollAttempts = 0;
+            focusChanged = true;
+            _focusHighlightTimer?.cancel();
+            _focusHighlightTimer = Timer(const Duration(milliseconds: 2600), () {
+              if (!mounted) return;
+              setState(() => _highlightedSeq = null);
+            });
+          }
+        }
+        if (focusChanged && mounted) {
+          setState(() {});
+        }
         final cardsChanged = state.session.cards.length != _lastCardCount;
         _lastCardCount = state.session.cards.length;
+        if (cardsChanged && _pendingFocusSeq != null) {
+          _scheduleFocusReveal();
+        }
         final hasStreaming =
             state.session.streamingText.isNotEmpty ||
                 state.session.streamingReasoning.isNotEmpty;
-        if (_pinnedToBottom &&
+        if (_pendingFocusSeq == null &&
+            _pinnedToBottom &&
             (state.session.cards.isNotEmpty ||
                 hasStreaming ||
                 (state.session.optimisticPrompt ?? '').trim().isNotEmpty)) {
@@ -148,6 +224,8 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.connected != n.connected ||
           p.activeSessionId != n.activeSessionId ||
           p.session.cards != n.session.cards ||
+          p.session.hasOlderEvents != n.session.hasOlderEvents ||
+          p.session.loadingEarlierEvents != n.session.loadingEarlierEvents ||
           p.session.trustByTurn != n.session.trustByTurn ||
           p.session.planSteps != n.session.planSteps ||
           p.session.goal != n.session.goal ||
@@ -159,7 +237,9 @@ class _TimelinePaneState extends State<TimelinePane> {
           p.session.turnRunning != n.session.turnRunning ||
           p.session.streamingText != n.session.streamingText ||
           p.session.streamingReasoning != n.session.streamingReasoning ||
-          p.session.optimisticPrompt != n.session.optimisticPrompt,
+          p.session.optimisticPrompt != n.session.optimisticPrompt ||
+          p.timelineFocusSeq != n.timelineFocusSeq ||
+          p.timelineFocusNonce != n.timelineFocusNonce,
       builder: (context, state) {
         final palette = context.palette;
         final l10n = context.l10n;
@@ -417,6 +497,12 @@ class _TimelinePaneState extends State<TimelinePane> {
         final lastAssistantSeq = _derivedLastAssistantSeq;
         final grouped = _derivedGrouped;
         final hasRunningTool = _derivedHasRunningTool;
+        final focusGroupIndex = _focusGroupIndexForSeq(
+          grouped,
+          _highlightedSeq ?? _pendingFocusSeq,
+        );
+        _focusGroupIndex = focusGroupIndex;
+        _focusGroupCount = grouped.length;
         final hasDiffSummary = diff != null && diff.paths.isNotEmpty;
         final showJump = !_pinnedToBottom && visibleCards.isNotEmpty;
         final showOlderEvents = !filtering &&
@@ -577,13 +663,47 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 }
                               }
                             }
+                            final isFocusTarget =
+                                focusGroupIndex == contentIndex;
+                            final showFocusHighlight =
+                                isFocusTarget && _highlightedSeq != null;
                             return Center(
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(maxWidth: 820),
                                 child: SizedBox(
                                   width: double.infinity,
-                                  child: SelectionArea(
-                                    child: RepaintBoundary(child: cardWidget),
+                                  child: Container(
+                                    key: isFocusTarget
+                                        ? _focusAnchorKey
+                                        : null,
+                                    child: AnimatedContainer(
+                                      key: showFocusHighlight
+                                          ? const ValueKey(
+                                              'timeline-focus-highlight',
+                                            )
+                                          : null,
+                                      duration: RuyiMotion.micro,
+                                      padding: EdgeInsets.all(
+                                        showFocusHighlight ? 6 : 0,
+                                      ),
+                                      decoration: showFocusHighlight
+                                          ? BoxDecoration(
+                                              color: palette.accent
+                                                  .withValues(alpha: 0.07),
+                                              borderRadius:
+                                                  RuyiRadius.radiusMd,
+                                              border: Border.all(
+                                                color: palette.accent
+                                                    .withValues(alpha: 0.28),
+                                              ),
+                                            )
+                                          : null,
+                                      child: SelectionArea(
+                                        child: RepaintBoundary(
+                                          child: cardWidget,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -3770,6 +3890,26 @@ class _OnboardHint extends StatelessWidget {
     out.add(card);
   }
   return (cards: out, approvalOutcomeByToolSeq: outcomes);
+}
+
+int? _focusGroupIndexForSeq(
+  List<List<TimelineCard>> groups,
+  int? seq,
+) {
+  if (seq == null || groups.isEmpty) return null;
+  int? nearestBefore;
+  for (var index = 0; index < groups.length; index++) {
+    for (final card in groups[index]) {
+      final endSeq = card.endSeq ?? card.seq;
+      if (card.seq <= seq && seq <= endSeq) {
+        return index;
+      }
+      if (card.seq <= seq) {
+        nearestBefore = index;
+      }
+    }
+  }
+  return nearestBefore ?? 0;
 }
 
 List<List<TimelineCard>> _groupTimelineCards(List<TimelineCard> cards) {

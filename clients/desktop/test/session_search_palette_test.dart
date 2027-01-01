@@ -149,6 +149,7 @@ void main() {
     await tester.pump();
     expect(find.byType(Dialog), findsNothing);
     expect(ctx.wbBloc.state.activeSessionId, 'ses_target');
+    expect(ctx.wbBloc.state.timelineFocusSeq, 4);
 
     await disposeWorkbench(tester, ctx.wbBloc);
   });

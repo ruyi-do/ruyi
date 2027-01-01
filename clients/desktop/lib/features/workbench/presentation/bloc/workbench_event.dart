@@ -63,12 +63,18 @@ final class WorkbenchCreateSessionRequested extends WorkbenchEvent {
 }
 
 final class WorkbenchSelectSessionRequested extends WorkbenchEvent {
-  const WorkbenchSelectSessionRequested(this.sessionId);
+  const WorkbenchSelectSessionRequested(
+    this.sessionId, {
+    this.focusSeq,
+    this.autoRestore = false,
+  });
 
   final String sessionId;
+  final int? focusSeq;
+  final bool autoRestore;
 
   @override
-  List<Object?> get props => [sessionId];
+  List<Object?> get props => [sessionId, focusSeq, autoRestore];
 }
 
 final class WorkbenchPromptSubmitted extends WorkbenchEvent {

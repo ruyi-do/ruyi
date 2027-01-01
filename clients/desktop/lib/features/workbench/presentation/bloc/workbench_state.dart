@@ -37,6 +37,8 @@ class WorkbenchState extends Equatable {
     this.skills = const [],
     this.skillsLoaded = false,
     this.showAuditCards = false,
+    this.timelineFocusSeq,
+    this.timelineFocusNonce = 0,
     this.actionFeedback,
     this.actionFeedbackIsError = false,
     this.actionFeedbackNonce = 0,
@@ -77,6 +79,8 @@ class WorkbenchState extends Equatable {
   final List<SkillEntity> skills;
   final bool skillsLoaded;
   final bool showAuditCards;
+  final int? timelineFocusSeq;
+  final int timelineFocusNonce;
   final String? actionFeedback;
   final bool actionFeedbackIsError;
   final int actionFeedbackNonce;
@@ -167,6 +171,9 @@ class WorkbenchState extends Equatable {
     List<SkillEntity>? skills,
     bool? skillsLoaded,
     bool? showAuditCards,
+    int? timelineFocusSeq,
+    bool clearTimelineFocus = false,
+    int? timelineFocusNonce,
     String? actionFeedback,
     bool? actionFeedbackIsError,
     int? actionFeedbackNonce,
@@ -207,6 +214,10 @@ class WorkbenchState extends Equatable {
       skills: skills ?? this.skills,
       skillsLoaded: skillsLoaded ?? this.skillsLoaded,
       showAuditCards: showAuditCards ?? this.showAuditCards,
+      timelineFocusSeq: clearTimelineFocus
+          ? null
+          : (timelineFocusSeq ?? this.timelineFocusSeq),
+      timelineFocusNonce: timelineFocusNonce ?? this.timelineFocusNonce,
       actionFeedback: actionFeedback ?? this.actionFeedback,
       actionFeedbackIsError: actionFeedbackIsError ?? this.actionFeedbackIsError,
       actionFeedbackNonce: actionFeedbackNonce ?? this.actionFeedbackNonce,
@@ -246,6 +257,8 @@ class WorkbenchState extends Equatable {
         skills,
         skillsLoaded,
         showAuditCards,
+        timelineFocusSeq,
+        timelineFocusNonce,
         actionFeedback,
         actionFeedbackIsError,
         actionFeedbackNonce,

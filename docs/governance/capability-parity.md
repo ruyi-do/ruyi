@@ -79,7 +79,7 @@
 | `ws.log` | 追加式 SQLite 事件日志与崩溃恢复 | 1 | 已实现 | host-go/eventstore/store.go（含 ReadTail/ReadPage）; host-go/ehabi/recovery.go; GET /sessions/{id}/events?tail=200 与桌面端最近 200 事件窗口 + 加载更早消息 |
 | `ws.worktree` | Worktree 隔离、提交与合并 | 1 | 已实现 | host-go/httpapi worktree routes; clients/desktop |
 | `ws.diff` | Shadow-Git 快照、Diff、Hunk 回滚与两段式 Revert | 1 | 已实现 | host-go/snapshot; host-go/httpapi hunk_revert.go |
-| `ws.search` | 全局与会话内搜索 | 1 | 已实现 | GET /sessions/search（eventstore SearchSessionMessagesPage 全文匹配用户/助手/工具结果与会话标题，支持 limit/offset 分页与 user/assistant/tool/title 过滤）+ 侧栏会话过滤 + 命令面板会话/工作区文件/消息全文搜索与按类型筛选加载更多 |
+| `ws.search` | 全局与会话内搜索 | 1 | 已实现 | GET /sessions/search（eventstore SearchSessionMessagesPage 全文匹配用户/助手/工具结果与会话标题，支持 limit/offset 分页与 user/assistant/tool/title 过滤）+ 侧栏会话过滤 + 命令面板会话/工作区文件/消息全文搜索与按类型筛选加载更多；选择消息命中跳转并高亮时间线事件，超出已加载窗口时自动补载更早事件页 |
 | `ws.concurrent` | 多会话并发运行与后台焦点保持 | 1 | 已实现 | desktop sessionSummaries SSE 为所有会话跟踪 turnRunning/pendingApprovals/pendingQuestions/lastError；unread 与 Dock 角标；多会话后台状态可见 |
 | `ws.git` | Git 状态、Commit 与分支操作 | 1 | 已实现 | host-go/httpapi git_commit.go |
 | `ui.desktop` | 原生 macOS Flutter 工作台 | 1 | 已实现 | clients/desktop |

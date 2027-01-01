@@ -64,7 +64,7 @@ class SessionEventConnection {
     _pendingReasoningDelta.clear();
     final subscription = _subscription;
     _subscription = null;
-    await subscription?.cancel();
+    unawaited(subscription?.cancel());
   }
 
   void scheduleReconnect(String sessionId) {
