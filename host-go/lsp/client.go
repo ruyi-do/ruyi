@@ -152,23 +152,26 @@ func startSession(root string, cfg ServerConfig) (*session, error) {
 		},
 	}); err != nil {
 		s.closeLocked()
-		return nil, err
+		return nil, s.initError(err)
 	}
 	initRes, err := s.readResp(initCtx, initID)
 	if err != nil {
 		s.closeLocked()
-		diag := s.stderr.String()
-		if diag != "" {
-			return nil, fmt.Errorf("LSP initialize failed: %w (%s)", err, diag)
-		}
-		return nil, err
+		return nil, s.initError(err)
 	}
 	s.pullDiags = supportsPullDiagnostics(initRes)
 	if err := s.send(map[string]any{"jsonrpc": "2.0", "method": "initialized", "params": map[string]any{}}); err != nil {
 		s.closeLocked()
-		return nil, fmt.Errorf("send initialized: %w", err)
+		return nil, s.initError(fmt.Errorf("send initialized: %w", err))
 	}
 	return s, nil
+}
+
+func (s *session) initError(err error) error {
+	if diag := s.stderr.String(); diag != "" {
+		return fmt.Errorf("LSP initialize failed: %w (%s)", err, diag)
+	}
+	return err
 }
 
 func (s *session) send(msg any) error {
