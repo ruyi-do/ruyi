@@ -119,10 +119,11 @@ void main() {
     // Missing API key banner appears for unconfigured deepseek provider.
     expect(find.text('Configure Key'), findsOneWidget);
 
-    // Right sidebar is collapsed by default; session panel button opens the Overview popover.
-    expect(find.byKey(const ValueKey('show_session_panel_btn')), findsOneWidget);
+    // Right sidebar is collapsed by default; single inspector toggle opens Overview.
+    expect(find.byKey(const ValueKey('show_session_panel_btn')), findsNothing);
+    expect(find.byKey(const ValueKey('toggle_inspector_btn')), findsOneWidget);
     expect(find.byTooltip('Overview'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('show_session_panel_btn')));
+    await tester.tap(find.byKey(const ValueKey('toggle_inspector_btn')));
     await tester.pumpAndSettle();
 
     // Popover shows Review / Files / Terminal / Browser / Background Jobs, and NO Plugins entry.
@@ -158,6 +159,7 @@ void main() {
       textDelta: '### Plan\n- step **one** with `code`',
     ));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('Thinking…'), findsOneWidget);
     expect(find.text('streaming thought'), findsOneWidget);
     expect(find.text('Plan'), findsOneWidget);
