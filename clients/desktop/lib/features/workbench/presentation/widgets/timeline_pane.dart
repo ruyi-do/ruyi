@@ -44,6 +44,37 @@ class TimelinePane extends StatefulWidget {
   final VoidCallback? onCloseSearch;
   final double floatingLeftRailInset;
 
+  /// Returns true only when fields rendered by the outer [TimelinePane] shell
+  /// change. Per-token [SessionViewState.streamingText] and
+  /// [SessionViewState.streamingReasoning] deltas are isolated inside
+  /// [_StreamingCard], so the shell only rebuilds when streaming starts/stops.
+  static bool shouldRebuild(WorkbenchState p, WorkbenchState n) {
+    final pHasStreaming =
+        p.session.streamingText.isNotEmpty ||
+        p.session.streamingReasoning.isNotEmpty;
+    final nHasStreaming =
+        n.session.streamingText.isNotEmpty ||
+        n.session.streamingReasoning.isNotEmpty;
+    return p.connected != n.connected ||
+        p.activeSessionId != n.activeSessionId ||
+        p.session.cards != n.session.cards ||
+        p.session.hasOlderEvents != n.session.hasOlderEvents ||
+        p.session.loadingEarlierEvents != n.session.loadingEarlierEvents ||
+        p.session.trustByTurn != n.session.trustByTurn ||
+        p.session.planSteps != n.session.planSteps ||
+        p.session.goal != n.session.goal ||
+        p.session.preset != n.session.preset ||
+        p.session.planApprovalPending != n.session.planApprovalPending ||
+        p.session.goalPendingAction != n.session.goalPendingAction ||
+        p.showAuditCards != n.showAuditCards ||
+        p.session.activeDiff != n.session.activeDiff ||
+        p.session.turnRunning != n.session.turnRunning ||
+        pHasStreaming != nHasStreaming ||
+        p.session.optimisticPrompt != n.session.optimisticPrompt ||
+        p.timelineFocusSeq != n.timelineFocusSeq ||
+        p.timelineFocusNonce != n.timelineFocusNonce;
+  }
+
   @override
   State<TimelinePane> createState() => _TimelinePaneState();
 }
@@ -81,6 +112,57 @@ class _TimelinePaneState extends State<TimelinePane> {
   int? _derivedLastAssistantSeq;
   List<List<TimelineCard>> _derivedGrouped = const <List<TimelineCard>>[];
   bool _derivedHasRunningTool = false;
+  String? _cachedDiffText;
+  String? _pendingDiffText;
+  List<DiffFileSection> _cachedDiffSections = const <DiffFileSection>[];
+  int _cachedDiffAdded = 0;
+  int _cachedDiffRemoved = 0;
+
+  void _ensureDiffParsed(String? rawDiff) {
+    if (rawDiff == null || rawDiff.isEmpty) {
+      _pendingDiffText = null;
+      if (_cachedDiffText != null) {
+        _cachedDiffText = null;
+        _cachedDiffSections = const <DiffFileSection>[];
+        _cachedDiffAdded = 0;
+        _cachedDiffRemoved = 0;
+      }
+      return;
+    }
+    if (identical(rawDiff, _cachedDiffText) || rawDiff == _cachedDiffText) {
+      _pendingDiffText = null;
+      return;
+    }
+    if (rawDiff.length < UnifiedDiffParser.asyncIsolateThreshold) {
+      _pendingDiffText = null;
+      final sections = _diffParser.parseSections(rawDiff);
+      _cachedDiffText = rawDiff;
+      _cachedDiffSections = sections;
+      _cachedDiffAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
+      _cachedDiffRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+      return;
+    }
+    if (identical(rawDiff, _pendingDiffText) || rawDiff == _pendingDiffText) {
+      return;
+    }
+    _pendingDiffText = rawDiff;
+    unawaited(_parseDiffAsync(rawDiff));
+  }
+
+  Future<void> _parseDiffAsync(String rawDiff) async {
+    final sections = await _diffParser.parseSectionsAsync(rawDiff);
+    if (!mounted) return;
+    if (!identical(rawDiff, _pendingDiffText) && rawDiff != _pendingDiffText) {
+      return;
+    }
+    setState(() {
+      _cachedDiffText = rawDiff;
+      _pendingDiffText = null;
+      _cachedDiffSections = sections;
+      _cachedDiffAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
+      _cachedDiffRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+    });
+  }
 
   @override
   void initState() {
@@ -360,26 +442,7 @@ class _TimelinePaneState extends State<TimelinePane> {
           );
         }
       },
-      buildWhen: (p, n) =>
-          p.connected != n.connected ||
-          p.activeSessionId != n.activeSessionId ||
-          p.session.cards != n.session.cards ||
-          p.session.hasOlderEvents != n.session.hasOlderEvents ||
-          p.session.loadingEarlierEvents != n.session.loadingEarlierEvents ||
-          p.session.trustByTurn != n.session.trustByTurn ||
-          p.session.planSteps != n.session.planSteps ||
-          p.session.goal != n.session.goal ||
-          p.session.preset != n.session.preset ||
-          p.session.planApprovalPending != n.session.planApprovalPending ||
-          p.session.goalPendingAction != n.session.goalPendingAction ||
-          p.showAuditCards != n.showAuditCards ||
-          p.session.activeDiff != n.session.activeDiff ||
-          p.session.turnRunning != n.session.turnRunning ||
-          p.session.streamingText != n.session.streamingText ||
-          p.session.streamingReasoning != n.session.streamingReasoning ||
-          p.session.optimisticPrompt != n.session.optimisticPrompt ||
-          p.timelineFocusSeq != n.timelineFocusSeq ||
-          p.timelineFocusNonce != n.timelineFocusNonce,
+      buildWhen: TimelinePane.shouldRebuild,
       builder: (context, state) {
         final palette = context.palette;
         final l10n = context.l10n;
@@ -584,11 +647,10 @@ class _TimelinePaneState extends State<TimelinePane> {
         }
 
         final diff = state.session.activeDiff;
-        final sections = diff == null
-            ? const <DiffFileSection>[]
-            : _diffParser.parseSections(diff.diff);
-        final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
-        final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+        _ensureDiffParsed(diff?.diff);
+        final sections = _cachedDiffSections;
+        final totalAdded = _cachedDiffAdded;
+        final totalRemoved = _cachedDiffRemoved;
         final cardsIdentity = state.session.cards;
         final trimmedQuery = _searchQuery.trim().toLowerCase();
         final filtering = widget.searchOpen && trimmedQuery.isNotEmpty;
@@ -800,8 +862,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                 if (showOptimistic) tailIndex -= 1;
                                 if (hasStreaming && tailIndex == 0) {
                                   cardWidget = _StreamingCard(
-                                    reasoning: state.session.streamingReasoning,
-                                    text: state.session.streamingText,
+                                    key: ValueKey('streaming:${state.activeSessionId ?? ''}'),
                                   );
                                 } else {
                                   cardWidget = const _WaitingIndicator();
@@ -3781,70 +3842,78 @@ class _WaitingIndicator extends StatelessWidget {
   }
 }
 class _StreamingCard extends StatelessWidget {
-  const _StreamingCard({
-    required this.reasoning,
-    required this.text,
-  });
-
-  final String reasoning;
-  final String text;
+  const _StreamingCard({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final l10n = context.l10n;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (reasoning.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: palette.bgCode,
-                border: Border.all(color: palette.borderHairline),
-                borderRadius: BorderRadius.circular(RuyiRadius.md),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+    return BlocSelector<WorkbenchBloc, WorkbenchState,
+        ({String reasoning, String text})>(
+      selector: (state) => (
+        reasoning: state.session.streamingReasoning,
+        text: state.session.streamingText,
+      ),
+      builder: (context, stream) {
+        final reasoning = stream.reasoning;
+        final text = stream.text;
+        if (reasoning.isEmpty && text.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final palette = context.palette;
+        final l10n = context.l10n;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (reasoning.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: palette.bgCode,
+                    border: Border.all(color: palette.borderHairline),
+                    borderRadius: BorderRadius.circular(RuyiRadius.md),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SizedBox(
-                        width: 11,
-                        height: 11,
-                        child: CircularProgressIndicator(strokeWidth: 1.7),
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 11,
+                            height: 11,
+                            child: CircularProgressIndicator(strokeWidth: 1.7),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            l10n.thinking,
+                            style: RuyiTextStyles.caption.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 7),
+                      const SizedBox(height: 6),
                       Text(
-                        l10n.thinking,
-                        style: RuyiTextStyles.caption.copyWith(
-                          
-                          fontWeight: FontWeight.w600,
+                        reasoning,
+                        style: RuyiTextStyles.mono.copyWith(
+                          height: 1.45,
+                          fontFamily: RuyiTextStyles.monoFamily,
+                          fontFamilyFallback: RuyiTextStyles.monoFallback,
                           color: palette.textSecondary,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    reasoning,
-                    style: RuyiTextStyles.mono.copyWith(
-                      
-                      height: 1.45,
-                      fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (text.isNotEmpty) FormattedMarkdownBody(body: text, parseFences: true),
-        ],
-      ),
+                ),
+              if (text.isNotEmpty)
+                FormattedMarkdownBody(body: text, parseFences: true),
+            ],
+          ),
+        );
+      },
     );
   }
 }

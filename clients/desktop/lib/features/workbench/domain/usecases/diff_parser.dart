@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:equatable/equatable.dart';
 
 enum DiffLineKind { fileHeader, hunk, added, removed, context }
@@ -39,24 +41,31 @@ class SplitDiffRow extends Equatable {
 }
 
 class DiffFileSection extends Equatable {
-  const DiffFileSection({required this.path, required this.lines});
+  DiffFileSection({required this.path, required this.lines});
+
+  static final RegExp _hunkHeaderRe =
+      RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
 
   final String path;
   final List<DiffLine> lines;
 
-  int get addedCount => lines.where((l) => l.kind == DiffLineKind.added).length;
-  int get removedCount => lines.where((l) => l.kind == DiffLineKind.removed).length;
+  late final int addedCount =
+      lines.where((l) => l.kind == DiffLineKind.added).length;
+  late final int removedCount =
+      lines.where((l) => l.kind == DiffLineKind.removed).length;
 
-  List<NumberedDiffLine> get numberedLines {
+  late final List<NumberedDiffLine> numberedLines =
+      List<NumberedDiffLine>.unmodifiable(_computeNumberedLines());
+
+  List<NumberedDiffLine> _computeNumberedLines() {
     final out = <NumberedDiffLine>[];
     var oldNumber = 0;
     var newNumber = 0;
-    final hunkHeader = RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
 
     for (final line in lines) {
       switch (line.kind) {
         case DiffLineKind.hunk:
-          final match = hunkHeader.firstMatch(line.text);
+          final match = _hunkHeaderRe.firstMatch(line.text);
           if (match != null) {
             oldNumber = int.tryParse(match.group(1) ?? '') ?? 0;
             newNumber = int.tryParse(match.group(2) ?? '') ?? 0;
@@ -124,9 +133,16 @@ class DiffFileSection extends Equatable {
   List<Object?> get props => [path, lines];
 }
 
+List<DiffFileSection> _parseSectionsInIsolate(String rawDiff) =>
+    const UnifiedDiffParser().parseSections(rawDiff);
+
 /// Parses unified diff text into typed lines and file-grouped sections.
 class UnifiedDiffParser {
   const UnifiedDiffParser();
+
+  /// Character-length threshold at or above which [parseSectionsAsync]
+  /// offloads parsing to a background isolate via [Isolate.run].
+  static const int asyncIsolateThreshold = 64 * 1024;
 
   static final RegExp _diffGitHeaderRe = RegExp(r'^diff --git a/(.+?) b/(.+)$');
 
@@ -193,5 +209,18 @@ class UnifiedDiffParser {
     }
     flush();
     return sections;
+  }
+
+  /// Parses unified diff sections, offloading large diffs
+  /// (`rawDiff.length >= asyncIsolateThreshold`) to a background isolate via
+  /// [Isolate.run] while keeping small diffs synchronous.
+  Future<List<DiffFileSection>> parseSectionsAsync(String rawDiff) {
+    if (rawDiff.isEmpty || rawDiff.trim().isEmpty) {
+      return Future<List<DiffFileSection>>.value(const <DiffFileSection>[]);
+    }
+    if (rawDiff.length < asyncIsolateThreshold) {
+      return Future<List<DiffFileSection>>.value(parseSections(rawDiff));
+    }
+    return Isolate.run(() => _parseSectionsInIsolate(rawDiff));
   }
 }

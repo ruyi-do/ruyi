@@ -1,74 +1,369 @@
 part of 'timeline_pane.dart';
 
-class FormattedMarkdownBody extends StatelessWidget {
-  const FormattedMarkdownBody({super.key, required this.body, required this.parseFences});
+enum MarkdownBlockKind { prose, code }
+
+class MarkdownBlock {
+  const MarkdownBlock.prose({required this.text})
+      : kind = MarkdownBlockKind.prose,
+        lang = '',
+        isClosed = true;
+
+  const MarkdownBlock.code({
+    required this.lang,
+    required this.text,
+    this.isClosed = true,
+  }) : kind = MarkdownBlockKind.code;
+
+  final MarkdownBlockKind kind;
+  final String lang;
+  final String text;
+  final bool isClosed;
+
+  bool get isCode => kind == MarkdownBlockKind.code;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MarkdownBlock &&
+          kind == other.kind &&
+          lang == other.lang &&
+          text == other.text &&
+          isClosed == other.isClosed;
+
+  @override
+  int get hashCode => Object.hash(kind, lang, text, isClosed);
+}
+
+class MarkdownSplitResult {
+  const MarkdownSplitResult({
+    required this.settled,
+    required this.activeTail,
+    required this.settledLength,
+    required this.settledEndsWithProse,
+  });
+
+  final List<MarkdownBlock> settled;
+  final MarkdownBlock? activeTail;
+  final int settledLength;
+  final bool settledEndsWithProse;
+}
+
+final RegExp _openFenceRe = RegExp(r'^(`{3,}|~{3,})(.*)$');
+
+bool _isClosingFence(String trimmedLeft, String fenceChar, int fenceLen) {
+  if (trimmedLeft.length < fenceLen) return false;
+  var count = 0;
+  while (count < trimmedLeft.length && trimmedLeft[count] == fenceChar) {
+    count++;
+  }
+  if (count < fenceLen) return false;
+  for (var i = count; i < trimmedLeft.length; i++) {
+    final code = trimmedLeft.codeUnitAt(i);
+    if (code != 0x20 && code != 0x09) return false;
+  }
+  return true;
+}
+
+/// Splits Markdown [raw] into immutable [MarkdownSplitResult.settled] blocks
+/// and a trailing [MarkdownSplitResult.activeTail] block so streaming updates
+/// can incrementally parse only the unclosed tail without re-scanning earlier
+/// settled blocks.
+MarkdownSplitResult splitMarkdownBlocks(
+  String raw, {
+  bool parseFences = true,
+  bool hasPriorProse = false,
+}) {
+  if (raw.isEmpty) {
+    return MarkdownSplitResult(
+      settled: const <MarkdownBlock>[],
+      activeTail: null,
+      settledLength: 0,
+      settledEndsWithProse: hasPriorProse,
+    );
+  }
+
+  final settled = <MarkdownBlock>[];
+  final proseBuf = StringBuffer();
+  final codeBuf = StringBuffer();
+
+  var settledLength = 0;
+  var priorProse = hasPriorProse;
+  var inCode = false;
+  var fenceChar = '';
+  var fenceLen = 0;
+  var codeLang = '';
+  var codeHasLine = false;
+  var proseHasContent = false;
+  var pendingBlankLines = 0;
+
+  var pos = 0;
+  final len = raw.length;
+  while (pos < len) {
+    final nl = raw.indexOf('\n', pos);
+    final lineEnd = nl == -1 ? len : nl;
+    final nextPos = nl == -1 ? len : nl + 1;
+    final rawLine = raw.substring(pos, lineEnd);
+    final line = rawLine.endsWith('\r')
+        ? rawLine.substring(0, rawLine.length - 1)
+        : rawLine;
+    final trimmedLeft = line.trimLeft();
+
+    if (inCode) {
+      if (_isClosingFence(trimmedLeft, fenceChar, fenceLen)) {
+        settled.add(MarkdownBlock.code(
+          lang: codeLang,
+          text: codeBuf.toString().trimRight(),
+          isClosed: true,
+        ));
+        settledLength = nextPos;
+        priorProse = false;
+        inCode = false;
+        fenceChar = '';
+        fenceLen = 0;
+        codeLang = '';
+        codeBuf.clear();
+        codeHasLine = false;
+        pendingBlankLines = 0;
+      } else {
+        if (codeHasLine) codeBuf.write('\n');
+        codeBuf.write(line);
+        codeHasLine = true;
+      }
+      pos = nextPos;
+      continue;
+    }
+
+    if (parseFences) {
+      final openMatch = _openFenceRe.firstMatch(trimmedLeft);
+      if (openMatch != null) {
+        final marker = openMatch.group(1)!;
+        final info = openMatch.group(2)!;
+        if (marker[0] == '~' || !info.contains('`')) {
+          if (proseHasContent) {
+            settled.add(MarkdownBlock.prose(
+              text: proseBuf.toString().trimRight(),
+            ));
+            proseBuf.clear();
+            proseHasContent = false;
+            priorProse = true;
+          }
+          settledLength = pos;
+          pendingBlankLines = 0;
+          inCode = true;
+          fenceChar = marker[0];
+          fenceLen = marker.length;
+          codeLang = info.trim();
+          codeBuf.clear();
+          codeHasLine = false;
+          pos = nextPos;
+          continue;
+        }
+      }
+    }
+
+    if (line.trim().isEmpty) {
+      if (proseHasContent) {
+        settled.add(MarkdownBlock.prose(
+          text: proseBuf.toString().trimRight(),
+        ));
+        proseBuf.clear();
+        proseHasContent = false;
+        settledLength = pos;
+        priorProse = true;
+        pendingBlankLines = 1;
+      } else {
+        pendingBlankLines += 1;
+      }
+      pos = nextPos;
+      continue;
+    }
+
+    if (!proseHasContent) {
+      if (priorProse && pendingBlankLines > 0) {
+        for (var i = 0; i < pendingBlankLines; i++) {
+          proseBuf.write('\n');
+        }
+      }
+      pendingBlankLines = 0;
+      proseHasContent = true;
+      proseBuf.write(line);
+    } else {
+      proseBuf.write('\n');
+      proseBuf.write(line);
+    }
+    pos = nextPos;
+  }
+
+  MarkdownBlock? activeTail;
+  if (inCode) {
+    activeTail = MarkdownBlock.code(
+      lang: codeLang,
+      text: codeBuf.toString().trimRight(),
+      isClosed: false,
+    );
+  } else if (proseHasContent) {
+    activeTail = MarkdownBlock.prose(
+      text: proseBuf.toString().trimRight(),
+    );
+  }
+
+  return MarkdownSplitResult(
+    settled: List<MarkdownBlock>.unmodifiable(settled),
+    activeTail: activeTail,
+    settledLength: settledLength,
+    settledEndsWithProse: priorProse,
+  );
+}
+
+Widget _buildMarkdownBlockWidget(MarkdownBlock block, {Key? key}) {
+  if (block.isCode) {
+    return _CodeBlockCard(key: key, lang: block.lang, text: block.text);
+  }
+  if (block.text.trim().isEmpty) {
+    return SizedBox.shrink(key: key);
+  }
+  return _MarkdownProse(key: key, text: block.text);
+}
+
+class FormattedMarkdownBody extends StatefulWidget {
+  const FormattedMarkdownBody({
+    super.key,
+    required this.body,
+    required this.parseFences,
+  });
 
   final String body;
   final bool parseFences;
 
   @override
+  State<FormattedMarkdownBody> createState() => _FormattedMarkdownBodyState();
+}
+
+class _FormattedMarkdownBodyState extends State<FormattedMarkdownBody> {
+  String _lastBody = '';
+  bool _lastParseFences = true;
+  bool _initialized = false;
+  String _settledPrefix = '';
+  bool _settledEndsWithProse = false;
+  List<MarkdownBlock> _settledBlocks = <MarkdownBlock>[];
+  MarkdownBlock? _activeTail;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncBlocks();
+  }
+
+  @override
+  void didUpdateWidget(covariant FormattedMarkdownBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.body != widget.body ||
+        oldWidget.parseFences != widget.parseFences) {
+      _syncBlocks();
+    }
+  }
+
+  void _syncBlocks() {
+    if (_initialized &&
+        widget.body == _lastBody &&
+        widget.parseFences == _lastParseFences) {
+      return;
+    }
+
+    if (_initialized &&
+        widget.parseFences == _lastParseFences &&
+        _settledPrefix.isNotEmpty &&
+        widget.body.length >= _settledPrefix.length &&
+        widget.body.startsWith(_settledPrefix)) {
+      final tailRaw = widget.body.substring(_settledPrefix.length);
+      final delta = splitMarkdownBlocks(
+        tailRaw,
+        parseFences: widget.parseFences,
+        hasPriorProse: _settledEndsWithProse,
+      );
+      if (delta.settled.isNotEmpty) {
+        _settledBlocks.addAll(delta.settled);
+      }
+      if (delta.settledLength > 0) {
+        _settledPrefix = widget.body.substring(
+          0,
+          _settledPrefix.length + delta.settledLength,
+        );
+        _settledEndsWithProse = delta.settledEndsWithProse;
+      }
+      _activeTail = delta.activeTail;
+    } else {
+      final res = splitMarkdownBlocks(
+        widget.body,
+        parseFences: widget.parseFences,
+      );
+      _settledBlocks = List<MarkdownBlock>.of(res.settled);
+      _settledPrefix = res.settledLength > 0
+          ? widget.body.substring(0, res.settledLength)
+          : '';
+      _settledEndsWithProse = res.settledEndsWithProse;
+      _activeTail = res.activeTail;
+    }
+
+    _lastBody = widget.body;
+    _lastParseFences = widget.parseFences;
+    _initialized = true;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final segments = parseFences
-        ? _splitCodeFences(body)
-        : [(isCode: false, lang: '', text: body)];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final seg in segments)
-          if (seg.isCode)
-            _CodeBlockCard(lang: seg.lang, text: seg.text)
-          else if (seg.text.trim().isNotEmpty)
-            _MarkdownProse(text: seg.text),
+        for (var i = 0; i < _settledBlocks.length; i++)
+          _MemoizedMarkdownBlock(
+            key: ValueKey('md-settled-$i'),
+            block: _settledBlocks[i],
+          ),
+        if (_activeTail != null)
+          _buildMarkdownBlockWidget(
+            _activeTail!,
+            key: const ValueKey('md-tail'),
+          ),
       ],
     );
   }
+}
 
-  static List<({bool isCode, String lang, String text})> _splitCodeFences(String raw) {
-    final lines = raw.split('\n');
-    final out = <({bool isCode, String lang, String text})>[];
-    final buf = StringBuffer();
-    var inCode = false;
-    var lang = '';
+class _MemoizedMarkdownBlock extends StatefulWidget {
+  const _MemoizedMarkdownBlock({super.key, required this.block});
 
-    void flushText() {
-      if (buf.isEmpty) return;
-      out.add((isCode: false, lang: '', text: buf.toString().trimRight()));
-      buf.clear();
-    }
+  final MarkdownBlock block;
 
-    void flushCode() {
-      out.add((isCode: true, lang: lang, text: buf.toString().trimRight()));
-      buf.clear();
-    }
+  @override
+  State<_MemoizedMarkdownBlock> createState() => _MemoizedMarkdownBlockState();
+}
 
-    for (final line in lines) {
-      final trimmed = line.trimLeft();
-      if (trimmed.startsWith('```')) {
-        if (!inCode) {
-          flushText();
-          inCode = true;
-          lang = trimmed.substring(3).trim();
-        } else {
-          flushCode();
-          inCode = false;
-          lang = '';
-        }
-        continue;
-      }
-      if (buf.isNotEmpty) buf.write('\n');
-      buf.write(line);
+class _MemoizedMarkdownBlockState extends State<_MemoizedMarkdownBlock> {
+  MarkdownBlock? _cachedBlock;
+  RuyiPalette? _cachedPalette;
+  Locale? _cachedLocale;
+  Widget? _cachedChild;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final locale = Localizations.maybeLocaleOf(context);
+    if (_cachedChild == null ||
+        _cachedBlock != widget.block ||
+        _cachedPalette != palette ||
+        _cachedLocale != locale) {
+      _cachedBlock = widget.block;
+      _cachedPalette = palette;
+      _cachedLocale = locale;
+      _cachedChild = _buildMarkdownBlockWidget(widget.block);
     }
-    if (inCode) {
-      flushCode();
-    } else {
-      flushText();
-    }
-    return out;
+    return _cachedChild!;
   }
 }
 
 class _CodeBlockCard extends StatefulWidget {
-  const _CodeBlockCard({required this.lang, required this.text});
+  const _CodeBlockCard({super.key, required this.lang, required this.text});
 
   final String lang;
   final String text;
@@ -308,7 +603,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
 }
 
 class _MarkdownProse extends StatelessWidget {
-  const _MarkdownProse({required this.text});
+  const _MarkdownProse({super.key, required this.text});
 
   final String text;
 

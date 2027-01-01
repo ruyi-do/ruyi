@@ -36,18 +36,44 @@ class SessionOverviewContent extends StatefulWidget {
   final bool showHeader;
   final bool compact;
 
+  static bool shouldRebuild(WorkbenchState prev, WorkbenchState next) =>
+      prev.activeSessionId != next.activeSessionId ||
+      prev.sessions != next.sessions ||
+      prev.gitStatus != next.gitStatus ||
+      prev.skills != next.skills ||
+      prev.models != next.models ||
+      prev.session.activeDiff != next.session.activeDiff ||
+      prev.session.cards != next.session.cards ||
+      prev.session.jobs != next.session.jobs ||
+      prev.session.activeModel != next.session.activeModel ||
+      prev.session.metrics != next.session.metrics ||
+      prev.session.trustByTurn != next.session.trustByTurn ||
+      prev.session.turn != next.session.turn;
+
   @override
   State<SessionOverviewContent> createState() => _SessionOverviewContentState();
 }
 
 class _SessionOverviewContentState extends State<SessionOverviewContent> {
   static const _parser = UnifiedDiffParser();
+  static final RegExp _skillCmdRe =
+      RegExp(r'(?:^|\s)/([a-zA-Z0-9][a-zA-Z0-9_-]{1,40})\b');
   static const Duration _mcpCacheTtl = Duration(seconds: 15);
   static List<McpServerStatusEntity>? _cachedMcpServers;
   static DateTime? _cachedMcpAt;
 
   List<McpServerStatusEntity> _mcpServers = const [];
   bool _mcpLoaded = false;
+
+  String? _cachedDiffText;
+  String? _pendingDiffText;
+  List<DiffFileSection> _cachedDiffSections = const <DiffFileSection>[];
+  int _cachedDiffAdded = 0;
+  int _cachedDiffRemoved = 0;
+
+  List<TimelineCard>? _cachedSkillsCards;
+  List<SkillEntity>? _cachedSkillsList;
+  List<String> _cachedUsedSkills = const <String>[];
 
   @override
   void initState() {
@@ -83,17 +109,71 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
     }
   }
 
+  void _ensureDiffParsed(String? rawDiff) {
+    if (rawDiff == null || rawDiff.isEmpty) {
+      _pendingDiffText = null;
+      if (_cachedDiffText != null) {
+        _cachedDiffText = null;
+        _cachedDiffSections = const <DiffFileSection>[];
+        _cachedDiffAdded = 0;
+        _cachedDiffRemoved = 0;
+      }
+      return;
+    }
+    if (identical(rawDiff, _cachedDiffText) || rawDiff == _cachedDiffText) {
+      _pendingDiffText = null;
+      return;
+    }
+    if (rawDiff.length < UnifiedDiffParser.asyncIsolateThreshold) {
+      _pendingDiffText = null;
+      final sections = _parser.parseSections(rawDiff);
+      _cachedDiffText = rawDiff;
+      _cachedDiffSections = sections;
+      _cachedDiffAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
+      _cachedDiffRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+      return;
+    }
+    if (identical(rawDiff, _pendingDiffText) || rawDiff == _pendingDiffText) {
+      return;
+    }
+    _pendingDiffText = rawDiff;
+    unawaited(_parseDiffAsync(rawDiff));
+  }
+
+  Future<void> _parseDiffAsync(String rawDiff) async {
+    final sections = await _parser.parseSectionsAsync(rawDiff);
+    if (!mounted) return;
+    if (!identical(rawDiff, _pendingDiffText) && rawDiff != _pendingDiffText) {
+      return;
+    }
+    setState(() {
+      _cachedDiffText = rawDiff;
+      _pendingDiffText = null;
+      _cachedDiffSections = sections;
+      _cachedDiffAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
+      _cachedDiffRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+    });
+  }
+
   /// Extracts skill names actually referenced/invoked in the current session.
   List<String> _extractUsedSkills(WorkbenchState state) {
+    if (identical(state.session.cards, _cachedSkillsCards) &&
+        identical(state.skills, _cachedSkillsList)) {
+      return _cachedUsedSkills;
+    }
     final knownSkills = state.skills.map((s) => s.name.trim()).where((s) => s.isNotEmpty).toList();
-    if (knownSkills.isEmpty && state.session.cards.isEmpty) return const [];
+    if (knownSkills.isEmpty && state.session.cards.isEmpty) {
+      _cachedSkillsCards = state.session.cards;
+      _cachedSkillsList = state.skills;
+      _cachedUsedSkills = const [];
+      return const [];
+    }
     final used = <String>{};
-    final skillCmdRe = RegExp(r'(?:^|\s)/([a-zA-Z0-9][a-zA-Z0-9_-]{1,40})\b');
     for (final card in state.session.cards) {
       final title = card.title.toLowerCase();
       final body = card.body;
       if (card.kind.name == 'user') {
-        for (final m in skillCmdRe.allMatches(body)) {
+        for (final m in _skillCmdRe.allMatches(body)) {
           final name = m.group(1);
           if (name != null && knownSkills.any((k) => k.toLowerCase() == name.toLowerCase())) {
             used.add(knownSkills.firstWhere((k) => k.toLowerCase() == name.toLowerCase()));
@@ -110,7 +190,11 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
         }
       }
     }
-    return used.toList(growable: false);
+    final result = used.toList(growable: false);
+    _cachedSkillsCards = state.session.cards;
+    _cachedSkillsList = state.skills;
+    _cachedUsedSkills = result;
+    return result;
   }
 
   @override
@@ -121,13 +205,13 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
     final hostState = context.watch<HostBloc>().state;
 
     return BlocBuilder<WorkbenchBloc, WorkbenchState>(
+      buildWhen: SessionOverviewContent.shouldRebuild,
       builder: (context, state) {
         final diff = state.session.activeDiff;
-        final sections = diff == null
-            ? const <DiffFileSection>[]
-            : _parser.parseSections(diff.diff);
-        final totalAdded = sections.fold<int>(0, (sum, s) => sum + s.addedCount);
-        final totalRemoved = sections.fold<int>(0, (sum, s) => sum + s.removedCount);
+        _ensureDiffParsed(diff?.diff);
+        final sections = _cachedDiffSections;
+        final totalAdded = _cachedDiffAdded;
+        final totalRemoved = _cachedDiffRemoved;
         final dirtyCount = state.gitStatus?.changedCount ?? 0;
         final usedSkills = _extractUsedSkills(state);
         final activeMcp = _mcpLoaded

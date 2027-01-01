@@ -5,6 +5,89 @@ String _shortSnapshotId(String id) {
   return '${id.substring(0, 7)}…${id.substring(id.length - 4)}';
 }
 
+final RegExp _reviewHunkNewStartRe = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)');
+
+int? _parseHunkNewStart(String text) =>
+    int.tryParse(_reviewHunkNewStartRe.firstMatch(text)?.group(1) ?? '');
+
+sealed class _ReviewDiffEntry {
+  const _ReviewDiffEntry();
+}
+
+final class _ReviewFileHeaderEntry extends _ReviewDiffEntry {
+  const _ReviewFileHeaderEntry({
+    required this.section,
+    required this.collapsed,
+    required this.hasBody,
+    required this.hasComments,
+    required this.firstLineNo,
+  });
+
+  final DiffFileSection section;
+  final bool collapsed;
+  final bool hasBody;
+  final bool hasComments;
+  final int firstLineNo;
+
+  bool get isStandalone => !hasBody && !hasComments;
+}
+
+final class _ReviewUnifiedLineEntry extends _ReviewDiffEntry {
+  const _ReviewUnifiedLineEntry({
+    required this.section,
+    required this.numberedLine,
+    required this.rawLineIndex,
+    required this.rowIndex,
+    required this.hunkStartLine,
+    required this.isFirstInBody,
+    required this.isLastInBody,
+    required this.isLastInCard,
+  });
+
+  final DiffFileSection section;
+  final NumberedDiffLine numberedLine;
+  final int rawLineIndex;
+  final int rowIndex;
+  final int? hunkStartLine;
+  final bool isFirstInBody;
+  final bool isLastInBody;
+  final bool isLastInCard;
+}
+
+final class _ReviewSplitLineEntry extends _ReviewDiffEntry {
+  const _ReviewSplitLineEntry({
+    required this.section,
+    required this.row,
+    required this.rowIndex,
+    required this.hunkStartLine,
+    required this.isFirstInBody,
+    required this.isLastInBody,
+    required this.isLastInCard,
+  });
+
+  final DiffFileSection section;
+  final SplitDiffRow row;
+  final int rowIndex;
+  final int? hunkStartLine;
+  final bool isFirstInBody;
+  final bool isLastInBody;
+  final bool isLastInCard;
+}
+
+final class _ReviewCommentEntry extends _ReviewDiffEntry {
+  const _ReviewCommentEntry({
+    required this.section,
+    required this.comment,
+    required this.isFirstComment,
+    required this.isLastComment,
+  });
+
+  final DiffFileSection section;
+  final ReviewComment comment;
+  final bool isFirstComment;
+  final bool isLastComment;
+}
+
 class _DiffInspector extends StatefulWidget {
   const _DiffInspector();
 
@@ -21,6 +104,285 @@ class _DiffInspectorState extends State<_DiffInspector> {
   List<ReviewComment> _comments = const <ReviewComment>[];
   String? _commentsSessionId;
   bool _commentsLoading = false;
+  String? _cachedDiffText;
+  String? _pendingDiffText;
+  List<DiffFileSection> _cachedDiffSections = const <DiffFileSection>[];
+  Set<String> _cachedSectionPaths = const <String>{};
+
+  // Per-diff derived caches for row-level virtualization.
+  final Set<String> _collapsedFiles = <String>{};
+  int _collapsedVersion = 0;
+  final Map<String, List<({NumberedDiffLine numbered, int rawIndex})>> _visibleLinesByPath =
+      <String, List<({NumberedDiffLine numbered, int rawIndex})>>{};
+  final Map<String, List<SplitDiffRow>> _splitRowsByPath = <String, List<SplitDiffRow>>{};
+  final Map<String, int> _firstLineNoByPath = <String, int>{};
+
+  // Cached flattened entries rebuilt only when dependencies change.
+  List<_ReviewDiffEntry> _cachedFlatEntries = const <_ReviewDiffEntry>[];
+  List<DiffFileSection>? _flatCacheSectionsRef;
+  String? _flatCacheSelectedFile;
+  bool? _flatCacheSplitMode;
+  int _flatCacheCollapsedVersion = -1;
+  List<ReviewComment>? _flatCacheCommentsRef;
+
+  void _resetDerivedDiffCaches() {
+    _collapsedFiles.clear();
+    _collapsedVersion++;
+    _visibleLinesByPath.clear();
+    _splitRowsByPath.clear();
+    _firstLineNoByPath.clear();
+    _cachedFlatEntries = const <_ReviewDiffEntry>[];
+    _flatCacheSectionsRef = null;
+  }
+
+  void _ensureDiffParsed(String? rawDiff) {
+    if (rawDiff == null || rawDiff.isEmpty) {
+      _pendingDiffText = null;
+      if (_cachedDiffText != null) {
+        _cachedDiffText = null;
+        _cachedDiffSections = const <DiffFileSection>[];
+        _cachedSectionPaths = const <String>{};
+        _resetDerivedDiffCaches();
+      }
+      return;
+    }
+    if (identical(rawDiff, _cachedDiffText) || rawDiff == _cachedDiffText) {
+      _pendingDiffText = null;
+      return;
+    }
+    if (rawDiff.length < UnifiedDiffParser.asyncIsolateThreshold) {
+      _pendingDiffText = null;
+      final sections = _parser.parseSections(rawDiff);
+      _cachedDiffText = rawDiff;
+      _cachedDiffSections = sections;
+      _cachedSectionPaths = sections.map((s) => s.path).toSet();
+      _resetDerivedDiffCaches();
+      return;
+    }
+    if (identical(rawDiff, _pendingDiffText) || rawDiff == _pendingDiffText) {
+      return;
+    }
+    _pendingDiffText = rawDiff;
+    unawaited(_parseDiffAsync(rawDiff));
+  }
+
+  Future<void> _parseDiffAsync(String rawDiff) async {
+    final sections = await _parser.parseSectionsAsync(rawDiff);
+    if (!mounted) return;
+    if (!identical(rawDiff, _pendingDiffText) && rawDiff != _pendingDiffText) {
+      return;
+    }
+    setState(() {
+      _cachedDiffText = rawDiff;
+      _pendingDiffText = null;
+      _cachedDiffSections = sections;
+      _cachedSectionPaths = sections.map((s) => s.path).toSet();
+      _resetDerivedDiffCaches();
+    });
+  }
+
+  int _firstLineNoFor(DiffFileSection sec) {
+    return _firstLineNoByPath.putIfAbsent(sec.path, () {
+      for (final nl in sec.numberedLines) {
+        final n = nl.newNumber ?? nl.oldNumber;
+        if (n != null) return n;
+      }
+      return 1;
+    });
+  }
+
+  List<({NumberedDiffLine numbered, int rawIndex})> _visibleLinesFor(
+    DiffFileSection sec,
+  ) {
+    return _visibleLinesByPath.putIfAbsent(sec.path, () {
+      final numbered = sec.numberedLines;
+      final hasHunks = numbered.any((nl) => nl.line.kind == DiffLineKind.hunk);
+      final out = <({NumberedDiffLine numbered, int rawIndex})>[];
+      for (var i = 0; i < numbered.length; i++) {
+        final nl = numbered[i];
+        if (hasHunks && nl.line.kind == DiffLineKind.fileHeader) continue;
+        out.add((numbered: nl, rawIndex: i));
+      }
+      return List<({NumberedDiffLine numbered, int rawIndex})>.unmodifiable(out);
+    });
+  }
+
+  List<SplitDiffRow> _splitRowsFor(DiffFileSection sec) {
+    return _splitRowsByPath.putIfAbsent(
+      sec.path,
+      () => List<SplitDiffRow>.unmodifiable(sec.toSplitRows()),
+    );
+  }
+
+  List<_ReviewDiffEntry> _ensureFlatEntries(
+    List<DiffFileSection> allSections,
+    List<DiffFileSection> visibleSections,
+  ) {
+    if (identical(_flatCacheSectionsRef, allSections) &&
+        _flatCacheSelectedFile == _selectedFile &&
+        _flatCacheSplitMode == _splitMode &&
+        _flatCacheCollapsedVersion == _collapsedVersion &&
+        identical(_flatCacheCommentsRef, _comments)) {
+      return _cachedFlatEntries;
+    }
+
+    Map<String, List<ReviewComment>>? commentsByPath;
+    if (_comments.isNotEmpty) {
+      commentsByPath = <String, List<ReviewComment>>{};
+      for (final c in _comments) {
+        (commentsByPath[c.path] ??= <ReviewComment>[]).add(c);
+      }
+    }
+
+    final entries = <_ReviewDiffEntry>[];
+    for (final sec in visibleSections) {
+      final collapsed = _collapsedFiles.contains(sec.path);
+      final secComments = commentsByPath?[sec.path] ?? const <ReviewComment>[];
+      final hasComments = secComments.isNotEmpty;
+      final firstLineNo = _firstLineNoFor(sec);
+
+      if (collapsed) {
+        entries.add(
+          _ReviewFileHeaderEntry(
+            section: sec,
+            collapsed: true,
+            hasBody: false,
+            hasComments: hasComments,
+            firstLineNo: firstLineNo,
+          ),
+        );
+      } else if (_splitMode) {
+        final splitRows = _splitRowsFor(sec);
+        entries.add(
+          _ReviewFileHeaderEntry(
+            section: sec,
+            collapsed: false,
+            hasBody: splitRows.isNotEmpty,
+            hasComments: hasComments,
+            firstLineNo: firstLineNo,
+          ),
+        );
+        for (var i = 0; i < splitRows.length; i++) {
+          final row = splitRows[i];
+          final isLastInBody = i == splitRows.length - 1;
+          entries.add(
+            _ReviewSplitLineEntry(
+              section: sec,
+              row: row,
+              rowIndex: i,
+              hunkStartLine:
+                  row.isHunk && row.left != null ? _parseHunkNewStart(row.left!.line.text) : null,
+              isFirstInBody: i == 0,
+              isLastInBody: isLastInBody,
+              isLastInCard: isLastInBody && !hasComments,
+            ),
+          );
+        }
+      } else {
+        final visibleLines = _visibleLinesFor(sec);
+        entries.add(
+          _ReviewFileHeaderEntry(
+            section: sec,
+            collapsed: false,
+            hasBody: visibleLines.isNotEmpty,
+            hasComments: hasComments,
+            firstLineNo: firstLineNo,
+          ),
+        );
+        for (var i = 0; i < visibleLines.length; i++) {
+          final item = visibleLines[i];
+          final isLastInBody = i == visibleLines.length - 1;
+          entries.add(
+            _ReviewUnifiedLineEntry(
+              section: sec,
+              numberedLine: item.numbered,
+              rawLineIndex: item.rawIndex,
+              rowIndex: i,
+              hunkStartLine: item.numbered.line.kind == DiffLineKind.hunk
+                  ? _parseHunkNewStart(item.numbered.line.text)
+                  : null,
+              isFirstInBody: i == 0,
+              isLastInBody: isLastInBody,
+              isLastInCard: isLastInBody && !hasComments,
+            ),
+          );
+        }
+      }
+
+      for (var i = 0; i < secComments.length; i++) {
+        entries.add(
+          _ReviewCommentEntry(
+            section: sec,
+            comment: secComments[i],
+            isFirstComment: i == 0,
+            isLastComment: i == secComments.length - 1,
+          ),
+        );
+      }
+    }
+
+    _cachedFlatEntries = entries;
+    _flatCacheSectionsRef = allSections;
+    _flatCacheSelectedFile = _selectedFile;
+    _flatCacheSplitMode = _splitMode;
+    _flatCacheCollapsedVersion = _collapsedVersion;
+    _flatCacheCommentsRef = _comments;
+    return entries;
+  }
+
+  void _toggleFileCollapsed(String path) {
+    setState(() {
+      if (!_collapsedFiles.add(path)) {
+        _collapsedFiles.remove(path);
+      }
+      _collapsedVersion++;
+    });
+  }
+
+  String? _fullPathFor(DiffFileSection sec, String workspaceRoot) {
+    if (sec.path.isEmpty || sec.path == 'changes') return null;
+    if (p.isAbsolute(sec.path)) return sec.path;
+    if (workspaceRoot.isEmpty) return sec.path;
+    return p.join(workspaceRoot, sec.path);
+  }
+
+  String _patchForHunk(DiffFileSection sec, int startIndex) {
+    final lines = sec.lines;
+    final header = <String>[];
+    for (final l in lines) {
+      if (l.kind == DiffLineKind.hunk) break;
+      if (l.kind == DiffLineKind.fileHeader) header.add(l.text);
+    }
+    final hunkLines = <String>[];
+    for (var i = startIndex; i < lines.length; i++) {
+      final l = lines[i];
+      if (i > startIndex &&
+          (l.kind == DiffLineKind.hunk || l.kind == DiffLineKind.fileHeader)) {
+        break;
+      }
+      hunkLines.add(l.text);
+    }
+    final out = <String>[
+      'diff --git a/${sec.path} b/${sec.path}',
+      ...header.where((h) => !h.startsWith('diff --git ')),
+      ...hunkLines,
+    ];
+    return '${out.join('\n')}\n';
+  }
+
+  Future<void> _revertHunk(
+    BuildContext context,
+    DiffFileSection sec,
+    int startIndex,
+    String workspaceRoot,
+  ) async {
+    if (workspaceRoot.isEmpty) return;
+    final patch = _patchForHunk(sec, startIndex);
+    final bloc = context.read<WorkbenchBloc>();
+    bloc.add(
+      WorkbenchRevertHunkRequested(path: sec.path, patch: patch),
+    );
+  }
 
   void _scheduleCommentsLoad(String sessionId) {
     if (sessionId.isEmpty || sessionId == _commentsSessionId || _commentsLoading) return;
@@ -148,6 +510,252 @@ class _DiffInspectorState extends State<_DiffInspector> {
     context.read<WorkbenchBloc>().add(const WorkbenchWorktreeMergeRequested());
   }
 
+  Widget _buildEmptyDiffState(
+    BuildContext context,
+    WorkbenchState state,
+    RuyiPalette palette,
+  ) {
+    return InspectorEmptyState(
+      icon: RuyiIcons.fileDiff,
+      title: context.l10n.noFileDifferences,
+      description: tr(
+        context,
+        en: 'Switch scope above or select another snapshot to compare.',
+        zh: '可切换上方范围或选择其他快照进行对比。',
+      ),
+      actions: [
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 28),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            side: BorderSide(color: palette.borderHairline),
+            foregroundColor: palette.accent,
+            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
+            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
+          ),
+          onPressed: () {
+            final nextScope =
+                state.session.diffScope == 'worktree' ? 'session' : 'worktree';
+            setState(() => _selectedFile = null);
+            context
+                .read<WorkbenchBloc>()
+                .add(WorkbenchDiffScopeChanged(scope: nextScope));
+          },
+          child: Text(
+            state.session.diffScope == 'worktree'
+                ? tr(context, en: 'View session changes', zh: '查看本会话变更')
+                : tr(context, en: 'View uncommitted', zh: '查看未提交变更'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDiffEntry(
+    BuildContext context,
+    _ReviewDiffEntry entry, {
+    required RuyiPalette palette,
+    required String workspaceRoot,
+    required String? revertSnapshotId,
+  }) {
+    final cardBorderSide = BorderSide(
+      color: palette.borderHairline.withValues(alpha: 0.9),
+    );
+    switch (entry) {
+      case _ReviewFileHeaderEntry():
+        return _ReviewFileHeaderRow(
+          entry: entry,
+          workspaceRoot: workspaceRoot,
+          fullPath: _fullPathFor(entry.section, workspaceRoot),
+          revertSnapshotId: revertSnapshotId,
+          onToggleCollapsed: () => _toggleFileCollapsed(entry.section.path),
+          onAddComment: () => _addReviewComment(entry.section.path, entry.firstLineNo),
+          onRevertFile: revertSnapshotId == null
+              ? null
+              : () => _confirmRevertFile(entry.section.path, revertSnapshotId),
+        );
+      case _ReviewUnifiedLineEntry():
+        final line = entry.numberedLine.line;
+        final isHunk = line.kind == DiffLineKind.hunk;
+        return Container(
+          key: ValueKey('review-diff-row:${entry.section.path}:u:${entry.rowIndex}'),
+          margin: entry.isLastInCard
+              ? const EdgeInsets.only(bottom: RuyiSpace.sm)
+              : EdgeInsets.zero,
+          padding: EdgeInsets.only(
+            top: entry.isFirstInBody ? 2 : 0,
+            bottom: entry.isLastInBody ? 2 : 0,
+          ),
+          decoration: BoxDecoration(
+            color: palette.bgCanvas,
+            border: Border(
+              left: cardBorderSide,
+              right: cardBorderSide,
+              bottom: entry.isLastInCard ? cardBorderSide : BorderSide.none,
+            ),
+          ),
+          child: _DiffLineRow(
+            line: line,
+            oldNo: entry.numberedLine.oldNumber,
+            newNo: entry.numberedLine.newNumber,
+            onComment: isHunk
+                ? () => _addReviewComment(entry.section.path, entry.hunkStartLine)
+                : null,
+            onRevert: isHunk && workspaceRoot.isNotEmpty
+                ? () => _revertHunk(
+                      context,
+                      entry.section,
+                      entry.rawLineIndex,
+                      workspaceRoot,
+                    )
+                : null,
+          ),
+        );
+      case _ReviewSplitLineEntry():
+        final row = entry.row;
+        final Widget content;
+        if (row.isHunk && row.left != null) {
+          content = _DiffLineRow(
+            line: row.left!.line,
+            onComment: () => _addReviewComment(entry.section.path, entry.hunkStartLine),
+          );
+        } else {
+          content = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: row.left == null
+                    ? const SizedBox(height: 18)
+                    : _DiffLineRow(
+                        line: row.left!.line,
+                        oldNo: row.left!.oldNumber,
+                        showOldNumber: true,
+                        showNewNumber: false,
+                      ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: row.right == null
+                    ? const SizedBox(height: 18)
+                    : _DiffLineRow(
+                        line: row.right!.line,
+                        newNo: row.right!.newNumber,
+                        showOldNumber: false,
+                        showNewNumber: true,
+                      ),
+              ),
+            ],
+          );
+        }
+        return Container(
+          key: ValueKey('review-diff-row:${entry.section.path}:s:${entry.rowIndex}'),
+          margin: entry.isLastInCard
+              ? const EdgeInsets.only(bottom: RuyiSpace.sm)
+              : EdgeInsets.zero,
+          padding: EdgeInsets.only(
+            top: entry.isFirstInBody ? 2 : 0,
+            bottom: entry.isLastInBody ? 2 : 0,
+          ),
+          decoration: BoxDecoration(
+            color: palette.bgCanvas,
+            border: Border(
+              left: cardBorderSide,
+              right: cardBorderSide,
+              bottom: entry.isLastInCard ? cardBorderSide : BorderSide.none,
+            ),
+          ),
+          child: content,
+        );
+      case _ReviewCommentEntry():
+        final comment = entry.comment;
+        return Container(
+          key: ValueKey('review-comment-row:${comment.id}'),
+          margin: entry.isLastComment
+              ? const EdgeInsets.only(bottom: RuyiSpace.sm)
+              : EdgeInsets.zero,
+          padding: EdgeInsets.fromLTRB(
+            RuyiSpace.sm,
+            entry.isFirstComment ? 6 : 0,
+            RuyiSpace.sm,
+            entry.isLastComment ? 6 : 4,
+          ),
+          decoration: BoxDecoration(
+            color: palette.bgSidebar,
+            border: Border(
+              top: entry.isFirstComment
+                  ? BorderSide(color: palette.borderHairline)
+                  : BorderSide.none,
+              left: cardBorderSide,
+              right: cardBorderSide,
+              bottom: entry.isLastComment ? cardBorderSide : BorderSide.none,
+            ),
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.sm, vertical: 6),
+            decoration: BoxDecoration(
+              color: palette.bgCanvas,
+              borderRadius: RuyiRadius.radiusSm,
+              border: Border.all(color: palette.borderHairline),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: palette.bgSubtle,
+                    borderRadius: RuyiRadius.radiusXs,
+                    border: Border.all(color: palette.borderHairline),
+                  ),
+                  child: Text(
+                    comment.line != null ? 'L${comment.line}' : 'file',
+                    style: RuyiTextStyles.mono.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    comment.body,
+                    style: RuyiTextStyles.caption.copyWith(
+                      height: 1.4,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: tr(context, en: 'Add comment to chat', zh: '把评论加入对话'),
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                  padding: EdgeInsets.zero,
+                  icon: HugeIcon(
+                    icon: RuyiIcons.newChat,
+                    size: 12.5,
+                    color: palette.textMuted,
+                  ),
+                  onPressed: () => _sendCommentToChat(comment),
+                ),
+                IconButton(
+                  tooltip: context.l10n.deleteAction,
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                  padding: EdgeInsets.zero,
+                  icon: HugeIcon(
+                    icon: RuyiIcons.delete,
+                    size: 12.5,
+                    color: palette.textMuted,
+                  ),
+                  onPressed: () => _deleteReviewComment(comment),
+                ),
+              ],
+            ),
+          ),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -189,10 +797,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
             : (state.gitStatus != null && state.gitStatus!.isRepo ? state.gitStatus!.dirty : null);
         final canCommit = state.activeSessionId != null && isRealSession && (knownDirty == null || knownDirty);
         final diff = state.session.activeDiff;
-        final sections = diff == null
-            ? const <DiffFileSection>[]
-            : _parser.parseSections(diff.diff);
-        final sectionPaths = sections.map((s) => s.path).toSet();
+        _ensureDiffParsed(diff?.diff);
+        final sections = _cachedDiffSections;
+        final sectionPaths = _cachedSectionPaths;
         final untrackedPaths = diff == null
             ? const <String>[]
             : (diff.paths
@@ -203,9 +810,21 @@ class _DiffInspectorState extends State<_DiffInspector> {
                 !sections.any((s) => s.path == _selectedFile))
             ? sections
             : sections.where((s) => s.path == _selectedFile).toList(growable: false);
+        final flatEntries = diff == null || visibleSections.isEmpty
+            ? const <_ReviewDiffEntry>[]
+            : _ensureFlatEntries(sections, visibleSections);
+        final revertSnapshotId = (diff != null &&
+                diff.fromSnapshotId.isNotEmpty &&
+                diff.fromSnapshotId != 'HEAD' &&
+                diff.fromSnapshotId != 'WORKTREE' &&
+                diff.toSnapshotId != 'WORKTREE')
+            ? diff.fromSnapshotId
+            : null;
 
         final showRevertRow =
             state.session.lastPreSnapId != null || state.session.stagedRevertSeq != null;
+        final showUntracked =
+            diff != null && untrackedPaths.isNotEmpty && _selectedFile == null;
 
         return Column(
           children: [
@@ -391,460 +1010,622 @@ class _DiffInspectorState extends State<_DiffInspector> {
             ),
             Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.75)),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(RuyiSpace.md),
-                children: [
-                  _InspectorSectionCard(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        InkWell(
-                          onTap: () => setState(() => _snapshotsExpanded = !_snapshotsExpanded),
-                          borderRadius: RuyiRadius.radiusLg,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: RuyiSpace.md,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              children: [
-                                HugeIcon(
-                                  icon: _snapshotsExpanded
-                                      ? RuyiIcons.chevronDown
-                                      : RuyiIcons.chevronRight,
-                                  size: 13.5,
-                                  color: palette.textMuted,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    tr(context, en: 'Snapshot history', zh: '快照历史'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: RuyiTextStyles.sectionHeader.copyWith(
-                                      color: palette.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: palette.bgCanvas,
-                                    borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                                  ),
-                                  child: Text(
-                                    '${state.session.snapshots.length}',
-                                    style: RuyiTextStyles.caption.copyWith(
-                                      color: palette.textMuted,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (_snapshotsExpanded) ...[
-                          Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
-                          if (state.session.snapshots.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.all(RuyiSpace.md),
-                              child: Text(
-                                l10n.noSnapshotsRecorded,
-                                style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
-                              ),
-                            )
-                          else
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: RuyiSpace.sm,
-                                vertical: 6,
-                              ),
+              child: SelectionArea(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(
+                        RuyiSpace.md,
+                        RuyiSpace.md,
+                        RuyiSpace.md,
+                        0,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _InspectorSectionCard(
+                              padding: EdgeInsets.zero,
                               child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  for (final snap in state.session.snapshots.reversed.take(12))
-                                    Container(
-                                      key: ValueKey(snap.snapshotId),
+                                  InkWell(
+                                    onTap: () => setState(
+                                      () => _snapshotsExpanded = !_snapshotsExpanded,
+                                    ),
+                                    borderRadius: RuyiRadius.radiusLg,
+                                    child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 4,
+                                        horizontal: RuyiSpace.md,
+                                        vertical: 8,
                                       ),
                                       child: Row(
                                         children: [
+                                          HugeIcon(
+                                            icon: _snapshotsExpanded
+                                                ? RuyiIcons.chevronDown
+                                                : RuyiIcons.chevronRight,
+                                            size: 13.5,
+                                            color: palette.textMuted,
+                                          ),
+                                          const SizedBox(width: 6),
                                           Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  't${snap.turn} · s${snap.step} (${snap.phase})',
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: RuyiTextStyles.caption.copyWith(
-                                                    fontWeight: FontWeight.w500,
-                                                    color: palette.textPrimary,
-                                                  ),
-                                                ),
-                                                Tooltip(
-                                                  message: snap.snapshotId,
-                                                  child: InkWell(
-                                                    borderRadius: RuyiRadius.radiusXs,
-                                                    onTap: () {
-                                                      Clipboard.setData(ClipboardData(text: snap.snapshotId));
-                                                      RuyiToast.show(
-                                                        context,
-                                                        tr(context, en: 'Snapshot ID copied', zh: '已复制快照 ID'),
-                                                        kind: RuyiToastKind.success,
-                                                        duration: const Duration(milliseconds: 1400),
-                                                      );
-                                                    },
-                                                    child: Text(
-                                                      _shortSnapshotId(snap.snapshotId),
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: RuyiTextStyles.mono.copyWith(
-                                                        color: palette.textMuted,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
+                                            child: Text(
+                                              tr(context, en: 'Snapshot history', zh: '快照历史'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: RuyiTextStyles.sectionHeader.copyWith(
+                                                color: palette.textPrimary,
+                                              ),
                                             ),
                                           ),
-                                          TextButton(
-                                            style: TextButton.styleFrom(
-                                              minimumSize: Size.zero,
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 4,
-                                              ),
-                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 1,
                                             ),
-                                            onPressed: () => context.read<WorkbenchBloc>().add(
-                                                  WorkbenchSnapshotDiffRequested(
-                                                    fromSnapshotId: snap.snapshotId,
-                                                  ),
-                                                ),
+                                            decoration: BoxDecoration(
+                                              color: palette.bgCanvas,
+                                              borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                                            ),
                                             child: Text(
-                                              l10n.diffTab,
+                                              '${state.session.snapshots.length}',
                                               style: RuyiTextStyles.caption.copyWith(
-                                                color: palette.accent,
-                                                fontWeight: FontWeight.w600,
+                                                color: palette.textMuted,
+                                                fontFeatures: const [FontFeature.tabularFigures()],
                                               ),
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
+                                  ),
+                                  if (_snapshotsExpanded) ...[
+                                    Divider(
+                                      height: 1,
+                                      color: palette.borderHairline.withValues(alpha: 0.7),
+                                    ),
+                                    if (state.session.snapshots.isEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.all(RuyiSpace.md),
+                                        child: Text(
+                                          l10n.noSnapshotsRecorded,
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            color: palette.textMuted,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: RuyiSpace.sm,
+                                          vertical: 6,
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            for (final snap
+                                                in state.session.snapshots.reversed.take(12))
+                                              Container(
+                                                key: ValueKey(snap.snapshotId),
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 4,
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment.start,
+                                                        children: [
+                                                          Text(
+                                                            't${snap.turn} · s${snap.step} (${snap.phase})',
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                            style: RuyiTextStyles.caption.copyWith(
+                                                              fontWeight: FontWeight.w500,
+                                                              color: palette.textPrimary,
+                                                            ),
+                                                          ),
+                                                          Tooltip(
+                                                            message: snap.snapshotId,
+                                                            child: InkWell(
+                                                              borderRadius: RuyiRadius.radiusXs,
+                                                              onTap: () {
+                                                                Clipboard.setData(
+                                                                  ClipboardData(
+                                                                    text: snap.snapshotId,
+                                                                  ),
+                                                                );
+                                                                RuyiToast.show(
+                                                                  context,
+                                                                  tr(
+                                                                    context,
+                                                                    en: 'Snapshot ID copied',
+                                                                    zh: '已复制快照 ID',
+                                                                  ),
+                                                                  kind: RuyiToastKind.success,
+                                                                  duration: const Duration(
+                                                                    milliseconds: 1400,
+                                                                  ),
+                                                                );
+                                                              },
+                                                              child: Text(
+                                                                _shortSnapshotId(snap.snapshotId),
+                                                                maxLines: 1,
+                                                                overflow: TextOverflow.ellipsis,
+                                                                style: RuyiTextStyles.mono.copyWith(
+                                                                  color: palette.textMuted,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    TextButton(
+                                                      style: TextButton.styleFrom(
+                                                        minimumSize: Size.zero,
+                                                        padding: const EdgeInsets.symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4,
+                                                        ),
+                                                        tapTargetSize:
+                                                            MaterialTapTargetSize.shrinkWrap,
+                                                      ),
+                                                      onPressed: () =>
+                                                          context.read<WorkbenchBloc>().add(
+                                                                WorkbenchSnapshotDiffRequested(
+                                                                  fromSnapshotId: snap.snapshotId,
+                                                                ),
+                                                              ),
+                                                      child: Text(
+                                                        l10n.diffTab,
+                                                        style: RuyiTextStyles.caption.copyWith(
+                                                          color: palette.accent,
+                                                          fontWeight: FontWeight.w600,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
                                 ],
                               ),
                             ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (diff != null) ...[
-                    const SizedBox(height: RuyiSpace.md),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Tooltip(
-                            message: '${diff.fromSnapshotId} → ${diff.toSnapshotId}',
-                            child: Text(
-                              '${_shortSnapshotId(diff.fromSnapshotId)} → ${_shortSnapshotId(diff.toSnapshotId)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: RuyiTextStyles.mono.copyWith(
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: RuyiSpace.sm),
-                        Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            color: palette.bgSubtle,
-                            borderRadius: RuyiRadius.radiusSm,
-                            border: Border.all(
-                              color: palette.borderHairline.withValues(alpha: 0.75),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _CompactSegment(
-                                label: l10n.unifiedMode,
-                                selected: !_splitMode,
-                                onTap: () => setState(() => _splitMode = false),
-                              ),
-                              _CompactSegment(
-                                label: l10n.splitMode,
-                                selected: _splitMode,
-                                onTap: () => setState(() => _splitMode = true),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (diff.truncated)
-                      Container(
-                        margin: const EdgeInsets.only(top: RuyiSpace.sm),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: RuyiSpace.sm,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.warningBg,
-                          borderRadius: RuyiRadius.radiusMd,
-                          border: Border.all(
-                            color: palette.warningBorder.withValues(alpha: 0.65),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            HugeIcon(
-                              icon: RuyiIcons.warning,
-                              size: 13.5,
-                              color: palette.warning,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                tr(
-                                  context,
-                                  en: 'Diff output was truncated (1 MB limit). Review the rest in your editor or narrow the scope.',
-                                  zh: 'Diff 输出已截断（上限 1 MB）。请在编辑器中查看其余内容或缩小范围。',
-                                ),
-                                style: RuyiTextStyles.caption.copyWith(color: palette.textPrimary),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (sections.isNotEmpty || untrackedPaths.isNotEmpty) ...[
-                      const SizedBox(height: RuyiSpace.sm),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          _DiffFilterPill(
-                            label: l10n.allFilesCount(sections.length + untrackedPaths.length),
-                            selected: _selectedFile == null,
-                            onTap: () => setState(() => _selectedFile = null),
-                          ),
-                          for (final sec in sections)
-                            _DiffFilterPill(
-                              label: p.basename(sec.path),
-                              tooltip: sec.path,
-                              added: sec.addedCount,
-                              removed: sec.removedCount,
-                              mono: true,
-                              selected: _selectedFile == sec.path,
-                              onTap: () => setState(() => _selectedFile = sec.path),
-                            ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: RuyiSpace.md),
-                    if (visibleSections.isEmpty && untrackedPaths.isEmpty)
-                      InspectorEmptyState(
-                        icon: RuyiIcons.fileDiff,
-                        title: l10n.noFileDifferences,
-                        description: tr(
-                          context,
-                          en: 'Switch scope above or select another snapshot to compare.',
-                          zh: '可切换上方范围或选择其他快照进行对比。',
-                        ),
-                        actions: [
-                          OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 28),
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              side: BorderSide(color: palette.borderHairline),
-                              foregroundColor: palette.accent,
-                              textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
-                              shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
-                            ),
-                            onPressed: () {
-                              final nextScope = state.session.diffScope == 'worktree'
-                                  ? 'session'
-                                  : 'worktree';
-                              setState(() => _selectedFile = null);
-                              context
-                                  .read<WorkbenchBloc>()
-                                  .add(WorkbenchDiffScopeChanged(scope: nextScope));
-                            },
-                            child: Text(
-                              state.session.diffScope == 'worktree'
-                                  ? tr(context, en: 'View session changes', zh: '查看本会话变更')
-                                  : tr(context, en: 'View uncommitted', zh: '查看未提交变更'),
-                            ),
-                          ),
-                        ],
-                      )
-                    else ...[
-                      if (visibleSections.isNotEmpty)
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                          for (final sec in visibleSections)
-                            _DiffFileCard(
-                              key: ValueKey('${diff.fromSnapshotId}:${diff.toSnapshotId}:${sec.path}:$_splitMode'),
-                              section: sec,
-                              splitMode: _splitMode,
-                              workspaceRoot: workspaceRoot,
-                              revertSnapshotId: (diff.fromSnapshotId.isNotEmpty &&
-                                      diff.fromSnapshotId != 'HEAD' &&
-                                      diff.fromSnapshotId != 'WORKTREE' &&
-                                      diff.toSnapshotId != 'WORKTREE')
-                                  ? diff.fromSnapshotId
-                                  : null,
-                              comments: _comments
-                                  .where((c) => c.path == sec.path)
-                                  .toList(growable: false),
-                              onAddComment: (lineNo) => _addReviewComment(sec.path, lineNo),
-                              onSendComment: _sendCommentToChat,
-                              onDeleteComment: _deleteReviewComment,
-                              onRevertFile: (snapshotId) =>
-                                  _confirmRevertFile(sec.path, snapshotId),
-                            ),
-                        ],
-                      ),
-                      if (untrackedPaths.isNotEmpty && _selectedFile == null) ...[
-                        const SizedBox(height: RuyiSpace.sm),
-                        _InspectorSectionCard(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: RuyiSpace.sm,
-                            vertical: 6,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(left: 4, bottom: 4),
-                                child: Text(
-                                  tr(
-                                    context,
-                                    en: 'Untracked files (${untrackedPaths.length})',
-                                    zh: '未跟踪文件（${untrackedPaths.length}）',
+                            if (diff != null) ...[
+                              const SizedBox(height: RuyiSpace.md),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Tooltip(
+                                      message: '${diff.fromSnapshotId} → ${diff.toSnapshotId}',
+                                      child: Text(
+                                        '${_shortSnapshotId(diff.fromSnapshotId)} → ${_shortSnapshotId(diff.toSnapshotId)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: RuyiTextStyles.mono.copyWith(
+                                          color: palette.textSecondary,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                  style: RuyiTextStyles.caption.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: palette.textSecondary,
-                                  ),
-                                ),
-                              ),
-                              for (final filePath in untrackedPaths)
-                                InkWell(
-                                  borderRadius: RuyiRadius.radiusSm,
-                                  onTap: workspaceRoot.isEmpty
-                                      ? null
-                                      : () => showRuyiFilePreview(
-                                            context,
-                                            workspaceRoot: workspaceRoot,
-                                            relativePath: filePath,
-                                          ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 3.5,
+                                  const SizedBox(width: RuyiSpace.sm),
+                                  Container(
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: BoxDecoration(
+                                      color: palette.bgSubtle,
+                                      borderRadius: RuyiRadius.radiusSm,
+                                      border: Border.all(
+                                        color: palette.borderHairline.withValues(alpha: 0.75),
+                                      ),
                                     ),
                                     child: Row(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        HugeIcon(
-                                          icon: RuyiIcons.fileAdd,
-                                          size: 13,
-                                          color: palette.success,
+                                        _CompactSegment(
+                                          label: l10n.unifiedMode,
+                                          selected: !_splitMode,
+                                          onTap: () => setState(() => _splitMode = false),
                                         ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Tooltip(
-                                            message: filePath,
-                                            child: Text(
-                                              filePath,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: RuyiTextStyles.mono.copyWith(
-                                                color: palette.textPrimary,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                            vertical: 0.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: palette.success.withValues(alpha: 0.14),
-                                            borderRadius: RuyiRadius.radiusXs,
-                                            border: Border.all(
-                                              color: palette.success.withValues(alpha: 0.25),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'U',
-                                            style: RuyiTextStyles.micro.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                              color: palette.success,
-                                            ),
-                                          ),
+                                        _CompactSegment(
+                                          label: l10n.splitMode,
+                                          selected: _splitMode,
+                                          onTap: () => setState(() => _splitMode = true),
                                         ),
                                       ],
                                     ),
                                   ),
+                                ],
+                              ),
+                              if (diff.truncated)
+                                Container(
+                                  margin: const EdgeInsets.only(top: RuyiSpace.sm),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: RuyiSpace.sm,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.warningBg,
+                                    borderRadius: RuyiRadius.radiusMd,
+                                    border: Border.all(
+                                      color: palette.warningBorder.withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      HugeIcon(
+                                        icon: RuyiIcons.warning,
+                                        size: 13.5,
+                                        color: palette.warning,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          tr(
+                                            context,
+                                            en: 'Diff output was truncated (1 MB limit). Review the rest in your editor or narrow the scope.',
+                                            zh: 'Diff 输出已截断（上限 1 MB）。请在编辑器中查看其余内容或缩小范围。',
+                                          ),
+                                          style: RuyiTextStyles.caption.copyWith(
+                                            color: palette.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                              if (sections.isNotEmpty || untrackedPaths.isNotEmpty) ...[
+                                const SizedBox(height: RuyiSpace.sm),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    _DiffFilterPill(
+                                      label: l10n.allFilesCount(
+                                        sections.length + untrackedPaths.length,
+                                      ),
+                                      selected: _selectedFile == null,
+                                      onTap: () => setState(() => _selectedFile = null),
+                                    ),
+                                    for (final sec in sections)
+                                      _DiffFilterPill(
+                                        label: p.basename(sec.path),
+                                        tooltip: sec.path,
+                                        added: sec.addedCount,
+                                        removed: sec.removedCount,
+                                        mono: true,
+                                        selected: _selectedFile == sec.path,
+                                        onTap: () => setState(() => _selectedFile = sec.path),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(height: RuyiSpace.md),
+                              if (visibleSections.isEmpty && untrackedPaths.isEmpty)
+                                _buildEmptyDiffState(context, state, palette),
+                            ] else ...[
+                              const SizedBox(height: RuyiSpace.lg),
+                              _buildEmptyDiffState(context, state, palette),
                             ],
-                          ),
+                          ],
                         ),
-                      ],
-                    ],
-                  ] else ...[
-                    const SizedBox(height: RuyiSpace.lg),
-                    InspectorEmptyState(
-                      icon: RuyiIcons.fileDiff,
-                      title: l10n.noFileDifferences,
-                      description: tr(
-                        context,
-                        en: 'Switch scope above or select another snapshot to compare.',
-                        zh: '可切换上方范围或选择其他快照进行对比。',
                       ),
-                      actions: [
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            side: BorderSide(color: palette.borderHairline),
-                            foregroundColor: palette.accent,
-                            textStyle: RuyiTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
-                            shape: RoundedRectangleBorder(borderRadius: RuyiRadius.radiusMd),
-                          ),
-                          onPressed: () {
-                            final nextScope = state.session.diffScope == 'worktree'
-                                ? 'session'
-                                : 'worktree';
-                            setState(() => _selectedFile = null);
-                            context
-                                .read<WorkbenchBloc>()
-                                .add(WorkbenchDiffScopeChanged(scope: nextScope));
-                          },
-                          child: Text(
-                            state.session.diffScope == 'worktree'
-                                ? tr(context, en: 'View session changes', zh: '查看本会话变更')
-                                : tr(context, en: 'View uncommitted', zh: '查看未提交变更'),
+                    ),
+                    if (flatEntries.isNotEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.md),
+                        sliver: SliverList.builder(
+                          itemCount: flatEntries.length,
+                          itemBuilder: (context, index) => _buildDiffEntry(
+                            context,
+                            flatEntries[index],
+                            palette: palette,
+                            workspaceRoot: workspaceRoot,
+                            revertSnapshotId: revertSnapshotId,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    if (showUntracked)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(
+                          RuyiSpace.md,
+                          RuyiSpace.sm,
+                          RuyiSpace.md,
+                          RuyiSpace.md,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: _InspectorSectionCard(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: RuyiSpace.sm,
+                              vertical: 6,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 4, bottom: 4),
+                                  child: Text(
+                                    tr(
+                                      context,
+                                      en: 'Untracked files (${untrackedPaths.length})',
+                                      zh: '未跟踪文件（${untrackedPaths.length}）',
+                                    ),
+                                    style: RuyiTextStyles.caption.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                for (final filePath in untrackedPaths)
+                                  InkWell(
+                                    borderRadius: RuyiRadius.radiusSm,
+                                    onTap: workspaceRoot.isEmpty
+                                        ? null
+                                        : () => showRuyiFilePreview(
+                                              context,
+                                              workspaceRoot: workspaceRoot,
+                                              relativePath: filePath,
+                                            ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 3.5,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          HugeIcon(
+                                            icon: RuyiIcons.fileAdd,
+                                            size: 13,
+                                            color: palette.success,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Tooltip(
+                                              message: filePath,
+                                              child: Text(
+                                                filePath,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: RuyiTextStyles.mono.copyWith(
+                                                  color: palette.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 0.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: palette.success.withValues(alpha: 0.14),
+                                              borderRadius: RuyiRadius.radiusXs,
+                                              border: Border.all(
+                                                color: palette.success.withValues(alpha: 0.25),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              'U',
+                                              style: RuyiTextStyles.micro.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color: palette.success,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      const SliverToBoxAdapter(child: SizedBox(height: RuyiSpace.md)),
                   ],
-                ],
+                ),
               ),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+class _ReviewFileHeaderRow extends StatelessWidget {
+  const _ReviewFileHeaderRow({
+    required this.entry,
+    required this.workspaceRoot,
+    required this.fullPath,
+    required this.revertSnapshotId,
+    required this.onToggleCollapsed,
+    required this.onAddComment,
+    required this.onRevertFile,
+  });
+
+  final _ReviewFileHeaderEntry entry;
+  final String workspaceRoot;
+  final String? fullPath;
+  final String? revertSnapshotId;
+  final VoidCallback onToggleCollapsed;
+  final VoidCallback onAddComment;
+  final VoidCallback? onRevertFile;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final sec = entry.section;
+    final baseName = p.basename(sec.path);
+    final dirName = p.dirname(sec.path);
+    final displayTitle = baseName.isEmpty || baseName == '.' ? sec.path : baseName;
+    final borderColor = palette.borderHairline.withValues(alpha: 0.9);
+    return Container(
+      key: ValueKey('review-file-header:${sec.path}'),
+      margin: entry.isStandalone ? const EdgeInsets.only(bottom: RuyiSpace.sm) : EdgeInsets.zero,
+      decoration: BoxDecoration(
+        color: palette.bgSidebar,
+        border: Border.all(color: borderColor),
+        borderRadius: entry.isStandalone
+            ? RuyiRadius.radiusMd
+            : const BorderRadius.vertical(top: Radius.circular(RuyiRadius.md)),
+      ),
+      padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
+      child: Row(
+        children: [
+          InkWell(
+            key: ValueKey('review-file-toggle:${sec.path}'),
+            onTap: onToggleCollapsed,
+            borderRadius: RuyiRadius.radiusXs,
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: HugeIcon(
+                icon: entry.collapsed ? RuyiIcons.chevronRight : RuyiIcons.chevronDown,
+                size: 14,
+                color: palette.textMuted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: Tooltip(
+              message: sec.path,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.mono.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  if (dirName.isNotEmpty && dirName != '.')
+                    Text(
+                      dirName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RuyiTextStyles.micro.copyWith(
+                        height: 1.15,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: palette.bgSubtle,
+              borderRadius: RuyiRadius.radiusXs,
+              border: Border.all(
+                color: palette.borderHairline.withValues(alpha: 0.7),
+              ),
+            ),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '+${sec.addedCount}',
+                    style: TextStyle(color: palette.diffAddedText),
+                  ),
+                  const TextSpan(text: '  '),
+                  TextSpan(
+                    text: '-${sec.removedCount}',
+                    style: TextStyle(color: palette.diffRemovedText),
+                  ),
+                ],
+              ),
+              style: RuyiTextStyles.caption.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: tr(context, en: 'File actions', zh: '文件操作'),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            icon: HugeIcon(
+              icon: RuyiIcons.more,
+              size: 14,
+              color: palette.textSecondary,
+            ),
+            itemBuilder: (_) => [
+              if (revertSnapshotId != null)
+                PopupMenuItem(
+                  value: 'revert',
+                  child: Text(tr(context, en: 'Revert file to snapshot', zh: '回滚该文件到快照')),
+                ),
+              PopupMenuItem(
+                value: 'copy',
+                child: Text(tr(context, en: 'Copy file diff', zh: '复制文件 Diff')),
+              ),
+              PopupMenuItem(
+                value: 'comment',
+                child: Text(tr(context, en: 'Add review comment', zh: '添加评审评论')),
+              ),
+              if (fullPath != null)
+                PopupMenuItem(
+                  value: 'preview',
+                  child: Text(tr(context, en: 'Preview file', zh: '预览文件')),
+                ),
+              if (fullPath != null)
+                PopupMenuItem(
+                  value: 'editor',
+                  child: Text(context.l10n.openInEditor),
+                ),
+              if (fullPath != null)
+                PopupMenuItem(
+                  value: 'reveal',
+                  child: Text(context.l10n.revealInFinder),
+                ),
+            ],
+            onSelected: (act) async {
+              switch (act) {
+                case 'revert':
+                  onRevertFile?.call();
+                case 'copy':
+                  Clipboard.setData(
+                    ClipboardData(text: sec.lines.map((l) => l.text).join('\n')),
+                  );
+                  RuyiToast.show(
+                    context,
+                    tr(context, en: 'File diff copied', zh: '已复制文件 Diff'),
+                    kind: RuyiToastKind.success,
+                  );
+                case 'comment':
+                  onAddComment();
+                case 'preview':
+                  await showRuyiFilePreview(
+                    context,
+                    workspaceRoot: workspaceRoot,
+                    relativePath: sec.path,
+                  );
+                case 'editor':
+                  if (fullPath != null) {
+                    await MacosBridge.openInEditor(fullPath!, line: entry.firstLineNo);
+                  }
+                case 'reveal':
+                  if (fullPath != null) {
+                    await MacosBridge.revealInFinder(fullPath!);
+                  }
+              }
+            },
+          ),
+        ],
+      ),
     );
   }
 }
@@ -980,455 +1761,13 @@ class _DiffFilterPillState extends State<_DiffFilterPill> {
   }
 }
 
-class _DiffFileCard extends StatefulWidget {
-  const _DiffFileCard({
-    super.key,
-    required this.section,
-    required this.splitMode,
-    required this.workspaceRoot,
-    required this.onAddComment,
-    this.revertSnapshotId,
-    this.comments = const <ReviewComment>[],
-    this.onSendComment,
-    this.onDeleteComment,
-    this.onRevertFile,
-  });
-
-  final DiffFileSection section;
-  final bool splitMode;
-  final String workspaceRoot;
-  final ValueChanged<int?> onAddComment;
-  final String? revertSnapshotId;
-  final List<ReviewComment> comments;
-  final ValueChanged<ReviewComment>? onSendComment;
-  final ValueChanged<ReviewComment>? onDeleteComment;
-  final ValueChanged<String>? onRevertFile;
-
-  @override
-  State<_DiffFileCard> createState() => _DiffFileCardState();
-}
-
-class _DiffFileCardState extends State<_DiffFileCard> {
-  bool _collapsed = false;
-
-  String? _fullPath() {
-    if (widget.section.path.isEmpty || widget.section.path == 'changes') return null;
-    if (p.isAbsolute(widget.section.path)) return widget.section.path;
-    if (widget.workspaceRoot.isEmpty) return widget.section.path;
-    return p.join(widget.workspaceRoot, widget.section.path);
-  }
-
-  String _patchForHunk(int startIndex) {
-    final lines = widget.section.lines;
-    final header = <String>[];
-    for (final l in lines) {
-      if (l.kind == DiffLineKind.hunk) break;
-      if (l.kind == DiffLineKind.fileHeader) header.add(l.text);
-    }
-    final hunkLines = <String>[];
-    for (var i = startIndex; i < lines.length; i++) {
-      final l = lines[i];
-      if (i > startIndex &&
-          (l.kind == DiffLineKind.hunk || l.kind == DiffLineKind.fileHeader)) {
-        break;
-      }
-      hunkLines.add(l.text);
-    }
-    final out = <String>[
-      'diff --git a/${widget.section.path} b/${widget.section.path}',
-      ...header.where((h) => !h.startsWith('diff --git ')),
-      ...hunkLines,
-    ];
-    return '${out.join('\n')}\n';
-  }
-
-  Future<void> _revertHunk(BuildContext context, int startIndex) async {
-    if (widget.workspaceRoot.isEmpty) return;
-    final patch = _patchForHunk(startIndex);
-    final bloc = context.read<WorkbenchBloc>();
-    bloc.add(
-      WorkbenchRevertHunkRequested(path: widget.section.path, patch: patch),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final sec = widget.section;
-    final numbered = sec.numberedLines;
-    var firstLineNo = 1;
-    for (final nl in numbered) {
-      final n = nl.newNumber ?? nl.oldNumber;
-      if (n != null) {
-        firstLineNo = n;
-        break;
-      }
-    }
-    final fullPath = _fullPath();
-    final baseName = p.basename(sec.path);
-    final dirName = p.dirname(sec.path);
-    final displayTitle = baseName.isEmpty || baseName == '.' ? sec.path : baseName;
-    final hasHunks = numbered.any((nl) => nl.line.kind == DiffLineKind.hunk);
-    final visibleLines = hasHunks
-        ? numbered.where((nl) => nl.line.kind != DiffLineKind.fileHeader).toList(growable: false)
-        : numbered;
-    return Container(
-      margin: const EdgeInsets.only(bottom: RuyiSpace.sm),
-      decoration: BoxDecoration(
-        color: palette.bgCanvas,
-        border: Border.all(color: palette.borderHairline.withValues(alpha: 0.9)),
-        borderRadius: RuyiRadius.radiusMd,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            color: palette.bgSidebar,
-            padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: () => setState(() => _collapsed = !_collapsed),
-                  borderRadius: RuyiRadius.radiusXs,
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: HugeIcon(
-                      icon: _collapsed
-                          ? RuyiIcons.chevronRight
-                          : RuyiIcons.chevronDown,
-                      size: 14,
-                      color: palette.textMuted,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 2),
-                Expanded(
-                  child: Tooltip(
-                    message: sec.path,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: RuyiTextStyles.mono.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                        if (dirName.isNotEmpty && dirName != '.')
-                          Text(
-                            dirName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: RuyiTextStyles.micro.copyWith(
-                              height: 1.15,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: palette.bgSubtle,
-                    borderRadius: RuyiRadius.radiusXs,
-                    border: Border.all(
-                      color: palette.borderHairline.withValues(alpha: 0.7),
-                    ),
-                  ),
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '+${sec.addedCount}',
-                          style: TextStyle(color: palette.diffAddedText),
-                        ),
-                        const TextSpan(text: '  '),
-                        TextSpan(
-                          text: '-${sec.removedCount}',
-                          style: TextStyle(color: palette.diffRemovedText),
-                        ),
-                      ],
-                    ),
-                    style: RuyiTextStyles.caption.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: tr(context, en: 'File actions', zh: '文件操作'),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                  icon: HugeIcon(
-                    icon: RuyiIcons.more,
-                    size: 14,
-                    color: palette.textSecondary,
-                  ),
-                  itemBuilder: (_) => [
-                    if (widget.revertSnapshotId != null)
-                      PopupMenuItem(
-                        value: 'revert',
-                        child: Text(tr(context, en: 'Revert file to snapshot', zh: '回滚该文件到快照')),
-                      ),
-                    PopupMenuItem(
-                      value: 'copy',
-                      child: Text(tr(context, en: 'Copy file diff', zh: '复制文件 Diff')),
-                    ),
-                    PopupMenuItem(
-                      value: 'comment',
-                      child: Text(tr(context, en: 'Add review comment', zh: '添加评审评论')),
-                    ),
-                    if (fullPath != null)
-                      PopupMenuItem(
-                        value: 'preview',
-                        child: Text(tr(context, en: 'Preview file', zh: '预览文件')),
-                      ),
-                    if (fullPath != null)
-                      PopupMenuItem(
-                        value: 'editor',
-                        child: Text(context.l10n.openInEditor),
-                      ),
-                    if (fullPath != null)
-                      PopupMenuItem(
-                        value: 'reveal',
-                        child: Text(context.l10n.revealInFinder),
-                      ),
-                  ],
-                  onSelected: (act) async {
-                    switch (act) {
-                      case 'revert':
-                        if (widget.revertSnapshotId != null) {
-                          widget.onRevertFile?.call(widget.revertSnapshotId!);
-                        }
-                      case 'copy':
-                        Clipboard.setData(
-                          ClipboardData(text: sec.lines.map((l) => l.text).join('\n')),
-                        );
-                        RuyiToast.show(
-                          context,
-                          tr(context, en: 'File diff copied', zh: '已复制文件 Diff'),
-                          kind: RuyiToastKind.success,
-                        );
-                      case 'comment':
-                        widget.onAddComment(firstLineNo);
-                      case 'preview':
-                        await showRuyiFilePreview(
-                          context,
-                          workspaceRoot: widget.workspaceRoot,
-                          relativePath: sec.path,
-                        );
-                      case 'editor':
-                        if (fullPath != null) {
-                          await MacosBridge.openInEditor(fullPath, line: firstLineNo);
-                        }
-                      case 'reveal':
-                        if (fullPath != null) {
-                          await MacosBridge.revealInFinder(fullPath);
-                        }
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          if (!_collapsed) ...[
-            Divider(height: 1, color: palette.borderHairline.withValues(alpha: 0.7)),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: widget.splitMode
-                  ? _SplitDiffView(
-                      section: sec,
-                      onCommand: widget.onAddComment,
-                    )
-                  : SelectionArea(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var i = 0; i < visibleLines.length; i++)
-                            _DiffLineRow(
-                              line: visibleLines[i].line,
-                              oldNo: visibleLines[i].oldNumber,
-                              newNo: visibleLines[i].newNumber,
-                              onComment: visibleLines[i].line.kind == DiffLineKind.hunk
-                                  ? () => widget.onAddComment(
-                                        int.tryParse(
-                                          RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)')
-                                                  .firstMatch(visibleLines[i].line.text)
-                                                  ?.group(1) ??
-                                              '',
-                                        ),
-                                      )
-                                  : null,
-                              onRevert: visibleLines[i].line.kind == DiffLineKind.hunk &&
-                                      widget.workspaceRoot.isNotEmpty
-                                  ? () => _revertHunk(
-                                        context,
-                                        numbered.indexOf(visibleLines[i]),
-                                      )
-                                  : null,
-                            ),
-                        ],
-                      ),
-                    ),
-            ),
-          ],
-          if (widget.comments.isNotEmpty)
-            Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: palette.bgSidebar,
-                border: Border(top: BorderSide(color: palette.borderHairline)),
-              ),
-              padding: const EdgeInsets.fromLTRB(RuyiSpace.sm, 6, RuyiSpace.sm, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final comment in widget.comments)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 4),
-                      padding: const EdgeInsets.symmetric(horizontal: RuyiSpace.sm, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: palette.bgCanvas,
-                        borderRadius: RuyiRadius.radiusSm,
-                        border: Border.all(color: palette.borderHairline),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: palette.bgSubtle,
-                              borderRadius: RuyiRadius.radiusXs,
-                              border: Border.all(color: palette.borderHairline),
-                            ),
-                            child: Text(
-                              comment.line != null ? 'L${comment.line}' : 'file',
-                              style: RuyiTextStyles.mono.copyWith(
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              comment.body,
-                              style: RuyiTextStyles.caption.copyWith(
-                                height: 1.4,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: tr(context, en: 'Add comment to chat', zh: '把评论加入对话'),
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                            padding: EdgeInsets.zero,
-                            icon: HugeIcon(
-                              icon: RuyiIcons.newChat,
-                              size: 12.5,
-                              color: palette.textMuted,
-                            ),
-                            onPressed: () => widget.onSendComment?.call(comment),
-                          ),
-                          IconButton(
-                            tooltip: context.l10n.deleteAction,
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                            padding: EdgeInsets.zero,
-                            icon: HugeIcon(
-                              icon: RuyiIcons.delete,
-                              size: 12.5,
-                              color: palette.textMuted,
-                            ),
-                            onPressed: () => widget.onDeleteComment?.call(comment),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SplitDiffView extends StatelessWidget {
-  const _SplitDiffView({
-    required this.section,
-    required this.onCommand,
-  });
-
-  final DiffFileSection section;
-  final ValueChanged<int?> onCommand;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <Widget>[];
-
-    Widget buildCell(NumberedDiffLine? numbered) {
-      if (numbered == null) return const SizedBox(height: 18);
-      return _DiffLineRow(
-        line: numbered.line,
-        oldNo: numbered.oldNumber,
-        newNo: numbered.newNumber,
-      );
-    }
-
-    for (final row in section.toSplitRows()) {
-      if (row.isHunk) {
-        final line = row.left!.line;
-        rows.add(_DiffLineRow(
-          line: line,
-          onComment: () => onCommand(
-            int.tryParse(
-              RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)')
-                      .firstMatch(line.text)
-                      ?.group(1) ??
-                  '',
-            ),
-          ),
-        ));
-        continue;
-      }
-      rows.add(Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: buildCell(row.left)),
-          const SizedBox(width: 4),
-          Expanded(child: buildCell(row.right)),
-        ],
-      ));
-    }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SizedBox(
-        width: 560,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: rows,
-        ),
-      ),
-    );
-  }
-}
-
 class _DiffLineRow extends StatelessWidget {
   const _DiffLineRow({
     required this.line,
     this.oldNo,
     this.newNo,
+    this.showOldNumber = true,
+    this.showNewNumber = true,
     this.onComment,
     this.onRevert,
   });
@@ -1436,6 +1775,8 @@ class _DiffLineRow extends StatelessWidget {
   final DiffLine line;
   final int? oldNo;
   final int? newNo;
+  final bool showOldNumber;
+  final bool showNewNumber;
   final VoidCallback? onComment;
   final VoidCallback? onRevert;
 
@@ -1449,8 +1790,8 @@ class _DiffLineRow extends StatelessWidget {
       DiffLineKind.fileHeader => (Colors.transparent, palette.textPrimary),
       DiffLineKind.context => (Colors.transparent, palette.textSecondary),
     };
-    final showNumbers = line.kind != DiffLineKind.fileHeader &&
-        line.kind != DiffLineKind.hunk;
+    final showNumbers =
+        line.kind != DiffLineKind.fileHeader && line.kind != DiffLineKind.hunk;
     final lineStyle = RuyiTextStyles.mono.copyWith(
       color: fg,
       fontWeight: line.kind == DiffLineKind.fileHeader
@@ -1472,36 +1813,43 @@ class _DiffLineRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (showNumbers) ...[
-            SizedBox(
-              width: 26,
-              child: Text(
-                oldNo?.toString() ?? '',
-                textAlign: TextAlign.right,
-                style: numStyle,
+          if (showNumbers && (showOldNumber || showNewNumber)) ...[
+            if (showOldNumber)
+              SizedBox(
+                width: 26,
+                child: Text(
+                  oldNo?.toString() ?? '',
+                  textAlign: TextAlign.right,
+                  style: numStyle,
+                ),
               ),
-            ),
-            const SizedBox(width: 2),
-            SizedBox(
-              width: 26,
-              child: Text(
-                newNo?.toString() ?? '',
-                textAlign: TextAlign.right,
-                style: numStyle,
+            if (showOldNumber && showNewNumber) const SizedBox(width: 2),
+            if (showNewNumber)
+              SizedBox(
+                width: 26,
+                child: Text(
+                  newNo?.toString() ?? '',
+                  textAlign: TextAlign.right,
+                  style: numStyle,
+                ),
               ),
-            ),
             const SizedBox(width: 6),
           ],
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: plain
-                  ? Text(line.text, softWrap: false, style: lineStyle)
-                  : Text.rich(
-                      highlightCode(line.text, palette: palette, baseStyle: lineStyle),
-                      softWrap: false,
-                    ),
-            ),
+            child: plain
+                ? Text(
+                    line.text,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: lineStyle,
+                  )
+                : Text.rich(
+                    highlightCode(line.text, palette: palette, baseStyle: lineStyle),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
           ),
           if (onComment != null)
             InkWell(
