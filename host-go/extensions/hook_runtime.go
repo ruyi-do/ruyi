@@ -1,6 +1,8 @@
 package extensions
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -8,15 +10,18 @@ import (
 // HookRuntimeCounters summarizes hook executions for one event or for the
 // whole host process. Counters are in-memory and reset when the host restarts.
 type HookRuntimeCounters struct {
-	Total           int   `json:"total"`
-	OK              int   `json:"ok"`
-	NonZero         int   `json:"nonZero"`
-	Errors          int   `json:"errors"`
-	Timeouts        int   `json:"timeouts"`
-	TotalDurationMs int64 `json:"totalDurationMs"`
-	LastDurationMs  int64 `json:"lastDurationMs,omitempty"`
-	LastRunAtUnixMs int64 `json:"lastRunAtUnixMs,omitempty"`
-	LastExitCode    int   `json:"lastExitCode"`
+	Total              int    `json:"total"`
+	OK                 int    `json:"ok"`
+	NonZero            int    `json:"nonZero"`
+	Errors             int    `json:"errors"`
+	Timeouts           int    `json:"timeouts"`
+	TotalDurationMs    int64  `json:"totalDurationMs"`
+	LastDurationMs     int64  `json:"lastDurationMs,omitempty"`
+	LastRunAtUnixMs    int64  `json:"lastRunAtUnixMs,omitempty"`
+	LastExitCode       int    `json:"lastExitCode"`
+	LastError          string `json:"lastError,omitempty"`
+	LastFailedEvent    string `json:"lastFailedEvent,omitempty"`
+	LastFailedAtUnixMs int64  `json:"lastFailedAtUnixMs,omitempty"`
 }
 
 // HookRuntimeStats is the runtime activity payload returned by GET /hooks.
@@ -61,9 +66,15 @@ func RecordHookRuntime(event string, durationMs int64, exitCode int, runErr erro
 			if timedOut {
 				c.Timeouts++
 			}
+			c.LastError = hookRuntimeErrorSummary(runErr.Error())
+			c.LastFailedEvent = event
+			c.LastFailedAtUnixMs = now
 		case exitCode != 0:
 			c.NonZero++
 			c.LastExitCode = exitCode
+			c.LastError = fmt.Sprintf("exit code %d", exitCode)
+			c.LastFailedEvent = event
+			c.LastFailedAtUnixMs = now
 		default:
 			c.OK++
 			c.LastExitCode = 0
@@ -73,6 +84,22 @@ func RecordHookRuntime(event string, durationMs int64, exitCode int, runErr erro
 	eventStats := hookRuntimeState.events[event]
 	apply(&eventStats)
 	hookRuntimeState.events[event] = eventStats
+}
+
+// hookRuntimeErrorSummary keeps only a short, single-line failure hint in
+// memory so the Hooks settings page can explain the last failure without
+// persisting per-run audit logs.
+func hookRuntimeErrorSummary(message string) string {
+	collapsed := strings.Join(strings.Fields(message), " ")
+	if collapsed == "" {
+		return "hook failed"
+	}
+	runes := []rune(collapsed)
+	const maxRunes = 200
+	if len(runes) > maxRunes {
+		return string(runes[:maxRunes-1]) + "…"
+	}
+	return collapsed
 }
 
 // HookRuntimeSnapshot returns a concurrency-safe copy of runtime hook counters.

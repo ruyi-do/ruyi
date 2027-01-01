@@ -46,6 +46,9 @@ class _FakeHooksClient extends RuyiApiClient {
           'lastDurationMs': 9,
           'lastRunAtUnixMs': 1700000005000,
           'lastExitCode': -1,
+          'lastError': 'exit code 3',
+          'lastFailedEvent': 'postTool',
+          'lastFailedAtUnixMs': 1700000005000,
           'byEvent': <String, dynamic>{
             'preTool': <String, dynamic>{
               'total': 4,
@@ -242,6 +245,8 @@ void main() {
     expect(find.textContaining('5 runs'), findsOneWidget);
     expect(find.textContaining('preTool ×4 · 2 issues'), findsOneWidget);
     expect(find.text('postTool ×1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hook-runtime-last-error')), findsOneWidget);
+    expect(find.textContaining('postTool · exit code 3'), findsOneWidget);
 
     final editableSwitch = tester.widget<Switch>(
       find.byKey(const ValueKey('ext-hook-switch-lint-on-write')),

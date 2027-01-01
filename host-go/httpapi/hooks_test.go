@@ -144,4 +144,7 @@ func TestHooksConfigAPIExposesRuntimeStats(t *testing.T) {
 	if post, _ := byEvent["postTool"].(map[string]any); post["nonZero"] != float64(1) {
 		t.Fatalf("postTool runtime = %+v", post)
 	}
+	if runtime["lastError"] != "exit code 3" || runtime["lastFailedEvent"] != "postTool" {
+		t.Fatalf("GET /hooks runtime last failure = %+v", runtime)
+	}
 }

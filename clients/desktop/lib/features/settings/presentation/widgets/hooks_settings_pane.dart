@@ -143,6 +143,9 @@ class HookRuntimeCounters {
     this.lastDurationMs = 0,
     this.lastRunAtUnixMs = 0,
     this.lastExitCode = 0,
+    this.lastError = '',
+    this.lastFailedEvent = '',
+    this.lastFailedAtUnixMs = 0,
   });
 
   final int total;
@@ -154,6 +157,9 @@ class HookRuntimeCounters {
   final int lastDurationMs;
   final int lastRunAtUnixMs;
   final int lastExitCode;
+  final String lastError;
+  final String lastFailedEvent;
+  final int lastFailedAtUnixMs;
 
   int get issues => nonZero + errors;
 
@@ -169,6 +175,9 @@ class HookRuntimeCounters {
       lastDurationMs: intValue(json['lastDurationMs']),
       lastRunAtUnixMs: intValue(json['lastRunAtUnixMs']),
       lastExitCode: intValue(json['lastExitCode']),
+      lastError: '${json['lastError'] ?? ''}',
+      lastFailedEvent: '${json['lastFailedEvent'] ?? ''}',
+      lastFailedAtUnixMs: intValue(json['lastFailedAtUnixMs']),
     );
   }
 }
@@ -730,6 +739,22 @@ class _HookRuntimeBanner extends StatelessWidget {
                           counters: entry.value,
                         ),
                     ],
+                  ),
+                ],
+                if (totals.lastError.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    tr(
+                      context,
+                      en: 'Last failure: ${totals.lastFailedEvent.isEmpty ? 'hook' : totals.lastFailedEvent} · ${totals.lastError}',
+                      zh: '最近失败：${totals.lastFailedEvent.isEmpty ? 'hook' : totals.lastFailedEvent} · ${totals.lastError}',
+                    ),
+                    key: const ValueKey('hook-runtime-last-error'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: RuyiTextStyles.caption.copyWith(
+                      color: totals.errors > 0 ? palette.error : palette.warning,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 4),

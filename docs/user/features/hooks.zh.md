@@ -6,11 +6,11 @@
 
 ## 桌面与 HTTP 管理
 
-桌面端 **设置 → Hooks** 可以直接查看、添加、编辑与删除 `~/.ruyi/hooks.json` 中的条目（事件、工具、优先级、命令），保存后立即生效，无需重启宿主；页面顶部的运行统计展示宿主启动以来的总执行次数、成功 / 非零退出 / 错误计数，以及按事件拆分的小计，便于确认 hook 是否真的被触发。页面下方的 **扩展 hooks** 区域同时列出 `kind: "hook"` 扩展清单，可对用户级 `~/.ruyi/extensions` 清单直接启停（工作区 `.ruyi/extensions` 条目标记为只读），清单内容本身仍在 **设置 → 扩展** 中编辑。
+桌面端 **设置 → Hooks** 可以直接查看、添加、编辑与删除 `~/.ruyi/hooks.json` 中的条目（事件、工具、优先级、命令），保存后立即生效，无需重启宿主；页面顶部的运行统计展示宿主启动以来的总执行次数、成功 / 非零退出 / 错误计数、最近一次失败的事件与摘要（如 `exit code 3` 或超时/启动错误），以及按事件拆分的小计，便于确认 hook 是否真的被触发以及最近为何失败。页面下方的 **扩展 hooks** 区域同时列出 `kind: "hook"` 扩展清单，可对用户级 `~/.ruyi/extensions` 清单直接启停（工作区 `.ruyi/extensions` 条目标记为只读），清单内容本身仍在 **设置 → 扩展** 中编辑。
 
 同一份配置也可通过宿主 HTTP API 管理：
 
-- `GET /hooks`：返回 `{"hooks":[...],"runtime":{...}}`；配置文件不存在时返回空数组与当前运行统计，文件损坏或包含非法条目时返回 `422 INVALID_HOOKS_CONFIG`。`runtime` 包含 `sinceUnixMs`、聚合计数（`total`、`ok`、`nonZero`、`errors`、`timeouts`、`totalDurationMs`、`lastDurationMs`、`lastRunAtUnixMs`、`lastExitCode`）以及按事件拆分的 `byEvent`。计数仅驻留宿主内存，覆盖 `hooks.json` 与 hook 扩展命令，宿主重启后清零；不会记录命令正文、stdout/stderr 或 stdin 载荷。
+- `GET /hooks`：返回 `{"hooks":[...],"runtime":{...}}`；配置文件不存在时返回空数组与当前运行统计，文件损坏或包含非法条目时返回 `422 INVALID_HOOKS_CONFIG`。`runtime` 包含 `sinceUnixMs`、聚合计数（`total`、`ok`、`nonZero`、`errors`、`timeouts`、`totalDurationMs`、`lastDurationMs`、`lastRunAtUnixMs`、`lastExitCode`）、最近失败摘要（`lastError`、`lastFailedEvent`、`lastFailedAtUnixMs`，错误文本截断为 200 字符并折叠空白）以及按事件拆分的 `byEvent`。计数仅驻留宿主内存，覆盖 `hooks.json` 与 hook 扩展命令，宿主重启后清零；不会记录命令正文、stdout/stderr 或 stdin 载荷。
 - `PUT /hooks`：请求体 `{"hooks":[...]}`，校验事件、工具名（九种支持工具）、命令非空且不超过 32 KiB、最多 100 条后，以 `0600` 权限原子写入 `hooks.json`；校验失败返回 `400 INVALID_HOOKS_CONFIG` 且不改动现有文件。
 
 ## 配置格式
