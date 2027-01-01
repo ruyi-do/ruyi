@@ -302,7 +302,7 @@ void main() {
     );
 
     testWidgets(
-      'keeps left sidebar visible and warns when opening inspector at 980px where it cannot fit',
+      'keeps left sidebar visible and opens inspector as overlay drawer at 980px where it cannot dock',
       (tester) async {
         final repo = FakeWorkbenchRepo(
           sessions: const [
@@ -347,15 +347,21 @@ void main() {
         expect(find.byType(SessionsSidebar), findsOneWidget);
         expect(find.byType(InspectorPane), findsNothing);
 
-        // Tapping the inspector toggle at 980px must warn and must NOT collapse the left sidebar.
+        // Tapping the inspector toggle at 980px opens a dismissible overlay drawer without collapsing the sidebar.
         await tester.tap(find.byTooltip('Toggle Inspector'));
         await tester.pumpAndSettle();
 
-        expect(wbBloc.state.inspectorOpen, isFalse);
         expect(find.byType(SessionsSidebar), findsOneWidget);
-        expect(find.byType(InspectorPane), findsNothing);
-        expect(find.text('Widen the window to open the inspector panel'), findsOneWidget);
+        expect(find.byKey(const ValueKey('inspector_overlay_drawer')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inspector_overlay_scrim')), findsOneWidget);
+        expect(find.byType(InspectorPane), findsOneWidget);
         expect(tester.takeException(), isNull);
+
+        // Tapping the scrim dismisses the overlay drawer cleanly.
+        await tester.tapAt(const Offset(40, 200));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('inspector_overlay_drawer')), findsNothing);
+        expect(find.byType(InspectorPane), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();

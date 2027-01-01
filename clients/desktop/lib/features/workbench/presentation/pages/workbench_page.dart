@@ -132,6 +132,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   bool _sidebarOpen = true;
   bool _sidebarAutoCollapsed = false;
   bool _inspectorAutoCollapsed = false;
+  bool _inspectorOverlayOpen = false;
   double _sidebarWidth = 240;
   double _inspectorWidth = 330;
   bool _pluginsOpen = false;
@@ -265,18 +266,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       (MediaQuery.sizeOf(context).width - WorkbenchPanelLayout.iconRailWidth)
           .clamp(0.0, double.infinity);
 
-  void _warnInspectorTooNarrow() {
-    RuyiToast.show(
-      context,
-      tr(
-        context,
-        en: 'Widen the window to open the inspector panel',
-        zh: '窗口过窄，请拉宽窗口以打开右侧检查器',
-      ),
-      kind: RuyiToastKind.info,
-    );
-  }
-
   bool _inspectorFitsCurrentWindow(WorkbenchState state) =>
       WorkbenchPanelLayout.resolve(
         bodyWidth: _currentBodyWidth(),
@@ -288,9 +277,13 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
 
   void _toggleInspector() {
     final wb = context.read<WorkbenchBloc>();
+    if (_inspectorOverlayOpen) {
+      setState(() => _inspectorOverlayOpen = false);
+      return;
+    }
     final nextOpen = !wb.state.inspectorOpen;
     if (nextOpen && wb.state.activeSessionId != null && !_inspectorFitsCurrentWindow(wb.state)) {
-      _warnInspectorTooNarrow();
+      setState(() => _inspectorOverlayOpen = true);
       return;
     }
     wb.add(const WorkbenchInspectorToggled());
@@ -357,8 +350,13 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   void _openInspectorTab(InspectorTabKind tab) {
     final wb = context.read<WorkbenchBloc>();
     if (wb.state.activeSessionId != null && !_inspectorFitsCurrentWindow(wb.state)) {
-      _warnInspectorTooNarrow();
+      wb.add(WorkbenchInspectorTabSelected(tab));
+      setState(() => _inspectorOverlayOpen = true);
+      unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, tab: tab, open: true));
       return;
+    }
+    if (_inspectorOverlayOpen) {
+      setState(() => _inspectorOverlayOpen = false);
     }
     wb.add(WorkbenchInspectorTabSelected(tab));
     unawaited(_saveInspectorSessionPrefs(wb.state.activeSessionId, tab: tab, open: true));
@@ -1065,6 +1063,17 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
               );
               _sidebarAutoCollapsed = _sidebarOpen && !panelLayout.sidebarOpen;
               _inspectorAutoCollapsed = inspectorOpen && !panelLayout.inspectorOpen;
+              if (panelLayout.inspectorOpen && _inspectorOverlayOpen) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _inspectorOverlayOpen) {
+                    setState(() => _inspectorOverlayOpen = false);
+                  }
+                });
+              }
+              final showInspectorOverlay = !_pluginsOpen &&
+                  _inspectorOverlayOpen &&
+                  !panelLayout.inspectorOpen &&
+                  context.select((WorkbenchBloc b) => b.state.activeSessionId != null);
               final expandCanvasLeft = !_pluginsOpen && !panelLayout.sidebarOpen;
               final railLeft = expandCanvasLeft
                   ? WorkbenchPanelLayout.collapsedCanvasLeftMargin
@@ -1345,6 +1354,43 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                             onOpenSettings: _openSettingsDialog,
                           ),
                         ),
+                        if (showInspectorOverlay) ...[
+                          Positioned.fill(
+                            child: GestureDetector(
+                              key: const ValueKey('inspector_overlay_scrim'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => setState(() => _inspectorOverlayOpen = false),
+                              child: ColoredBox(
+                                color: context.tokens.overlayColor.withValues(alpha: 0.22),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            right: 0,
+                            top: 0,
+                            bottom: 0,
+                            child: BlocSelector<WorkbenchBloc, WorkbenchState, InspectorTabKind>(
+                              selector: (s) => s.inspectorTab,
+                              builder: (context, inspectorTab) {
+                                final overlayWidth =
+                                    (bodyWidth - 64).clamp(280.0, 480.0);
+                                return Material(
+                                  key: const ValueKey('inspector_overlay_drawer'),
+                                  elevation: 12,
+                                  shadowColor: context.tokens.overlayColor
+                                      .withValues(alpha: 0.28),
+                                  child: InspectorPane(
+                                    width: overlayWidth,
+                                    selectedTab: inspectorTab,
+                                    onSelectTab: _openInspectorTab,
+                                    onClose: () =>
+                                        setState(() => _inspectorOverlayOpen = false),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
