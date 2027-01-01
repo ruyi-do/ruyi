@@ -330,6 +330,15 @@ final class WorkbenchInspectorToggled extends WorkbenchEvent {
   const WorkbenchInspectorToggled();
 }
 
+final class WorkbenchInspectorOpenSet extends WorkbenchEvent {
+  const WorkbenchInspectorOpenSet(this.open);
+
+  final bool open;
+
+  @override
+  List<Object?> get props => [open];
+}
+
 final class WorkbenchInspectorTabSelected extends WorkbenchEvent {
   const WorkbenchInspectorTabSelected(this.tab, {this.toggleIfActive = false});
 

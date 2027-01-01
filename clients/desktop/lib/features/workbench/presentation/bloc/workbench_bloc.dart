@@ -137,6 +137,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchJobKilled>(_onJobKilled);
     on<WorkbenchExportSessionRequested>(_onExportSession);
     on<WorkbenchInspectorToggled>(_onInspectorToggled);
+    on<WorkbenchInspectorOpenSet>(_onInspectorOpenSet);
     on<WorkbenchInspectorTabSelected>(_onInspectorTabSelected);
     on<WorkbenchErrorCleared>(_onErrorCleared);
     on<WorkbenchEventsReceived>(_onEventsReceived);
@@ -2128,6 +2129,14 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) {
     emit(state.copyWith(inspectorOpen: !state.inspectorOpen));
+  }
+
+  void _onInspectorOpenSet(
+    WorkbenchInspectorOpenSet event,
+    Emitter<WorkbenchState> emit,
+  ) {
+    if (state.inspectorOpen == event.open) return;
+    emit(state.copyWith(inspectorOpen: event.open));
   }
 
   void _onInspectorTabSelected(

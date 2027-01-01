@@ -373,7 +373,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (tab != null) {
-        await prefs.setInt('ruyi_inspector_tab_$sessionId', tab.index);
+        await prefs.setString('ruyi_inspector_tab_key_$sessionId', tab.storageKey);
+        await prefs.remove('ruyi_inspector_tab_$sessionId');
       }
       if (open != null) await prefs.setBool('ruyi_inspector_open_$sessionId', open);
     } catch (_) {
@@ -387,15 +388,15 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
       if (!mounted) return;
       final wb = context.read<WorkbenchBloc>();
       if (wb.state.activeSessionId != sessionId) return;
-      final savedTab = InspectorTabKind.fromStorage(
-        prefs.getInt('ruyi_inspector_tab_$sessionId'),
-      );
+      final savedTab =
+          InspectorTabKind.fromStorageKey(prefs.getString('ruyi_inspector_tab_key_$sessionId')) ??
+              InspectorTabKind.fromStorage(prefs.getInt('ruyi_inspector_tab_$sessionId'));
       final savedOpen = prefs.getBool('ruyi_inspector_open_$sessionId');
       if (savedTab != null && savedTab != wb.state.inspectorTab) {
         wb.add(WorkbenchInspectorTabSelected(savedTab));
       }
       if (savedOpen != null && savedOpen != wb.state.inspectorOpen) {
-        wb.add(const WorkbenchInspectorToggled());
+        wb.add(WorkbenchInspectorOpenSet(savedOpen));
       }
     } catch (_) {
       // Best-effort inspector state restore.
