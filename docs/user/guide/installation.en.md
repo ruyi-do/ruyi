@@ -4,10 +4,10 @@ Ruyi currently ships as a native **macOS 15+ Apple Silicon (`arm64`)** desktop a
 
 ## Option 1: Release DMG (Recommended)
 
-1. Download `Ruyi-0.11.0-darwin-arm64.dmg` and `Ruyi-0.11.0-darwin-arm64.dmg.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases).
+1. Download `Ruyi-0.12.0-darwin-arm64.dmg` and `Ruyi-0.12.0-darwin-arm64.dmg.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases).
 2. Verify the checksum:
    ```sh
-   shasum -a 256 -c Ruyi-0.11.0-darwin-arm64.dmg.sha256
+   shasum -a 256 -c Ruyi-0.12.0-darwin-arm64.dmg.sha256
    ```
 3. Open the DMG and drag **Ruyi.app** into **Applications**. Official release tags are Developer ID signed and notarized by Apple so Gatekeeper allows launch without extra flags.
 
@@ -26,7 +26,7 @@ cd clients/desktop && flutter pub get && flutter run -d macos
 To build a local DMG:
 
 ```sh
-bash scripts/package-macos-desktop.sh 0.11.0
+bash scripts/package-macos-desktop.sh 0.12.0
 ```
 
 ## Troubleshooting

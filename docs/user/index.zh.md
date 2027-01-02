@@ -1,6 +1,6 @@
 # Ruyi（如意）用户文档
 
-对应版本：`v0.11.0`。`clients/desktop/`（Flutter macOS 工作台）是 Ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](../adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
+对应版本：`v0.12.0`。`clients/desktop/`（Flutter macOS 工作台）是 Ruyi 的**唯一官方客户端**；旧的 TUI、命令行 `ruyi`、npm 启动器与 Web/IDE 客户端已按 [ADR 0005](../adr/0005-desktop-only-client-consolidation.md) 移除。无头自动化请直接调用 `ruyi-host` 的 HTTP + SSE API（`GET /openapi.json`）。
 
 ## 按场景阅读
 
