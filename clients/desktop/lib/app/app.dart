@@ -47,7 +47,13 @@ class RuyiDesktopApp extends StatelessWidget {
           },
         ),
         BlocProvider<WorkbenchBloc>(
-          create: (_) => sl<WorkbenchBloc>(),
+          create: (context) {
+            final wb = sl<WorkbenchBloc>();
+            if (context.read<HostBloc>().state.isConnected) {
+              wb.add(const WorkbenchHostConnected());
+            }
+            return wb;
+          },
         ),
       ],
       child: BlocListener<HostBloc, HostState>(

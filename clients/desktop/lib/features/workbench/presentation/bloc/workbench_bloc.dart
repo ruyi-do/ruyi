@@ -277,7 +277,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     unawaited(MacosBridge.setDockBadge(0));
     emit(const WorkbenchState(connected: true));
     unawaited(_loadPrefs());
-    await _refreshCatalogAndSessions(emit);
+    await _refreshCatalogAndSessions(emit, retrySessionsOnError: true);
     _subscribeSummaries();
     if (state.connected && state.activeSessionId == null && state.sessions.isNotEmpty) {
       final preferred = _lastActiveSessionId;
@@ -357,46 +357,91 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     await _refreshCatalogAndSessions(emit);
   }
 
-  Future<void> _refreshCatalogAndSessions(Emitter<WorkbenchState> emit) async {
+  Future<void> _refreshCatalogAndSessions(
+    Emitter<WorkbenchState> emit, {
+    bool retrySessionsOnError = false,
+  }) async {
+    Object? firstError;
+    var providers = state.providers;
+    var defaultModel = state.defaultModel;
+    var models = state.models;
+    var sessions = state.sessions;
+    var worktrees = state.worktrees;
+    var hasProviderResult = false;
+    var hasModelResult = false;
+
     try {
       final provRes = await _repo.listProviders();
+      providers = provRes.providers;
+      defaultModel = provRes.defaultModel;
+      hasProviderResult = true;
+    } catch (e) {
+      firstError ??= e;
+    }
+
+    try {
       final modRes = await _repo.listModels();
-      final sessions = await _repo.listSessions();
-      var worktrees = state.worktrees;
-      try {
-        worktrees = worktreesToMap(await _repo.listWorktrees());
-      } catch (_) {
-        // Best-effort: older hosts or fake repositories have no worktree surface.
+      models = modRes.models;
+      if (!hasProviderResult && modRes.defaultModel.isNotEmpty) {
+        defaultModel = modRes.defaultModel;
       }
-      String resolvedActiveModel = state.session.activeModel;
+      hasModelResult = true;
+    } catch (e) {
+      firstError ??= e;
+    }
+
+    try {
+      sessions = await _repo.listSessions();
+    } catch (e) {
+      if (retrySessionsOnError && !isClosed) {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        try {
+          sessions = await _repo.listSessions();
+        } catch (retryErr) {
+          firstError ??= retryErr;
+        }
+      } else {
+        firstError ??= e;
+      }
+    }
+
+    try {
+      worktrees = worktreesToMap(await _repo.listWorktrees());
+    } catch (_) {
+      // Best-effort: older hosts or fake repositories have no worktree surface.
+    }
+
+    String resolvedActiveModel = state.session.activeModel;
+    if (hasProviderResult || hasModelResult) {
       bool isConfiguredRef(String ref) {
         if (ref.isEmpty) return false;
         final pid = ref.contains('/') ? ref.split('/').first : 'deepseek';
-        return provRes.providers.any((p) => p.id == pid && p.configured);
+        return providers.any((p) => p.id == pid && p.configured);
       }
       if (resolvedActiveModel.isEmpty || !isConfiguredRef(resolvedActiveModel)) {
-        if (isConfiguredRef(modRes.defaultModel)) {
-          resolvedActiveModel = modRes.defaultModel;
+        if (isConfiguredRef(defaultModel)) {
+          resolvedActiveModel = defaultModel;
         } else {
-          final fallback = modRes.models.where((m) => m.configured).toList();
+          final fallback = models.where((m) => m.configured).toList();
           if (fallback.isNotEmpty) {
             resolvedActiveModel = fallback.first.id;
           } else if (resolvedActiveModel.isEmpty) {
-            resolvedActiveModel = modRes.defaultModel;
+            resolvedActiveModel = defaultModel;
           }
         }
       }
-      emit(state.copyWith(
-        providers: provRes.providers,
-        defaultModel: provRes.defaultModel,
-        models: modRes.models,
-        session: state.session.copyWith(activeModel: resolvedActiveModel),
-        sessions: sessions,
-        worktrees: worktrees,
-      ));
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
     }
+
+    if (isClosed) return;
+    emit(state.copyWith(
+      providers: providers,
+      defaultModel: defaultModel,
+      models: models,
+      session: state.session.copyWith(activeModel: resolvedActiveModel),
+      sessions: sessions,
+      worktrees: worktrees,
+      errorMessage: firstError?.toString(),
+    ));
   }
 
   Future<void> _onCreateSession(
