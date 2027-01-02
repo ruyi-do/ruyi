@@ -36,19 +36,19 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       Map<String, dynamic> summary = const {};
       try {
         blobs = await client.requestJson('GET', '/blobs');
-      } catch (e) {
-        debugPrint('settings health: /blobs unavailable: $e');
+      } catch (e, st) {
+        AppLogger.warn('settings.health', '/blobs unavailable', error: e, stackTrace: st);
       }
       try {
         summary = await client.requestJson('GET', '/sessions/summary');
-      } catch (e) {
-        debugPrint('settings health: /sessions/summary unavailable: $e');
+      } catch (e, st) {
+        AppLogger.warn('settings.health', '/sessions/summary unavailable', error: e, stackTrace: st);
       }
       Map<String, dynamic>? providerHealth;
       try {
         providerHealth = await client.providersHealth();
-      } catch (e) {
-        debugPrint('settings health: /providers/health unavailable: $e');
+      } catch (e, st) {
+        AppLogger.warn('settings.health', '/providers/health unavailable', error: e, stackTrace: st);
       }
       if (!mounted) return;
       final blobList = blobs['blobs'];

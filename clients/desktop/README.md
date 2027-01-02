@@ -17,10 +17,19 @@
 
 ```sh
 flutter pub get
+flutter gen-l10n
 flutter analyze
 flutter test
+flutter test integration_test/app_smoke_test.dart -d macos
 flutter run -d macos
 ```
+
+## 工程约定（由测试与 CI 守卫）
+
+- **国际化（i18n）**：禁止内联 `tr(context, en:, zh:)`，统一维护 `lib/l10n/app_en.arb` 与 `app_zh.arb` 后执行 `flutter gen-l10n`；新增语言只需添加对应 ARB 文件。由 `test/i18n_guard_test.dart` 校验零残留与键/ICU 占位符一致。
+- **日志**：统一走 `AppLogger`（`lib/core/utils/app_logger.dart`，500 条内存环形缓冲，仅 `kDebugMode` 打印控制台），避免散落 `print` / `debugPrint`。
+- **静态分析与文件拆分**：`analysis_options.yaml` 启用 `strict-casts: true` 与 `strict-raw-types: true`（`.github/workflows/ci.yml` 的 `desktop` 任务在 `ubuntu-24.04` 跑 `analyze` + `test`）。超大 UI 文件按职责拆分为 Dart `part` 文件，不引入额外包装层。
+- **跨端文案守卫**：修改扩展/子代理预览声明等受守卫文案后，运行 `cd tests/go && go test -count=1 ./...` 确认契约未漂移。
 
 宿主/内核解析顺序：`RUYI_HOST_BIN` / `RUYI_KERNEL_BIN` → `.app/Contents/Resources/bin/` → 仓库 `.probe-out/` / `bin/` → `PATH`。
 

@@ -1,18 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-
 import '../network/ruyi_api_client.dart';
-
-/// Logs an intentionally caught best-effort error in debug builds only.
-void logIgnoredError(String scope, Object error, [StackTrace? stackTrace]) {
-  if (kDebugMode) {
-    debugPrint('[ruyi:$scope] ignored error: $error');
-    if (stackTrace != null) {
-      debugPrint('$stackTrace');
-    }
-  }
-}
 
 const _friendlyByCode = <String, String>{
   'UNAUTHORIZED': 'API key was rejected — open Provider Keys to check it.',

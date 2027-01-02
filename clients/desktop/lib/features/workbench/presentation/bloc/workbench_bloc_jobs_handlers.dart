@@ -64,7 +64,7 @@ extension _WorkbenchBlocJobsHandlers on WorkbenchBloc {
         },
       );
     } catch (e, st) {
-      logIgnoredError('jobs.stream', e, st);
+      AppLogger.warn('jobs.stream', 'fallback to polling', error: e, stackTrace: st);
       _jobStreamSub = null;
       _jobStreamJobId = null;
       _syncJobPollTimer(sessionId, jobId);

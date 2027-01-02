@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../../core/paths/ruyi_paths.dart';
-import '../../../../core/utils/error_mapper.dart';
+import '../../../../core/utils/app_logger.dart';
 import '../../../../core/platform/macos_bridge.dart';
 
 /// Reads and writes provider credentials.
@@ -31,7 +31,7 @@ class AuthLocalDataSource {
           final parsed = _parseEntries(kcRaw);
           if (parsed.isNotEmpty) return parsed;
         } catch (e, st) {
-          logIgnoredError('auth.keychainRead', e, st);
+          AppLogger.warn('auth.keychainRead', 'ignored error', error: e, stackTrace: st);
           // Fall back to auth.json when Keychain payload is unreadable.
         }
       }

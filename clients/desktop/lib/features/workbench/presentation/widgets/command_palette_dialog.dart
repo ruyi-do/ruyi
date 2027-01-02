@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/app_logger.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
@@ -142,8 +143,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         );
         if (!mounted || seq != _fileSeq) return;
         setState(() => _files = res);
-      } catch (e) {
-        debugPrint('workspace file search failed: $e');
+      } catch (e, st) {
+        AppLogger.warn('command_palette.files', 'workspace file search failed', error: e, stackTrace: st);
       }
     });
     if (q.length >= 2) {

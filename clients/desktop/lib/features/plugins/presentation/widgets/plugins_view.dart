@@ -8,7 +8,7 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/paths/ruyi_paths.dart';
 import '../../../../core/platform/macos_bridge.dart';
-import '../../../../core/utils/error_mapper.dart';
+import '../../../../core/utils/app_logger.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -95,7 +95,7 @@ class _PluginsViewState extends State<PluginsView> {
           statusMap[st.name] = st;
         }
       } catch (e, st) {
-        logIgnoredError('plugins.listMcpServers', e, st);
+        AppLogger.warn('plugins.listMcpServers', 'ignored error', error: e, stackTrace: st);
         // Offline or older host: keep local config view with honest unattached badge.
       }
     }

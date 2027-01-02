@@ -413,8 +413,8 @@ class _DiffInspectorState extends State<_DiffInspector> {
       final list = await _commentsStore.list(sid);
       if (!mounted) return;
       setState(() => _comments = list);
-    } catch (e) {
-      debugPrint('review comments reload failed: $e');
+    } catch (e, st) {
+      AppLogger.warn('review.comments', 'reload failed', error: e, stackTrace: st);
     }
   }
 
