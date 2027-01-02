@@ -10,3 +10,8 @@ coverage/
 .blood/
 probe/blood/.blood/
 .gemini-task/
+
+# Python bytecode caches and Go test binaries
+__pycache__/
+*.pyc
+*.test
