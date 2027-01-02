@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +10,65 @@ import (
 
 	"ruyi.local/host/eventstore"
 )
+
+// appendJSONString appends s as a JSON string literal into dst without
+// allocating on the common ASCII event-type path. It falls back to
+// json.Marshal when escaping or non-ASCII handling (e.g. U+2028/U+2029) applies.
+func appendJSONString(dst []byte, s string) []byte {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			if b, err := json.Marshal(s); err == nil {
+				return append(dst, b...)
+			}
+			return append(dst, `""`...)
+		}
+	}
+	dst = append(dst, '"')
+	dst = append(dst, s...)
+	return append(dst, '"')
+}
+
+func appendRawSSEEventFrame(dst []byte, seq int, evTime int64, evType, data string, ignorable bool, surfaceOp, sourceSeqs string) []byte {
+	dst = append(dst, "id: "...)
+	dst = strconv.AppendInt(dst, int64(seq), 10)
+	dst = append(dst, "\nevent: session.event\ndata: {\"seq\":"...)
+	dst = strconv.AppendInt(dst, int64(seq), 10)
+	dst = append(dst, ",\"time\":"...)
+	dst = strconv.AppendInt(dst, evTime, 10)
+	dst = append(dst, ",\"type\":"...)
+	dst = appendJSONString(dst, evType)
+	dst = append(dst, ",\"data\":"...)
+	if data == "" {
+		dst = append(dst, "null"...)
+	} else {
+		dst = append(dst, data...)
+	}
+	if ignorable {
+		dst = append(dst, ",\"ignorable\":true"...)
+	}
+	if surfaceOp != "" {
+		dst = append(dst, ",\"surfaceOp\":"...)
+		dst = append(dst, surfaceOp...)
+	}
+	if sourceSeqs != "" {
+		dst = append(dst, ",\"sourceEventSeqs\":"...)
+		dst = append(dst, sourceSeqs...)
+	}
+	return append(dst, "}\n\n"...)
+}
+
+func appendSSEEventFrame(dst []byte, ev eventstore.Event) ([]byte, bool) {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return dst, false
+	}
+	dst = append(dst, "id: "...)
+	dst = strconv.AppendInt(dst, int64(ev.Seq), 10)
+	dst = append(dst, "\nevent: session.event\ndata: "...)
+	dst = append(dst, b...)
+	return append(dst, "\n\n"...), true
+}
 
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	if !s.requireStore(w) {
@@ -65,26 +123,14 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		defer unsubDelta()
 	}
 
-	encodeEvent := func(ev eventstore.Event) ([]byte, bool) {
-		b, err := json.Marshal(ev)
-		if err != nil {
-			return nil, false
-		}
-		frame := make([]byte, 0, len(b)+40)
-		frame = append(frame, "id: "...)
-		frame = strconv.AppendInt(frame, int64(ev.Seq), 10)
-		frame = append(frame, "\nevent: session.event\ndata: "...)
-		frame = append(frame, b...)
-		frame = append(frame, "\n\n"...)
-		return frame, true
-	}
-
+	var liveBuf []byte
 	send := func(ev eventstore.Event) {
-		frame, ok := encodeEvent(ev)
+		var ok bool
+		liveBuf, ok = appendSSEEventFrame(liveBuf[:0], ev)
 		if !ok {
 			return
 		}
-		_, _ = w.Write(frame)
+		_, _ = w.Write(liveBuf)
 		flusher.Flush()
 	}
 
@@ -97,37 +143,33 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 
-	baseline, err := s.store.ReadAfter(sid, after)
-	if err != nil {
-		return
-	}
-	lastSeq := after
-	// Replaying a long session one event per flush costs one syscall per row.
-	// Batch the backlog into chunks and flush on a byte threshold, then flush
-	// the remainder before switching to live events.
+	// Replaying a long session one event per flush costs one syscall per row,
+	// and loading the whole slice before writing doubles peak memory. Stream
+	// rows directly from SQLite into a single reusable 64 KiB frame buffer.
 	const replayFlushBytes = 64 << 10
-	var replay bytes.Buffer
+	replay := make([]byte, 0, replayFlushBytes+4096)
 	flushReplay := func() {
-		if replay.Len() == 0 {
+		if len(replay) == 0 {
 			return
 		}
-		_, _ = w.Write(replay.Bytes())
-		replay.Reset()
+		_, _ = w.Write(replay)
+		replay = replay[:0]
 		flusher.Flush()
 	}
-	for _, ev := range baseline {
+	lastSeq := after
+	err := s.store.ForEachEventAfter(sid, after, func(ev eventstore.RawEvent) error {
 		if ev.Seq <= lastSeq {
-			continue
+			return nil
 		}
 		lastSeq = ev.Seq
-		frame, ok := encodeEvent(ev)
-		if !ok {
-			continue
-		}
-		replay.Write(frame)
-		if replay.Len() >= replayFlushBytes {
+		replay = appendRawSSEEventFrame(replay, ev.Seq, ev.Time, ev.Type, ev.Data, ev.Ignorable, ev.SurfaceOp, ev.SourceEventSeqs)
+		if len(replay) >= replayFlushBytes {
 			flushReplay()
 		}
+		return nil
+	})
+	if err != nil {
+		return
 	}
 	flushReplay()
 	const deltaFlushWindow = 16 * time.Millisecond

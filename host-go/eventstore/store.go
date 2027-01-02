@@ -748,27 +748,123 @@ func (s *Store) Append(sessionID string, inputs []EventInput) ([]Event, error) {
 	return appended, nil
 }
 
+// rawJSONArena packs many small JSON strings into bounded chunks so scanEvents
+// avoids one heap allocation per column while keeping each slice full-capped
+// (off:end:end) and limiting worst-case retention if a caller keeps one row.
+// Single-row tail reads bypass the arena entirely so they pay zero slack bytes.
+type rawJSONArena struct {
+	buf   []byte
+	count int
+}
+
+func (a *rawJSONArena) copy(s string) json.RawMessage {
+	const (
+		minChunkSize = 16 << 10
+		maxChunkSize = 64 << 10
+		maxArenaItem = 16 << 10
+	)
+	n := len(s)
+	if n == 0 {
+		return nil
+	}
+	a.count++
+	if a.count <= 2 || n > maxArenaItem {
+		return json.RawMessage(s)
+	}
+	if len(a.buf)+n > cap(a.buf) {
+		chunkSize := minChunkSize
+		if a.count > 16 {
+			chunkSize = maxChunkSize
+		}
+		a.buf = make([]byte, 0, chunkSize)
+	}
+	start := len(a.buf)
+	a.buf = append(a.buf, s...)
+	end := len(a.buf)
+	return json.RawMessage(a.buf[start:end:end])
+}
+
 func scanEvents(rows *sql.Rows) ([]Event, error) {
 	out := []Event{}
+	// Hoist scan targets outside the loop so database/sql pointers do not
+	// allocate a fresh heap slot per row.
+	var seq int
+	var evTime int64
+	var evType, payload string
+	var surfaceOp, sourceSeqs sql.NullString
+	var ignorable int
+	var arena rawJSONArena
+	dest := []any{&seq, &evTime, &evType, &payload, &ignorable, &surfaceOp, &sourceSeqs}
 	for rows.Next() {
-		var ev Event
-		var payload string
-		var surfaceOp, sourceSeqs sql.NullString
-		var ignorable int
-		if err := rows.Scan(&ev.Seq, &ev.Time, &ev.Type, &payload, &ignorable, &surfaceOp, &sourceSeqs); err != nil {
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
-		ev.Data = json.RawMessage(payload)
-		ev.Ignorable = ignorable != 0
+		ev := Event{
+			Seq:       seq,
+			Time:      evTime,
+			Type:      evType,
+			Data:      arena.copy(payload),
+			Ignorable: ignorable != 0,
+		}
 		if surfaceOp.Valid && surfaceOp.String != "" {
-			ev.SurfaceOp = json.RawMessage(surfaceOp.String)
+			ev.SurfaceOp = arena.copy(surfaceOp.String)
 		}
 		if sourceSeqs.Valid && sourceSeqs.String != "" {
-			ev.SourceEventSeqs = json.RawMessage(sourceSeqs.String)
+			ev.SourceEventSeqs = arena.copy(sourceSeqs.String)
 		}
 		out = append(out, ev)
 	}
 	return out, rows.Err()
+}
+
+// RawEvent carries one event row directly from SQLite using immutable strings
+// so streaming callers (such as SSE replay) avoid copying JSON payloads into
+// json.RawMessage byte slices or materializing the full event log in memory.
+type RawEvent struct {
+	Seq             int
+	Time            int64
+	Type            string
+	Data            string
+	Ignorable       bool
+	SurfaceOp       string
+	SourceEventSeqs string
+}
+
+// ForEachEventAfter streams events with seq > afterSeq in ascending seq order
+// without materializing a slice or copying JSON payloads.
+func (s *Store) ForEachEventAfter(sessionID string, afterSeq int, fn func(RawEvent) error) error {
+	rows, err := s.db.Query(
+		`SELECT seq, time, type, payload_json, ignorable, surface_op_json, source_event_seqs_json FROM event WHERE session_id = ? AND seq > ? ORDER BY seq ASC`,
+		sessionID, afterSeq,
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ev RawEvent
+	var surfaceOp, sourceSeqs sql.NullString
+	var ignorable int
+	dest := []any{&ev.Seq, &ev.Time, &ev.Type, &ev.Data, &ignorable, &surfaceOp, &sourceSeqs}
+	for rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			return err
+		}
+		ev.Ignorable = ignorable != 0
+		if surfaceOp.Valid {
+			ev.SurfaceOp = surfaceOp.String
+		} else {
+			ev.SurfaceOp = ""
+		}
+		if sourceSeqs.Valid {
+			ev.SourceEventSeqs = sourceSeqs.String
+		} else {
+			ev.SourceEventSeqs = ""
+		}
+		if err := fn(ev); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func (s *Store) ReadAfter(sessionID string, afterSeq int) ([]Event, error) {

@@ -116,3 +116,39 @@ func BenchmarkResolvePath(b *testing.B) {
 		}
 	}
 }
+
+func TestResolvePathIntermediateSymlinks(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	outside, _ := filepath.EvalSymlinks(t.TempDir())
+	if err := AtomicWrite(filepath.Join(root, "real", "ok.go"), []byte("ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := AtomicWrite(filepath.Join(root, ".git", "config"), []byte("secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := AtomicWrite(filepath.Join(outside, "secret.txt"), []byte("no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link_in")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link_out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, ".git"), filepath.Join(root, "link_git")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolvePath([]string{root}, "link_in/ok.go", false)
+	if err != nil || got != filepath.Join(root, "real", "ok.go") {
+		t.Fatalf("link_in got=%q err=%v", got, err)
+	}
+	if _, err := ResolvePath([]string{root}, "link_out/secret.txt", false); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("link_out expected ErrPathDenied, got %v", err)
+	}
+	if _, err := ResolvePath([]string{root}, "link_git/config", false); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("link_git expected ErrPathDenied, got %v", err)
+	}
+	if _, err := ResolvePath([]string{root}, "real/../.git/config", false); !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("traversal to .git expected ErrPathDenied, got %v", err)
+	}
+}

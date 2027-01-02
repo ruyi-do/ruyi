@@ -68,3 +68,24 @@ func TestHandleStreamReplaysLongHistoryInBatches(t *testing.T) {
 		t.Fatalf("tail replay should not include seq 0")
 	}
 }
+
+func TestAppendRawSSEEventFrameMatchesJSONMarshal(t *testing.T) {
+	cases := []eventstore.Event{
+		{Seq: 0, Time: 1000, Type: "assistant/message", Data: []byte(`{"text":"hello"}`)},
+		{Seq: 42, Time: 2000, Type: "tool/result", Data: []byte(`{"ok":true}`), Ignorable: true, SurfaceOp: []byte(`"append"`), SourceEventSeqs: []byte(`[1,2]`)},
+		{Seq: 7, Time: 3000, Type: "weird/<tag>&\"x\"\\\n\u2028\u2029中", Data: []byte(`{"a":1}`)},
+		{Seq: 9, Time: 4000, Type: "empty/data", Data: nil},
+	}
+	for _, ev := range cases {
+		var want, got []byte
+		var ok bool
+		want, ok = appendSSEEventFrame(want, ev)
+		if !ok {
+			t.Fatalf("appendSSEEventFrame failed for %+v", ev)
+		}
+		got = appendRawSSEEventFrame(got, ev.Seq, ev.Time, ev.Type, string(ev.Data), ev.Ignorable, string(ev.SurfaceOp), string(ev.SourceEventSeqs))
+		if string(got) != string(want) {
+			t.Fatalf("frame mismatch for seq=%d:\n got: %q\nwant: %q", ev.Seq, string(got), string(want))
+		}
+	}
+}

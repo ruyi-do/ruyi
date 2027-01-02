@@ -64,22 +64,91 @@ type foldedText struct {
 func foldForSearch(s string) foldedText {
 	var b strings.Builder
 	b.Grow(len(s))
-	origin := make([]int, 0, len(s))
-	for i, r := range []rune(s) {
+	origin := make([]int, 0, utf8.RuneCountInString(s))
+	i := 0
+	for _, r := range s {
 		if r < utf8.RuneSelf {
 			if r >= 'A' && r <= 'Z' {
 				r += 'a' - 'A'
 			}
-			b.WriteRune(r)
+			b.WriteByte(byte(r))
 			origin = append(origin, i)
+			i++
 			continue
 		}
 		for _, lr := range strings.ToLower(string(r)) {
 			b.WriteRune(lr)
 			origin = append(origin, i)
 		}
+		i++
 	}
 	return foldedText{text: b.String(), origin: origin}
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// findASCIIQueryMatch locates an already lower-cased ASCII query inside text
+// without allocating. It returns ok=false with fallback=true when text contains
+// a non-ASCII rune whose lowercase form produces ASCII 'i' (İ, U+0130) or 'k'
+// (K, U+212A) so the caller can defer to full Unicode folding without losing
+// exactness.
+func findASCIIQueryMatch(text, lowerQuery string) (startRune, endRune int, ok, fallback bool) {
+	qLen := len(lowerQuery)
+	if qLen == 0 || len(text) < qLen {
+		return 0, 0, false, false
+	}
+	// Only İ (U+0130 -> "i\u0307") and K (U+212A -> "k") lower-case to ASCII.
+	if strings.IndexByte(lowerQuery, 'i') >= 0 && strings.ContainsRune(text, '\u0130') {
+		return 0, 0, false, true
+	}
+	if strings.IndexByte(lowerQuery, 'k') >= 0 && strings.ContainsRune(text, '\u212a') {
+		return 0, 0, false, true
+	}
+	firstL := lowerQuery[0]
+	firstU := firstL
+	hasCase := firstL >= 'a' && firstL <= 'z'
+	if hasCase {
+		firstU = firstL - ('a' - 'A')
+	}
+	limit := len(text) - qLen + 1
+	pos := 0
+	for pos < limit {
+		idx := strings.IndexByte(text[pos:limit], firstL)
+		if hasCase {
+			idxU := strings.IndexByte(text[pos:limit], firstU)
+			if idxU >= 0 && (idx < 0 || idxU < idx) {
+				idx = idxU
+			}
+		}
+		if idx < 0 {
+			return 0, 0, false, false
+		}
+		at := pos + idx
+		match := true
+		for j := 1; j < qLen; j++ {
+			hc := text[at+j]
+			if hc >= 'A' && hc <= 'Z' {
+				hc += 'a' - 'A'
+			}
+			if hc != lowerQuery[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			start := utf8.RuneCountInString(text[:at])
+			return start, start + qLen, true, false
+		}
+		pos = at + 1
+	}
+	return 0, 0, false, false
 }
 
 // findQueryMatch locates lowerQuery in text via Unicode-aware case folding and
@@ -87,6 +156,21 @@ func foldForSearch(s string) foldedText {
 func findQueryMatch(text, lowerQuery string) (int, int, bool) {
 	if lowerQuery == "" || text == "" {
 		return 0, 0, false
+	}
+	if isASCIIString(lowerQuery) {
+		if start, end, ok, fallback := findASCIIQueryMatch(text, lowerQuery); !fallback {
+			return start, end, ok
+		}
+	}
+	// Case-neutral substring fast path (e.g. CJK) avoids building a folded
+	// copy and origin map when the exact byte sequence is present.
+	if !strings.ContainsAny(text, "\u0130\u212a") && !hasCaseFoldableASCII(lowerQuery) && !hasCasedNonASCII(lowerQuery) {
+		idx := strings.Index(text, lowerQuery)
+		if idx < 0 {
+			return 0, 0, false
+		}
+		start := utf8.RuneCountInString(text[:idx])
+		return start, start + utf8.RuneCountInString(lowerQuery), true
 	}
 	folded := foldForSearch(text)
 	byteIdx := strings.Index(folded.text, lowerQuery)
@@ -101,6 +185,29 @@ func findQueryMatch(text, lowerQuery string) (int, int, bool) {
 	start := folded.origin[startFolded]
 	end := folded.origin[startFolded+matchRunes-1] + 1
 	return start, end, true
+}
+
+func hasCaseFoldableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCasedNonASCII(s string) bool {
+	for _, r := range s {
+		if r < utf8.RuneSelf {
+			continue
+		}
+		rs := string(r)
+		if strings.ToLower(rs) != rs || strings.ToUpper(rs) != rs {
+			return true
+		}
+	}
+	return false
 }
 
 // buildSnippet returns at most searchSnippetRunes runes of collapsed plain text
@@ -410,15 +517,13 @@ func (s *Store) newestSearchableEvent(sessionID string) (seq int, eventType stri
 }
 
 // payloadPrefilter returns a safe SQLite prefilter over payload_json for q.
-// ASCII queries use lower(payload_json) because SQLite lower() folds ASCII;
-// case-neutral Unicode queries (for example Chinese Han characters) can use
-// a byte-exact instr because neither the query nor the matching text has case
-// variants and Go's JSON encoder leaves them unescaped. Queries containing
-// characters JSON may escape (quotes, backslash, control characters, <>&) or
-// cased non-ASCII runes fall back to Go decoding so matching never produces
-// false negatives.
+// LIKE folds ASCII inline without allocating a lower-cased copy per row and
+// matches case-neutral non-ASCII UTF-8 bytes verbatim without UTF-8 rune
+// indexing (unlike instr()). Queries containing characters JSON may escape
+// (quotes, backslash, control characters, <>&) or cased non-ASCII runes fall
+// back to Go decoding so matching never produces false negatives.
 func payloadPrefilter(q string) (string, string, bool) {
-	hasASCIILetters := false
+	hasWildcard := false
 	for _, r := range q {
 		if r < 0x20 || r == 0x7f || r >= utf8.RuneSelf {
 			if r < 0x20 || r == 0x7f {
@@ -433,15 +538,25 @@ func payloadPrefilter(q string) (string, string, bool) {
 		switch r {
 		case '"', '\\', '<', '>', '&':
 			return "", "", false
-		}
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
-			hasASCIILetters = true
+		case '%', '_':
+			hasWildcard = true
 		}
 	}
-	if hasASCIILetters {
-		return "instr(lower(e.payload_json), ?) > 0", strings.ToLower(q), true
+	if !hasWildcard {
+		return "e.payload_json LIKE ? ESCAPE '\\'", "%" + q + "%", true
 	}
-	return "instr(e.payload_json, ?) > 0", q, true
+	var b strings.Builder
+	b.Grow(len(q) + 6)
+	b.WriteByte('%')
+	for i := 0; i < len(q); i++ {
+		c := q[i]
+		if c == '%' || c == '_' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(c)
+	}
+	b.WriteByte('%')
+	return "e.payload_json LIKE ? ESCAPE '\\'", b.String(), true
 }
 
 type searchCandidate struct {
@@ -612,10 +727,11 @@ func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOption
 }
 
 // collectTextHits decodes candidate message payloads in newest-first order and
-// returns at most maxHits exact text matches. An ASCII-safe query is prefetched
-// with instr(lower(payload_json), lower(?)) (which treats % and _ literally);
-// other queries scan message events so Unicode case folding and JSON escaping
-// cannot hide a match.
+// returns at most maxHits exact text matches. ASCII and case-neutral Unicode
+// queries are prefetched with LIKE ... ESCAPE '\' so SQLite filters inline
+// without allocating lower-cased copies or decoding UTF-8 rune offsets; other
+// queries scan message events so Unicode case folding and JSON escaping cannot
+// hide a match.
 func (s *Store) collectTextHits(lowerQuery string, maxHits int, allowedTypes map[string]bool) ([]searchCandidate, error) {
 	if maxHits <= 0 {
 		maxHits = SearchDefaultLimit
@@ -651,11 +767,12 @@ func (s *Store) collectTextHits(lowerQuery string, maxHits int, allowedTypes map
 	}
 	defer rows.Close()
 	hits := make([]searchCandidate, 0, maxHits)
+	var sessionID, evType, payload string
+	var seq int
+	var evTime int64
+	dest := []any{&sessionID, &seq, &evType, &evTime, &payload}
 	for rows.Next() {
-		var sessionID, evType, payload string
-		var seq int
-		var evTime int64
-		if err := rows.Scan(&sessionID, &seq, &evType, &evTime, &payload); err != nil {
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		text := messageTextFromPayload(evType, []byte(payload))

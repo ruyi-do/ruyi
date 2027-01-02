@@ -640,6 +640,56 @@ func TestSearchSessionMessagesPagePaginationAndTypeFilters(t *testing.T) {
 	}
 }
 
+func TestSearchPrefilterLIKEEscapingAndUnicodeEdgeCases(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.OpenSession("ses_like", []string{"/tmp"}, "real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionTitle("ses_like", "Wildcard test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append("ses_like", []EventInput{
+		{Type: "user/message", Time: 100, Data: map[string]any{"content": "progress 100% done foo_bar"}},
+		{Type: "user/message", Time: 200, Data: map[string]any{"content": "progress 1000 done fooxbar"}},
+		{Type: "assistant/message", Time: 300, Data: map[string]any{"text": "部署API ready"}},
+		{Type: "assistant/message", Time: 400, Data: map[string]any{"text": "İstanbul temperature 300K"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query string
+		want  []int
+	}{
+		{"100%", []int{0}},
+		{"foo_bar", []int{0}},
+		{"部署api", []int{2}},
+		{"部署API", []int{2}},
+	} {
+		hits, err := s.SearchSessionMessages(tc.query, 10)
+		if err != nil {
+			t.Fatalf("search %q: %v", tc.query, err)
+		}
+		if len(hits) != len(tc.want) {
+			t.Fatalf("search %q hits=%+v want seqs=%v", tc.query, hits, tc.want)
+		}
+		for i, seq := range tc.want {
+			if hits[i].Seq != seq {
+				t.Fatalf("search %q hit[%d].Seq=%d want %d", tc.query, i, hits[i].Seq, seq)
+			}
+		}
+	}
+	if start, end, ok := findQueryMatch("İstanbul", "i"); !ok || start != 0 || end != 1 {
+		t.Fatalf("findQueryMatch Turkish I = (%d,%d,%v)", start, end, ok)
+	}
+	if start, end, ok := findQueryMatch("300K", "k"); !ok || start != 3 || end != 4 {
+		t.Fatalf("findQueryMatch Kelvin sign = (%d,%d,%v)", start, end, ok)
+	}
+}
+
 func BenchmarkSearchSessionMessagesPageLargeHistory(b *testing.B) {
 	s, err := Open(":memory:")
 	if err != nil {
