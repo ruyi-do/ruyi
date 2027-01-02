@@ -69,7 +69,12 @@ func LoadSubagentsFromDirs(dirs []string) []SubagentSpec {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 				continue
 			}
-			raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			fullPath := filepath.Join(dir, e.Name())
+			info, err := os.Lstat(fullPath)
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			raw, err := os.ReadFile(fullPath)
 			if err != nil {
 				continue
 			}

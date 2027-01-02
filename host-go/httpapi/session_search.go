@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/teams"
 )
 
 // handleSearchSessions implements GET /sessions/search?q=<query>&limit=<n>&offset=<n>&type=<kind>.
@@ -76,9 +77,10 @@ func (s *Server) handleSearchSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, err := s.store.SearchSessionMessagesPage(q, eventstore.SearchSessionOptions{
-		Limit:  limit,
-		Offset: offset,
-		Type:   kind,
+		Limit:                  limit,
+		Offset:                 offset,
+		Type:                   kind,
+		ExcludeSessionPrefixes: []string{teams.TeamSessionPrefix},
 	})
 	if err != nil {
 		if errors.Is(err, eventstore.ErrQueryTooLong) {

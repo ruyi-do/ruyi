@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/teams"
 )
 
 // appendJSONString appends s as a JSON string literal into dst without
@@ -81,6 +83,10 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.PathValue("id")
+	if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
 	if _, ok, err := s.store.GetSession(sid); err != nil || !ok {
 		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
 		return
@@ -150,34 +156,44 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Replaying a long session one event per flush costs one syscall per row,
-	// and loading the whole slice before writing doubles peak memory. Stream
-	// rows directly from SQLite into a single reusable 64 KiB frame buffer.
+	// and loading the whole slice before writing doubles peak memory. Read in
+	// 64 KiB batches so the sole SQLite connection is released BEFORE blocking
+	// on client network I/O, and abort immediately on write/cancel errors.
 	const replayFlushBytes = 64 << 10
 	replay := make([]byte, 0, replayFlushBytes+4096)
-	flushReplay := func() {
-		if len(replay) == 0 {
+	errReplayFlush := errors.New("replay flush")
+	lastSeq := after
+	for {
+		replay = replay[:0]
+		hitFlush := false
+		err := s.store.ForEachEventAfter(sid, lastSeq, func(ev eventstore.RawEvent) error {
+			if ev.Seq <= lastSeq {
+				return nil
+			}
+			lastSeq = ev.Seq
+			replay = appendRawSSEEventFrame(replay, ev.Seq, ev.Time, ev.Type, ev.Data, ev.Ignorable, ev.SurfaceOp, ev.SourceEventSeqs)
+			if len(replay) >= replayFlushBytes {
+				hitFlush = true
+				return errReplayFlush
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, errReplayFlush) {
 			return
 		}
-		_, _ = w.Write(replay)
-		replay = replay[:0]
-		flusher.Flush()
-	}
-	lastSeq := after
-	err := s.store.ForEachEventAfter(sid, after, func(ev eventstore.RawEvent) error {
-		if ev.Seq <= lastSeq {
-			return nil
+		if len(replay) > 0 {
+			if _, wErr := w.Write(replay); wErr != nil {
+				return
+			}
+			flusher.Flush()
 		}
-		lastSeq = ev.Seq
-		replay = appendRawSSEEventFrame(replay, ev.Seq, ev.Time, ev.Type, ev.Data, ev.Ignorable, ev.SurfaceOp, ev.SourceEventSeqs)
-		if len(replay) >= replayFlushBytes {
-			flushReplay()
+		if r.Context().Err() != nil {
+			return
 		}
-		return nil
-	})
-	if err != nil {
-		return
+		if !hitFlush {
+			break
+		}
 	}
-	flushReplay()
 	const deltaFlushWindow = 16 * time.Millisecond
 	coalescer := newStreamDeltaCoalescer(deltaFlushWindow, sendDelta)
 	defer coalescer.close()

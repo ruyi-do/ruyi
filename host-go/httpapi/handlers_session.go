@@ -50,6 +50,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, 1<<20, &body, true) {
 		return
 	}
+	if strings.HasPrefix(body.SessionID, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusBadRequest, "INVALID_SESSION_ID", "sessionId cannot use reserved team_ prefix")
+		return
+	}
 	if body.Mode != "" && body.Mode != ehabi.ModeReal && body.Mode != ehabi.ModeDryRun && body.Mode != ehabi.ModeReplay {
 		writeError(w, http.StatusBadRequest, "INVALID_MODE", "mode must be real, dry-run, or replay")
 		return
@@ -139,6 +143,11 @@ func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 	if !s.requireStore(w) {
 		return
 	}
+	sid := r.PathValue("id")
+	if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
 	var body struct {
 		Archived        *bool `json:"archived"`
 		CleanupWorktree bool  `json:"cleanupWorktree"`
@@ -173,6 +182,10 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.PathValue("id")
+	if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
 	s.termMgr().CloseSession(sid)
 	if q := r.URL.Query().Get("cleanupWorktree"); (q == "true" || q == "1") && s.worktrees != nil {
 		force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
@@ -545,6 +558,10 @@ func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.PathValue("id")
+	if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
 	if _, ok, err := s.store.GetSession(sid); err != nil || !ok {
 		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
 		return
@@ -631,6 +648,10 @@ func (s *Server) handleAdmitPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.PathValue("id")
+	if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
 	var body struct {
 		Text           string                         `json:"text"`
 		Delivery       string                         `json:"delivery"`
@@ -920,14 +941,31 @@ func (s *Server) handlePlanApproveControl(w http.ResponseWriter, _ context.Conte
 			return
 		}
 	}
-	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{
-		Type: "policy/set", Data: map[string]string{"key": "preset", "value": "build"},
-	}}); err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+	// Serialize plan.approve check-and-commit so concurrent calls cannot both
+	// observe preset=plan and enqueue duplicate continuation inputs.
+	s.planApproveMu.Lock()
+	defer s.planApproveMu.Unlock()
+	_, preset, _, _ = ehabi.FoldPolicy(s.store, ses.SessionID, roots)
+	if preset != "plan" {
+		writeError(w, http.StatusConflict, "NOT_IN_PLAN_MODE", "plan.approve requires current preset to be plan")
 		return
 	}
-	in, dup, err := s.store.AdmitInputWithSource(
-		ses.SessionID, "queue", "prompt", "",
+	if s.sessions != nil {
+		if live := s.sessions.GetServer(ses.SessionID); live != nil {
+			for _, p := range live.ListPendingApprovals() {
+				if p.ToolName == "exit_plan" {
+					writeError(w, http.StatusConflict, "PLAN_APPROVAL_PENDING", "exit_plan approval is already pending; respond to the pending approval card")
+					return
+				}
+			}
+		}
+	}
+	in, dup, err := s.store.AppendAndAdmitInputWithSource(
+		ses.SessionID,
+		[]eventstore.EventInput{{
+			Type: "policy/set", Data: map[string]string{"key": "preset", "value": "build"},
+		}},
+		"queue", "prompt", "",
 		map[string]any{"text": planApproveContinuationText},
 		map[string]any{"kind": "plan-approve"},
 	)

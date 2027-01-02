@@ -41,9 +41,10 @@ type SessionSearchHit struct {
 // SearchSessionOptions controls pagination and filtering for session search.
 // Type is one of "", "all", "user", "assistant", "tool", or "title".
 type SearchSessionOptions struct {
-	Limit  int
-	Offset int
-	Type   string
+	Limit                  int
+	Offset                 int
+	Type                   string
+	ExcludeSessionPrefixes []string
 }
 
 // SearchSessionPage is one page of session search hits.
@@ -635,6 +636,22 @@ func (s *Store) SearchSessionMessagesPage(query string, opts SearchSessionOption
 	sessions, err := s.searchSessions()
 	if err != nil {
 		return SearchSessionPage{}, err
+	}
+	if len(opts.ExcludeSessionPrefixes) > 0 {
+		filtered := sessions[:0]
+		for _, info := range sessions {
+			excluded := false
+			for _, prefix := range opts.ExcludeSessionPrefixes {
+				if prefix != "" && strings.HasPrefix(info.id, prefix) {
+					excluded = true
+					break
+				}
+			}
+			if !excluded {
+				filtered = append(filtered, info)
+			}
+		}
+		sessions = filtered
 	}
 	sessionByID := make(map[string]searchSessionInfo, len(sessions))
 	titleCache := make(map[string]string)

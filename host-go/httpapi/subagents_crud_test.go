@@ -256,4 +256,36 @@ func TestSubagentWorkspaceIsolationAndSymlinkSafety(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(userDir, "custom-name.json")); !os.IsNotExist(err) {
 		t.Fatalf("custom-named user file should be removed: %v", err)
 	}
+
+	// Duplicate ID with earlier non-canonical filename: PUT updates the active file
+	// in place so GET immediately reflects the update and DELETE removes it cleanly.
+	shadowPath := filepath.Join(userDir, "alpha-shadow.json")
+	if err := os.WriteFile(shadowPath, []byte(`{"id":"shadow-id","name":"Old Shadow","systemPrompt":"old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = doExtensionRequest(t, http.MethodPut, ts.URL+"/subagents/shadow-id",
+		`{"name":"New Shadow","systemPrompt":"new"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT shadow-id = %d %+v", resp.StatusCode, body)
+	}
+	listed = listSubagentsByID(t, ts)
+	if listed["shadow-id"]["name"] != "New Shadow" || listed["shadow-id"]["editable"] != true {
+		t.Fatalf("GET after PUT shadow-id returned stale entry: %+v", listed["shadow-id"])
+	}
+	if _, err := os.Stat(filepath.Join(userDir, "shadow-id.json")); !os.IsNotExist(err) {
+		t.Fatalf("PUT shadow-id should update alpha-shadow.json in place, not create duplicate shadow-id.json")
+	}
+	resp, _ = doExtensionRequest(t, http.MethodDelete, ts.URL+"/subagents/shadow-id", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE shadow-id = %d", resp.StatusCode)
+	}
+	if _, err := os.Stat(shadowPath); !os.IsNotExist(err) {
+		t.Fatalf("alpha-shadow.json should be removed on DELETE: %v", err)
+	}
+
+	// Symlink in userDir must not appear in GET /subagents either.
+	listed = listSubagentsByID(t, ts)
+	if listed["ws-only"]["editable"] != false {
+		t.Fatalf("symlinked userDir entry should not mark ws-only editable: %+v", listed["ws-only"])
+	}
 }

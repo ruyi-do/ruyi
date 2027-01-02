@@ -101,14 +101,18 @@ func resolveUserSubagentFile(userDir, id string) (string, bool) {
 	return candidate, true
 }
 
-// writeSubagentManifest atomically writes a user subagent manifest to
-// dir/<id>.json with mode 0600, creating dir with mode 0700.
-func writeSubagentManifest(dir string, spec extensions.SubagentSpec) error {
+// writeSubagentManifest atomically writes a user subagent manifest to targetPath
+// (defaulting to dir/<id>.json when targetPath is empty) with mode 0600,
+// creating dir with mode 0700.
+func writeSubagentManifest(dir, targetPath string, spec extensions.SubagentSpec) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
+	}
+	if targetPath == "" {
+		targetPath = filepath.Join(dir, spec.ID+".json")
 	}
 	raw, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {
@@ -140,7 +144,7 @@ func writeSubagentManifest(dir string, spec extensions.SubagentSpec) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(tmpName, filepath.Join(dir, spec.ID+".json")); err != nil {
+	if err := os.Rename(tmpName, targetPath); err != nil {
 		_ = os.Remove(tmpName)
 		return err
 	}
@@ -201,7 +205,8 @@ func (s *Server) handleSubagentPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "NO_HOME", "ruyi home directory is unavailable")
 		return
 	}
-	if err := writeSubagentManifest(dir, spec); err != nil {
+	targetPath := userSubagentFileMap(dir)[spec.ID]
+	if err := writeSubagentManifest(dir, targetPath, spec); err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}

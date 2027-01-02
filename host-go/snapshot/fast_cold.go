@@ -7,6 +7,7 @@ import (
 	"crypto/sha1"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,16 +124,30 @@ func readColdBatch(realRoot string, maxFileBytes int64, rels []string, out []col
 			if st.Size > maxFileBytes {
 				continue
 			}
-			var err error
-			data, err = os.ReadFile(full)
+			// Open with O_NOFOLLOW|O_NONBLOCK and cap read length to avoid
+			// symlink/FIFO/growth TOCTOU between Lstat and reading contents.
+			fd, err := syscall.Open(full, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				continue
+			}
+			f := os.NewFile(uintptr(fd), full)
+			var fst syscall.Stat_t
+			if err := syscall.Fstat(fd, &fst); err != nil || fst.Mode&syscall.S_IFMT != syscall.S_IFREG || fst.Size > maxFileBytes {
+				_ = f.Close()
+				continue
+			}
+			data, err = io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+			_ = f.Close()
 			if err != nil || int64(len(data)) > maxFileBytes {
 				continue
 			}
-			if st.Mode&0o111 != 0 {
+			// Git only considers owner execute (S_IXUSR, 0o100) for file mode.
+			if fst.Mode&0o100 != 0 {
 				mode = 0o100755
 			} else {
 				mode = 0o100644
 			}
+			st = fst
 		} else {
 			continue
 		}

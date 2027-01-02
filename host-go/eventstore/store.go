@@ -1030,6 +1030,14 @@ func (s *Store) AdmitInput(sessionID, delivery, kind, idempotencyKey string, con
 // descriptor in source_json. A duplicate idempotency key returns the existing
 // record (including its original source) with dup=true.
 func (s *Store) AdmitInputWithSource(sessionID, delivery, kind, idempotencyKey string, content any, source any) (InputRecord, bool, error) {
+	return s.AppendAndAdmitInputWithSource(sessionID, nil, delivery, kind, idempotencyKey, content, source)
+}
+
+// AppendAndAdmitInputWithSource atomically appends extraEvents immediately
+// before the input/admitted event and inserts the input record in a single
+// SQLite transaction. On duplicate idempotency key, neither extraEvents nor a
+// new input record is written.
+func (s *Store) AppendAndAdmitInputWithSource(sessionID string, extraEvents []EventInput, delivery, kind, idempotencyKey string, content any, source any) (InputRecord, bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return InputRecord{}, false, err
@@ -1104,6 +1112,48 @@ func (s *Store) AdmitInputWithSource(sessionID, delivery, kind, idempotencyKey s
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq) + 1, 0) FROM event WHERE session_id = ?`, sessionID).Scan(&seq); err != nil {
 		return InputRecord{}, false, err
 	}
+	now := time.Now().UnixMilli()
+	emitted := make([]Event, 0, len(extraEvents)+1)
+	for _, ev := range extraEvents {
+		dataBytes, err := json.Marshal(ev.Data)
+		if err != nil {
+			return InputRecord{}, false, err
+		}
+		evTime := ev.Time
+		if evTime == 0 {
+			evTime = now
+		}
+		ign := 0
+		if ev.Ignorable {
+			ign = 1
+		}
+		var surfaceOpArg any
+		if len(ev.SurfaceOp) > 0 {
+			surfaceOpArg = string(ev.SurfaceOp)
+		}
+		var srcSeqsArg any
+		if len(ev.SourceEventSeqs) > 0 {
+			if b, err := json.Marshal(ev.SourceEventSeqs); err == nil {
+				srcSeqsArg = string(b)
+			}
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO event (session_id, seq, type, time, payload_json, ignorable, surface_op_json, source_event_seqs_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			sessionID, seq, ev.Type, evTime, string(dataBytes), ign, surfaceOpArg, srcSeqsArg,
+		); err != nil {
+			return InputRecord{}, false, err
+		}
+		emitted = append(emitted, Event{
+			Seq:             seq,
+			Time:            evTime,
+			Type:            ev.Type,
+			Data:            json.RawMessage(dataBytes),
+			Ignorable:       ev.Ignorable,
+			SurfaceOp:       ev.SurfaceOp,
+			SourceEventSeqs: ev.SourceEventSeqs,
+		})
+		seq++
+	}
 	inputID := ""
 	if explicitIdempotencyKey {
 		// Derive a stable input id from (session, idempotency key) so Replay
@@ -1113,7 +1163,6 @@ func (s *Store) AdmitInputWithSource(sessionID, delivery, kind, idempotencyKey s
 	} else {
 		inputID = randomID("inp")
 	}
-	now := time.Now().UnixMilli()
 	evPayload, err := json.Marshal(map[string]any{
 		"inputId":  inputID,
 		"delivery": delivery,
@@ -1144,6 +1193,9 @@ func (s *Store) AdmitInputWithSource(sessionID, delivery, kind, idempotencyKey s
 	}
 	if err := tx.Commit(); err != nil {
 		return InputRecord{}, false, err
+	}
+	for _, ev := range emitted {
+		s.emit(sessionID, ev)
 	}
 	s.emit(sessionID, Event{
 		Seq:  seq,

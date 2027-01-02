@@ -175,9 +175,10 @@ func (s *ShadowGit) ensureRepo(repoDir, realRoot string) error {
 	if headRaw, err := os.ReadFile(headPath); err != nil || strings.TrimSpace(string(headRaw)) != "ref: refs/ruyi/shadow" {
 		_ = os.WriteFile(headPath, []byte("ref: refs/ruyi/shadow\n"), 0o600)
 	}
-	// Enable parallel preloadIndex, untrackedCache, splitIndex, index v4, and
-	// skipHash once per shadow repo to cut warm snapshot scans and delta writes
-	// on large repositories.
+	// Enable parallel preloadIndex, untrackedCache, splitIndex, and index v4
+	// (with skipHash explicitly disabled to avoid the Git 2.54 splitIndex bug)
+	// once per shadow repo to cut warm snapshot scans and delta writes on large
+	// repositories.
 	cfgPath := filepath.Join(repoDir, "config")
 	if cfgRaw, err := os.ReadFile(cfgPath); err == nil && !strings.Contains(string(cfgRaw), "splitIndex") {
 		f, fErr := os.OpenFile(cfgPath, os.O_APPEND|os.O_WRONLY, 0o600)
@@ -658,6 +659,9 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 				var rmErr error
 				if info.IsDir() {
 					rmErr = os.RemoveAll(target)
+					if rmErr == nil {
+						clear(verifiedDirs)
+					}
 				} else {
 					rmErr = os.Remove(target)
 				}
@@ -686,6 +690,9 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 			if err := os.Symlink(string(blobData), target); err != nil {
 				return restored, deleted, err
 			}
+			// Replacing a path with a symlink can redirect previously verified
+			// descendant directory paths outside the workspace.
+			clear(verifiedDirs)
 		} else {
 			if info, lErr := os.Lstat(target); lErr == nil && info.IsDir() {
 				_ = os.RemoveAll(target)

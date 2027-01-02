@@ -103,14 +103,65 @@ func TestTeamStreamsHiddenFromSessionEndpoints(t *testing.T) {
 		t.Fatal("GET /sessions/summary missing real session ses_real")
 	}
 
-	// Direct access to pseudo session returns 404.
-	resp, err = http.Get(srv.URL + "/sessions/team_alpha")
+	// Direct access to pseudo session returns 404 across all session endpoints.
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+		want   int
+	}{
+		{http.MethodGet, "/sessions/team_alpha", "", http.StatusNotFound},
+		{http.MethodPost, "/sessions/team_alpha/archive", `{"archived":true}`, http.StatusNotFound},
+		{http.MethodDelete, "/sessions/team_alpha", "", http.StatusNotFound},
+		{http.MethodGet, "/sessions/team_alpha/events", "", http.StatusNotFound},
+		{http.MethodGet, "/sessions/team_alpha/stream", "", http.StatusNotFound},
+		{http.MethodPost, "/sessions/team_alpha/prompt", `{"text":"hi"}`, http.StatusNotFound},
+		{http.MethodPost, "/sessions", `{"sessionId":"team_hijack"}`, http.StatusBadRequest},
+	} {
+		var req *http.Request
+		var rErr error
+		if tc.body != "" {
+			req, rErr = http.NewRequest(tc.method, srv.URL+tc.path, strings.NewReader(tc.body))
+			if rErr == nil {
+				req.Header.Set("Content-Type", "application/json")
+			}
+		} else {
+			req, rErr = http.NewRequest(tc.method, srv.URL+tc.path, nil)
+		}
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		r, doErr := http.DefaultClient.Do(req)
+		if doErr != nil {
+			t.Fatal(doErr)
+		}
+		r.Body.Close()
+		if r.StatusCode != tc.want {
+			t.Fatalf("%s %s = %d, want %d", tc.method, tc.path, r.StatusCode, tc.want)
+		}
+	}
+
+	// GET /sessions/search must not return team_alpha hits.
+	resp, err = http.Get(srv.URL + "/sessions/search?q=alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
+	var searchBody struct {
+		Results []struct {
+			SessionID string `json:"sessionId"`
+		} `json:"results"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&searchBody); err != nil {
+		t.Fatal(err)
+	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("GET /sessions/team_alpha = %d, want 404", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /sessions/search = %d, want 200", resp.StatusCode)
+	}
+	for _, hit := range searchBody.Results {
+		if strings.HasPrefix(hit.SessionID, "team_") {
+			t.Fatalf("GET /sessions/search leaked internal stream %q", hit.SessionID)
+		}
 	}
 
 	// GET /teams and GET /teams/{id} still work.

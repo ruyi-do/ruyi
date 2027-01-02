@@ -73,8 +73,9 @@ type Server struct {
 	defaultRoots []string
 	mux          *http.ServeMux
 
-	schedMu sync.Mutex
-	fireMu  sync.Mutex
+	schedMu       sync.Mutex
+	fireMu        sync.Mutex
+	planApproveMu sync.Mutex
 
 	otelMu            sync.Mutex
 	otelLastExported  map[string]int

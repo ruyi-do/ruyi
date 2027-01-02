@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -145,5 +146,94 @@ func TestPlanApproveControlStartsBuildTurnWithTypedSource(t *testing.T) {
 	digest, preset, _, _ := ehabi.FoldPolicy(store, sid, []string{root})
 	if preset != "build" || body["policyDigest"] != digest {
 		t.Fatalf("folded preset=%s digest match=%v", preset, body["policyDigest"] == digest)
+	}
+}
+
+func TestPlanApproveControlConcurrentSingleAdmit(t *testing.T) {
+	kernelBin := filepath.Join("..", "..", ".probe-out", "ruyi_kernel")
+	if _, err := os.Stat(kernelBin); err != nil {
+		t.Skipf("ruyi_kernel not built at %s", kernelBin)
+	}
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl, _ := w.(http.Flusher)
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		fl.Flush()
+	}))
+	defer ts.Close()
+	cfgPath := filepath.Join(t.TempDir(), "ruyi.json")
+	cfgJSON, _ := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"local": map[string]any{"baseUrl": ts.URL, "protocol": "openai", "models": []string{"mock-1"}},
+		},
+	})
+	if err := os.WriteFile(cfgPath, cfgJSON, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reg := provider.NewRegistry(provider.RegistryOptions{AuthFilePath: "/nonexistent/auth.json", ConfigPaths: []string{cfgPath}, DefaultModel: "local/mock-1"})
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	sid := "ses_pa_race"
+	if _, err := store.OpenSession(sid, []string{root}, "real"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Append(sid, []eventstore.EventInput{{Type: "policy/set", Data: map[string]string{"key": "preset", "value": "plan"}}}); err != nil {
+		t.Fatal(err)
+	}
+	sm := ehabi.NewSessionManager(store, reg, snapshot.New(t.TempDir()), kernelBin, "local/mock-1")
+	defer sm.StopAll()
+	srv := New(Options{Store: store, Providers: reg, Sessions: sm, DefaultRoots: []string{root}})
+
+	const callers = 4
+	codes := make([]int, callers)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			rr := httptest.NewRecorder()
+			srv.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/sessions/"+sid+"/control", bytes.NewBufferString(`{"control":"plan.approve"}`)))
+			codes[idx] = rr.Code
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	accepted, conflicts := 0, 0
+	for _, code := range codes {
+		switch code {
+		case http.StatusAccepted:
+			accepted++
+		case http.StatusConflict:
+			conflicts++
+		default:
+			t.Fatalf("unexpected status codes: %v", codes)
+		}
+	}
+	if accepted != 1 || conflicts != callers-1 {
+		t.Fatalf("codes=%v, want 1x202 and %dx409", codes, callers-1)
+	}
+	evs, _ := store.ReadAfter(sid, -1)
+	buildSets := 0
+	admits := 0
+	for _, e := range evs {
+		if e.Type == "policy/set" && bytes.Contains(e.Data, []byte(`"build"`)) {
+			buildSets++
+		}
+		if e.Type == "input/admitted" {
+			admits++
+		}
+	}
+	if buildSets != 1 || admits != 1 {
+		t.Fatalf("buildSets=%d admits=%d, want 1/1", buildSets, admits)
 	}
 }

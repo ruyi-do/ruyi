@@ -297,6 +297,84 @@ func TestShadowGitCreateSnapshotPathsAndOversizedParity(t *testing.T) {
 	}
 }
 
+func TestRestorePathsSymlinkCacheInvalidation(t *testing.T) {
+	ws := t.TempDir()
+	outside := t.TempDir()
+	store := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	extRoot, _ := filepath.EvalSymlinks(outside)
+
+	victimDir := filepath.Join(extRoot, "b")
+	if err := os.MkdirAll(victimDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(victimDir, "victim.txt")
+	if err := os.WriteFile(victim, []byte("keep-me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	sg := New(store)
+	if err := os.Symlink(extRoot, filepath.Join(root, "a")); err != nil {
+		t.Fatal(err)
+	}
+	snapOid, err := sg.CreateSnapshot("ses_sym", root, "with-symlink")
+	if err != nil {
+		t.Fatalf("CreateSnapshot failed: %v", err)
+	}
+
+	// Replace symlink `a` with real directory `a/b/c.txt`.
+	if err := os.Remove(filepath.Join(root, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", "b", "c.txt"), []byte("local"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restoring in caller order must invalidate verifiedDirs after replacing `a`
+	// with a symlink, refusing to delete /outside/b/victim.txt.
+	_, _, err = sg.RestorePaths("ses_sym", root, snapOid, []string{"a/b/c.txt", "a", "a/b/victim.txt"})
+	if !errors.Is(err, ErrPathDenied) {
+		t.Fatalf("expected ErrPathDenied for outside victim after symlink restore, got %v", err)
+	}
+	if got, rErr := os.ReadFile(victim); rErr != nil || string(got) != "keep-me" {
+		t.Fatalf("outside victim file was modified/deleted: err=%v content=%q", rErr, string(got))
+	}
+}
+
+func TestColdSnapshotGroupExecStays100644(t *testing.T) {
+	ws := t.TempDir()
+	store := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	for i := 0; i < 70; i++ {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f_%02d.txt", i)), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	groupExec := filepath.Join(root, "group_exec.txt")
+	if err := os.WriteFile(groupExec, []byte("x"), 0o650); err != nil {
+		t.Fatal(err)
+	}
+	// Ensure exact mode despite umask.
+	if err := os.Chmod(groupExec, 0o650); err != nil {
+		t.Fatal(err)
+	}
+	sg := New(store)
+	oid1, err := sg.CreateSnapshot("ses_mode", root, "cold")
+	if err != nil {
+		t.Fatalf("cold CreateSnapshot failed: %v", err)
+	}
+	oid2, err := sg.CreateSnapshot("ses_mode", root, "warm")
+	if err != nil {
+		t.Fatalf("warm CreateSnapshot failed: %v", err)
+	}
+	if oid2 != oid1 {
+		t.Fatalf("expected no spurious commit on warm snapshot after 0650 file, got oid1=%s oid2=%s", oid1, oid2)
+	}
+}
+
 func BenchmarkShadowGitRestore40Files(b *testing.B) {
 	ws := b.TempDir()
 	store := b.TempDir()
