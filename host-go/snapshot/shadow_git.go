@@ -92,21 +92,17 @@ func (s *ShadowGit) repoDir(sessionID, worktree string) string {
 	return filepath.Join(s.RootDir, hex.EncodeToString(sum[:])[:32])
 }
 
-func (s *ShadowGit) gitCmd(repoDir, worktree string, args []string, stdin []byte, withIndex bool) ([]byte, error) {
-	timeout := defaultGitTimeout
-	if s.GitTimeout > 0 {
-		timeout = s.GitTimeout
+func (s *ShadowGit) gitEnv(repoDir, worktree string, withIndex, optionalLocks bool) []string {
+	optLock := "0"
+	if optionalLocks {
+		optLock = "1"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, s.GitBinary, append([]string{"--git-dir", repoDir}, args...)...)
-	cmd.Dir = worktree
 	env := []string{
 		"PATH=" + os.Getenv("PATH"),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_TERMINAL_PROMPT=0",
-		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_OPTIONAL_LOCKS=" + optLock,
 		"GIT_DIR=" + repoDir,
 		"GIT_AUTHOR_NAME=ruyi",
 		"GIT_AUTHOR_EMAIL=ruyi@localhost",
@@ -116,7 +112,23 @@ func (s *ShadowGit) gitCmd(repoDir, worktree string, args []string, stdin []byte
 	if withIndex {
 		env = append(env, "GIT_WORK_TREE="+worktree, "GIT_INDEX_FILE="+filepath.Join(repoDir, "index"))
 	}
-	cmd.Env = env
+	return env
+}
+
+func (s *ShadowGit) gitCmd(repoDir, worktree string, args []string, stdin []byte, withIndex bool) ([]byte, error) {
+	return s.gitCmdOpt(repoDir, worktree, args, stdin, withIndex, false)
+}
+
+func (s *ShadowGit) gitCmdOpt(repoDir, worktree string, args []string, stdin []byte, withIndex, optionalLocks bool) ([]byte, error) {
+	timeout := defaultGitTimeout
+	if s.GitTimeout > 0 {
+		timeout = s.GitTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.GitBinary, append([]string{"--git-dir", repoDir}, args...)...)
+	cmd.Dir = worktree
+	cmd.Env = s.gitEnv(repoDir, worktree, withIndex, optionalLocks)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -219,16 +231,19 @@ func (s *ShadowGit) commitIndex(repoDir, realRoot, parent, label string) (string
 		return "", err
 	}
 	tree := strings.TrimSpace(string(treeBytes))
-	args := []string{"commit-tree", tree}
-	if parent != "" {
-		args = append(args, "-p", parent)
-	}
-	args = append(args, "-m", label)
-	oidBytes, err := s.gitCmd(repoDir, realRoot, args, nil, false)
+	oid, err := writeLooseCommit(repoDir, tree, parent, label)
 	if err != nil {
-		return "", err
+		args := []string{"commit-tree", tree}
+		if parent != "" {
+			args = append(args, "-p", parent)
+		}
+		args = append(args, "-m", label)
+		oidBytes, cErr := s.gitCmd(repoDir, realRoot, args, nil, false)
+		if cErr != nil {
+			return "", cErr
+		}
+		oid = strings.TrimSpace(string(oidBytes))
 	}
-	oid := strings.TrimSpace(string(oidBytes))
 	if err := writeShadowRefAtomic(repoDir, oid); err != nil {
 		updArgs := []string{"update-ref", "refs/ruyi/shadow", oid}
 		if parent != "" {
@@ -259,16 +274,14 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 	indexDirty := false
 
 	if isNew {
-		if _, err := s.gitCmd(repoDir, realRoot, []string{"read-tree", "--empty"}, nil, true); err != nil {
-			return "", err
-		}
-		_, _ = s.gitCmd(repoDir, realRoot, []string{"update-index", "--index-version", "4", "--untracked-cache"}, nil, true)
 		listed, err := s.gitCmd(repoDir, realRoot, []string{"ls-files", "--others", "--exclude-standard", "-z"}, nil, true)
 		if err != nil {
 			return "", err
 		}
-		seen := map[string]bool{}
-		for _, raw := range strings.Split(string(listed), "\x00") {
+		rawList := strings.Split(string(listed), "\x00")
+		seen := make(map[string]bool, len(rawList))
+		candidates := make([]string, 0, len(rawList))
+		for _, raw := range rawList {
 			if raw == "" || seen[raw] {
 				continue
 			}
@@ -277,6 +290,20 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 			if !ok {
 				continue
 			}
+			candidates = append(candidates, safe)
+		}
+		// Large cold snapshots stream into one packfile via `git fast-import`
+		// with parallel Go readers and a direct stat-populated DIRC index,
+		// avoiding tens of thousands of loose object files and APFS metadata thrash.
+		const fastImportThreshold = 64
+		if len(candidates) > fastImportThreshold {
+			return s.createColdSnapshotFastImport(repoDir, realRoot, label, candidates)
+		}
+		if _, err := s.gitCmd(repoDir, realRoot, []string{"read-tree", "--empty"}, nil, true); err != nil {
+			return "", err
+		}
+		_, _ = s.gitCmd(repoDir, realRoot, []string{"update-index", "--index-version", "4", "--untracked-cache"}, nil, true)
+		for _, safe := range candidates {
 			full := filepath.Join(realRoot, safe)
 			info, lErr := os.Lstat(full)
 			if lErr != nil || info.IsDir() || (info.Mode()&os.ModeSymlink == 0 && info.Size() > s.MaxFileBytes) {
@@ -287,8 +314,9 @@ func (s *ShadowGit) CreateSnapshot(sessionID, worktree string, label string) (st
 	} else {
 		// Warm path: `git status --porcelain=v1 -z -uall --no-renames` leverages
 		// multi-threaded preloadIndex and untrackedCache, avoiding single-threaded
-		// full-tree stat scans in `git ls-files`.
-		statusOut, err := s.gitCmd(repoDir, realRoot, []string{"status", "--porcelain=v1", "-z", "-uall", "--no-renames"}, nil, true)
+		// full-tree stat scans in `git ls-files`. Enable GIT_OPTIONAL_LOCKS on our
+		// private shadow repo so refreshed untrackedCache state is persisted.
+		statusOut, err := s.gitCmdOpt(repoDir, realRoot, []string{"status", "--porcelain=v1", "-z", "-uall", "--no-renames"}, nil, true, true)
 		if err != nil {
 			return "", err
 		}
@@ -595,13 +623,32 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 	if err != nil {
 		return nil, nil, err
 	}
+	verifiedDirs := make(map[string]bool, 8)
+	ensureDir := func(target string) error {
+		dir := filepath.Dir(target)
+		if verifiedDirs[dir] {
+			return nil
+		}
+		// Check nearest existing ancestor BEFORE MkdirAll so symlink escape cannot mkdir outside root.
+		if cErr := confinedAncestor(realRoot, target); cErr != nil {
+			return cErr
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		verifiedDirs[dir] = true
+		return nil
+	}
 	for _, rel := range safePaths {
 		target := filepath.Join(realRoot, rel)
 		ent, exists := entries[rel]
 		if !exists {
 			if info, lErr := os.Lstat(target); lErr == nil {
-				if cErr := confinedAncestor(realRoot, target); cErr != nil {
-					return restored, deleted, fmt.Errorf("%w: %s", cErr, rel)
+				if !verifiedDirs[filepath.Dir(target)] {
+					if cErr := confinedAncestor(realRoot, target); cErr != nil {
+						return restored, deleted, fmt.Errorf("%w: %s", cErr, rel)
+					}
+					verifiedDirs[filepath.Dir(target)] = true
 				}
 				var rmErr error
 				if info.IsDir() {
@@ -616,26 +663,28 @@ func (s *ShadowGit) RestorePaths(sessionID, worktree, repoOid string, paths []st
 			}
 			continue
 		}
-		// Check nearest existing ancestor BEFORE MkdirAll so symlink escape cannot mkdir outside root.
-		if cErr := confinedAncestor(realRoot, target); cErr != nil {
-			return restored, deleted, fmt.Errorf("%w: %s", cErr, rel)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := ensureDir(target); err != nil {
+			if errors.Is(err, ErrPathDenied) {
+				return restored, deleted, fmt.Errorf("%w: %s", err, rel)
+			}
 			return restored, deleted, err
 		}
 		blobData := blobs[ent.blobOid]
-		if info, lErr := os.Lstat(target); lErr == nil {
-			if info.IsDir() {
-				_ = os.RemoveAll(target)
-			} else {
-				_ = os.Remove(target)
-			}
-		}
 		if ent.mode == "120000" {
+			if info, lErr := os.Lstat(target); lErr == nil {
+				if info.IsDir() {
+					_ = os.RemoveAll(target)
+				} else {
+					_ = os.Remove(target)
+				}
+			}
 			if err := os.Symlink(string(blobData), target); err != nil {
 				return restored, deleted, err
 			}
 		} else {
+			if info, lErr := os.Lstat(target); lErr == nil && info.IsDir() {
+				_ = os.RemoveAll(target)
+			}
 			perm := os.FileMode(0o644)
 			if ent.mode == "100755" {
 				perm = 0o755

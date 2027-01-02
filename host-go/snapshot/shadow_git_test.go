@@ -319,3 +319,92 @@ func BenchmarkShadowGitRestore40Files(b *testing.B) {
 		}
 	}
 }
+
+func TestShadowGitColdFastImportParity(t *testing.T) {
+	ws := t.TempDir()
+	store := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+
+	// Exceed fastImportThreshold (64) to exercise parallel fast-import + direct DIRC index.
+	for i := 0; i < 80; i++ {
+		rel := fmt.Sprintf("sub/f_%03d.txt", i)
+		full := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(fmt.Sprintf("body-%d", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Executable, symlink, oversized file, spaces, quotes, and CJK name.
+	execPath := filepath.Join(root, "run.sh")
+	if err := os.WriteFile(execPath, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(root, "link.txt")
+	if err := os.Symlink("sub/f_000.txt", linkPath); err != nil {
+		t.Fatal(err)
+	}
+	specialRel := `dir with spaces/file "q" 中文.txt`
+	specialFull := filepath.Join(root, specialRel)
+	if err := os.MkdirAll(filepath.Dir(specialFull), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(specialFull, []byte("special-v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "huge.bin"), bytes.Repeat([]byte("z"), 256), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	sg := New(store)
+	sg.MaxFileBytes = 128
+
+	oid1, err := sg.CreateSnapshot("ses_fi", root, "cold-fi")
+	if err != nil || len(oid1) < 40 {
+		t.Fatalf("cold CreateSnapshot failed: oid=%q err=%v", oid1, err)
+	}
+	// Immediate warm snapshot with no edits must reuse the exact same OID.
+	oidSame, err := sg.CreateSnapshot("ses_fi", root, "warm-noop")
+	if err != nil || oidSame != oid1 {
+		t.Fatalf("expected reused oid %s after fast-import cold snapshot, got %s err=%v", oid1, oidSame, err)
+	}
+	// Modify one file, add one file, delete one file.
+	_ = os.WriteFile(specialFull, []byte("special-v2"), 0o644)
+	_ = os.WriteFile(filepath.Join(root, "added.txt"), []byte("new"), 0o644)
+	_ = os.Remove(filepath.Join(root, "sub/f_001.txt"))
+
+	oid2, err := sg.CreateSnapshot("ses_fi", root, "warm-change")
+	if err != nil || oid2 == oid1 {
+		t.Fatalf("warm CreateSnapshot after edits failed: oid2=%q err=%v", oid2, err)
+	}
+	diff, err := sg.DiffPaths("ses_fi", root, oid1, oid2)
+	if err != nil {
+		t.Fatalf("DiffPaths failed: %v", err)
+	}
+	want := map[string]bool{specialRel: true, "added.txt": true, "sub/f_001.txt": true}
+	if len(diff) != len(want) {
+		t.Fatalf("DiffPaths=%v, want %v", diff, want)
+	}
+	for _, p := range diff {
+		if !want[p] {
+			t.Fatalf("unexpected diff path %q", p)
+		}
+	}
+	// Restore special file, executable, and symlink.
+	_ = os.Remove(execPath)
+	_ = os.Remove(linkPath)
+	restored, deleted, err := sg.RestorePaths("ses_fi", root, oid1, []string{specialRel, "run.sh", "link.txt", "added.txt"})
+	if err != nil || len(restored) != 3 || len(deleted) != 1 {
+		t.Fatalf("RestorePaths restored=%v deleted=%v err=%v", restored, deleted, err)
+	}
+	if got, _ := os.ReadFile(specialFull); string(got) != "special-v1" {
+		t.Fatalf("special content=%q", string(got))
+	}
+	if info, err := os.Stat(execPath); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("exec mode=%v err=%v", info.Mode().Perm(), err)
+	}
+	if target, err := os.Readlink(linkPath); err != nil || target != "sub/f_000.txt" {
+		t.Fatalf("symlink target=%q err=%v", target, err)
+	}
+}
