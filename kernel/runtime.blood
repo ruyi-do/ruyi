@@ -946,7 +946,7 @@ fn run_turn(session_id: str, model_esc: str, route_model_esc: str, thinking_mode
                     let call_failed = false
                     let failure_code = ""
                     let call_sig = call_signature(tool_name, arguments_raw)
-                    let repeat_trip = call_sig == last_call_sig && repeat_call_trips(consecutive_same_calls)
+                    let repeat_trip = call_sig == last_call_sig && repeat_call_trips_for_tool(tool_name.clone(), consecutive_same_calls)
 
                     if repeat_trip {
                         let _ = log_ok(ev_loop_tripped("repeat_call", "identical tool call repeated: ${tool_name}", "L1"), next_id, mut pending)?

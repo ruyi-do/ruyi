@@ -29,6 +29,14 @@ test "anti-loop thresholds match the spec defaults and are hard limits" {
     assert no_progress_trips(6)
 }
 
+test "job_output polling allows bounded repeats before tripping" {
+    assert !repeat_call_trips_for_tool("job_output", 2)
+    assert !repeat_call_trips_for_tool("job_output", 5)
+    assert repeat_call_trips_for_tool("job_output", 6)
+    assert repeat_call_trips_for_tool("shell", 2)
+    assert repeat_call_trips_for_tool("read", 2)
+}
+
 test "count_signature counts accumulated occurrences" {
     let sigs = Vec.new<str>()
     sigs.push("a".clone())

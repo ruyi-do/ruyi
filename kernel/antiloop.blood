@@ -65,6 +65,17 @@ pub fn repeat_call_trips(consecutive_same: u64) -> bool {
     consecutive_same >= REPEAT_CALL_LIMIT
 }
 
+/// L1 repeat-call guard with a polling allowance for `job_output`, since
+/// checking a running background job legitimately repeats the same call.
+/// Still hard-capped at NO_PROGRESS_LIMIT so runaway polling terminates.
+pub fn repeat_call_trips_for_tool(tool_name: str, consecutive_same: u64) -> bool {
+    if tool_name == "job_output" {
+        consecutive_same >= NO_PROGRESS_LIMIT
+    } else {
+        repeat_call_trips(consecutive_same)
+    }
+}
+
 /// L2: three accumulated identical failure signatures pause via AskUser.
 pub fn repeat_failure_trips(total: u64) -> bool {
     total >= REPEAT_FAILURE_LIMIT
