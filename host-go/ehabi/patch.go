@@ -262,7 +262,10 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 	}
 	parsed, err := parseUnifiedPatch(params.Patch)
 	if err != nil || len(parsed) == 0 {
-		msg := "patch contains no file entries"
+		msg := "patch contains no file entries; expected standard unified diff (--- a/path, +++ b/path, @@ -old,len +new,len @@)"
+		if strings.Contains(params.Patch, "*** Begin Patch") || strings.Contains(params.Patch, "*** Update File:") {
+			msg = "unsupported '*** Begin Patch' format; use standard unified diff (--- a/path, +++ b/path, @@ -old,len +new,len @@)"
+		}
 		if err != nil {
 			msg = err.Error()
 		}

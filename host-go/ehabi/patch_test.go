@@ -287,3 +287,13 @@ func TestHandleFsPatchCreatesNewFileWithoutPriorRead(t *testing.T) {
 		t.Fatalf("unexpected new file contents: %q", string(got))
 	}
 }
+
+func TestHandleFsPatchRejectsBeginPatchWithActionableHint(t *testing.T) {
+	srv, _ := patchTestNewServer(t, "ses_patch_hint", ModeReal)
+	patchText := "*** Begin Patch\n*** Update File: a.txt\n@@\n-old\n+new\n*** End Patch\n"
+	res := patchTestCall(t, srv, "ses_patch_hint", "cap_hint", patchText, 1)
+	resBytes, _ := json.Marshal(res)
+	if !strings.Contains(string(resBytes), "Begin Patch") || !strings.Contains(string(resBytes), "--- a/path") {
+		t.Fatalf("expected actionable unified-diff hint, got %s", string(resBytes))
+	}
+}
