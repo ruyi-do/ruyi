@@ -14,55 +14,15 @@ import '../../domain/usecases/event_projector.dart';
 import 'session_event_connection.dart';
 import 'session_view_state.dart';
 import 'workbench_event.dart';
+import 'workbench_event_window.dart';
 import 'workbench_state.dart';
 
-Map<String, WorktreeStatusEntity> _worktreesToMap(List<WorktreeStatusEntity> items) {
-  final out = <String, WorktreeStatusEntity>{};
-  for (final item in items) {
-    if (item.exists) out[item.sessionId] = item;
-  }
-  return out;
-}
+export 'workbench_event_window.dart' show mergeEventWindow;
 
-bool _isStrictlyIncreasingSeq(List<EventEntity> events) {
-  for (var i = 1; i < events.length; i++) {
-    if (events[i].seq <= events[i - 1].seq) return false;
-  }
-  return true;
-}
-
-/// Merges two event lists in ascending `seq` order, deduplicating by `seq`
-/// (with [newer] taking precedence on duplicate `seq`).
-///
-/// Fast path: skips map allocation and O(M log M) sorting when inputs are
-/// strictly increasing and non-overlapping (`older.last.seq < newer.first.seq`).
-List<EventEntity> mergeEventWindow(
-  List<EventEntity> older,
-  List<EventEntity> newer,
-) {
-  if (older.isEmpty) {
-    if (_isStrictlyIncreasingSeq(newer)) {
-      return List<EventEntity>.of(newer);
-    }
-  } else if (newer.isEmpty) {
-    if (_isStrictlyIncreasingSeq(older)) {
-      return List<EventEntity>.of(older);
-    }
-  } else if (older.last.seq < newer.first.seq &&
-      _isStrictlyIncreasingSeq(older) &&
-      _isStrictlyIncreasingSeq(newer)) {
-    return <EventEntity>[...older, ...newer];
-  }
-  final bySeq = <int, EventEntity>{};
-  for (final event in older) {
-    bySeq[event.seq] = event;
-  }
-  for (final event in newer) {
-    bySeq[event.seq] = event;
-  }
-  final seqs = bySeq.keys.toList()..sort();
-  return seqs.map((seq) => bySeq[seq]!).toList();
-}
+part 'workbench_bloc_feedback.dart';
+part 'workbench_bloc_review_handlers.dart';
+part 'workbench_bloc_jobs_handlers.dart';
+part 'workbench_bloc_chrome_handlers.dart';
 
 class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   WorkbenchBloc({
@@ -125,24 +85,24 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchRuleRemoved>(_onRuleRemoved);
     on<WorkbenchApprovalResponded>(_onApprovalResponded);
     on<WorkbenchQuestionAnswered>(_onQuestionAnswered);
-    on<WorkbenchSnapshotDiffRequested>(_onSnapshotDiff);
-    on<WorkbenchStageRevertRequested>(_onStageRevert);
-    on<WorkbenchRevertHunkRequested>(_onRevertHunk);
-    on<WorkbenchCommitWorkspaceRequested>(_onCommitWorkspace);
-    on<WorkbenchWorktreeMergeRequested>(_onWorktreeMerge);
-    on<WorkbenchCommitRevertRequested>(_onCommitRevert);
-    on<WorkbenchCancelRevertRequested>(_onCancelRevert);
-    on<WorkbenchJobOutputRequested>(_onJobOutput);
-    on<WorkbenchJobOutputChunk>(_onJobOutputChunk);
-    on<WorkbenchJobStreamEnded>(_onJobStreamEnded);
-    on<WorkbenchJobInputSent>(_onJobInput);
-    on<WorkbenchJobKilled>(_onJobKilled);
-    on<WorkbenchExportSessionRequested>(_onExportSession);
-    on<WorkbenchInspectorToggled>(_onInspectorToggled);
-    on<WorkbenchInspectorOpenSet>(_onInspectorOpenSet);
-    on<WorkbenchInspectorTabSelected>(_onInspectorTabSelected);
-    on<WorkbenchErrorCleared>(_onErrorCleared);
-    on<WorkbenchStreamReconnectRequested>(_onStreamReconnectRequested);
+    on<WorkbenchSnapshotDiffRequested>((e, emit) => _onSnapshotDiff(e, emit));
+    on<WorkbenchStageRevertRequested>((e, emit) => _onStageRevert(e, emit));
+    on<WorkbenchRevertHunkRequested>((e, emit) => _onRevertHunk(e, emit));
+    on<WorkbenchCommitWorkspaceRequested>((e, emit) => _onCommitWorkspace(e, emit));
+    on<WorkbenchWorktreeMergeRequested>((e, emit) => _onWorktreeMerge(e, emit));
+    on<WorkbenchCommitRevertRequested>((e, emit) => _onCommitRevert(e, emit));
+    on<WorkbenchCancelRevertRequested>((e, emit) => _onCancelRevert(e, emit));
+    on<WorkbenchJobOutputRequested>((e, emit) => _onJobOutput(e, emit));
+    on<WorkbenchJobOutputChunk>((e, emit) => _onJobOutputChunk(e, emit));
+    on<WorkbenchJobStreamEnded>((e, emit) => _onJobStreamEnded(e, emit));
+    on<WorkbenchJobInputSent>((e, emit) => _onJobInput(e, emit));
+    on<WorkbenchJobKilled>((e, emit) => _onJobKilled(e, emit));
+    on<WorkbenchExportSessionRequested>((e, emit) => _onExportSession(e, emit));
+    on<WorkbenchInspectorToggled>((e, emit) => _onInspectorToggled(e, emit));
+    on<WorkbenchInspectorOpenSet>((e, emit) => _onInspectorOpenSet(e, emit));
+    on<WorkbenchInspectorTabSelected>((e, emit) => _onInspectorTabSelected(e, emit));
+    on<WorkbenchErrorCleared>((e, emit) => _onErrorCleared(e, emit));
+    on<WorkbenchStreamReconnectRequested>((e, emit) => _onStreamReconnectRequested(e, emit));
     on<WorkbenchEventsReceived>(_onEventsReceived);
     on<WorkbenchLoadEarlierEventsRequested>(_onLoadEarlierEventsRequested);
     on<WorkbenchStreamDeltasReceived>(_onStreamDeltasReceived);
@@ -152,20 +112,20 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     on<WorkbenchWorktreeRefreshRequested>(_onWorktreeRefresh);
     on<WorkbenchRetryPrompt>(_onRetryPrompt);
     on<WorkbenchForkAtSeq>(_onForkAtSeq);
-    on<WorkbenchRollbackToSnapshot>(_onRollbackToSnapshot);
-    on<WorkbenchRollbackToSeq>(_onRollbackToSeq);
-    on<WorkbenchRenameSession>(_onRenameSession);
-    on<WorkbenchTogglePinSession>(_onTogglePinSession);
-    on<WorkbenchMarkSessionRead>(_onMarkSessionRead);
-    on<WorkbenchDraftChanged>(_onDraftChanged);
-    on<WorkbenchDraftAppended>(_onDraftAppended);
-    on<WorkbenchSkillsRequested>(_onSkillsRequested);
-    on<WorkbenchThinkingLevelChanged>(_onThinkingLevelChanged);
-    on<WorkbenchDiffScopeChanged>(_onDiffScopeChanged);
-    on<WorkbenchAuditVisibilityChanged>(_onAuditVisibilityChanged);
-    on<WorkbenchKernelHealthRequested>(_onKernelHealthRequested);
-    on<WorkbenchSummariesConnectionChanged>(_onSummariesConnectionChanged);
-    on<WorkbenchSummariesReconnectRequested>(_onSummariesReconnectRequested);
+    on<WorkbenchRollbackToSnapshot>((e, emit) => _onRollbackToSnapshot(e, emit));
+    on<WorkbenchRollbackToSeq>((e, emit) => _onRollbackToSeq(e, emit));
+    on<WorkbenchRenameSession>((e, emit) => _onRenameSession(e, emit));
+    on<WorkbenchTogglePinSession>((e, emit) => _onTogglePinSession(e, emit));
+    on<WorkbenchMarkSessionRead>((e, emit) => _onMarkSessionRead(e, emit));
+    on<WorkbenchDraftChanged>((e, emit) => _onDraftChanged(e, emit));
+    on<WorkbenchDraftAppended>((e, emit) => _onDraftAppended(e, emit));
+    on<WorkbenchSkillsRequested>((e, emit) => _onSkillsRequested(e, emit));
+    on<WorkbenchThinkingLevelChanged>((e, emit) => _onThinkingLevelChanged(e, emit));
+    on<WorkbenchDiffScopeChanged>((e, emit) => _onDiffScopeChanged(e, emit));
+    on<WorkbenchAuditVisibilityChanged>((e, emit) => _onAuditVisibilityChanged(e, emit));
+    on<WorkbenchKernelHealthRequested>((e, emit) => _onKernelHealthRequested(e, emit));
+    on<WorkbenchSummariesConnectionChanged>((e, emit) => _onSummariesConnectionChanged(e, emit));
+    on<WorkbenchSummariesReconnectRequested>((e, emit) => _onSummariesReconnectRequested(e, emit));
     on<WorkbenchPrefsLoaded>(_onPrefsLoaded);
     on<WorkbenchKernelHealthUpdated>(_onKernelHealthUpdatedEvent);
     on<WorkbenchSkillsUpdated>(_onSkillsUpdatedEvent);
@@ -191,6 +151,8 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   final Map<String, EventProjectorIndex> _projectorIndices =
       <String, EventProjectorIndex>{};
   static const int _maxCachedSessions = 12;
+  String? _jobPollSessionId;
+  String? _jobPollJobId;
 
   void _saveActiveToCache() {
     final sid = state.activeSessionId;
@@ -401,7 +363,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       final sessions = await _repo.listSessions();
       var worktrees = state.worktrees;
       try {
-        worktrees = _worktreesToMap(await _repo.listWorktrees());
+        worktrees = worktreesToMap(await _repo.listWorktrees());
       } catch (_) {
         // Best-effort: older hosts or fake repositories have no worktree surface.
       }
@@ -624,12 +586,6 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     return outcome;
   }
 
-  List<EventEntity> _mergeEventWindow(
-    List<EventEntity> older,
-    List<EventEntity> newer,
-  ) =>
-      mergeEventWindow(older, newer);
-
   Future<void> _loadRecentEventWindow(
     String sessionId,
     int token,
@@ -741,7 +697,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         older = false;
         break;
       }
-      merged = _mergeEventWindow(page.events, merged);
+      merged = mergeEventWindow(page.events, merged);
       older = page.hasMore;
       pages++;
     }
@@ -780,7 +736,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       pager,
       sessionId,
       focusSeq,
-      events: _mergeEventWindow(page.events, window),
+      events: mergeEventWindow(page.events, window),
       hasOlder: page.hasMore,
       token: token,
     );
@@ -950,7 +906,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         existingWindow.last.seq < fresh.first.seq) {
       existingWindow.addAll(fresh);
     } else {
-      _eventWindows[event.sessionId] = _mergeEventWindow(
+      _eventWindows[event.sessionId] = mergeEventWindow(
         existingWindow ?? const <EventEntity>[],
         fresh,
       );
@@ -1102,7 +1058,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         ));
         return;
       }
-      final merged = _mergeEventWindow(page.events, currentWindow);
+      final merged = mergeEventWindow(page.events, currentWindow);
       _eventWindows[sid] = merged;
       final outcome = _projectTranscriptFromScratch(
         merged,
@@ -1192,7 +1148,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       // Non-fatal in non-git or offline contexts.
     }
     try {
-      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+      emit(state.copyWith(worktrees: worktreesToMap(await _repo.listWorktrees())));
     } catch (_) {
       // Non-fatal: worktree listing is optional.
     }
@@ -1203,7 +1159,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     try {
-      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+      emit(state.copyWith(worktrees: worktreesToMap(await _repo.listWorktrees())));
     } catch (_) {
       // Non-fatal: worktree listing is optional.
     }
@@ -1743,677 +1699,6 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     } catch (e) {
       emit(state.copyWith(errorMessage: e.toString()));
     }
-  }
-
-  Future<void> _onSnapshotDiff(
-    WorkbenchSnapshotDiffRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      final diff = await _repo.getSnapshotDiff(
-        sid,
-        fromSnapshotId: event.fromSnapshotId,
-        toSnapshotId: event.toSnapshotId,
-      );
-      if (state.activeSessionId == sid) {
-        var next = state.copyWith(
-          session: state.session.copyWith(activeDiff: diff),
-        );
-        next = next.copyWith(
-          session: next.session.copyWith(
-            diffFromSnapshotId: event.fromSnapshotId,
-            diffToSnapshotId: event.toSnapshotId,
-          ),
-        );
-        emit(next);
-      }
-    } catch (e) {
-      if (state.activeSessionId == sid) {
-        emit(state.copyWith(errorMessage: e.toString()));
-      }
-    }
-  }
-
-  Future<void> _onStageRevert(
-    WorkbenchStageRevertRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.stageRevert(
-        sid,
-        targetSeq: event.targetSeq,
-        snapshotId: event.snapshotId,
-        paths: event.paths,
-      );
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-      _emitActionFeedback(emit, 'Revert staged');
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-      _emitActionFeedback(emit, 'Revert staging failed: ${_humanError(e)}', error: true);
-    }
-  }
-
-  Future<void> _onRevertHunk(
-    WorkbenchRevertHunkRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.revertHunk(sid, path: event.path, patch: event.patch);
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-      _emitActionFeedback(emit, 'Hunk reverted');
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-      _emitActionFeedback(emit, 'Hunk revert failed: ${_humanError(e)}', error: true);
-    }
-  }
-
-  Future<void> _onCommitRevert(
-    WorkbenchCommitRevertRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.commitRevert(sid, targetSeq: state.session.stagedRevertSeq);
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-      _emitActionFeedback(emit, 'Revert committed');
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-      _emitActionFeedback(emit, 'Revert failed: ${_humanError(e)}', error: true);
-    }
-  }
-
-  Future<void> _onCommitWorkspace(
-    WorkbenchCommitWorkspaceRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      final res = await _repo.commitWorkspace(sid, message: event.message, paths: event.paths);
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-      await _refreshWorktrees(emit);
-      final short = res.commit.length > 7 ? res.commit.substring(0, 7) : res.commit;
-      _emitActionFeedback(
-        emit,
-        'Committed $short${res.branch.isEmpty ? '' : ' on ${res.branch}'}',
-      );
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-      _emitActionFeedback(emit, 'Commit failed: ${_humanError(e)}', error: true);
-    }
-  }
-
-  Future<void> _onWorktreeMerge(
-    WorkbenchWorktreeMergeRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      final res = await _repo.mergeWorktree(sid, message: event.message);
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-      await _refreshWorktrees(emit);
-      _emitActionFeedback(emit, 'Merged into ${res.baseBranch.isEmpty ? 'base' : res.baseBranch}');
-      try {
-        final root = state.activeWorkspaceRoot();
-        final status = await _repo.getWorkspaceGitStatus(
-          root: root.isEmpty ? null : root,
-        );
-        emit(state.copyWith(gitStatus: status));
-      } catch (_) {
-        // Best-effort git status refresh after worktree change.
-      }
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-      _emitActionFeedback(emit, 'Merge failed: ${_humanError(e)}', error: true);
-    }
-  }
-
-  void _emitActionFeedback(Emitter<WorkbenchState> emit, String message, {bool error = false}) {
-    emit(state.copyWith(
-      actionFeedback: message,
-      actionFeedbackIsError: error,
-      actionFeedbackNonce: state.actionFeedbackNonce + 1,
-    ));
-  }
-
-  String _humanError(Object e) {
-    return humanizeError(e);
-  }
-
-  Future<void> _refreshWorktrees(Emitter<WorkbenchState> emit) async {
-    try {
-      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
-    } catch (_) {
-      // Non-fatal: worktree listing is optional.
-    }
-  }
-
-  Future<void> _onCancelRevert(
-    WorkbenchCancelRevertRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.cancelRevert(sid, targetSeq: state.session.stagedRevertSeq);
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-    }
-  }
-
-  String? _jobPollSessionId;
-  String? _jobPollJobId;
-
-  Future<void> _onJobOutput(
-    WorkbenchJobOutputRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      final out = await _repo.getJobOutput(sid, event.jobId);
-      if (state.activeSessionId != sid) return;
-      emit(state.copyWith(
-        session: state.session.copyWith(
-          activeJobId: event.jobId,
-          activeJobOutput: out,
-        ),
-      ));
-      _subscribeJobStream(sid, event.jobId, offset: out.nextOffset);
-    } catch (e) {
-      if (state.activeSessionId == sid) {
-        emit(state.copyWith(errorMessage: e.toString()));
-      }
-    }
-  }
-
-  void _subscribeJobStream(String sessionId, String jobId, {required int offset}) {
-    if (_jobStreamJobId == jobId && _jobStreamSub != null) return;
-    _jobStreamSub?.cancel();
-    _jobStreamJobId = jobId;
-    try {
-      _jobStreamSub = _repo
-          .subscribeJobOutputStream(sessionId, jobId, offset: offset)
-          .listen(
-        (ev) {
-          if (isClosed) return;
-          if (ev.event == 'output') {
-            final d = ev.data;
-            add(WorkbenchJobOutputChunk(
-              jobId: jobId,
-              content: '${d['content'] ?? ''}',
-              nextOffset: (d['nextOffset'] as num?)?.toInt() ?? 0,
-              totalBytes: (d['totalBytes'] as num?)?.toInt() ?? 0,
-              truncated: d['truncated'] == true,
-              eof: d['eof'] == true,
-            ));
-          } else if (ev.event == 'done') {
-            add(WorkbenchJobStreamEnded(jobId));
-          }
-        },
-        onError: (_) {
-          // Older host without job SSE: fall back to polling.
-          if (!isClosed &&
-              state.activeSessionId == sessionId &&
-              state.session.activeJobId == jobId) {
-            _syncJobPollTimer(sessionId, jobId);
-          }
-        },
-        onDone: () {
-          if (_jobStreamJobId == jobId) {
-            _jobStreamSub = null;
-            _jobStreamJobId = null;
-          }
-        },
-      );
-    } catch (_) {
-      _jobStreamSub = null;
-      _jobStreamJobId = null;
-      _syncJobPollTimer(sessionId, jobId);
-    }
-  }
-
-  void _onJobOutputChunk(
-    WorkbenchJobOutputChunk event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    if (state.session.activeJobId != event.jobId) return;
-    _jobPollTimer?.cancel();
-    _jobPollTimer = null;
-    final prev = state.session.activeJobOutput;
-    final next = JobOutputEntity(
-      content: '${prev?.content ?? ''}${event.content}',
-      offset: prev?.offset ?? 0,
-      nextOffset: event.nextOffset,
-      totalBytes: event.totalBytes > 0 ? event.totalBytes : (prev?.totalBytes ?? 0),
-      truncated: (prev?.truncated ?? false) || event.truncated,
-      eof: event.eof || (prev?.eof ?? false),
-    );
-    emit(state.copyWith(
-      session: state.session.copyWith(
-        activeJobOutput: next,
-        jobs: [
-          for (final j in state.session.jobs)
-            if (j.jobId == event.jobId && event.eof && j.status == 'running')
-              JobEntity(
-                jobId: j.jobId,
-                sessionId: j.sessionId,
-                command: j.command,
-                status: 'exited',
-                exitCode: j.exitCode,
-              )
-            else
-              j,
-        ],
-      ),
-    ));
-  }
-
-  void _onJobStreamEnded(
-    WorkbenchJobStreamEnded event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    if (_jobPollJobId == event.jobId) {
-      _jobPollTimer?.cancel();
-      _jobPollTimer = null;
-      _jobPollSessionId = null;
-      _jobPollJobId = null;
-    }
-    if (_jobStreamJobId == event.jobId) {
-      _jobStreamSub?.cancel();
-      _jobStreamSub = null;
-      _jobStreamJobId = null;
-    }
-  }
-
-  void _syncJobPollTimer(String sessionId, String jobId) {
-    final isRunning =
-        state.session.jobs.any((j) => j.jobId == jobId && j.status == 'running');
-    if (!isRunning) {
-      _jobPollTimer?.cancel();
-      _jobPollTimer = null;
-      _jobPollSessionId = null;
-      _jobPollJobId = null;
-      return;
-    }
-    if (_jobPollTimer != null &&
-        _jobPollSessionId == sessionId &&
-        _jobPollJobId == jobId) {
-      return;
-    }
-    _jobPollTimer?.cancel();
-    _jobPollSessionId = sessionId;
-    _jobPollJobId = jobId;
-    _jobPollTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
-      if (isClosed ||
-          state.activeSessionId != sessionId ||
-          state.session.activeJobId != jobId) {
-        _jobPollTimer?.cancel();
-        _jobPollTimer = null;
-        return;
-      }
-      final stillRunning =
-          state.session.jobs.any((j) => j.jobId == jobId && j.status == 'running');
-      if (!stillRunning) {
-        _jobPollTimer?.cancel();
-        _jobPollTimer = null;
-        return;
-      }
-      add(WorkbenchJobOutputRequested(jobId));
-    });
-  }
-
-  Future<void> _onExportSession(
-    WorkbenchExportSessionRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    try {
-      final content = await _repo.exportSessionJsonl(
-        event.sessionId,
-        format: event.format,
-      );
-      await File(event.outputPath).writeAsString(content, flush: true);
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-    }
-  }
-
-  Future<void> _onJobInput(
-    WorkbenchJobInputSent event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.sendJobInput(sid, event.jobId, event.data);
-      final out = await _repo.getJobOutput(sid, event.jobId);
-      emit(state.copyWith(
-        session: state.session.copyWith(
-          activeJobId: event.jobId,
-          activeJobOutput: out,
-        ),
-      ));
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-    }
-  }
-
-  Future<void> _onJobKilled(
-    WorkbenchJobKilled event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.killJob(sid, event.jobId);
-      await _refreshSessionAuxiliary(sid, emit);
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-    }
-  }
-
-  void _onInspectorToggled(
-    WorkbenchInspectorToggled event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    emit(state.copyWith(inspectorOpen: !state.inspectorOpen));
-  }
-
-  void _onInspectorOpenSet(
-    WorkbenchInspectorOpenSet event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    if (state.inspectorOpen == event.open) return;
-    emit(state.copyWith(inspectorOpen: event.open));
-  }
-
-  void _onInspectorTabSelected(
-    WorkbenchInspectorTabSelected event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    final tab = event.tab;
-    if (event.toggleIfActive && state.inspectorOpen && state.inspectorTab == tab) {
-      emit(state.copyWith(inspectorOpen: false));
-      return;
-    }
-    emit(state.copyWith(inspectorOpen: true, inspectorTab: tab));
-  }
-
-  void _onErrorCleared(
-    WorkbenchErrorCleared event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    emit(state.copyWith(clearError: true, clearLastFailedPrompt: true));
-  }
-
-  Future<void> _onStreamReconnectRequested(
-    WorkbenchStreamReconnectRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    emit(state.copyWith(clearError: true, clearErrorCode: true));
-    final sessionId = state.activeSessionId;
-    if (sessionId != null && state.connected) {
-      _sessionEvents.scheduleReconnect(sessionId);
-    }
-    await _refreshKernelHealthInto(emit);
-  }
-
-  Future<void> _onRollbackToSnapshot(
-    WorkbenchRollbackToSnapshot event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.stageRevert(sid, snapshotId: event.snapshotId);
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-    }
-  }
-
-  Future<void> _onRollbackToSeq(
-    WorkbenchRollbackToSeq event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.stageRevert(sid, targetSeq: event.targetSeq);
-      emit(state.copyWith(gitRefreshNonce: state.gitRefreshNonce + 1));
-      await _refreshSessionAuxiliary(sid, emit);
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-    }
-  }
-
-  Future<void> _onRenameSession(
-    WorkbenchRenameSession event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final title = event.title.trim();
-    if (title.isEmpty) return;
-    try {
-      await _repo.renameSession(event.sessionId, title);
-      final sessions = await _repo.listSessions();
-      if (isClosed) return;
-      final nextSummaries = Map<String, SessionSummaryEntity>.from(state.sessionSummaries);
-      final existing = nextSummaries[event.sessionId];
-      if (existing != null) {
-        nextSummaries[event.sessionId] = existing.copyWith(title: title);
-      }
-      emit(state.copyWith(sessions: sessions, sessionSummaries: nextSummaries));
-    } catch (e) {
-      emit(state.copyWith(errorMessage: e.toString()));
-    }
-  }
-
-  Future<void> _onTogglePinSession(
-    WorkbenchTogglePinSession event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final next = {...state.pinnedSessionIds};
-    if (!next.add(event.sessionId)) {
-      next.remove(event.sessionId);
-    }
-    emit(state.copyWith(pinnedSessionIds: next));
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList('ruyi_pinned_sessions', next.toList(growable: false));
-    } catch (_) {
-      // Best-effort preference persistence.
-    }
-  }
-
-  void _onMarkSessionRead(
-    WorkbenchMarkSessionRead event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    if (!state.unreadSessionIds.contains(event.sessionId)) return;
-    emit(state.copyWith(
-      unreadSessionIds: {...state.unreadSessionIds}..remove(event.sessionId),
-    ));
-  }
-
-  void _onDraftChanged(
-    WorkbenchDraftChanged event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    final existing = state.drafts[event.sessionId];
-    if (existing == event.text) return;
-    final next = Map<String, String>.from(state.drafts);
-    if (event.text.isEmpty) {
-      next.remove(event.sessionId);
-    } else {
-      next[event.sessionId] = event.text;
-    }
-    emit(state.copyWith(drafts: next));
-  }
-
-  void _onDraftAppended(
-    WorkbenchDraftAppended event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    final prev = state.drafts[sid] ?? '';
-    final sep = prev.isEmpty || prev.endsWith('\n') ? '' : '\n\n';
-    emit(state.copyWith(
-      drafts: {...state.drafts, sid: '$prev$sep${event.text}'},
-      draftAppendNonce: state.draftAppendNonce + 1,
-    ));
-  }
-
-  Future<void> _onSkillsRequested(
-    WorkbenchSkillsRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    await _loadSkillsInto(emit);
-  }
-
-  Future<void> _onThinkingLevelChanged(
-    WorkbenchThinkingLevelChanged event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final level = event.level.trim();
-    if (level.isEmpty) return;
-    emit(state.copyWith(thinkingLevel: level));
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('ruyi_thinking_level', level);
-    } catch (_) {
-      // Best-effort preference persistence.
-    }
-    final sid = state.activeSessionId;
-    if (sid == null) return;
-    try {
-      await _repo.setMode(sid, thinking: level);
-    } catch (e) {
-      if (!isClosed && state.activeSessionId == sid) {
-        emit(state.copyWith(errorMessage: e.toString()));
-      }
-    }
-  }
-
-  Future<void> _onDiffScopeChanged(
-    WorkbenchDiffScopeChanged event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    final sid = state.activeSessionId;
-    final scope = event.scope ?? state.session.diffScope;
-    final customFrom = event.fromSnapshotId;
-    final customTo = event.toSnapshotId;
-    emit(state.copyWith(
-      session: state.session.copyWith(
-        diffScope: scope,
-        diffFromSnapshotId: customFrom,
-        clearDiffFromSnapshotId: customFrom == null || customFrom.isEmpty,
-        diffToSnapshotId: customTo,
-        clearDiffToSnapshotId: customTo == null || customTo.isEmpty,
-      ),
-    ));
-    if (sid == null) return;
-    try {
-      SnapshotDiffEntity? diff;
-      if (customFrom != null && customFrom.isNotEmpty) {
-        diff = await _repo.getSnapshotDiff(
-          sid,
-          fromSnapshotId: customFrom,
-          toSnapshotId: customTo,
-        );
-      } else {
-        var snaps = state.session.snapshots;
-        if (snaps.isEmpty) {
-          try {
-            snaps = await _repo.listSnapshots(sid);
-          } catch (_) {
-            // Best-effort snapshot fallback lookup.
-          }
-        }
-        diff = await _computeScopedDiff(sid, snaps, scope);
-      }
-      if (!isClosed && state.activeSessionId == sid && diff != null) {
-        emit(state.copyWith(
-          session: state.session.copyWith(activeDiff: diff),
-        ));
-      }
-    } catch (e) {
-      if (!isClosed && state.activeSessionId == sid) {
-        emit(state.copyWith(errorMessage: e.toString()));
-      }
-    }
-  }
-
-  Future<void> _onAuditVisibilityChanged(
-    WorkbenchAuditVisibilityChanged event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    emit(state.copyWith(showAuditCards: event.show));
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('ruyi_show_audit_cards', event.show);
-    } catch (_) {
-      // Best-effort preference persistence.
-    }
-  }
-
-  Future<void> _onKernelHealthRequested(
-    WorkbenchKernelHealthRequested event,
-    Emitter<WorkbenchState> emit,
-  ) async {
-    await _refreshKernelHealthInto(emit);
-  }
-
-  void _onSummariesConnectionChanged(
-    WorkbenchSummariesConnectionChanged event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    if (state.summaryStreamConnected == event.connected) return;
-    emit(state.copyWith(summaryStreamConnected: event.connected));
-  }
-
-  void _onSummariesReconnectRequested(
-    WorkbenchSummariesReconnectRequested event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    if (!state.connected) return;
-    _subscribeSummaries();
-  }
-
-  void _onKernelHealthUpdatedEvent(
-    WorkbenchKernelHealthUpdated event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    emit(state.copyWith(
-      kernelAvailable: event.available,
-      kernelError: event.available
-          ? null
-          : (event.reason ?? state.kernelError),
-      clearKernelError: event.available,
-    ));
-  }
-
-  void _onSkillsUpdatedEvent(
-    WorkbenchSkillsUpdated event,
-    Emitter<WorkbenchState> emit,
-  ) {
-    emit(state.copyWith(skills: event.skills, skillsLoaded: true));
   }
 
   Future<void> _cancelStream() async {

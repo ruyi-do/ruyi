@@ -12,6 +12,7 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/inspector_tab.
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/widgets/workbench_panel_layout.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/composer_bar.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/icon_rail.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/widgets/inspector_shell.dart';
