@@ -1,0 +1,643 @@
+part of 'sessions_sidebar.dart';
+
+class _SidebarActionRow extends StatelessWidget {
+  const _SidebarActionRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.enabled = true,
+    this.primary = false,
+    this.shortcut,
+    this.trailing,
+    this.tooltip,
+  });
+
+  final List<List<dynamic>> icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool enabled;
+  final bool primary;
+  final String? shortcut;
+  final Widget? trailing;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final row = Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(RuyiRadius.md),
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(RuyiRadius.md),
+        hoverColor: palette.bgHover,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5.5),
+          child: Row(
+            children: [
+              HugeIcon(
+                icon: icon,
+                size: 15.5,
+                color: !enabled
+                    ? palette.textMuted
+                    : primary
+                        ? palette.accent
+                        : palette.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: RuyiTextStyles.bodySmall.copyWith(
+                    
+                    fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
+                    color: enabled ? palette.textPrimary : palette.textMuted,
+                  ),
+                ),
+              ),
+              if (shortcut != null)
+                Text(
+                  shortcut!,
+                  style: RuyiTextStyles.caption.copyWith(
+                    
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.4,
+                    color: palette.textMuted.withValues(alpha: 0.8),
+                  ),
+                ),
+              if (trailing != null) ...[
+                const SizedBox(width: 4),
+                trailing!,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (tooltip == null) return row;
+    return Tooltip(message: tooltip!, child: row);
+  }
+}
+
+class _WorkspaceGroup extends StatefulWidget {
+  const _WorkspaceGroup({
+    required this.workspacePath,
+    required this.sessions,
+    required this.activeSessionId,
+    required this.turnRunning,
+    this.sessionSummaries = const {},
+    this.worktrees = const {},
+    this.pinnedSessionIds = const {},
+    this.unreadSessionIds = const {},
+    required this.connected,
+    required this.collapsed,
+    required this.onToggleCollapse,
+    required this.onRevealWorkspace,
+    required this.onCreateInWorkspace,
+    required this.onSelectSession,
+    required this.onCopySessionId,
+    required this.onRenameSession,
+    required this.onTogglePin,
+    required this.onRevealSessionWorkspace,
+    required this.onArchiveSession,
+    required this.onExportSession,
+    required this.onDeleteSession,
+  });
+
+  final String workspacePath;
+  final List<SessionEntity> sessions;
+  final String? activeSessionId;
+  final bool turnRunning;
+  final Map<String, SessionSummaryEntity> sessionSummaries;
+  final Map<String, WorktreeStatusEntity> worktrees;
+  final Set<String> pinnedSessionIds;
+  final Set<String> unreadSessionIds;
+  final bool connected;
+  final bool collapsed;
+  final VoidCallback onToggleCollapse;
+  final VoidCallback onRevealWorkspace;
+  final VoidCallback onCreateInWorkspace;
+  final ValueChanged<String> onSelectSession;
+  final ValueChanged<String> onCopySessionId;
+  final ValueChanged<SessionEntity> onRenameSession;
+  final ValueChanged<String> onTogglePin;
+  final ValueChanged<String> onRevealSessionWorkspace;
+  final void Function(String sessionId, bool archived) onArchiveSession;
+  final ValueChanged<String> onExportSession;
+  final ValueChanged<String> onDeleteSession;
+
+  @override
+  State<_WorkspaceGroup> createState() => _WorkspaceGroupState();
+}
+
+class _WorkspaceGroupState extends State<_WorkspaceGroup> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final folderName = p.basename(widget.workspacePath).isEmpty
+        ? widget.workspacePath
+        : p.basename(widget.workspacePath);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          MouseRegion(
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: Tooltip(
+              message: widget.workspacePath,
+              child: InkWell(
+                onTap: widget.onToggleCollapse,
+                borderRadius: BorderRadius.circular(RuyiRadius.sm),
+                hoverColor: palette.bgHover,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Row(
+                    children: [
+                      HugeIcon(
+                        icon: widget.collapsed
+                            ? RuyiIcons.chevronRight
+                            : RuyiIcons.chevronDown,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
+                      const SizedBox(width: 2),
+                      HugeIcon(
+                        icon: RuyiIcons.folder,
+                        size: 14,
+                        color: palette.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          folderName,
+                          overflow: TextOverflow.ellipsis,
+                          style: RuyiTextStyles.sectionHeader.copyWith(
+                            
+                            fontWeight: FontWeight.w600,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (widget.sessions.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            '${widget.sessions.length}',
+                            style: RuyiTextStyles.micro.copyWith(
+                              fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      if (_hovered && widget.workspacePath.isNotEmpty)
+                        Tooltip(
+                          message: l10n.revealInFinder,
+                          child: InkWell(
+                            onTap: widget.onRevealWorkspace,
+                            borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: Center(
+                                child: HugeIcon(
+                                  icon: RuyiIcons.folderOpen,
+                                  size: 13.5,
+                                  color: palette.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (widget.connected)
+                        AnimatedOpacity(
+                          duration: RuyiMotion.effective(context, RuyiMotion.instant),
+                          opacity: _hovered ? 1.0 : 0.45,
+                          child: Tooltip(
+                            message: l10n.newSession,
+                            child: InkWell(
+                              onTap: widget.onCreateInWorkspace,
+                              borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: Center(
+                                  child: HugeIcon(
+                                    icon: RuyiIcons.add,
+                                    size: 14,
+                                    color: _hovered ? palette.textPrimary : palette.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (!widget.collapsed) ...[
+            if (widget.sessions.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 26, top: 2, bottom: 4),
+                child: Text(
+                  l10n.noSessionsYet,
+                  style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
+                ),
+              )
+            else
+              for (final s in widget.sessions)
+                _SessionRow(
+                  key: ValueKey(s.sessionId),
+                  session: s,
+                  worktree: widget.worktrees[s.sessionId],
+                  active: s.sessionId == widget.activeSessionId,
+                  running: (s.sessionId == widget.activeSessionId && widget.turnRunning) ||
+                      (widget.sessionSummaries[s.sessionId]?.turnRunning == true),
+                  pendingCount: widget.sessionSummaries[s.sessionId]?.pendingCount ?? 0,
+                  hasError: (widget.sessionSummaries[s.sessionId]?.lastError?.isNotEmpty ?? false),
+                  pinned: widget.pinnedSessionIds.contains(s.sessionId),
+                  unread: widget.unreadSessionIds.contains(s.sessionId),
+                  onTap: () => widget.onSelectSession(s.sessionId),
+                  onCopyId: () => widget.onCopySessionId(s.sessionId),
+                  onRename: () => widget.onRenameSession(s),
+                  onTogglePin: () => widget.onTogglePin(s.sessionId),
+                  onReveal: s.workspaceRoots.isNotEmpty
+                      ? () => widget.onRevealSessionWorkspace(s.workspaceRoots.first)
+                      : null,
+                  onArchive: () =>
+                      widget.onArchiveSession(s.sessionId, s.archivedAt == null),
+                  onExport: () => widget.onExportSession(s.sessionId),
+                  onDelete: () => widget.onDeleteSession(s.sessionId),
+                ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SessionRow extends StatefulWidget {
+  const _SessionRow({
+    super.key,
+    required this.session,
+    this.worktree,
+    required this.active,
+    required this.running,
+    this.pendingCount = 0,
+    this.hasError = false,
+    this.pinned = false,
+    this.unread = false,
+    required this.onTap,
+    required this.onCopyId,
+    required this.onRename,
+    required this.onTogglePin,
+    this.onReveal,
+    required this.onArchive,
+    required this.onExport,
+    required this.onDelete,
+  });
+
+  final SessionEntity session;
+  final WorktreeStatusEntity? worktree;
+  final bool active;
+  final bool running;
+  final int pendingCount;
+  final bool hasError;
+  final bool pinned;
+  final bool unread;
+  final VoidCallback onTap;
+  final VoidCallback onCopyId;
+  final VoidCallback onRename;
+  final VoidCallback onTogglePin;
+  final VoidCallback? onReveal;
+  final VoidCallback onArchive;
+  final VoidCallback onExport;
+  final VoidCallback onDelete;
+
+  @override
+  State<_SessionRow> createState() => _SessionRowState();
+}
+
+class _SessionRowState extends State<_SessionRow> {
+  bool _hovered = false;
+  bool _menuOpen = false;
+
+  String _formatRelativeTime(BuildContext context, int rawTs) {
+    if (rawTs <= 0) return '';
+    final l10n = context.l10n;
+    final ms = rawTs < 100000000000 ? rawTs * 1000 : rawTs;
+    final diff = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
+    if (diff.inSeconds < 60) return l10n.justNow;
+    if (diff.inMinutes < 60) return l10n.minutesAgo(diff.inMinutes);
+    if (diff.inHours < 24) return l10n.hoursAgo(diff.inHours);
+    return l10n.daysAgo(diff.inDays);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final l10n = context.l10n;
+    final session = widget.session;
+    final isArchived = session.archivedAt != null;
+    final showMenu = _hovered || _menuOpen;
+    final relTime = _formatRelativeTime(context, session.updatedAt);
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 8, bottom: 2),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(RuyiRadius.md),
+          child: InkWell(
+            onTap: widget.onTap,
+            onDoubleTap: widget.onRename,
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
+            hoverColor: Colors.transparent,
+            child: AnimatedContainer(
+              duration: RuyiMotion.effective(context, RuyiMotion.instant),
+              curve: RuyiMotion.curve,
+              decoration: BoxDecoration(
+                color: widget.active
+                    ? palette.accentSoft
+                    : (_hovered
+                        ? palette.bgHover.withValues(alpha: 0.65)
+                        : Colors.transparent),
+                borderRadius: BorderRadius.circular(RuyiRadius.md),
+                border: widget.active
+                    ? Border(
+                        left: BorderSide(
+                          color: palette.accent,
+                          width: 2.5,
+                        ),
+                      )
+                    : null,
+              ),
+              padding: EdgeInsets.fromLTRB(
+                widget.active ? 8 : 8,
+                6,
+                6,
+                6,
+              ),
+              child: Row(
+                children: [
+                  if (isArchived)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: HugeIcon(
+                        icon: RuyiIcons.archive,
+                        size: 13,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                  if (widget.pinned)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: HugeIcon(icon: RuyiIcons.pin, size: 11, color: palette.textMuted),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                session.title.isNotEmpty ? session.title : l10n.newSession,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: RuyiTextStyles.bodySmall.copyWith(
+                                  
+                                  fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
+                                  color: isArchived
+                                      ? palette.textMuted
+                                      : (widget.active ? palette.textPrimary : palette.textSecondary),
+                                ),
+                              ),
+                            ),
+                            if (widget.running)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: SizedBox(
+                                  width: 11,
+                                  height: 11,
+                                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                                ),
+                              )
+                            else if (widget.pendingCount > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+                                  decoration: BoxDecoration(
+                                    color: palette.warningBg,
+                                    borderRadius: BorderRadius.circular(RuyiRadius.md),
+                                    border: Border.all(color: palette.warningBorder),
+                                  ),
+                                  child: Text(
+                                    '${widget.pendingCount}',
+                                    style: RuyiTextStyles.micro.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                      color: palette.warning,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (widget.hasError)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: palette.error,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              )
+                            else if (widget.unread && !widget.active)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: palette.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (widget.worktree != null &&
+                            widget.worktree!.exists &&
+                            widget.worktree!.branch.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: WorktreeBranchBadge(worktree: widget.worktree!, dense: true),
+                          ),
+                        if (session.mode != 'real')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Container(
+                              key: ValueKey('sidebar_mode_badge_${session.sessionId}'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.bgSubtle,
+                                borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                                border: Border.all(color: palette.borderHairline),
+                              ),
+                              child: Text(
+                                switch (session.mode) {
+                                  'dry-run' => tr(
+                                      context,
+                                      en: 'Dry-run',
+                                      zh: '预演',
+                                    ),
+                                  'replay' => tr(
+                                      context,
+                                      en: 'Replay',
+                                      zh: '回放',
+                                    ),
+                                  _ => session.mode.toUpperCase(),
+                                },
+                                style: RuyiTextStyles.micro.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: AnimatedSwitcher(
+                      duration: RuyiMotion.effective(context, RuyiMotion.micro),
+                      switchInCurve: RuyiMotion.curve,
+                      switchOutCurve: RuyiMotion.curve,
+                      child: showMenu
+                          ? Align(
+                              key: const ValueKey('session_row_menu'),
+                              alignment: Alignment.centerRight,
+                              child: PopupMenuButton<String>(
+                                tooltip: l10n.sessionActions,
+                                icon: HugeIcon(
+                                  icon: RuyiIcons.more,
+                                  size: 14,
+                                  color: palette.textMuted,
+                                ),
+                                iconSize: 14,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                onOpened: () => setState(() => _menuOpen = true),
+                                onCanceled: () => setState(() => _menuOpen = false),
+                                onSelected: (act) {
+                                  if (_menuOpen) {
+                                    setState(() => _menuOpen = false);
+                                  }
+                                  switch (act) {
+                                    case 'rename':
+                                      widget.onRename();
+                                    case 'pin':
+                                      widget.onTogglePin();
+                                    case 'copy_id':
+                                      widget.onCopyId();
+                                    case 'reveal':
+                                      widget.onReveal?.call();
+                                    case 'archive':
+                                      widget.onArchive();
+                                    case 'export':
+                                      widget.onExport();
+                                    case 'delete':
+                                      widget.onDelete();
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'rename',
+                                    child: Text(l10n.rename),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'pin',
+                                    child: Text(
+                                      widget.pinned
+                                          ? tr(context, en: 'Unpin', zh: '取消置顶')
+                                          : tr(context, en: 'Pin', zh: '置顶'),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'copy_id',
+                                    child: Text(l10n.copySessionId),
+                                  ),
+                                  if (widget.onReveal != null)
+                                    PopupMenuItem(
+                                      value: 'reveal',
+                                      child: Text(l10n.revealInFinder),
+                                    ),
+                                  PopupMenuItem(
+                                    value: 'archive',
+                                    child: Text(
+                                      isArchived ? l10n.unarchive : l10n.archive,
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'export',
+                                    child: Text(l10n.exportJsonl),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text(l10n.deleteAction),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : relTime.isEmpty
+                              ? const SizedBox.shrink(
+                                  key: ValueKey('session_row_time_empty'),
+                                )
+                              : Align(
+                                  key: const ValueKey('session_row_time'),
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    relTime,
+                                    textAlign: TextAlign.right,
+                                    style: RuyiTextStyles.micro.copyWith(
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: palette.textMuted,
+                                    ),
+                                  ),
+                                ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -31,6 +30,7 @@ import '../widgets/command_palette_dialog.dart';
 import '../widgets/composer_bar.dart';
 import '../widgets/icon_rail.dart';
 import '../widgets/keyboard_shortcuts_dialog.dart';
+import '../widgets/session_markdown_export.dart';
 import '../widgets/new_session_dialog.dart';
 import '../widgets/workbench_banners.dart';
 import '../widgets/workbench_panel_layout.dart';
@@ -442,119 +442,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   Future<void> _showShortcutsHelp() =>
       showWorkbenchKeyboardShortcutsDialog(context);
 
-  Future<void> _exportSessionMarkdown() async {
-    final wb = context.read<WorkbenchBloc>();
-    final state = wb.state;
-    final sid = state.activeSessionId;
-    if (sid == null) {
-      RuyiToast.show(
-        context,
-        tr(context, en: 'Select a session first', zh: '请先选择会话'),
-        kind: RuyiToastKind.warning,
-      );
-      return;
-    }
-    final outPath = await MacosBridge.saveFile(suggestedName: '$sid.md');
-    if (outPath == null || outPath.isEmpty || !mounted) return;
-    String title = sid;
-    for (final s in state.sessions) {
-      if (s.sessionId == sid && s.title.isNotEmpty) {
-        title = s.title;
-        break;
-      }
-    }
-    final buffer = StringBuffer()
-      ..writeln('# Ruyi session: $title')
-      ..writeln()
-      ..writeln('- session: `$sid`')
-      ..writeln('- exported: ${DateTime.now().toIso8601String()}')
-      ..writeln('- model: `${state.session.activeModel}` · preset: `${state.session.preset}` · approval: `${state.session.approvalPolicy}`')
-      ..writeln();
-    for (final card in state.visibleCards) {
-      switch (card.kind) {
-        case TimelineCardKind.user:
-          buffer
-            ..writeln('## User')
-            ..writeln()
-            ..writeln(card.body)
-            ..writeln();
-        case TimelineCardKind.assistant:
-          final trust =
-              card.turnIndex != null ? state.session.trustByTurn[card.turnIndex!] : null;
-          buffer.writeln('## Assistant');
-          if (trust != null) {
-            final meta = <String>[
-              if (trust.model != null) trust.model!,
-              if (trust.cacheHitPercent != null)
-                'cache ${trust.cacheHitPercent!.toStringAsFixed(0)}%',
-              if (trust.durationMs != null)
-                '${(trust.durationMs! / 1000).toStringAsFixed(1)}s',
-              if (trust.snapshotId != null) 'snapshot ${trust.snapshotId}',
-            ].join(' · ');
-            if (meta.isNotEmpty) {
-              buffer
-                ..writeln()
-                ..writeln('> $meta');
-            }
-          }
-          buffer
-            ..writeln()
-            ..writeln(card.body)
-            ..writeln();
-        case TimelineCardKind.tool:
-          buffer
-            ..writeln('### Tool `${card.toolName ?? card.title}` (${card.toolStatus ?? ''})')
-            ..writeln();
-          if ((card.toolArgs ?? '').isNotEmpty) {
-            buffer
-              ..writeln('```')
-              ..writeln(card.toolArgs)
-              ..writeln('```')
-              ..writeln();
-          }
-          if ((card.toolOutput ?? '').isNotEmpty) {
-            buffer
-              ..writeln('```')
-              ..writeln(card.toolOutput)
-              ..writeln('```')
-              ..writeln();
-          }
-        case TimelineCardKind.reasoning:
-          buffer
-            ..writeln('### Reasoning')
-            ..writeln()
-            ..writeln(card.body)
-            ..writeln();
-        case TimelineCardKind.error:
-        case TimelineCardKind.approval:
-          buffer
-            ..writeln('> **${card.title}**${card.errorCode != null ? ' (`${card.errorCode}`)' : ''}: ${card.body}')
-            ..writeln();
-        case TimelineCardKind.system:
-        case TimelineCardKind.audit:
-        case TimelineCardKind.plan:
-          if (card.body.isNotEmpty) {
-            buffer
-              ..writeln('---')
-              ..writeln()
-              ..writeln('*${card.title}: ${card.body}*')
-              ..writeln();
-          }
-      }
-    }
-    try {
-      await File(outPath).writeAsString(buffer.toString(), flush: true);
-      if (!mounted) return;
-      RuyiToast.show(
-        context,
-        tr(context, en: 'Session report exported to Markdown', zh: '已导出会话 Markdown 报告'),
-        kind: RuyiToastKind.success,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
-    }
-  }
+  Future<void> _exportSessionMarkdown() => exportActiveSessionMarkdown(context);
 
   Future<void> _openCommandPalette() async {
     final wbBloc = context.read<WorkbenchBloc>();

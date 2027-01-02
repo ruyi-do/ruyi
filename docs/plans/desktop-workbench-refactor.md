@@ -147,4 +147,5 @@ PR-01 -> PR-06
 ### PR #1 追加（2027-01-02）
 
 - `workbench_page.dart` 约 1380 行；`timeline_pane.dart` 编排约 1460 行 + part 文件；`composer_bar.dart` 编排约 1727 行 + part。
-- `flutter test`（全量 297 项）与 `flutter analyze lib/features/workbench` 在分支 `refactor/desktop-workbench-split` 通过。
+- `flutter test`（全量 305 项）与 `flutter analyze lib/features/workbench` 在分支 `refactor/desktop-workbench-split` 通过。
+- Loop 五轮（2027-01-02）：会话 Markdown 导出独立、`sessions_sidebar` / `interaction_dock` part 拆分、`session_markdown_report_test` 增补；`review_tab` 因 `part of inspector_shell` 未再拆子 part。
