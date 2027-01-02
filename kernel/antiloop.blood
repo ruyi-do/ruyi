@@ -86,6 +86,25 @@ pub fn no_progress_trips(consecutive_steps: u64) -> bool {
     consecutive_steps >= NO_PROGRESS_LIMIT
 }
 
+/// Classifies defect change between consecutive verify attempts so the loop
+/// distinguishes real progress from mere edits/movement.
+pub fn defect_progress_state(prev_defects: u64, cur_defects: u64) -> str {
+    if cur_defects == 0 {
+        "resolved".clone()
+    } else if cur_defects < prev_defects {
+        "improved".clone()
+    } else if cur_defects == prev_defects {
+        "stalled".clone()
+    } else {
+        "regressed".clone()
+    }
+}
+
+/// True only when the number of unresolved defects strictly decreased.
+pub fn defect_count_improved(prev_defects: u64, cur_defects: u64) -> bool {
+    cur_defects < prev_defects
+}
+
 pub fn count_signature(signatures: Vec<str>, needle: str) -> u64 {
     let count: u64 = 0
     let i: u64 = 0

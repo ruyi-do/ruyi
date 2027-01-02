@@ -194,10 +194,10 @@ func TestRealBloodKernelVerifyFailureCap(t *testing.T) {
 	if !strings.Contains(verifyNotices[0], "[verify] command failed (exit 4):") {
 		t.Fatalf("first verify notice = %q", verifyNotices[0])
 	}
-	if !strings.Contains(verifyNotices[1], "[verify] verification still fails after 2 attempts (exit 4):") || !strings.Contains(verifyNotices[1], "Finishing with verification failure.") {
+	if !strings.Contains(verifyNotices[1], "[verify] status: exhausted — verification still fails after 2 attempts (exit 4):") || !strings.Contains(verifyNotices[1], "Turn ended as verify_failed (not completed).") {
 		t.Fatalf("exhausted verify notice = %q", verifyNotices[1])
 	}
-	if turnEndReason != "completed" {
-		t.Fatalf("turn/end reason = %q, want completed after verify exhaustion", turnEndReason)
+	if turnEndReason != "verify_failed" {
+		t.Fatalf("turn/end reason = %q, want verify_failed after verify exhaustion", turnEndReason)
 	}
 }

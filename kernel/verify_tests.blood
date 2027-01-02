@@ -35,5 +35,30 @@ test "verify notices include exit code output and retry guidance" {
     let timed = verify_timeout_notice(-1, "partial")
     assert timed == "[verify] command timed out (exit -1):\npartial\nFix the failures before finishing."
     let exhausted = verify_exhausted_notice(3, "still broken")
-    assert exhausted == "[verify] verification still fails after 2 attempts (exit 3):\nstill broken\nFinishing with verification failure."
+    assert exhausted == "[verify] status: exhausted — verification still fails after 2 attempts (exit 3):\nstill broken\nTurn ended as verify_failed (not completed)."
+}
+
+test "verify_terminal_reason never marks exhausted verification as completed" {
+    assert verify_terminal_reason(false) == "completed"
+    assert verify_terminal_reason(true) == "verify_failed"
+}
+
+test "verify_defect_lines extracts bounded work-order defects" {
+    let out = "running tests\n--- FAIL: TestAlpha\nmain.go:12: error: undefined foo\nok other\n"
+    let defects = verify_defect_lines(out)
+    assert defects.len() == 2
+    assert (defects.get(0) ?? "") == "--- FAIL: TestAlpha"
+    assert (defects.get(1) ?? "") == "main.go:12: error: undefined foo"
+    assert verify_defect_count(out) == 2
+
+    let notice = verify_failure_notice(2, out)
+    assert notice.contains("[defects: 2]")
+    assert notice.contains("- --- FAIL: TestAlpha")
+    assert notice.contains("- main.go:12: error: undefined foo")
+
+    assert verify_progress_line(false, 0, 2) == ""
+    assert verify_progress_line(true, 3, 1) == "\nprogress: improved (3 -> 1 defects)"
+    assert verify_progress_line(true, 2, 2) == "\nprogress: stalled (2 -> 2 defects)"
+    assert verify_progress_line(true, 1, 3) == "\nprogress: regressed (1 -> 3 defects)"
+    assert verify_progress_line(true, 2, 0) == ""
 }

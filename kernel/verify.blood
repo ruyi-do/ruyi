@@ -13,6 +13,79 @@ pub enum VerifyOutcome {
 }
 
 pub const VERIFY_MAX_ATTEMPTS: u64 = 2
+pub const VERIFY_MAX_DEFECTS: u64 = 8
+
+/// True when a line looks like a concrete build/test/compiler defect rather
+/// than routine runner chatter.
+fn is_verify_defect_line(line: str) -> bool {
+    line.contains("--- FAIL:")
+        || line.contains("FAIL\t")
+        || line.contains("FAIL ")
+        || line.contains("FAILED")
+        || line.contains("error:")
+        || line.contains("Error:")
+        || line.contains("ERROR")
+        || line.contains("panic:")
+        || line.contains("AssertionError")
+        || line.contains("Exception")
+}
+
+/// Extracts up to `VERIFY_MAX_DEFECTS` high-signal defect lines from raw
+/// verify output so retry feedback acts as a concrete work order.
+pub fn verify_defect_lines(output: str) -> Vec<str> {
+    let defects = Vec.new<str>()
+    let start: u64 = 0
+    let i: u64 = 0
+    let n = output.len()
+    while i <= n {
+        if defects.len() >= VERIFY_MAX_DEFECTS {
+            break
+        }
+        let at_end = i == n
+        let is_nl = if at_end { false } else { output.byte(i) == 10u8 }
+        if at_end || is_nl {
+            let trimmed = output[start..i].trim()
+            if trimmed.len() > 0 && is_verify_defect_line(trimmed) {
+                defects.push(trimmed.clone())
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    defects
+}
+
+/// Counts high-signal defect lines in verify output (capped at VERIFY_MAX_DEFECTS).
+pub fn verify_defect_count(output: str) -> u64 {
+    let defects = verify_defect_lines(output)
+    defects.len()
+}
+
+fn verify_defects_block(output: str) -> str {
+    let defects = verify_defect_lines(output)
+    if defects.len() == 0 {
+        return "".clone()
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("\n[defects: ${defects.len()}]")
+    let i: u64 = 0
+    while i < defects.len() {
+        let line = defects.get(i) ?? ""
+        out.push_str("\n- ")
+        out.push_str(line)
+        i = i + 1
+    }
+    out.to_str() ?? ""
+}
+
+/// Formats a defect-progress line comparing consecutive verify attempts.
+pub fn verify_progress_line(has_prev: bool, prev_defects: u64, cur_defects: u64) -> str {
+    if !has_prev || cur_defects == 0 {
+        return "".clone()
+    }
+    let state = defect_progress_state(prev_defects, cur_defects)
+    "\nprogress: ${state} (${prev_defects} -> ${cur_defects} defects)"
+}
 
 /// Passed: completed with exit 0 (not timed out).
 /// Failed: completed with a non-zero exit or was killed by a signal.
@@ -54,14 +127,25 @@ pub fn verify_params(call_id: str, token_json: str) -> str {
     "{\"op\":\"verify\",\"callId\":\"${escaped_call}\",\"token\":${token_json}}"
 }
 
+pub fn verify_terminal_reason(verify_blocked: bool) -> str {
+    if verify_blocked {
+        "verify_failed".clone()
+    } else {
+        "completed".clone()
+    }
+}
+
 pub fn verify_failure_notice(exit_code: i64, output: str) -> str {
-    "[verify] command failed (exit ${exit_code}):\n${verify_output_text(output)}\nFix the failures before finishing."
+    let defects = verify_defects_block(output.clone())
+    "[verify] command failed (exit ${exit_code}):\n${verify_output_text(output)}${defects}\nFix the failures before finishing."
 }
 
 pub fn verify_timeout_notice(exit_code: i64, output: str) -> str {
-    "[verify] command timed out (exit ${exit_code}):\n${verify_output_text(output)}\nFix the failures before finishing."
+    let defects = verify_defects_block(output.clone())
+    "[verify] command timed out (exit ${exit_code}):\n${verify_output_text(output)}${defects}\nFix the failures before finishing."
 }
 
 pub fn verify_exhausted_notice(exit_code: i64, output: str) -> str {
-    "[verify] verification still fails after ${VERIFY_MAX_ATTEMPTS} attempts (exit ${exit_code}):\n${verify_output_text(output)}\nFinishing with verification failure."
+    let defects = verify_defects_block(output.clone())
+    "[verify] status: exhausted — verification still fails after ${VERIFY_MAX_ATTEMPTS} attempts (exit ${exit_code}):\n${verify_output_text(output)}${defects}\nTurn ended as verify_failed (not completed)."
 }
