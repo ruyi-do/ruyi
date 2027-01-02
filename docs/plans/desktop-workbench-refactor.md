@@ -113,7 +113,7 @@ PR-01 -> PR-06
 - `workbench_page.dart`：命令面板、新建会话对话框、banner、面板布局与拖拽把手已抽出；快捷键帮助在 `keyboard_shortcuts_dialog.dart`。
 - `timeline_pane.dart`：主库保留滚动编排与 `shouldRebuild`；`timeline_list_chrome.dart`、`timeline_card_item.dart`、`timeline_tail_widgets.dart` 为 part（同 `timeline_markdown.dart`）。
 - `composer_bar.dart`：`composer_bar_controls.dart` 与 `composer_bar_pickers.dart` 为 part。
-- `workbench_bloc.dart`：`mergeEventWindow` / `worktreesToMap` 迁入 `workbench_event_window.dart`；单类 BLoC 暂不按 mixin 拆（Dart `on WorkbenchBloc` 与 `class WorkbenchBloc with …` 同库组合会触发递归接口错误），留待后续用组合对象或显式 handler 表重构。
+- `workbench_bloc.dart`：核心会话/流/目录逻辑约 1700 行；`workbench_event_window.dart` 承载合并辅助函数；review / jobs / chrome / feedback 四类 handler 在同库 `extension on WorkbenchBloc` part 中（避开 `mixin on WorkbenchBloc` 的递归接口错误），构造函数以 lambda 注册 `on<…>`。
 
 ## 实现与验证记录
 
