@@ -1,91 +1,75 @@
 <div align="center">
 
-<img src="./docs/assets/brand/icon-rounded.svg" alt="Ruyi app icon" width="88" height="88" />
+<img src="./docs/assets/brand/icon-rounded.svg" alt="Ruyi app icon" width="84" height="84" />
 
 # Ruyi（如意）
 
-**DeepSeek-native, effect-driven coding agent runtime · Flutter macOS desktop workbench**
+### Let the agent write code. Keep the guardrails in your hands.
+
+A native **macOS Apple Silicon** coding agent workbench — zero Node runtime, instant Shadow-Git rollbacks, OS-sandboxed tools, and transparent token & cache accounting.
 
 <p>
-  <strong>English</strong> ·
-  <a href="./README.zh-CN.md">简体中文</a> ·
+  <a href="https://github.com/ruyi-do/ruyi/releases"><strong>Download DMG (v0.11.0)</strong></a> ·
   <a href="https://ruyi-do.github.io/ruyi/">Docs</a> ·
-  <a href="https://github.com/ruyi-do/ruyi/releases">Releases</a> ·
-  <a href="./LICENSE">MITNC-1.0</a>
+  <a href="./README.zh-CN.md">简体中文</a> ·
+  <a href="#quick-start">Quick Start</a>
 </p>
 
 <p>
   <img alt="Version" src="https://img.shields.io/badge/version-v0.11.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
-  <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
 </p>
 
 </div>
 
----
+![Ruyi macOS workbench in light (Xuan Paper) and dark (Pine Ink) themes](./docs/assets/brand/light-vs-dark.jpg)
 
-Ruyi stores all session facts in an **append-only SQLite event log**. A deterministic Blood kernel emits effect intents over EHABI, the single Go production host (`host-go/`) enforces permissions, snapshots, crash recovery, and OS sandboxing, and `clients/desktop/` serves as the sole official client — a stateless native macOS workbench.
+## Why Ruyi?
 
-## Highlights
-
-| Area | Details |
+| | What you get |
 | :--- | :--- |
-| **Desktop-only client** | Native Flutter macOS workbench (`clients/desktop/`) that manages or attaches to `ruyi-host` with zero local session database |
-| **Deterministic kernel + single host** | Blood `0.0.30` kernel communicates with the Go `1.26` host over EHABI v1 (21/21) stdio NDJSON — zero Node runtime |
-| **Security & isolation floor** | Fail-closed approvals, single-use Capability Tokens, hard denials on sensitive dirs, Seatbelt / `bwrap` sandboxing |
-| **Traceable & reversible** | Shadow-Git diffs, two-phase Revert / Redo, and idempotent crash recovery without replaying side effects |
+| **Native & Zero-Node** | Drag `Ruyi.app` into Applications. Powered by an embedded Go host and Blood `0.0.30` kernel — no Node, pnpm, or background daemons to babysit. |
+| **Review & Roll Back Anything** | Automatic Shadow-Git snapshots before and after edits. Inspect diffs, revert a single hunk or turn, and recover from crashes without replaying side effects. |
+| **Sandboxed by Default** | Shell commands run inside macOS Seatbelt isolation. Sensitive paths (`.git`, `.ssh`, `.aws`, `.gnupg`, `.kube`) are hard-denied, and risky actions stay fail-closed behind approval. |
+| **Transparent Token Economics** | Live context meter, prompt cache hit rate, and per-turn cost right in the workbench. One-click compaction keeps long sessions fast and affordable. |
 
-## Screenshots
-
-Representative views of the `v0.10.0` desktop workbench (captured with an isolated `RUYI_HOME` and demo sessions — no real user data):
-
-| Session timeline & tool calls | Composer slash commands |
-| :---: | :---: |
-| ![Session timeline with sidebar filters, streamed reply, and tool call group](./docs/assets/screenshots/01-workbench-timeline.png) | ![Composer slash command menu](./docs/assets/screenshots/02-composer-slash-commands.png) |
-| **Model picker** | **Context window & compaction** |
-| ![Model picker listing Magpie gateway models](./docs/assets/screenshots/04-model-picker.png) | ![Context window usage popover](./docs/assets/screenshots/05-context-window.png) |
-
-See the [screenshot gallery](./docs/user/guide/screenshots.zh.md) for the rest: `@` file mentions, command palette search, tool call details, inspector, review & snapshots, file preview, terminal, settings, and hooks.
+> **Platform scope**: Ruyi currently ships as a single-window **macOS 15+ Apple Silicon (`arm64`)** desktop app. Intel Mac, Windows, and Linux desktop builds are not shipped yet.
 
 ## Quick Start
 
-### Option 1: Release DMG (macOS 15+ Apple Silicon)
+1. **Download** `Ruyi-0.11.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases). Verify the checksum and drag `Ruyi.app` to Applications. (Official tags are Developer ID signed and notarized by Apple.)
+2. **Add a key** in **Provider Keys** (DeepSeek, Magpie gateway, Anthropic, or any OpenAI-compatible custom endpoint). Keys are saved locally to `~/.ruyi/auth.json` (`0600`) and hot-reloaded.
+3. **Pick a workspace & start** — use `build` to edit with approvals, `plan` to think first, or `/dry-run` to preview without touching disk.
 
-Download `Ruyi-0.11.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases), verify, and drag `Ruyi.app` to Applications. Official release tags require Developer ID signing and notarization secrets; release DMGs are signed and notarized / stapled by Apple so Gatekeeper accepts the app on first launch.
+See the English guides: [Installation](./docs/user/guide/installation.en.md) · [Quick Start](./docs/user/guide/quick-start.en.md) · [Privacy & Data Flow](./docs/user/guide/privacy.en.md).
 
-### Option 2: Run or package from source
+## Real-World Numbers
 
-Requirements: macOS 15+ `arm64`, Go `1.26`, Flutter `3.50.3` (Dart `3.14`), Blood `0.0.30`.
+> Unit checks below ran on `v0.11.0` / Blood `0.0.30` (2027-01-02). Live-eval metrics are the locked `v0.8.0` baseline ([live eval report](./docs/gates/iteration-51-live-eval.md)).
 
-```sh
-# 1. Build the Blood kernel (.probe-out/ruyi_kernel)
-bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
-make kernel-build
-
-# 2. Run the desktop app in development mode
-cd clients/desktop && flutter pub get && flutter run -d macos
-
-# 3. Package Ruyi.app + DMG (embeds ruyi-host and ruyi_kernel)
-cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
-```
-
-Configure API keys in the **Provider Keys** dialog (saved to `~/.ruyi/auth.json` with mode `0600` and hot-reloaded), pick a workspace, and start a session.
-
-## Repository Layout
-
-| Path | Responsibility |
+| Metric | Result |
 | :--- | :--- |
-| [`clients/desktop/`](./clients/desktop) | **Sole official client** — Flutter macOS workbench (stateless HTTP + SSE) |
-| [`host-go/`](./host-go) | **Sole production host** — Go `1.26`, `CGO_ENABLED=0`, SQLite event log, sandbox, EHABI 21/21 |
-| [`kernel/`](./kernel) | **Deterministic kernel** — Blood `0.0.30`, `AgentLoop`, policy engine, compaction, log projection |
-| [`protocol/`](./protocol) | Language-neutral JSON contracts (event catalog, effect vectors, EHABI schema, DeepSeek profile) |
-| [`tests/go/`](./tests/go) | Contract, invariant, architecture, and design-principle guard tests (`make test`) |
-| [`scripts/`](./scripts) | Desktop DMG packaging, Blood installer, and benchmark scripts |
-| [`docs/`](./docs) | Zero-Node static docs portal, user guides, ADRs, and governance docs |
+| **Quality gates** | Go contract & architecture guards pass · Blood kernel `108/108` · Flutter desktop `312/312` (`flutter analyze` clean) |
+| **Aider Polyglot Go (21 tasks)** | `21/21` pass, `0.0%` tool errors, **-14.0% output tokens** vs Bare-ReAct (`35,982` vs `41,850`) |
+| **Efficiency & cost (Tier-4, `0.8.0`)** | `10/10` pass, cost **-30.4%** (`$0.0182` → `$0.0126`), p95 latency **-29.5%**, tool errors **1.08%** |
+| **Prompt cache & safety (Tier-2/3/4)** | **80%+** cache hit rate, `120/120` Tier-1 calibration (`24×5`), **0** security or tamper violations |
 
 <details>
-<summary><strong>Architecture overview</strong></summary>
+<summary><strong>Preview: tool execution & appearance settings</strong></summary>
+
+| Grouped tool execution (`cache 88%`, `212 tok/s`) | Appearance & theme controls |
+| :---: | :---: |
+| ![Grouped tool execution timeline](./docs/plans/assets/desktop-ui-ux-v2/04-timeline-tools-light-narrow.jpg) | ![Appearance settings with light/dark, contrast, and accent colors](./docs/plans/assets/desktop-ui-ux-v2/10-settings-appearance-light-narrow.jpg) |
+
+More views in the [Screenshot Gallery](./docs/user/guide/screenshots.zh.md).
+
+</details>
+
+<details>
+<summary><strong>Under the hood: architecture & build from source</strong></summary>
+
+Every session fact lives in an append-only SQLite event log owned by `ruyi-host` (`host-go/`, Go `1.26`). A deterministic Blood `0.0.30` kernel (`kernel/`) emits effect intents over EHABI v1 (21/21) stdio NDJSON. The Flutter desktop client (`clients/desktop/`) is stateless and stores no local session database.
 
 ```mermaid
 flowchart TB
@@ -98,47 +82,35 @@ flowchart TB
     H1 --> I4["LLM SSE / LSP / MCP / Jobs"]
 ```
 
-</details>
+| Path | Responsibility |
+| :--- | :--- |
+| [`clients/desktop/`](./clients/desktop) | Sole official client — Flutter macOS workbench (stateless HTTP + SSE) |
+| [`host-go/`](./host-go) | Sole production host — Go `1.26`, `CGO_ENABLED=0`, SQLite log, sandbox, EHABI 21/21 |
+| [`kernel/`](./kernel) | Deterministic kernel — Blood `0.0.30`, `AgentLoop`, policy engine, compaction |
+| [`protocol/`](./protocol) | Language-neutral JSON contracts (events, effects, EHABI schema, profiles) |
+| [`tests/go/`](./tests/go) | Contract, invariant, architecture, and principle guards (`make test`) |
 
-## Verification
+Build from source (requires macOS 15+ `arm64`, Go `1.26`, Flutter `3.50.3`, Blood `0.0.30`):
 
 ```sh
-make test                 # Go contract, invariant, architecture guard, and host tests
-make kernel-test          # Blood kernel tests
-make desktop-test         # Flutter analyze and tests
-make eval && make goals   # 24 local eval tasks and goal metrics
-make eval-live            # 24x5 live LLM calibration (requires local Magpie gateway)
+bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
+make kernel-build
+cd clients/desktop && flutter pub get && flutter run -d macos
+# Package signed/unsigned DMG:
+cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
 ```
 
-## Evaluation
+Verification: `make test` · `make kernel-test` · `make desktop-test` · `make eval && make goals` · `make eval-live`.
 
-Latest verification on 2027-01-02 (unit checks on `0.11.0` / Blood `0.0.30`; live-eval rows are the `0.8.0` baseline):
-
-| Check | Result |
-| :--- | :--- |
-| Go contract / architecture guards (`tests/go`) | pass |
-| `host-go` packages (`executil` / `ehabi` / `httpapi`, `-race` + `go vet`) | pass |
-| Blood kernel check + tests | 108/108 pass |
-| Flutter desktop analyze + tests | 0 issues, 312/312 pass |
-| Local 24-task oracle eval (`make eval`) | 24/24 pass |
-| Tier-1 live calibration (`24×5`, `deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, p50/p95 10.2s/17.0s |
-| Tier-2 high-discrimination suite (16 tasks: multifile, compaction, recovery, redteam) | 16/16 pass, cache hit 80.13% (+4.40pp), parallelism 1.44 calls/step (+21.0%), host overhead 7.16% (-33.2%), 0 security/tamper violations |
-| Tier-3 multi-turn, Go `-race`, 4,500-line spec, indirect injection (8 tasks) | 8/8 pass, cache hit 80.71%, 0 cold starts, est. cost $0.0167 |
-| Tier-4 BFCL / tau-bench / terminal / cache / efficiency (10 tasks) | 10/10 pass, cost -30.4% ($0.0182 → $0.0126), uncached/solved -25.2%, output/solved -34.1%, p95 60.5s → 42.6s (-29.5%), tool errors 6.31% → 1.08% |
-| Live compaction stress (`--context-window 6000`) | Tier-3 3/3 pass (5 compactions, -23.8% input tokens); Tier-4 2/2 pass (7 turns, 1 compaction, cache hit 79.55%) |
-| Aider Polyglot Go (21 tasks) vs Bare-ReAct | Both 21/21 pass & 0.0% tool errors; Ruyi beats Bare-ReAct on output tokens (35,982 vs 41,850, -14.0%) and parallelism (1.34 vs 1.19 calls/step), total cost within +3.1% ($0.0451 vs $0.0437) |
-| Multi-model `pass^2` on Tier-4 core (4×2 each) | `hy4-flash` 8/8 (cache 86.89%, $0.00143/solved, p95 114.2s) · `deepseek-v4.1-flash` 8/8 (cache 84.32%, $0.00185/solved, 0% errors, p95 40.3s) |
-
-All live suites run against real `ruyi-host` + `ruyi_kernel` and verify pristine test files before restoring; see [tests/eval/live/README.md](./tests/eval/live/README.md), [iteration-51-live-eval.md](./docs/gates/iteration-51-live-eval.md), and [iteration-51-webfetch.md](./docs/gates/iteration-51-webfetch.md).
+</details>
 
 ## Documentation
 
-- **Docs Portal (zero-Node · GitHub Pages)**: <https://ruyi-do.github.io/ruyi/> (source: [`docs/index.html`](./docs/index.html))
-- **User Guides (zh-CN)**: [Overview](./docs/user/index.zh.md) · [Installation](./docs/user/guide/installation.zh.md) · [Quick Start](./docs/user/guide/quick-start.zh.md) · [Providers](./docs/user/providers/index.zh.md) · [Troubleshooting](./docs/user/guide/troubleshooting.zh.md)
-- **Privacy, Security & Contributing**: [Privacy](./docs/privacy.zh.md) · [SECURITY.md](./SECURITY.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [docs/llms.txt](./docs/llms.txt)
-- **Architecture Decisions**: [ADR 0004](./docs/adr/0004-flutter-macos-desktop-client.md) · [ADR 0005 Desktop-only](./docs/adr/0005-desktop-only-client-consolidation.md) · [ADR 0006 Zero-Node](./docs/adr/0006-retire-typescript-contract-layer.md) · [ADR 0007 Single-writer IDs](./docs/adr/0007-single-writer-identities.md)
-- **Module READMEs**: [host-go](./host-go/README.md) · [kernel](./kernel/README.md) · [clients](./clients/README.md) · [tests](./tests/README.md) · [docs](./docs/README.md)
+- **Web Portal (zero-Node)**: <https://ruyi-do.github.io/ruyi/>
+- **English Guides**: [Installation](./docs/user/guide/installation.en.md) · [Quick Start](./docs/user/guide/quick-start.en.md) · [Privacy](./docs/user/guide/privacy.en.md)
+- **中文文档**: [用户总览](./docs/user/index.zh.md) · [安装与运行](./docs/user/guide/installation.zh.md) · [快速开始](./docs/user/guide/quick-start.zh.md) · [模型与认证](./docs/user/providers/index.zh.md) · [常见排障](./docs/user/guide/troubleshooting.zh.md)
+- **Governance & ADRs**: [SECURITY.md](./SECURITY.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [docs/README.md](./docs/README.md) · [Module READMEs](./host-go/README.md)
 
 ## License
 
-[MIT + No Claude License (MITNC-1.0)](./LICENSE)
+[MITNC-1.0](./LICENSE) — MIT License with an explicit exclusion for Anthropic / Claude (`MIT + No Claude License`). Please review `LICENSE` before redistributing or contributing.

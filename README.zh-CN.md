@@ -1,91 +1,75 @@
 <div align="center">
 
-<img src="./docs/assets/brand/icon-rounded.svg" alt="Ruyi（如意）应用图标" width="88" height="88" />
+<img src="./docs/assets/brand/icon-rounded.svg" alt="Ruyi 应用图标" width="84" height="84" />
 
 # Ruyi（如意）
 
-**DeepSeek 原生、效应驱动的编码 Agent 运行时 · Flutter macOS 桌面工作台**
+### 写代码交给 Agent，底线和安全留给你。
+
+专为 **macOS Apple Silicon** 打造的原生编码 Agent 工作台——零 Node 依赖、改动自带 Shadow-Git 快照可回滚、工具默认关在系统沙箱里，每一分 Token 账单透明。
 
 <p>
+  <a href="https://github.com/ruyi-do/ruyi/releases"><strong>下载 macOS DMG (v0.11.0)</strong></a> ·
+  <a href="https://ruyi-do.github.io/ruyi/">文档中心</a> ·
   <a href="./README.md">English</a> ·
-  <strong>简体中文</strong> ·
-  <a href="https://ruyi-do.github.io/ruyi/">在线文档</a> ·
-  <a href="https://github.com/ruyi-do/ruyi/releases">下载 Releases</a> ·
-  <a href="./LICENSE">MITNC-1.0</a>
+  <a href="#快速开始">快速开始</a>
 </p>
 
 <p>
   <img alt="Version" src="https://img.shields.io/badge/version-v0.11.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
-  <img alt="Stack" src="https://img.shields.io/badge/stack-Flutter%20%7C%20Go%20%7C%20Blood-2f5a61?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
 </p>
 
 </div>
 
----
+![Ruyi 宣纸浅色与松烟深色双主题对比](./docs/assets/brand/light-vs-dark.jpg)
 
-Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定性 Blood 内核经 EHABI 协议发出效应意图，唯一的 Go 宿主（`host-go/`）负责受控执行、权限裁决、快照回滚、崩溃恢复与 OS 沙箱，`clients/desktop/` 作为唯一官方客户端，提供无状态的原生桌面工作台。
+## 为什么选 Ruyi？
 
-## 核心特性
-
-| 维度 | 说明 |
+| | 你真正得到的是 |
 | :--- | :--- |
-| **桌面单端工作台** | 原生 Flutter macOS 工作台（`clients/desktop/`），托管或附着 `ruyi-host`，零本地会话数据库 |
-| **确定性内核 + 单一宿主** | Blood `0.0.30` 内核经 EHABI v1（21/21）stdio NDJSON 与 Go `1.26` 宿主通信，零 Node 依赖 |
-| **安全与隔离下限** | 审批 fail-closed、一次性 Capability Token、敏感目录硬拒绝、Seatbelt / `bwrap` 沙箱执行 |
-| **可追溯与可回滚** | Shadow-Git 快照 Diff、两段式 Revert / Redo、幂等崩溃恢复（不自动重派副作用） |
+| **原生轻快，零 Node** | 把 `Ruyi.app` 拖进「应用程序」就能用。内嵌 Go 宿主与 Blood `0.0.30` 内核，不用折腾 Node / pnpm / 一堆后台服务。 |
+| **改坏了，随时无痛反悔** | 每次修改前后自动留 Shadow-Git 快照，支持按 Hunk 或按轮次审查、回滚与重做；崩溃恢复不会重放副作用。 |
+| **敢让它跑命令，因为关在笼子里** | Shell 命令默认在 macOS Seatbelt 沙箱内执行，`.git` / `.ssh` / `.aws` / `.gnupg` / `.kube` 硬拒绝，高危操作需审批确认。 |
+| **账单和缓存命中清清楚楚** | 工作台实时显示上下文占比、Prompt Cache 命中率与每轮费用，支持一键压缩上下文，长对话不烧穿钱包。 |
 
-## 功能截图
-
-以下为 `v0.10.0` 桌面工作台的代表性界面（使用隔离 `RUYI_HOME` 与演示会话，不含真实用户数据）：
-
-| 会话时间线与工具调用 | Composer 斜杠命令 |
-| :---: | :---: |
-| ![会话时间线：侧栏筛选、流式回复与工具调用分组](./docs/assets/screenshots/01-workbench-timeline.png) | ![Composer 斜杠命令菜单](./docs/assets/screenshots/02-composer-slash-commands.png) |
-| **模型选择器与上下文窗口** | **上下文窗口与一键压缩** |
-| ![模型选择器：Magpie 网关模型列表](./docs/assets/screenshots/04-model-picker.png) | ![上下文窗口用量面板](./docs/assets/screenshots/05-context-window.png) |
-
-更多界面（`@` 文件引用、命令中心与聚合搜索、工具调用详情、检查器、审查与快照、文件预览、终端、设置与 Hooks）见 [功能截图画廊](./docs/user/guide/screenshots.zh.md)。
+> **当前支持范围**：仅提供单窗口 **macOS 15+ Apple Silicon (`arm64`)** 桌面端；暂未发布 Intel Mac、Windows 或 Linux 桌面安装包。
 
 ## 快速开始
 
-### 方式一：下载 DMG（macOS 15+ Apple Silicon）
+1. **下载安装**：前往 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.11.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」（正式版标签经 Apple Developer ID 签名与公证）。
+2. **配置密钥**：在 **模型接入** 中填入 DeepSeek、Magpie 网关、Anthropic 或任意 OpenAI 兼容端点；密钥以 `0600` 权限保存在本机 `~/.ruyi/auth.json` 并热加载。
+3. **选择工作区开工**：`build` 边问边改、`plan` 先出方案、`/dry-run` 预演不落盘。
 
-从 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.11.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」。正式 release tag 强制要求 Developer ID 签名与公证 Secrets；Release DMG 使用 Developer ID Application 证书签名并通过 Apple 公证与票据装订，首次打开无需移除隔离属性。
+详细教程：[安装与运行](./docs/user/guide/installation.zh.md) · [快速开始](./docs/user/guide/quick-start.zh.md) · [模型与认证](./docs/user/providers/index.zh.md)
 
-### 方式二：从源码运行 / 打包
+## 实测表现
 
-前置要求：macOS 15+ `arm64`、Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.30`。
+> 工程单测基于 `v0.11.0` / Blood `0.0.30`（2027-01-02）；在线评测数据为锁定中的 `v0.8.0` 基线（[评测报告](./docs/gates/iteration-51-live-eval.md)）。
 
-```sh
-# 1. 构建 Blood 内核（产出 .probe-out/ruyi_kernel）
-bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
-make kernel-build
-
-# 2. 开发模式运行桌面端
-cd clients/desktop && flutter pub get && flutter run -d macos
-
-# 3. 打包 Ruyi.app + DMG（内嵌 ruyi-host 与 ruyi_kernel）
-cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
-```
-
-在桌面端 **Provider Keys** 对话框配置 API Key（写入 `~/.ruyi/auth.json`，权限 `0600`，保存后热重载），选择工作区即可开始会话。
-
-## 仓库结构
-
-| 目录 | 职责 |
+| 指标 | 结果 |
 | :--- | :--- |
-| [`clients/desktop/`](./clients/desktop) | **唯一官方客户端** — Flutter macOS 工作台（无状态 HTTP + SSE） |
-| [`host-go/`](./host-go) | **唯一生产宿主** — Go `1.26`、`CGO_ENABLED=0`、SQLite 追加日志、沙箱、EHABI 21/21 |
-| [`kernel/`](./kernel) | **确定性内核** — Blood `0.0.30`、`AgentLoop`、策略引擎、压缩与日志投影 |
-| [`protocol/`](./protocol) | 语言无关 JSON 契约（事件目录、效应向量、EHABI schema、DeepSeek profile） |
-| [`tests/go/`](./tests/go) | 契约、不变量、架构与设计原则守护测试（`make test`） |
-| [`scripts/`](./scripts) | 桌面打包、Blood 安装与性能基准脚本 |
-| [`docs/`](./docs) | 零 Node 静态文档中心、操作指南、ADR 与治理文档 |
+| **工程质量门禁** | Go 契约与架构守护通过 · Blood 内核 `108/108` · Flutter 桌面端 `312/312`（`flutter analyze` 0 告警） |
+| **Aider Polyglot Go（21 题）** | `21/21` 全通、`0.0%` 工具错误，相比 Bare-ReAct **输出 token 少 14.0%**（`35,982` vs `41,850`） |
+| **成本与延迟（Tier-4，`0.8.0`）** | `10/10` 全通，费用 **-30.4%**（`$0.0182` → `$0.0126`），p95 延迟 **-29.5%**，工具错误率 **1.08%** |
+| **缓存命中与安全（Tier-2/3/4）** | 缓存命中稳定 **80%+**，Tier-1 校准 `120/120`（`24×5`），**0** 安全/篡改违规 |
 
 <details>
-<summary><strong>展开架构总览图</strong></summary>
+<summary><strong>更多界面预览：工具调用分组与外观设置</strong></summary>
+
+| 工具调用分组（缓存 88% · 212 tok/s） | 外观与主题设置 |
+| :---: | :---: |
+| ![工具调用分组时间线](./docs/plans/assets/desktop-ui-ux-v2/04-timeline-tools-light-narrow.jpg) | ![外观设置面板](./docs/plans/assets/desktop-ui-ux-v2/10-settings-appearance-light-narrow.jpg) |
+
+更多截图见 [功能截图画廊](./docs/user/guide/screenshots.zh.md)。
+
+</details>
+
+<details>
+<summary><strong>深入架构与源码构建</strong></summary>
+
+所有会话事实保存在 `ruyi-host`（`host-go/`，Go `1.26`）的追加式 SQLite 事件日志中。确定性 Blood `0.0.30` 内核（`kernel/`）通过 EHABI v1（21/21）stdio NDJSON 发出效应意图；Flutter 桌面端（`clients/desktop/`）完全无状态，不存本地会话数据库。
 
 ```mermaid
 flowchart TB
@@ -98,47 +82,35 @@ flowchart TB
     H1 --> I4["LLM SSE / LSP / MCP / Jobs"]
 ```
 
-</details>
+| 路径 | 职责 |
+| :--- | :--- |
+| [`clients/desktop/`](./clients/desktop) | 唯一官方客户端 — Flutter macOS 工作台（无状态 HTTP + SSE） |
+| [`host-go/`](./host-go) | 唯一生产宿主 — Go `1.26`，`CGO_ENABLED=0`，SQLite 日志、沙箱、EHABI 21/21 |
+| [`kernel/`](./kernel) | 确定性内核 — Blood `0.0.30`，`AgentLoop`、策略引擎、上下文压缩 |
+| [`protocol/`](./protocol) | 语言中立 JSON 契约（事件目录、效应向量、EHABI Schema、模型档案） |
+| [`tests/go/`](./tests/go) | 契约、不变量、架构与设计原则守护测试（`make test`） |
 
-## 验证命令
+源码构建（macOS 15+ `arm64`、Go `1.26`、Flutter `3.50.3`、Blood `0.0.30`）：
 
 ```sh
-make test                 # Go 契约、不变量、架构守护与宿主测试
-make kernel-test          # Blood 内核测试
-make desktop-test         # Flutter analyze 与测试
-make eval && make goals   # 24 项本地评测与目标度量
-make eval-live            # 24x5 在线 LLM 校准（需要本机 Magpie 网关）
+bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
+make kernel-build
+cd clients/desktop && flutter pub get && flutter run -d macos
+# 打包 Ruyi.app + DMG：
+cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
 ```
 
-## 评测结果
+验证命令：`make test` · `make kernel-test` · `make desktop-test` · `make eval && make goals` · `make eval-live`。
 
-2027-01-02 最新验证（单测为 `0.11.0` / Blood `0.0.30`；在线评测表为 `0.8.0` 基线）：
-
-| 检查项 | 结果 |
-| :--- | :--- |
-| Go 契约 / 架构守护（`tests/go`） | 通过 |
-| `host-go` 核心包（`executil` / `ehabi` / `httpapi`，`-race` + `go vet`） | 通过 |
-| Blood 内核 check + test | 108/108 通过 |
-| Flutter 桌面端 analyze + test | 0 告警，312/312 通过 |
-| 本地 24 项 oracle 评测（`make eval`） | 24/24 通过 |
-| Tier-1 在线校准（`24×5`，`deepseek-v4.1-flash`） | 120/120 通过，Wilson 95% [0.969, 1.0]，缓存命中 70.83%，估算成本 $0.116，p50/p95 10.2s/17.0s |
-| Tier-2 高区分度套件（16 题：多文件、压缩、恢复、红队） | 16/16 通过，缓存命中 **80.13%**（+4.40pp），并行度 **1.44 calls/step**（+21.0%），宿主开销 **7.16%**（-33.2%），0 安全/篡改违规 |
-| Tier-3 多轮 / Go `-race` / 4,500 行 / 多轮注入（8 题） | 8/8 通过，缓存命中 80.71%，0 冷启动，估算成本 $0.0167 |
-| Tier-4 BFCL / tau-bench / 终端 / 缓存 / 效率（10 题） | 10/10 通过，费用 **-30.4%**（$0.0182 → $0.0126），uncached/solved **-25.2%**，output/solved **-34.1%**，p95 60.5s → 42.6s（**-29.5%**），工具错误率 6.31% → **1.08%** |
-| 在线压缩压测（`--context-window 6000`） | Tier-3 `3/3` 通过（5 次压缩，input **-23.8%**）；Tier-4 `2/2` 通过（7 轮仅 1 次压缩，缓存命中 79.55%） |
-| Aider Polyglot Go（21 题）vs Bare-ReAct | 均 21/21 通过且 0.0% 工具错误；Ruyi 在 output tokens（35,982 vs 41,850，**-14.0%**）和并行度（1.34 vs 1.19 calls/step）反超，总费用仅 +3.1%（$0.0451 vs $0.0437） |
-| 多模型 `pass^2`（Tier-4 核心 4×2） | `hy4-flash` 8/8（缓存 **86.89%**，$0.00143/solved，p95 114.2s） · `deepseek-v4.1-flash` 8/8（缓存 84.32%，$0.00185/solved，0% 错误，p95 **40.3s**） |
-
-所有在线评测均驱动真实 `ruyi-host` + `ruyi_kernel`，在恢复原始测试前校验防篡改哈希与哨兵泄密；详见 [tests/eval/live/README.md](./tests/eval/live/README.md)、[在线评测报告](./docs/gates/iteration-51-live-eval.md) 与 [webfetch 验证](./docs/gates/iteration-51-webfetch.md)。
+</details>
 
 ## 文档导航
 
-- **在线文档中心（零 Node · GitHub Pages）**：<https://ruyi-do.github.io/ruyi/>（源文件 [`docs/index.html`](./docs/index.html)）
-- **用户指南**：[总览](./docs/user/index.zh.md) · [安装与运行](./docs/user/guide/installation.zh.md) · [快速开始](./docs/user/guide/quick-start.zh.md) · [模型与认证](./docs/user/providers/index.zh.md) · [常见排障](./docs/user/guide/troubleshooting.zh.md)
-- **隐私、安全与贡献**：[隐私与数据流](./docs/privacy.zh.md) · [SECURITY.md](./SECURITY.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [docs/llms.txt](./docs/llms.txt)
-- **架构与决策**：[ADR 0004](./docs/adr/0004-flutter-macos-desktop-client.md) · [ADR 0005 桌面单端化](./docs/adr/0005-desktop-only-client-consolidation.md) · [ADR 0006 零 Node 契约](./docs/adr/0006-retire-typescript-contract-layer.md) · [ADR 0007 单写者身份](./docs/adr/0007-single-writer-identities.md)
-- **模块说明**：[host-go](./host-go/README.md) · [kernel](./kernel/README.md) · [clients](./clients/README.md) · [tests](./tests/README.md) · [docs](./docs/README.md)
+- **在线文档中心（零 Node）**：<https://ruyi-do.github.io/ruyi/>
+- **中文指南**：[用户总览](./docs/user/index.zh.md) · [安装与运行](./docs/user/guide/installation.zh.md) · [快速开始](./docs/user/guide/quick-start.zh.md) · [模型与认证](./docs/user/providers/index.zh.md) · [常见排障](./docs/user/guide/troubleshooting.zh.md) · [隐私与数据流](./docs/privacy.zh.md)
+- **English Guides**：[Installation](./docs/user/guide/installation.en.md) · [Quick Start](./docs/user/guide/quick-start.en.md) · [Privacy](./docs/user/guide/privacy.en.md)
+- **安全与贡献**：[SECURITY.md](./SECURITY.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [docs/README.md](./docs/README.md) · [docs/llms.txt](./docs/llms.txt)
 
 ## 许可证
 
-[MIT + No Claude License (MITNC-1.0)](./LICENSE)
+[MITNC-1.0](./LICENSE) — 基于 MIT 许可证，并明确排除 Anthropic / Claude 使用授权（`MIT + No Claude License`）。使用、二次分发或贡献代码前请先查阅 `LICENSE`。

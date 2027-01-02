@@ -3,8 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Ruyi（如意）文档中心</title>
-  <meta name="description" content="ruyi（如意）唯一官方客户端：Flutter macOS 桌面工作台。零 Node 静态文档中心。" />
+  <title>Ruyi（如意）— 原生 macOS 编码 Agent 工作台</title>
+  <meta name="description" content="Ruyi（如意）是专为 macOS Apple Silicon 打造的原生编码 Agent 工作台：零 Node 依赖、Shadow-Git 一键回滚、系统沙箱隔离与透明 Token 账单。" />
+  <meta property="og:title" content="Ruyi（如意）— Native macOS Coding Agent Workbench" />
+  <meta property="og:description" content="Zero Node, instant Shadow-Git rollbacks, OS-sandboxed tools, and transparent token & cache accounting." />
+  <meta property="og:image" content="./assets/brand/og-ruyi.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="./assets/brand/og-ruyi.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
@@ -411,18 +416,160 @@
     .search-item small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
     .empty { padding: 20px; text-align: center; color: var(--muted); font-size: 13.5px; }
 
+    /* Landing View */
+    .landing {
+      display: none;
+      max-width: 1120px; margin: 0 auto;
+      padding: 58px 28px 88px;
+      animation: fadeSlide .25s ease;
+    }
+    body.is-landing .landing { display: block; }
+    body.is-landing .layout { display: none; }
+    .hero { text-align: center; max-width: 780px; margin: 0 auto 44px; }
+    .hero-eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-family: var(--font-mono); font-size: 12px; color: var(--accent);
+      background: var(--accent-soft); border: 1px solid var(--accent-border);
+      padding: 5px 14px; border-radius: 999px; margin-bottom: 22px;
+    }
+    .hero h1 {
+      margin: 0 0 18px;
+      font-family: var(--font-serif); font-size: clamp(34px, 5vw, 54px);
+      font-weight: 700; line-height: 1.18; letter-spacing: -0.02em; color: var(--ink);
+    }
+    .hero h1 em { font-style: normal; color: var(--accent); }
+    .hero-sub {
+      margin: 0 auto 30px; max-width: 620px;
+      font-size: 17px; line-height: 1.72; color: var(--ink-2);
+    }
+    .hero-actions {
+      display: flex; align-items: center; justify-content: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
+    }
+    .btn-primary, .btn-secondary {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 24px; border-radius: 11px; font-size: 14.5px;
+      font-weight: 600; text-decoration: none; cursor: pointer;
+      transition: transform .15s, background .15s, border-color .15s, box-shadow .15s;
+    }
+    .btn-primary {
+      background: var(--accent); color: #fbf9f4; border: 1px solid var(--accent);
+      box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 28%, transparent);
+    }
+    .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+    .btn-secondary {
+      background: var(--card); color: var(--ink); border: 1px solid var(--line);
+    }
+    .btn-secondary:hover { border-color: var(--accent-border); background: var(--bg-soft); transform: translateY(-1px); }
+    .hero-meta { font-size: 12.5px; color: var(--muted); font-family: var(--font-mono); }
+
+    .showcase {
+      margin: 0 auto 72px;
+      border: 1px solid var(--line); border-radius: 18px;
+      background: var(--card); box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .showcase-tabs {
+      display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px;
+      padding: 12px 16px; background: var(--bg-soft); border-bottom: 1px solid var(--line);
+    }
+    .showcase-tab {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: 500;
+      cursor: pointer; font-family: var(--font-sans); transition: all .14s;
+    }
+    .showcase-tab:hover { color: var(--ink); }
+    .showcase-tab.active {
+      background: var(--card); color: var(--accent);
+      border-color: var(--accent-border); font-weight: 600;
+    }
+    .showcase-frame { background: var(--bg-paper); }
+    .showcase-frame img { display: block; width: 100%; height: auto; max-height: 620px; object-fit: cover; object-position: top; }
+    .showcase-cap {
+      padding: 12px 20px; border-top: 1px solid var(--line);
+      font-size: 13px; color: var(--muted); text-align: center;
+    }
+
+    .lp-section { margin-bottom: 72px; }
+    .lp-title {
+      text-align: center; font-family: var(--font-serif);
+      font-size: 28px; font-weight: 700; margin: 0 0 10px; color: var(--ink);
+    }
+    .lp-desc { text-align: center; color: var(--muted); margin: 0 auto 32px; max-width: 600px; font-size: 14.5px; }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .lp-card {
+      padding: 22px; border: 1px solid var(--line); border-radius: 14px;
+      background: var(--card);
+    }
+    .lp-card .before { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; text-decoration: line-through; }
+    .lp-card h3 { margin: 0 0 8px; font-family: var(--font-serif); font-size: 18px; color: var(--ink); }
+    .lp-card p { margin: 0; font-size: 13.8px; line-height: 1.68; color: var(--ink-2); }
+    .step-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; border-radius: 999px;
+      background: var(--accent-soft); border: 1px solid var(--accent-border);
+      color: var(--accent); font-family: var(--font-mono); font-size: 12.5px; font-weight: 600;
+      margin-bottom: 12px;
+    }
+
+    .stat-card {
+      padding: 22px 18px; text-align: center;
+      border: 1px solid var(--line); border-radius: 14px; background: var(--card);
+    }
+    .stat-num {
+      font-family: var(--font-serif); font-size: 32px; font-weight: 700;
+      color: var(--accent); line-height: 1.15; margin-bottom: 6px;
+    }
+    .stat-label { font-size: 13px; color: var(--ink-2); font-weight: 500; }
+    .stat-note {
+      text-align: center; font-size: 12px; color: var(--muted); margin-top: 14px;
+    }
+    .stat-note a { color: var(--accent); }
+
+    .faq { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+    .faq details {
+      border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 14px 18px;
+    }
+    .faq summary {
+      cursor: pointer; font-weight: 600; font-size: 14.5px; color: var(--ink);
+    }
+    .faq p { margin: 10px 0 2px; font-size: 13.8px; color: var(--ink-2); line-height: 1.68; }
+
+    .lp-footer {
+      border-top: 1px solid var(--line); padding-top: 26px; margin-top: 40px;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      font-size: 13px; color: var(--muted);
+    }
+    .lp-footer a { color: var(--ink-2); text-decoration: none; }
+    .lp-footer a:hover { color: var(--accent); }
+    .lp-footer-links { display: flex; flex-wrap: wrap; gap: 16px; }
+
+    .header-nav { display: flex; align-items: center; gap: 4px; margin-left: 8px; }
+    .header-nav a {
+      text-decoration: none; font-size: 13px; color: var(--muted);
+      padding: 5px 10px; border-radius: 8px; transition: color .14s, background .14s;
+    }
+    .header-nav a:hover { color: var(--ink); background: var(--bg-soft); }
+    .header-nav a.active { color: var(--accent); font-weight: 600; background: var(--accent-soft); }
+
     /* Responsive */
     @media (max-width: 1120px) {
       .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
       .toc { display: none; }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 820px) {
       .header { padding: 0 16px; }
-      .brand-sub { display: none; }
+      .brand-sub, .header-nav { display: none; }
       .menu-btn { display: inline-flex; }
       .search-btn { min-width: auto; padding: 6px 10px; }
       .search-btn .label, .search-btn .kbd { display: none; }
       .layout { grid-template-columns: 1fr; padding: 24px 18px 60px; gap: 24px; }
+      .grid-3, .grid-4, .grid-2 { grid-template-columns: 1fr; }
+      .landing { padding: 36px 18px 64px; }
       .sidebar {
         display: none; position: fixed; top: var(--header-h); left: 0; bottom: 0;
         width: min(290px, 84vw); max-height: none; z-index: 50;
@@ -440,11 +587,16 @@
   <header class="header">
     <div class="header-left">
       <button class="menu-btn" id="menuBtn" aria-label="展开导航">☰</button>
-      <a class="brand" href="#user/index.zh.md">
+      <a class="brand" href="#home">
         <img class="brand-icon" src="./favicon.svg" alt="Ruyi（如意）" />
         <span class="brand-name">Ruyi<span class="brand-sub"> · 如意</span></span>
       </a>
       <span class="pill">v0.11.0</span>
+      <nav class="header-nav" aria-label="主导航">
+        <a href="#home" data-top="home">首页</a>
+        <a href="#user/index.zh.md" data-top="docs">文档</a>
+        <a href="#user/guide/installation.en.md" data-top="en">EN Guide</a>
+      </nav>
     </div>
     <div class="header-right">
       <button class="search-btn" id="searchBtn" aria-label="搜索文档">
@@ -458,6 +610,116 @@
       <a class="icon-btn" href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noreferrer">GitHub</a>
     </div>
   </header>
+
+  <main class="landing" id="landing">
+    <section class="hero">
+      <div class="hero-eyebrow">macOS 15+ Apple Silicon · 零 Node · 开源</div>
+      <h1>写代码交给 Agent，<br /><em>底线和安全留给你。</em></h1>
+      <p class="hero-sub">
+        Ruyi（如意）是为 macOS 打造的原生编码 Agent 工作台。内嵌 Go 宿主与 Blood 0.0.30 内核，改动自带 Shadow-Git 快照可一键回滚，命令默认关在系统沙箱里，每一分 Token 账单透明。
+      </p>
+      <div class="hero-actions">
+        <a class="btn-primary" href="https://github.com/ruyi-do/ruyi/releases" target="_blank" rel="noreferrer">下载 macOS DMG (v0.11.0)</a>
+        <a class="btn-secondary" href="#user/guide/quick-start.zh.md">阅读快速开始 →</a>
+      </div>
+      <div class="hero-meta">Ruyi-0.11.0-darwin-arm64.dmg · Apple 公证签名 · 含 SHA-256 校验 · MITNC-1.0</div>
+    </section>
+
+    <section class="showcase" aria-label="界面展示">
+      <div class="showcase-tabs" role="tablist">
+        <button class="showcase-tab active" data-shot="./assets/brand/light-vs-dark.jpg" data-cap="宣纸（浅色）与松烟（深色）双主题对比 —— 零报错角标、实时缓存命中与上下文状态">宣纸 / 松烟双主题</button>
+        <button class="showcase-tab" data-shot="./plans/assets/desktop-ui-ux-v2/04-timeline-tools-light-narrow.jpg" data-cap="工具调用自动分组展示（read_file · shell · 2.2s），底栏实时显示吞吐与缓存命中率">工具调用分组</button>
+        <button class="showcase-tab" data-shot="./plans/assets/desktop-ui-ux-v2/10-settings-appearance-light-narrow.jpg" data-cap="完整外观控制：跟随系统/浅深色、高对比度、减少动态效果与 6 组强调色">外观与强调色</button>
+      </div>
+      <div class="showcase-frame">
+        <img id="showcaseImg" src="./assets/brand/light-vs-dark.jpg" alt="Ruyi 宣纸浅色与松烟深色双主题对比" />
+      </div>
+      <div class="showcase-cap" id="showcaseCap">宣纸（浅色）与松烟（深色）双主题对比 —— 零报错角标、实时缓存命中与上下文状态</div>
+    </section>
+
+    <section class="lp-section">
+      <h2 class="lp-title">为什么开发者愿意把代码交给 Ruyi</h2>
+      <p class="lp-desc">把真正决定日常体验的三件事做扎实：能反悔、关笼子、算清账。</p>
+      <div class="grid-3">
+        <div class="lp-card">
+          <div class="before">AI 改乱十几个文件，只能靠记忆手改</div>
+          <h3>改坏了，随时无痛反悔</h3>
+          <p>每次编辑前后自动记录 Shadow-Git 快照。右侧审查面板直接看红绿 Diff，支持按 Hunk 或整轮回滚；即使崩溃重启也不会重放副作用。</p>
+        </div>
+        <div class="lp-card">
+          <div class="before">黑盒跑 shell，生怕误删或扫走密钥</div>
+          <h3>命令默认关在系统沙箱里</h3>
+          <p>Shell 工具运行于 macOS Seatbelt 隔离，<code>.git</code>、<code>.ssh</code>、<code>.aws</code>、<code>.gnupg</code>、<code>.kube</code> 硬拒绝，高危操作 fail-closed 等待审批。</p>
+        </div>
+        <div class="lp-card">
+          <div class="before">装一堆 Node 依赖，一轮烧多少钱不知道</div>
+          <h3>零 Node 原生体验，账单透明</h3>
+          <p>单个 <code>Ruyi.app</code> 内嵌 Go 宿主与 Blood 内核，拖进「应用程序」即用。实时展示上下文占比、Prompt Cache 命中率与每轮费用。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-section">
+      <h2 class="lp-title">可核验的工程与评测数据</h2>
+      <div class="grid-4">
+        <div class="stat-card"><div class="stat-num">0 Node</div><div class="stat-label">纯原生 Flutter + Go + Blood</div></div>
+        <div class="stat-card"><div class="stat-num">80%+</div><div class="stat-label">Tier-2/3/4 缓存命中率</div></div>
+        <div class="stat-card"><div class="stat-num">21/21</div><div class="stat-label">Aider Polyglot Go 全通</div></div>
+        <div class="stat-card"><div class="stat-num">312/312</div><div class="stat-label">Flutter 桌面端单测全过</div></div>
+      </div>
+      <p class="stat-note">单测与架构守护基于 <code>v0.11.0</code> / Blood <code>0.0.30</code>；在线评测（缓存命中、Polyglot、Tier-4 成本 -30.4%）为锁定的 <code>v0.8.0</code> 基线（<a href="https://github.com/ruyi-do/ruyi/blob/main/docs/gates/iteration-51-live-eval.md" target="_blank" rel="noreferrer">查看报告</a>）。</p>
+    </section>
+
+    <section class="lp-section">
+      <h2 class="lp-title">三步开始使用</h2>
+      <div class="grid-3">
+        <div class="lp-card">
+          <span class="step-num">1</span>
+          <h3>下载 DMG 并校验</h3>
+          <p>从 GitHub Releases 获取 <code>Ruyi-0.11.0-darwin-arm64.dmg</code>，拖入「应用程序」即可运行。</p>
+        </div>
+        <div class="lp-card">
+          <span class="step-num">2</span>
+          <h3>填入模型密钥</h3>
+          <p>支持 DeepSeek、Magpie 本地网关、Anthropic 与自定义 OpenAI 兼容端点，<code>0600</code> 权限本机保存热加载。</p>
+        </div>
+        <div class="lp-card">
+          <span class="step-num">3</span>
+          <h3>选择工作区开工</h3>
+          <p><code>build</code> 审批编辑、<code>plan</code> 先出方案、<code>/dry-run</code> 预演不落盘，随时切换。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-section">
+      <h2 class="lp-title">常见问题</h2>
+      <div class="faq">
+        <details>
+          <summary>支持 Intel Mac、Windows 或 Linux 桌面端吗？</summary>
+          <p>目前仅发布单窗口 macOS 15+ Apple Silicon (<code>arm64</code>) 桌面端。Linux 仅作为无头宿主与 CI 验证环境，Windows / Intel Mac 桌面安装包暂未发布。</p>
+        </details>
+        <details>
+          <summary>我的代码和 API Key 会上传到 Ruyi 服务器吗？</summary>
+          <p>不会。Ruyi 没有中心化云端，会话日志保存在本机 SQLite，密钥以 <code>0600</code> 权限存储在 <code>~/.ruyi/auth.json</code>。只有你主动发起的推理请求会直接发送到你配置的模型端点。</p>
+        </details>
+        <details>
+          <summary>MITNC-1.0 许可证是什么意思？</summary>
+          <p><code>MITNC-1.0</code> 是基于 MIT 许可证并明确排除 Anthropic / Claude 使用授权的自定义许可（<code>MIT + No Claude License</code>）。二次分发或参与贡献前请先查阅仓库根目录 <code>LICENSE</code>。</p>
+        </details>
+      </div>
+    </section>
+
+    <footer class="lp-footer">
+      <span>Ruyi（如意） · v0.11.0 · MITNC-1.0</span>
+      <div class="lp-footer-links">
+        <a href="#user/index.zh.md">中文文档</a>
+        <a href="#user/guide/installation.en.md">English Guide</a>
+        <a href="#privacy.zh.md">隐私说明</a>
+        <a href="https://github.com/ruyi-do/ruyi/blob/main/SECURITY.md" target="_blank" rel="noreferrer">安全策略</a>
+        <a href="https://github.com/ruyi-do/ruyi" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+    </footer>
+  </main>
 
   <div class="layout">
     <aside class="sidebar" id="sidebar"></aside>
@@ -484,31 +746,54 @@
 (() => {
   const GROUPS = [
     {
-      title: "操作指南",
+      title: "开始使用",
       items: [
-        { path: "user/index.zh.md", title: "用户文档总览", desc: "架构速览与阅读路径" },
+        { path: "user/index.zh.md", title: "用户文档总览", desc: "按场景导航与架构速览" },
         { path: "user/guide/installation.zh.md", title: "安装与运行", desc: "Release DMG、Gatekeeper、源码构建与附着宿主" },
         { path: "user/guide/quick-start.zh.md", title: "快速开始", desc: "配置密钥、选择工作区并完成首个任务" },
-        { path: "user/guide/screenshots.zh.md", title: "功能截图画廊", desc: "v0.10.0 桌面工作台 16 张功能截图" },
+        { path: "user/guide/screenshots.zh.md", title: "功能截图画廊", desc: "v0.11.0 桌面工作台宣纸/松烟实拍" },
         { path: "user/guide/troubleshooting.zh.md", title: "常见排障", desc: "401 认证、找不到宿主、审批与 Revert 问题" },
       ]
     },
     {
-      title: "核心功能",
+      title: "核心工作流",
       items: [
         { path: "user/features/workspace-sessions.zh.md", title: "工作区与会话", desc: "real/dry-run/replay 模式与时间线" },
-        { path: "user/features/approvals-sandbox.zh.md", title: "审批、模式与沙箱", desc: "build/plan、savedRule、Capability Token 与隔离" },
+        { path: "user/features/planning.zh.md", title: "任务规划 Plan", desc: "先出方案再动代码的协作模式" },
         { path: "user/features/diff-revert.zh.md", title: "Diff 与 Revert", desc: "Shadow-Git 快照差异、Stage/Commit 回滚与 Redo" },
-        { path: "user/features/jobs-pty.zh.md", title: "后台任务 Jobs & PTY", desc: "查看输出、stdin 交互、Kill 与容量上限" },
-        { path: "user/features/extensions-subagents.zh.md", title: "扩展与子代理", desc: "hook/skill 运行时、子代理清单与配置校验" },
+        { path: "user/features/approvals-sandbox.zh.md", title: "审批、模式与沙箱", desc: "build/plan、savedRule、Capability Token 与隔离" },
+        { path: "user/features/goals.zh.md", title: "目标模式 Goals", desc: "跨轮次目标追踪、暂停与恢复" },
+        { path: "user/features/verify-gate.zh.md", title: "验证门 Verify Gate", desc: "自动检查与提交前验证门禁" },
       ]
     },
     {
-      title: "配置与隐私",
+      title: "进阶与自动化",
+      items: [
+        { path: "user/features/agent-tools.zh.md", title: "Agent 工具集", desc: "读写、搜索、Shell、LSP 与 MCP 工具" },
+        { path: "user/features/jobs-pty.zh.md", title: "后台任务 Jobs & PTY", desc: "查看输出、stdin 交互、Kill 与容量上限" },
+        { path: "user/features/extensions-subagents.zh.md", title: "扩展与子代理", desc: "hook/skill 运行时、子代理清单与配置校验" },
+        { path: "user/features/hooks.zh.md", title: "生命周期 Hooks", desc: "工具调用前后钩子与统计" },
+        { path: "user/features/scheduled-tasks.zh.md", title: "定时任务", desc: "Cron 调度与 IANA 时区支持" },
+        { path: "user/features/path-rules.zh.md", title: "路径规则", desc: "按目录控制读写范围与保护规则" },
+        { path: "user/features/notebook.zh.md", title: "Notebook 编辑", desc: "结构化单元格读写支持" },
+      ]
+    },
+    {
+      title: "配置、集成与隐私",
       items: [
         { path: "user/providers/index.zh.md", title: "模型与认证", desc: "~/.ruyi/auth.json、环境变量与热加载" },
         { path: "user/settings/index.zh.md", title: "设置与运维", desc: "Policy、Metrics、导出与宿主连接" },
+        { path: "user/features/otel-export.zh.md", title: "OTel 导出", desc: "JSONL/JSON/OTLP 会话轨迹导出" },
+        { path: "user/guide/api-integration.zh.md", title: "HTTP API 集成", desc: "无头 HTTP + SSE 与 OpenAPI 调用指南" },
         { path: "privacy.zh.md", title: "隐私与数据流", desc: "本地存储、凭证权限与数据外发边界" },
+      ]
+    },
+    {
+      title: "English Guides",
+      items: [
+        { path: "user/guide/installation.en.md", title: "Installation (macOS)", desc: "Release DMG, checksum verification, source build" },
+        { path: "user/guide/quick-start.en.md", title: "Quick Start", desc: "Provider keys, modes, review, and rollback" },
+        { path: "user/guide/privacy.en.md", title: "Privacy & Data Flow", desc: "Local-first storage, sandbox rules, network boundary" },
       ]
     },
     {
@@ -694,8 +979,32 @@
   const crumbEl = document.getElementById("breadcrumb");
   const sourceLinkEl = document.getElementById("source-link");
 
+  // Landing showcase tabs
+  document.querySelectorAll(".showcase-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".showcase-tab").forEach(t => t.classList.remove("active"));
+      tab.classList.add("active");
+      const img = document.getElementById("showcaseImg");
+      const cap = document.getElementById("showcaseCap");
+      img.src = tab.dataset.shot;
+      img.alt = tab.textContent.trim();
+      cap.textContent = tab.dataset.cap;
+    });
+  });
+
   async function loadDoc(rawHash) {
-    const clean = (rawHash || "user/index.zh.md").replace(/^#/, "");
+    const clean = (rawHash || "").replace(/^#/, "");
+    const isLanding = !clean || clean === "home" || clean === "landing";
+    document.body.classList.toggle("is-landing", isLanding);
+    document.querySelectorAll("[data-top]").forEach(a => {
+      const key = a.dataset.top;
+      a.classList.toggle("active", isLanding ? key === "home" : (clean.includes(".en.md") ? key === "en" : key === "docs"));
+    });
+    if (isLanding) {
+      document.title = "Ruyi（如意）— 原生 macOS 编码 Agent 工作台";
+      window.scrollTo({ top: 0 });
+      return;
+    }
     const [path, sectionId] = clean.split("#");
     const idx = ALL_DOCS.findIndex(d => d.path === path);
     const meta = ALL_DOCS[idx];
@@ -780,7 +1089,7 @@
   });
 
   window.addEventListener("hashchange", () => loadDoc(location.hash));
-  loadDoc(location.hash || "#user/index.zh.md");
+  loadDoc(location.hash);
 })();
 </script>
 </body>
