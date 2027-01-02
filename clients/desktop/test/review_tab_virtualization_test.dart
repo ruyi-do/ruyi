@@ -190,9 +190,23 @@ void main() {
 
       // Collapse file_0 -> its diff rows disappear and file_1 header enters viewport.
       final toggleFile0 = find.byKey(const ValueKey('review-file-toggle:lib/file_0.dart'));
+      final toggleSemFinder = find
+          .ancestor(
+            of: toggleFile0,
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.expanded != null,
+            ),
+          )
+          .first;
+      expect(tester.widget<Semantics>(toggleSemFinder).properties.expanded, isTrue);
+      expect(
+        tester.widget<Semantics>(toggleSemFinder).properties.label,
+        'lib/file_0.dart',
+      );
       await tester.tap(toggleFile0);
       await tester.pump();
       expect(tester.takeException(), isNull);
+      expect(tester.widget<Semantics>(toggleSemFinder).properties.expanded, isFalse);
       expect(_diffRowsFinder(prefix: 'review-diff-row:lib/file_0.dart:'), findsNothing);
       expect(
         find.byKey(const ValueKey('review-file-header:lib/file_1.dart')),

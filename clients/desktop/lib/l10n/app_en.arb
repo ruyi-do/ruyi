@@ -1884,5 +1884,6 @@
   "teamsTeamNameRequired": "Team name must not be empty",
   "teamsOwnerSessionLabel": "Owner session",
   "planExitApprovalTitle": "Approve plan and start building",
-  "planApprovedNotice": "Plan approved · switched to build"
+  "planApprovedNotice": "Plan approved · switched to build",
+  "reviewTabRevertHunk": "Revert hunk"
 }

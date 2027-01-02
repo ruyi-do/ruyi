@@ -1626,11 +1626,20 @@ void main() {
       );
       expect(find.textContaining('subagent started'), findsNothing);
 
-      final traceToggle = tester.widget<InkWell>(
-        find.byKey(const ValueKey('subagent-trace-toggle')),
-      );
+      final traceToggleFinder = find.byKey(const ValueKey('subagent-trace-toggle'));
+      final traceSemFinder = find
+          .ancestor(
+            of: traceToggleFinder,
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.expanded != null,
+            ),
+          )
+          .first;
+      expect(tester.widget<Semantics>(traceSemFinder).properties.expanded, isFalse);
+      final traceToggle = tester.widget<InkWell>(traceToggleFinder);
       traceToggle.onTap?.call();
       await tester.pump();
+      expect(tester.widget<Semantics>(traceSemFinder).properties.expanded, isTrue);
       expect(find.textContaining('subagent started'), findsOneWidget);
       expect(find.textContaining('read (secret.txt)'), findsOneWidget);
       expect(find.textContaining('read ok: answer is 42'), findsOneWidget);

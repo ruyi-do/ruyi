@@ -159,31 +159,36 @@ class _CardItemState extends State<_CardItem> {
         children: [
           Row(
             children: [
-              InkWell(
-                key: const ValueKey('subagent-trace-toggle'),
-                borderRadius: BorderRadius.circular(RuyiRadius.xs),
-                onTap: () => setState(() => _traceExpanded = !_traceExpanded),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    children: [
-                      HugeIcon(
-                        icon: _traceExpanded
-                            ? RuyiIcons.chevronDown
-                            : RuyiIcons.chevronRight,
-                        size: 12.5,
-                        color: palette.textMuted,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        context.l10n.tlCardItemSubagentTrace,
-                        style: RuyiTextStyles.micro.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
+              Semantics(
+                button: true,
+                expanded: _traceExpanded,
+                label: context.l10n.tlCardItemSubagentTrace,
+                child: InkWell(
+                  key: const ValueKey('subagent-trace-toggle'),
+                  borderRadius: BorderRadius.circular(RuyiRadius.xs),
+                  onTap: () => setState(() => _traceExpanded = !_traceExpanded),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        HugeIcon(
+                          icon: _traceExpanded
+                              ? RuyiIcons.chevronDown
+                              : RuyiIcons.chevronRight,
+                          size: 12.5,
                           color: palette.textMuted,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Text(
+                          context.l10n.tlCardItemSubagentTrace,
+                          style: RuyiTextStyles.micro.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: palette.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1110,13 +1115,16 @@ class _CardItemState extends State<_CardItem> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Material(
-              color: isCompact ? Colors.transparent : palette.bgSidebar,
-              borderRadius: BorderRadius.circular(RuyiRadius.md),
-              child: InkWell(
-                onTap: () => setState(() => _expanded = !_expanded),
+            Semantics(
+              button: true,
+              expanded: _expanded,
+              child: Material(
+                color: isCompact ? Colors.transparent : palette.bgSidebar,
                 borderRadius: BorderRadius.circular(RuyiRadius.md),
-                hoverColor: palette.bgHover,
+                child: InkWell(
+                  onTap: () => setState(() => _expanded = !_expanded),
+                  borderRadius: BorderRadius.circular(RuyiRadius.md),
+                  hoverColor: palette.bgHover,
                 child: Container(
                   width: isCompact ? null : double.infinity,
                   constraints: const BoxConstraints(minHeight: 32),
@@ -1290,6 +1298,7 @@ class _CardItemState extends State<_CardItem> {
                   ),
                 ),
               ),
+            ),
             ),
             AnimatedSize(
               duration: RuyiMotion.effective(context, RuyiMotion.micro),
@@ -1816,11 +1825,15 @@ class _CardItemState extends State<_CardItem> {
       ].join('\n');
       return Padding(
         padding: const EdgeInsets.only(bottom: 4),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            borderRadius: BorderRadius.circular(RuyiRadius.sm),
+        child: Semantics(
+          button: true,
+          expanded: _expanded,
+          label: friendlyLabel,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              borderRadius: BorderRadius.circular(RuyiRadius.sm),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Column(
@@ -1885,6 +1898,7 @@ class _CardItemState extends State<_CardItem> {
               ),
             ),
           ),
+        ),
         ),
       );
     }

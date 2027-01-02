@@ -3341,4 +3341,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planApprovedNotice => 'Plan approved · switched to build';
+
+  @override
+  String get reviewTabRevertHunk => 'Revert hunk';
 }

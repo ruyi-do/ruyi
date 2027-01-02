@@ -5904,6 +5904,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Plan approved · switched to build'**
   String get planApprovedNotice;
+
+  /// No description provided for @reviewTabRevertHunk.
+  ///
+  /// In en, this message translates to:
+  /// **'Revert hunk'**
+  String get reviewTabRevertHunk;
 }
 
 class _AppLocalizationsDelegate

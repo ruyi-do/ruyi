@@ -42,16 +42,21 @@ class _ReviewFileHeaderRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
       child: Row(
         children: [
-          InkWell(
-            key: ValueKey('review-file-toggle:${sec.path}'),
-            onTap: onToggleCollapsed,
-            borderRadius: RuyiRadius.radiusXs,
-            child: Padding(
-              padding: const EdgeInsets.all(2),
-              child: HugeIcon(
-                icon: entry.collapsed ? RuyiIcons.chevronRight : RuyiIcons.chevronDown,
-                size: 14,
-                color: palette.textMuted,
+          Semantics(
+            button: true,
+            expanded: !entry.collapsed,
+            label: sec.path,
+            child: InkWell(
+              key: ValueKey('review-file-toggle:${sec.path}'),
+              onTap: onToggleCollapsed,
+              borderRadius: RuyiRadius.radiusXs,
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: HugeIcon(
+                  icon: entry.collapsed ? RuyiIcons.chevronRight : RuyiIcons.chevronDown,
+                  size: 14,
+                  color: palette.textMuted,
+                ),
               ),
             ),
           ),
@@ -440,31 +445,42 @@ class _DiffLineRowState extends State<_DiffLineRow> {
                     ),
             ),
             if (widget.onComment != null && showActions)
-              Tooltip(
-                message: context.l10n.reviewTabAddReviewComment,
-                child: InkWell(
-                  onTap: widget.onComment,
-                  borderRadius: RuyiRadius.radiusXs,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    child: HugeIcon(
-                      icon: widget.alwaysShowActions ? RuyiIcons.newChat : RuyiIcons.plus,
-                      size: 12,
-                      color: widget.alwaysShowActions ? palette.textMuted : palette.accent,
+              Semantics(
+                button: true,
+                label: context.l10n.reviewTabAddReviewComment,
+                child: Tooltip(
+                  message: context.l10n.reviewTabAddReviewComment,
+                  child: InkWell(
+                    onTap: widget.onComment,
+                    borderRadius: RuyiRadius.radiusXs,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      child: HugeIcon(
+                        icon: widget.alwaysShowActions ? RuyiIcons.newChat : RuyiIcons.plus,
+                        size: 12,
+                        color: widget.alwaysShowActions ? palette.textMuted : palette.accent,
+                      ),
                     ),
                   ),
                 ),
               ),
             if (widget.onRevert != null && showActions)
-              InkWell(
-                onTap: widget.onRevert,
-                borderRadius: RuyiRadius.radiusXs,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  child: HugeIcon(
-                    icon: RuyiIcons.undo,
-                    size: 12,
-                    color: palette.warning,
+              Semantics(
+                button: true,
+                label: context.l10n.reviewTabRevertHunk,
+                child: Tooltip(
+                  message: context.l10n.reviewTabRevertHunk,
+                  child: InkWell(
+                    onTap: widget.onRevert,
+                    borderRadius: RuyiRadius.radiusXs,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      child: HugeIcon(
+                        icon: RuyiIcons.undo,
+                        size: 12,
+                        color: palette.warning,
+                      ),
+                    ),
                   ),
                 ),
               ),

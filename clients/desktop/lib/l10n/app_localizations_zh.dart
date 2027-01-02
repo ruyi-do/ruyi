@@ -3204,4 +3204,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get planApprovedNotice => '已批准计划 · 已切换到构建';
+
+  @override
+  String get reviewTabRevertHunk => '回退此变更块';
 }

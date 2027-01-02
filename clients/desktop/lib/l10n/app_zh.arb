@@ -959,5 +959,6 @@
   "teamsTeamNameRequired": "团队名称不能为空",
   "teamsOwnerSessionLabel": "所有者会话",
   "planExitApprovalTitle": "批准计划并开始构建",
-  "planApprovedNotice": "已批准计划 · 已切换到构建"
+  "planApprovedNotice": "已批准计划 · 已切换到构建",
+  "reviewTabRevertHunk": "回退此变更块"
 }

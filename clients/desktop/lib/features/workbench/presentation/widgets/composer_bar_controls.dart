@@ -553,18 +553,24 @@ class _ComposerPopoverMenuState extends State<_ComposerPopoverMenu> {
         ),
         child: Tooltip(
           message: widget.tooltip,
-          child: Opacity(
-            opacity: widget.enabled ? 1.0 : 0.5,
-            child: _FocusRing(
-              borderRadius: radius,
-              child: Material(
-                color: _open ? palette.bgHover : Colors.transparent,
+          child: Semantics(
+            button: true,
+            enabled: widget.enabled,
+            expanded: _open,
+            label: widget.tooltip,
+            child: Opacity(
+              opacity: widget.enabled ? 1.0 : 0.5,
+              child: _FocusRing(
                 borderRadius: radius,
-                child: InkWell(
-                  onTap: widget.enabled ? _toggle : null,
+                child: Material(
+                  color: _open ? palette.bgHover : Colors.transparent,
                   borderRadius: radius,
-                  hoverColor: palette.bgHover,
-                  child: widget.triggerBuilder(_open),
+                  child: InkWell(
+                    onTap: widget.enabled ? _toggle : null,
+                    borderRadius: radius,
+                    hoverColor: palette.bgHover,
+                    child: widget.triggerBuilder(_open),
+                  ),
                 ),
               ),
             ),
@@ -586,13 +592,17 @@ class _PopoverMenuRow extends StatelessWidget {
     final palette = context.palette;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(RuyiRadius.md),
-        child: InkWell(
-          onTap: onTap,
+      child: Semantics(
+        button: true,
+        selected: item.selected,
+        label: item.label,
+        child: Material(
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(RuyiRadius.md),
-          hoverColor: palette.bgHover.withValues(alpha: 0.8),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(RuyiRadius.md),
+            hoverColor: palette.bgHover.withValues(alpha: 0.8),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6.5),
             child: Row(
@@ -652,6 +662,7 @@ class _PopoverMenuRow extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
