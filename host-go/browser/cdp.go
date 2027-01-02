@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,12 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 )
 
-const cdpStartupTimeout = 10 * time.Second
+const cdpStartupTimeout = 20 * time.Second
 
 // CDPBackend drives a lazily-launched headless Chromium-compatible browser
 // over the Chrome DevTools Protocol using a minimal stdlib WebSocket client.
@@ -84,11 +86,18 @@ func (b *CDPBackend) ensureStarted(ctx context.Context) error {
 		"--hide-scrollbars",
 		"--remote-debugging-port=0",
 		"--user-data-dir=" + dir,
-		"about:blank",
 	}
+	if runtime.GOOS == "linux" {
+		args = append(args, "--disable-dev-shm-usage")
+		if os.Getenv("CI") != "" || os.Getenv("RUYI_BROWSER_NO_SANDBOX") == "1" || os.Geteuid() == 0 {
+			args = append(args, "--no-sandbox")
+		}
+	}
+	args = append(args, "about:blank")
+	var stderr bytes.Buffer
 	cmd := exec.Command(b.binaryPath, args...)
 	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
+	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		_ = os.RemoveAll(dir)
 		return err
@@ -101,6 +110,12 @@ func (b *CDPBackend) ensureStarted(ctx context.Context) error {
 	port, err := waitDevToolsPort(ctx, filepath.Join(dir, "DevToolsActivePort"))
 	if err != nil {
 		cleanup()
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			if len(detail) > 512 {
+				detail = detail[len(detail)-512:]
+			}
+			return fmt.Errorf("%w: %s", err, detail)
+		}
 		return err
 	}
 	wsURL, err := waitPageTarget(ctx, port)
