@@ -379,9 +379,9 @@ func (s *ShadowGit) createColdSnapshotFastImport(repoDir, realRoot, label string
 	if err := writeGitIndexV2(indexPath, entries); err != nil {
 		return "", err
 	}
-	// Upgrade the stat-populated index to v4 and enable untrackedCache without
-	// re-hashing any committed blobs.
-	_, _ = s.gitCmd(repoDir, realRoot, []string{"update-index", "--index-version", "4", "--untracked-cache"}, nil, true)
+	// Upgrade the stat-populated index to v4, untrackedCache, and splitIndex
+	// without re-hashing any committed blobs.
+	_, _ = s.gitCmd(repoDir, realRoot, []string{"update-index", "--index-version", "4", "--untracked-cache", "--split-index"}, nil, true)
 	oid := s.readShadowRef(repoDir, realRoot)
 	if oid == "" {
 		return "", fmt.Errorf("git fast-import did not create refs/ruyi/shadow")

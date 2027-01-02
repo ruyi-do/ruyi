@@ -145,12 +145,16 @@ const shadowRepoPerfConfig = `
 [core]
 	preloadIndex = true
 	untrackedCache = true
+	splitIndex = true
 	fsync = none
+[splitIndex]
+	maxPercentChange = 20
+	sharedIndexExpire = 1.hour
 [feature]
 	manyFiles = true
 [index]
 	version = 4
-	skipHash = true
+	skipHash = false
 `
 
 func (s *ShadowGit) ensureRepo(repoDir, realRoot string) error {
@@ -171,10 +175,11 @@ func (s *ShadowGit) ensureRepo(repoDir, realRoot string) error {
 	if headRaw, err := os.ReadFile(headPath); err != nil || strings.TrimSpace(string(headRaw)) != "ref: refs/ruyi/shadow" {
 		_ = os.WriteFile(headPath, []byte("ref: refs/ruyi/shadow\n"), 0o600)
 	}
-	// Enable parallel preloadIndex, untrackedCache, index v4, and skipHash once
-	// per shadow repo to cut warm snapshot scans on large repositories.
+	// Enable parallel preloadIndex, untrackedCache, splitIndex, index v4, and
+	// skipHash once per shadow repo to cut warm snapshot scans and delta writes
+	// on large repositories.
 	cfgPath := filepath.Join(repoDir, "config")
-	if cfgRaw, err := os.ReadFile(cfgPath); err == nil && !strings.Contains(string(cfgRaw), "untrackedCache") {
+	if cfgRaw, err := os.ReadFile(cfgPath); err == nil && !strings.Contains(string(cfgRaw), "splitIndex") {
 		f, fErr := os.OpenFile(cfgPath, os.O_APPEND|os.O_WRONLY, 0o600)
 		if fErr == nil {
 			_, _ = f.WriteString(shadowRepoPerfConfig)
