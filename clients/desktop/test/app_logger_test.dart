@@ -41,22 +41,31 @@ void main() {
   });
 
   test(
-    'redactSecrets masks bearer, CLI token, key-value, JSON and sk- keys',
+    'redactSecrets masks bearer, basic/token auth, quoted spaces, CLI token, key-value, JSON and sk- keys',
     () {
       final raw = [
         'Authorization: Bearer sk-abcdef1234567890',
+        'Authorization: Basic dXNlcjpwYXNz',
+        'Authorization: Token xyz987654',
         '--token 0123456789abcdef',
         'api_key=sk-live1234567890ab',
         '{"token": "super-secret-value"}',
-        'password: hunter2secret',
+        "password='my secret pass'",
+        'secret="another secret value"',
       ].join('\n');
       final redacted = AppLogger.redactSecrets(raw);
       expect(redacted, isNot(contains('sk-abcdef1234567890')));
+      expect(redacted, isNot(contains('dXNlcjpwYXNz')));
+      expect(redacted, isNot(contains('xyz987654')));
       expect(redacted, isNot(contains('0123456789abcdef')));
       expect(redacted, isNot(contains('sk-live1234567890ab')));
       expect(redacted, isNot(contains('super-secret')));
-      expect(redacted, isNot(contains('hunter2secret')));
-      expect(redacted, contains('Bearer ***'));
+      expect(redacted, isNot(contains('my secret pass')));
+      expect(redacted, isNot(contains('secret pass')));
+      expect(redacted, isNot(contains('another secret value')));
+      expect(redacted, contains('Authorization: ***'));
+      expect(redacted, contains('password=***'));
+      expect(redacted, contains('secret=***'));
     },
   );
 

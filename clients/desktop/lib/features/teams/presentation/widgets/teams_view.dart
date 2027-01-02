@@ -61,6 +61,8 @@ class _TeamsViewState extends State<TeamsView> {
 
   TeamDetail? _detail;
   bool _loadingDetail = false;
+  bool _silentLoadingDetail = false;
+  int _detailSeq = 0;
   String? _detailError;
 
   _TeamsTab _tab = _TeamsTab.tasks;
@@ -78,7 +80,9 @@ class _TeamsViewState extends State<TeamsView> {
     super.initState();
     _repo = _resolveRepository();
     _syncPolling();
-    unawaited(_loadTeams());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_loadTeams());
+    });
   }
 
   TeamsRepository? _resolveRepository() {
@@ -123,7 +127,10 @@ class _TeamsViewState extends State<TeamsView> {
     if (widget.pollingInterval <= Duration.zero) return;
     _pollTimer = Timer.periodic(widget.pollingInterval, (_) {
       if (!mounted || !widget.active || !_autoRefresh) return;
-      if (_selectedTeamId != null && !_loadingDetail && !_actionBusy) {
+      if (_selectedTeamId != null &&
+          !_loadingDetail &&
+          !_silentLoadingDetail &&
+          !_actionBusy) {
         unawaited(_loadDetail(silent: true));
       }
     });
@@ -132,6 +139,14 @@ class _TeamsViewState extends State<TeamsView> {
   WorkbenchState? _watchWorkbench() {
     try {
       return context.watch<WorkbenchBloc>().state;
+    } on Object {
+      return null;
+    }
+  }
+
+  WorkbenchState? _readWorkbench() {
+    try {
+      return context.read<WorkbenchBloc>().state;
     } on Object {
       return null;
     }
@@ -199,12 +214,16 @@ class _TeamsViewState extends State<TeamsView> {
       if (nextSelected == null && teams.isNotEmpty) {
         nextSelected = teams.first.teamId;
       }
+      final prevSelected = _selectedTeamId;
       setState(() {
         _teams = teams;
         _teamsError = null;
         _loadingTeams = false;
         _selectedTeamId = nextSelected;
-        if (nextSelected == null) _detail = null;
+        if (nextSelected != prevSelected) {
+          _detail = null;
+          _detailError = null;
+        }
       });
       if (nextSelected != null) {
         await _loadDetail();
@@ -232,7 +251,10 @@ class _TeamsViewState extends State<TeamsView> {
     final id = _selectedTeamId;
     final repo = _repo;
     if (id == null || repo == null) return;
-    if (!silent) {
+    final seq = ++_detailSeq;
+    if (silent) {
+      _silentLoadingDetail = true;
+    } else {
       setState(() {
         _loadingDetail = true;
         if (_detail == null) _detailError = null;
@@ -240,20 +262,24 @@ class _TeamsViewState extends State<TeamsView> {
     }
     try {
       final d = await repo.getTeam(id);
-      if (!mounted || _selectedTeamId != id) return;
+      if (!mounted || _selectedTeamId != id || seq != _detailSeq) return;
       setState(() {
         _detail = d;
         _detailError = null;
         _loadingDetail = false;
       });
     } catch (e) {
-      if (!mounted || _selectedTeamId != id) return;
+      if (!mounted || _selectedTeamId != id || seq != _detailSeq) return;
       setState(() {
         _loadingDetail = false;
         if (_detail == null || !silent) {
           _detailError = '${context.l10n.teamsDetailLoadFailed}: $e';
         }
       });
+    } finally {
+      if (seq == _detailSeq) {
+        _silentLoadingDetail = false;
+      }
     }
   }
 
@@ -282,7 +308,7 @@ class _TeamsViewState extends State<TeamsView> {
   }
 
   Future<void> _openCreateTeamDialog() async {
-    final wb = _watchWorkbench();
+    final wb = _readWorkbench();
     final candidates = _candidateSessions(wb);
     final ownerDefault = candidates.contains(_currentSessionId(wb))
         ? _currentSessionId(wb)!
@@ -308,7 +334,11 @@ class _TeamsViewState extends State<TeamsView> {
         ownerSessionId: result.ownerSessionId,
       );
       if (!mounted) return;
-      _selectedTeamId = created.team.teamId;
+      setState(() {
+        _selectedTeamId = created.team.teamId;
+        _detail = null;
+        _detailError = null;
+      });
       await _loadTeams();
     } catch (e) {
       _showError(e);
@@ -318,7 +348,7 @@ class _TeamsViewState extends State<TeamsView> {
   }
 
   Future<void> _openCreateTaskDialog(TeamDetail detail) async {
-    final wb = _watchWorkbench();
+    final wb = _readWorkbench();
     final memberIds = _memberIds(detail);
     final defaultCreator = _preferredMemberSession(detail, wb) ?? '';
     final result = await showDialog<_NewTaskDraft>(
@@ -394,7 +424,7 @@ class _TeamsViewState extends State<TeamsView> {
   }
 
   Future<void> _openAddMemberDialog(TeamDetail detail) async {
-    final wb = _watchWorkbench();
+    final wb = _readWorkbench();
     final candidates = _candidateSessions(wb);
     final existing = _memberIds(detail).toSet();
     final nonMemberCandidates = [
@@ -425,7 +455,7 @@ class _TeamsViewState extends State<TeamsView> {
     final ids = _memberIds(detail);
     final from = (_messageFrom != null && ids.contains(_messageFrom))
         ? _messageFrom!
-        : (_preferredMemberSession(detail, _watchWorkbench()) ?? '');
+        : (_preferredMemberSession(detail, _readWorkbench()) ?? '');
     final to = (_messageTo == '*' || ids.contains(_messageTo))
         ? _messageTo
         : '*';
@@ -441,8 +471,10 @@ class _TeamsViewState extends State<TeamsView> {
         body: body,
       );
       if (!mounted) return;
-      _messageCtrl.clear();
-      setState(() {});
+      if (_selectedTeamId == detail.team.teamId) {
+        _messageCtrl.clear();
+        setState(() {});
+      }
       await _loadDetail(silent: true);
     } catch (e) {
       _showError(e);
@@ -497,7 +529,11 @@ class _TeamsViewState extends State<TeamsView> {
     );
   }
 
-  Widget _buildTopBar(BuildContext context, RuyiPalette palette, dynamic l10n) {
+  Widget _buildTopBar(
+    BuildContext context,
+    RuyiPalette palette,
+    AppLocalizations l10n,
+  ) {
     return Container(
       height: 56,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -508,7 +544,7 @@ class _TeamsViewState extends State<TeamsView> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              l10n.teamsTitle as String,
+              l10n.teamsTitle,
               overflow: TextOverflow.ellipsis,
               style: RuyiTextStyles.section.copyWith(
                 color: palette.textPrimary,
@@ -517,7 +553,7 @@ class _TeamsViewState extends State<TeamsView> {
           ),
           IconButton(
             key: const ValueKey('teams_refresh_button'),
-            tooltip: l10n.refreshAction as String,
+            tooltip: l10n.refreshAction,
             onPressed: () => _loadTeams(),
             icon: HugeIcon(
               icon: RuyiIcons.refresh,
@@ -526,11 +562,11 @@ class _TeamsViewState extends State<TeamsView> {
             ),
           ),
           Tooltip(
-            message: l10n.teamsToggleAutoRefresh as String,
+            message: l10n.teamsToggleAutoRefresh,
             child: Semantics(
               button: true,
               toggled: _autoRefresh,
-              label: l10n.teamsToggleAutoRefresh as String,
+              label: l10n.teamsToggleAutoRefresh,
               child: InkWell(
                 key: const ValueKey('teams_auto_refresh_button'),
                 onTap: () {
@@ -563,12 +599,12 @@ class _TeamsViewState extends State<TeamsView> {
             key: const ValueKey('teams_new_team_button'),
             onPressed: _actionBusy ? null : _openCreateTeamDialog,
             icon: const HugeIcon(icon: RuyiIcons.add, size: 15),
-            label: Text(l10n.teamsNewTeam as String),
+            label: Text(l10n.teamsNewTeam),
           ),
           if (widget.onClose != null) ...[
             const SizedBox(width: 8),
             IconButton(
-              tooltip: l10n.close as String,
+              tooltip: l10n.close,
               onPressed: widget.onClose,
               icon: HugeIcon(
                 icon: RuyiIcons.close,

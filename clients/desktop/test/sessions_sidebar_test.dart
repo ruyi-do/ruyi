@@ -230,16 +230,42 @@ void main() {
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 20));
       }
-      final semanticsWidgets = tester.widgetList<Semantics>(
-        find.byType(Semantics),
+      final betaRowSemantics = tester.widget<Semantics>(
+        find
+            .ancestor(
+              of: find.text('Beta session'),
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.selected != null,
+              ),
+            )
+            .first,
       );
-      expect(
-        semanticsWidgets.any((w) => w.properties.selected == true),
-        isTrue,
+      final alphaRowSemantics = tester.widget<Semantics>(
+        find
+            .ancestor(
+              of: find.text('Alpha session'),
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.selected != null,
+              ),
+            )
+            .first,
       );
+      expect(betaRowSemantics.properties.selected, isTrue);
+      expect(alphaRowSemantics.properties.selected, isFalse);
+      final headerFinder = find
+          .ancestor(
+            of: find.text('ruyi-demo'),
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.expanded != null,
+            ),
+          )
+          .first;
+      expect(tester.widget<Semantics>(headerFinder).properties.expanded, isTrue);
+      await tester.tap(find.text('ruyi-demo'));
+      await tester.pumpAndSettle();
       expect(
-        semanticsWidgets.any((w) => w.properties.expanded == true),
-        isTrue,
+        tester.widget<Semantics>(headerFinder).properties.expanded,
+        isFalse,
       );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

@@ -12,6 +12,7 @@ import 'package:ruyi_desktop/core/network/ruyi_api_client_manager.dart';
 import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_bloc.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_event.dart';
+import 'package:ruyi_desktop/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
@@ -107,6 +108,8 @@ void main() {
         settingsFilePath: '${homeDir.path}/desktop_settings.json',
         initialWorkspaceRoot: wsDir.path,
       );
+      addTearDown(sl.reset);
+      await sl<SettingsCubit>().setLocaleCode('en');
 
       await tester.pumpWidget(const RuyiDesktopApp(autoConnect: false));
       await _pumpUntil(
@@ -167,6 +170,11 @@ void main() {
           .map(int.tryParse)
           .whereType<int>()
           .toList();
+      expect(
+        childPids,
+        isNotEmpty,
+        reason: 'Expected ruyi-host to spawn at least one kernel child process',
+      );
 
       // Close UI, close bloc workbench streams, then stop managed daemon.
       await tester.pumpWidget(const SizedBox.shrink());

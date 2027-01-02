@@ -122,4 +122,126 @@ void main() {
     );
     expect(mechanicalCard.compactionSummary, isNull);
   });
+
+  test('incremental applyBatch and firstPossibleCardDiffIndex match full rebuild across chunk boundaries', () {
+    const projector = EventProjector();
+    final events = <EventEntity>[];
+    var seq = 1;
+    for (var i = 0; i < 530; i++) {
+      events.add(
+        EventEntity(
+          seq: seq++,
+          time: i + 1,
+          type: 'user/message',
+          data: {'text': 'prompt $i', 'turn': i + 1},
+        ),
+      );
+    }
+    // Add an approval asked/decided pair plus a late tool call/result pair.
+    events.add(
+      EventEntity(
+        seq: seq++,
+        time: 600,
+        type: 'approval/asked',
+        data: {
+          'approvalId': 'apr_chunk',
+          'toolName': 'shell',
+          'action': 'shell',
+          'resource': 'echo hi',
+        },
+      ),
+    );
+    events.add(
+      EventEntity(
+        seq: seq++,
+        time: 601,
+        type: 'approval/decided',
+        data: {'approvalId': 'apr_chunk', 'outcome': 'allowed-once'},
+      ),
+    );
+
+    // Full one-shot projection.
+    final full = projector.applyBatch(
+      events: events,
+      lastSeq: -1,
+      turnRunning: true,
+      turn: 0,
+      step: 0,
+      preset: 'build',
+      approvalPolicy: 'ask',
+      activeModel: '',
+      lastPreSnapId: null,
+      lastPreSnapSeq: null,
+      stagedRevertSeq: null,
+    );
+
+    // Incremental projection in mixed batches crossing 256-entry chunk boundaries.
+    final index = EventProjectorIndex();
+    var cards = const <TimelineCard>[];
+    var lastSeq = -1;
+    var turnRunning = true;
+    var turn = 0;
+    var step = 0;
+    var preset = 'build';
+    var approvalPolicy = 'ask';
+    var activeModel = '';
+    String? lastPreSnapId;
+    int? lastPreSnapSeq;
+    int? stagedRevertSeq;
+    var sawTailDiff = false;
+    var sawMutationDiff = false;
+
+    for (var offset = 0; offset < events.length;) {
+      final size = offset == 520 ? 10 : (offset == 530 || offset == 531 ? 1 : 40);
+      final end = (offset + size < events.length) ? offset + size : events.length;
+      final batch = events.sublist(offset, end);
+      final prevCards = cards;
+      final out = projector.applyBatch(
+        events: batch,
+        lastSeq: lastSeq,
+        turnRunning: turnRunning,
+        turn: turn,
+        step: step,
+        preset: preset,
+        approvalPolicy: approvalPolicy,
+        activeModel: activeModel,
+        lastPreSnapId: lastPreSnapId,
+        lastPreSnapSeq: lastPreSnapSeq,
+        stagedRevertSeq: stagedRevertSeq,
+        existingCards: prevCards,
+        index: index,
+      );
+      final diffIdx = firstPossibleCardDiffIndex(prevCards, out.updatedCards);
+      if (offset == 520) {
+        expect(diffIdx, prevCards.length);
+        sawTailDiff = true;
+      }
+      if (offset == 531) {
+        // approval/decided mutates the approval card in the final chunk.
+        expect(diffIdx, lessThan(prevCards.length));
+        sawMutationDiff = true;
+      }
+      cards = out.updatedCards;
+      lastSeq = batch.last.seq;
+      turnRunning = out.turnRunning;
+      turn = out.turn;
+      step = out.step;
+      preset = out.preset;
+      approvalPolicy = out.approvalPolicy;
+      activeModel = out.activeModel;
+      lastPreSnapId = out.lastPreSnapId;
+      lastPreSnapSeq = out.lastPreSnapSeq;
+      stagedRevertSeq = out.stagedRevertSeq;
+      offset = end;
+    }
+
+    expect(sawTailDiff, isTrue);
+    expect(sawMutationDiff, isTrue);
+    expect(cards.length, full.updatedCards.length);
+    for (var i = 0; i < cards.length; i++) {
+      expect(cards[i], full.updatedCards[i], reason: 'mismatch at card $i');
+    }
+    // Unrelated plain list falls back to index 0 (full rebuild).
+    expect(firstPossibleCardDiffIndex(List.of(cards), cards), 0);
+  });
 }

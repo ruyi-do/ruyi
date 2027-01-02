@@ -80,6 +80,7 @@ void main() {
       action: 'plan.exit',
       resource: 'plan',
       reason: 'Ship the scoped fix',
+      suggestedRule: RuleEntity(action: 'plan.exit', resource: 'plan'),
       createdAt: 0,
     );
     final bloc = _StubWorkbenchBloc(

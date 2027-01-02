@@ -265,7 +265,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               ],
             ),
           ],
-          if (a.suggestedRule != null) ...[
+          if (!isExitPlan && a.suggestedRule != null) ...[
             const SizedBox(height: 4),
             Text(
               l10n.saveRuleLabel(
@@ -308,7 +308,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                   label: Text(l10n.allowOnce),
                 ),
               ),
-              if (a.suggestedRule != null)
+              if (!isExitPlan && a.suggestedRule != null)
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,

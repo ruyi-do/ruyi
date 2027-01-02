@@ -76,6 +76,8 @@ class TimelinePane extends StatefulWidget {
         p.session.planSteps != n.session.planSteps ||
         p.session.goal != n.session.goal ||
         p.session.preset != n.session.preset ||
+        p.session.pendingApprovals.isEmpty !=
+            n.session.pendingApprovals.isEmpty ||
         p.session.planApprovalPending != n.session.planApprovalPending ||
         p.session.goalPendingAction != n.session.goalPendingAction ||
         p.showAuditCards != n.showAuditCards ||

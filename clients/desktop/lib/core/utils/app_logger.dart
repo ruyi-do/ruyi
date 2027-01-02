@@ -39,7 +39,14 @@ abstract final class AppLogger {
   static List<AppLogEntry> recent() => List<AppLogEntry>.unmodifiable(_entries);
 
   static String redactSecrets(String text) {
-    var out = text.replaceAll(
+    var out = text.replaceAllMapped(
+      RegExp(
+        r'(authorization\s*[=:]\s*)([^\r\n,;]+)',
+        caseSensitive: false,
+      ),
+      (m) => '${m.group(1)}***',
+    );
+    out = out.replaceAll(
       RegExp(r'Bearer\s+[A-Za-z0-9._~+/-]+=*', caseSensitive: false),
       'Bearer ***',
     );
@@ -56,7 +63,7 @@ abstract final class AppLogger {
     );
     out = out.replaceAllMapped(
       RegExp(
-        r'''((?:token|api[_-]?key|secret|password)\s*[=:]\s*)['"]?[^\s,\"}]+''',
+        r'''((?:token|api[_-]?key|secret|password)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,"}]+)''',
         caseSensitive: false,
       ),
       (m) => '${m.group(1)}***',

@@ -67,10 +67,13 @@ String _subagentErrorMessage(Object error) {
       final decoded = jsonDecode(error.body);
       if (decoded is Map) {
         final err = decoded['error'];
-        if (err is Map && err['message'] is String) {
+        if (err is Map &&
+            err['message'] is String &&
+            (err['message'] as String).isNotEmpty) {
           return err['message'] as String;
         }
-        if (decoded['message'] is String) {
+        if (decoded['message'] is String &&
+            (decoded['message'] as String).isNotEmpty) {
           return decoded['message'] as String;
         }
       }
@@ -284,6 +287,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
   bool _runtimeEnabled = false;
   String _subagentRuntimeNotice = '';
   bool _subagentRuntimeEnabled = false;
+  int _subagentRefreshSeq = 0;
   String _kindFilter = 'all';
 
   RuyiApiClient? _currentClient() {
@@ -547,10 +551,12 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
     if (client == null || _saving) return;
     final result = await showDialog<SubagentManifestEntry>(
       context: context,
+      barrierDismissible: false,
       builder: (_) => _SubagentEditorDialog(existing: existing, client: client),
     );
     if (result == null || !mounted) return;
     setState(() {
+      _saving = true;
       final next = List<SubagentManifestEntry>.of(_subagents);
       final index = next.indexWhere((item) => item.id == result.id);
       if (index >= 0) {
@@ -561,13 +567,17 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
       next.sort((a, b) => a.id.compareTo(b.id));
       _subagents = next;
     });
-    await _refreshSubagents();
-    if (!mounted) return;
-    RuyiToast.show(
-      context,
-      context.l10n.subagentSaved,
-      kind: RuyiToastKind.success,
-    );
+    try {
+      await _refreshSubagents();
+      if (!mounted) return;
+      RuyiToast.show(
+        context,
+        context.l10n.subagentSaved,
+        kind: RuyiToastKind.success,
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _deleteSubagent(SubagentManifestEntry entry) async {
@@ -619,9 +629,10 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
   Future<void> _refreshSubagents({String? removedId}) async {
     final client = _currentClient();
     if (client == null) return;
+    final seq = ++_subagentRefreshSeq;
     try {
       final subRes = await client.requestJson('GET', '/subagents');
-      if (!mounted) return;
+      if (!mounted || seq != _subagentRefreshSeq) return;
       final rawSubagents = subRes['subagents'];
       if (rawSubagents is! List) return;
       final subagents = rawSubagents

@@ -193,7 +193,8 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
     if (appLogs.isNotEmpty) {
       sections.add('--- desktop app logs (last 80) ---\n$appLogs');
     }
-    await Clipboard.setData(ClipboardData(text: sections.join('\n\n')));
+    final payload = AppLogger.redactSecrets(sections.join('\n\n'));
+    await Clipboard.setData(ClipboardData(text: payload));
     if (!mounted) return;
     RuyiToast.show(
       context,

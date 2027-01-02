@@ -209,10 +209,12 @@ void main() {
 
     expect(copied, isNotNull);
     expect(copied, contains('desktop app logs'));
-    expect(copied, contains('turn failed token='));
+    expect(copied, contains('turn failed token=***'));
     expect(copied, contains('ruyi-host log tail'));
+    expect(copied, contains('listening with --token ***'));
     expect(copied, contains('attached to external host'));
-    expect(copied, isNot(contains('secret-token-12345')));
+    expect(copied, isNot(contains('0123456789abcdef')));
+    expect(copied, isNot(contains('abc123secret')));
     expect(copied, isNot(contains('tok_live_secret_99')));
     expect(tester.takeException(), isNull);
   });

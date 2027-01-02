@@ -1749,6 +1749,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.ancestor(
+          of: ctx2,
+          matching: find.byWidget(areaFinder.evaluate().single.widget),
+        ),
+        findsOneWidget,
+      );
       expect(areaElement, isNotNull);
       await _close(tester, h);
     },

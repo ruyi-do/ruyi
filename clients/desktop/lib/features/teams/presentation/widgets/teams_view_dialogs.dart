@@ -396,6 +396,7 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
             TextField(
               key: const ValueKey('teams_dialog_session_input'),
               controller: _sessionCtrl,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: l10n.teamsSessionIdLabel,
                 isDense: true,
