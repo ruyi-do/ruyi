@@ -5,7 +5,7 @@
 - Repository: https://github.com/ruyi-do/ruyi
 - Releases: https://github.com/ruyi-do/ruyi/releases
 - Docs portal: https://ruyi-do.github.io/ruyi/
-- Version: 0.11.0
+- Version: 0.12.0
 
 ## User Guide
 

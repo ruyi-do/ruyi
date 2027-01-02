@@ -37,7 +37,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 -d docs
 
 | 文档 | 内容 | 状态 |
 | :--- | :--- | :--- |
-| [在线使用指南](./index.html) / [Markdown 用户指南](./user-guide.md) | 桌面端安装与开发运行、Provider 认证、`ruyi-host` 托管/附着、权限沙箱、Diff/Revert、PTY 任务与排障 | 已同步桌面单端（v0.11.0） |
+| [在线使用指南](./index.html) / [Markdown 用户指南](./user-guide.md) | 桌面端安装与开发运行、Provider 认证、`ruyi-host` 托管/附着、权限沙箱、Diff/Revert、PTY 任务与排障 | 已同步桌面单端（v0.12.0） |
 | [功能截图画廊](./user/guide/screenshots.zh.md) | v0.10.0 桌面工作台 16 张功能截图：时间线、Composer、命令中心、检查器、文件预览、终端与设置 | 已同步桌面单端（v0.10.0） |
 | [Desktop 端产品路线图](./desktop-roadmap.md) | 同类调研、Flutter macOS 架构、风险矩阵与分阶段交付计划 | 持续更新 |
 

@@ -31,7 +31,7 @@ type SnapshotService interface {
 	RevertHunk(sessionID, worktree, relPath, patch string, simulate bool) (applied, simulated bool, beforeHash, afterHash string, err error)
 }
 
-const HostVersion = "0.11.0"
+const HostVersion = "0.12.0"
 
 type Options struct {
 	ClientToken       string

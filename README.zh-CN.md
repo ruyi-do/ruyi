@@ -9,14 +9,14 @@
 专为 **macOS Apple Silicon** 打造的原生编码 Agent 工作台——零 Node 依赖、改动自带 Shadow-Git 快照可回滚、工具默认关在系统沙箱里，每一分 Token 账单透明。
 
 <p>
-  <a href="https://github.com/ruyi-do/ruyi/releases"><strong>下载 macOS DMG (v0.11.0)</strong></a> ·
+  <a href="https://github.com/ruyi-do/ruyi/releases"><strong>下载 macOS DMG (v0.12.0)</strong></a> ·
   <a href="https://ruyi-do.github.io/ruyi/">文档中心</a> ·
   <a href="./README.md">English</a> ·
   <a href="#快速开始">快速开始</a>
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.11.0-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.12.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
 </p>
@@ -53,7 +53,7 @@ Ruyi 不打算取代你的编辑器，而是面向已经用过 CLI 或 IDE 编�
 
 ## 快速开始
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.11.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」（正式版标签经 Apple Developer ID 签名与公证）。
+1. **下载安装**：前往 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.12.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」（正式版标签经 Apple Developer ID 签名与公证）。
 2. **配置密钥**：在 **模型接入** 中填入 DeepSeek、Magpie 网关、Anthropic 或任意 OpenAI 兼容端点；密钥以 `0600` 权限保存在本机 `~/.ruyi/auth.json` 并热加载。
 3. **选择工作区开工**：`build` 边问边改、`plan` 先出方案、`/dry-run` 预演不落盘。
 
@@ -61,7 +61,7 @@ Ruyi 不打算取代你的编辑器，而是面向已经用过 CLI 或 IDE 编�
 
 ## 实测表现
 
-> 工程单测基于 `v0.11.0` / Blood `0.0.30`（2027-01-02）；在线评测数据为锁定中的 `v0.8.0` 基线（[评测报告](./docs/gates/iteration-51-live-eval.md)）。
+> 工程单测基于 `v0.12.0` / Blood `0.0.30`（2027-01-02）；在线评测数据为锁定中的 `v0.8.0` 基线（[评测报告](./docs/gates/iteration-51-live-eval.md)）。
 
 | 指标 | 结果 |
 | :--- | :--- |
@@ -112,7 +112,7 @@ bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
 make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 # 打包 Ruyi.app + DMG：
-cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
+cd ../.. && bash scripts/package-macos-desktop.sh 0.12.0
 ```
 
 验证命令：`make test` · `make kernel-test` · `make desktop-test` · `make eval && make goals` · `make eval-live`。

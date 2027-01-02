@@ -9,14 +9,14 @@
 A native **macOS Apple Silicon** coding agent workbench — zero Node runtime, instant Shadow-Git rollbacks, OS-sandboxed tools, and transparent token & cache accounting.
 
 <p>
-  <a href="https://github.com/ruyi-do/ruyi/releases"><strong>Download DMG (v0.11.0)</strong></a> ·
+  <a href="https://github.com/ruyi-do/ruyi/releases"><strong>Download DMG (v0.12.0)</strong></a> ·
   <a href="https://ruyi-do.github.io/ruyi/">Docs</a> ·
   <a href="./README.zh-CN.md">简体中文</a> ·
   <a href="#quick-start">Quick Start</a>
 </p>
 
 <p>
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.11.0-2f5a61?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.12.0-2f5a61?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/macOS-15%2B%20arm64-232227?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MITNC--1.0-6f6b63?style=flat-square" />
 </p>
@@ -53,7 +53,7 @@ Ruyi is not trying to replace your editor. It targets developers who already use
 
 ## Quick Start
 
-1. **Download** `Ruyi-0.11.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases). Verify the checksum and drag `Ruyi.app` to Applications. (Official tags are Developer ID signed and notarized by Apple.)
+1. **Download** `Ruyi-0.12.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases). Verify the checksum and drag `Ruyi.app` to Applications. (Official tags are Developer ID signed and notarized by Apple.)
 2. **Add a key** in **Provider Keys** (DeepSeek, Magpie gateway, Anthropic, or any OpenAI-compatible custom endpoint). Keys are saved locally to `~/.ruyi/auth.json` (`0600`) and hot-reloaded.
 3. **Pick a workspace & start** — use `build` to edit with approvals, `plan` to think first, or `/dry-run` to preview without touching disk.
 
@@ -61,7 +61,7 @@ See the English guides: [Installation](./docs/user/guide/installation.en.md) · 
 
 ## Real-World Numbers
 
-> Unit checks below ran on `v0.11.0` / Blood `0.0.30` (2027-01-02). Live-eval metrics are the locked `v0.8.0` baseline ([live eval report](./docs/gates/iteration-51-live-eval.md)).
+> Unit checks below ran on `v0.12.0` / Blood `0.0.30` (2027-01-02). Live-eval metrics are the locked `v0.8.0` baseline ([live eval report](./docs/gates/iteration-51-live-eval.md)).
 
 | Metric | Result |
 | :--- | :--- |
@@ -112,7 +112,7 @@ bash scripts/install-blood.sh && export PATH="$HOME/.blood/bin:$PATH"
 make kernel-build
 cd clients/desktop && flutter pub get && flutter run -d macos
 # Package signed/unsigned DMG:
-cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
+cd ../.. && bash scripts/package-macos-desktop.sh 0.12.0
 ```
 
 Verification: `make test` · `make kernel-test` · `make desktop-test` · `make eval && make goals` · `make eval-live`.
