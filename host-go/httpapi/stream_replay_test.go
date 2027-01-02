@@ -43,7 +43,7 @@ func TestHandleStreamReplaysLongHistoryInBatches(t *testing.T) {
 	}
 	last := -1
 	for i := 0; i < total; i++ {
-		marker := fmt.Sprintf("id: %d\nevent: session.event\n", i)
+		marker := fmt.Sprintf("id: %d\nevent: session.event\ndata: ", i)
 		idx := strings.Index(body, marker)
 		if idx < 0 {
 			t.Fatalf("missing replay frame for seq %d", i)
@@ -61,7 +61,7 @@ func TestHandleStreamReplaysLongHistoryInBatches(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/sessions/%s/stream?after=%d", sid, total-2), nil).WithContext(ctx2)
 	srv.ServeHTTP(w2, req)
 	tail := w2.Body.String()
-	if !strings.Contains(tail, fmt.Sprintf("id: %d\nevent: session.event\n", total-1)) {
+	if !strings.Contains(tail, fmt.Sprintf("id: %d\nevent: session.event\ndata: ", total-1)) {
 		t.Fatalf("tail replay missing last event: %s", tail)
 	}
 	if strings.Contains(tail, fmt.Sprintf("id: %d\nevent: session.event\n", 0)) {

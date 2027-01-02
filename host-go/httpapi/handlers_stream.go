@@ -73,7 +73,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		frame := make([]byte, 0, len(b)+40)
 		frame = append(frame, "id: "...)
 		frame = strconv.AppendInt(frame, int64(ev.Seq), 10)
-		frame = append(frame, "\nevent: session.event\ndata "...)
+		frame = append(frame, "\nevent: session.event\ndata: "...)
 		frame = append(frame, b...)
 		frame = append(frame, "\n\n"...)
 		return frame, true
