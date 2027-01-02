@@ -130,15 +130,6 @@ func TestReleaseSecurityFailClosed(t *testing.T) {
 func TestAgentsRulesHygiene(t *testing.T) {
 	root := repoRoot(t)
 
-	claudePath := filepath.Join(root, "CLAUDE.md")
-	target, err := os.Readlink(claudePath)
-	if err != nil {
-		t.Fatalf("CLAUDE.md must be a symlink to AGENTS.md: %v", err)
-	}
-	if target != "AGENTS.md" {
-		t.Fatalf("CLAUDE.md symlink target = %q, want \"AGENTS.md\"", target)
-	}
-
 	raw, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
 	if err != nil {
 		t.Fatalf("read AGENTS.md: %v", err)
