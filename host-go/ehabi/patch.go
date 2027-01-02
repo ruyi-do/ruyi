@@ -123,9 +123,12 @@ func parseUnifiedPatch(patchText string) ([]patchFile, error) {
 				i++
 				continue
 			}
-			if strings.HasPrefix(line, "@@ ") {
+			if strings.HasPrefix(line, "@@") {
 				if current == nil {
 					return nil, fmt.Errorf("hunk encountered before file header")
+				}
+				if !strings.HasPrefix(line, "@@ ") {
+					return nil, fmt.Errorf("invalid hunk header %q: expected \"@@ -old,len +new,len @@\"", line)
 				}
 				os_, oc, ns, nc, err := parseHunkHeader(line)
 				if err != nil {
@@ -169,6 +172,11 @@ func parseUnifiedPatch(patchText string) ([]patchFile, error) {
 	}
 	if err := flushHunk(); err != nil {
 		return nil, err
+	}
+	for _, pf := range files {
+		if len(pf.hunks) == 0 {
+			return nil, fmt.Errorf("patch for %s contains no hunks; expected \"@@ -old,len +new,len @@\"", pf.path)
+		}
 	}
 	return files, nil
 }
@@ -260,12 +268,12 @@ func (s *Server) handleFsPatch(id, rawParams json.RawMessage, sessionID string) 
 	}, params.Token); err != nil {
 		return toolError(id, "CAPABILITY_DENIED", capabilityErrorMessage(err))
 	}
+	if strings.Contains(params.Patch, "*** Begin Patch") || strings.Contains(params.Patch, "*** Update File:") {
+		return toolError(id, "INVALID_PATCH", "unsupported '*** Begin Patch' format; use standard unified diff (--- a/path, +++ b/path, @@ -old,len +new,len @@)")
+	}
 	parsed, err := parseUnifiedPatch(params.Patch)
 	if err != nil || len(parsed) == 0 {
 		msg := "patch contains no file entries; expected standard unified diff (--- a/path, +++ b/path, @@ -old,len +new,len @@)"
-		if strings.Contains(params.Patch, "*** Begin Patch") || strings.Contains(params.Patch, "*** Update File:") {
-			msg = "unsupported '*** Begin Patch' format; use standard unified diff (--- a/path, +++ b/path, @@ -old,len +new,len @@)"
-		}
 		if err != nil {
 			msg = err.Error()
 		}

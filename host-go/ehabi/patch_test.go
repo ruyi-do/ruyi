@@ -297,3 +297,24 @@ func TestHandleFsPatchRejectsBeginPatchWithActionableHint(t *testing.T) {
 		t.Fatalf("expected actionable unified-diff hint, got %s", string(resBytes))
 	}
 }
+
+func TestHandleFsPatchRejectsBareHunkHeaderAndZeroHunkFile(t *testing.T) {
+	srv, root := patchTestNewServer(t, "ses_patch_bare", ModeReal)
+	target := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(target, []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	barePatch := "--- a/a.txt\n+++ b/a.txt\n@@\n-hello\n+world\n"
+	res := patchTestCall(t, srv, "ses_patch_bare", "cap_bare", barePatch, 1)
+	resBytes, _ := json.Marshal(res)
+	if !strings.Contains(string(resBytes), "INVALID_PATCH") || !strings.Contains(string(resBytes), "@@ -old,len +new,len @@") {
+		t.Fatalf("expected INVALID_PATCH for bare @@ hunk header, got %s", string(resBytes))
+	}
+
+	emptyHunkPatch := "--- a/a.txt\n+++ b/a.txt\n"
+	res2 := patchTestCall(t, srv, "ses_patch_bare", "cap_zero", emptyHunkPatch, 2)
+	res2Bytes, _ := json.Marshal(res2)
+	if !strings.Contains(string(res2Bytes), "INVALID_PATCH") || !strings.Contains(string(res2Bytes), "no hunks") {
+		t.Fatalf("expected INVALID_PATCH for zero-hunk file entry, got %s", string(res2Bytes))
+	}
+}
