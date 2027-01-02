@@ -164,7 +164,7 @@ class UpdateCubit extends Cubit<UpdateState> {
       'mount_failed' => 'Unable to mount the downloaded update DMG.',
       'app_not_found' => 'Ruyi.app was not found inside the update DMG.',
       'current_app_unsigned' =>
-        'Automatic update is disabled because the current app is not signed with a valid Developer ID.',
+        'Automatic update is disabled because the current app is not signed with a valid Developer ID. Please download an officially signed release.',
       'signature_invalid' =>
         'The downloaded update failed code-signature verification.',
       'team_mismatch' =>

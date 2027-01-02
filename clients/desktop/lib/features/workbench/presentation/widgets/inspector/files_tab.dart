@@ -617,18 +617,22 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                   ),
                 ),
               if (_hovered && !node.isDir)
-                Tooltip(
-                  message: context.l10n.filesTabAddReference,
-                  child: InkWell(
-                    borderRadius: RuyiRadius.radiusXs,
-                    onTap: widget.onAddReference,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                      child: Text(
-                        '@',
-                        style: RuyiTextStyles.caption.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: palette.accent,
+                Semantics(
+                  button: true,
+                  label: context.l10n.filesTabAddReference,
+                  child: Tooltip(
+                    message: context.l10n.filesTabAddReference,
+                    child: InkWell(
+                      borderRadius: RuyiRadius.radiusXs,
+                      onTap: widget.onAddReference,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        child: Text(
+                          '@',
+                          style: RuyiTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: palette.accent,
+                          ),
                         ),
                       ),
                     ),

@@ -4,20 +4,24 @@
 
 ## 修复状态更新（2027-01-02）
 
-下文正文为修复前审计快照；本轮已在代码与文档中关闭以下条目（未提交 commit）：
+下文正文为修复前审计快照；本轮已在代码与文档中关闭以下条目：
 
 | 原条目 | 处理结果 |
 | :--- | :--- |
-| P0-2 集成测试名不副实 / CI 不跑 | [app_smoke_test.dart](../../clients/desktop/integration_test/app_smoke_test.dart) 新增真实 `ruyi-host` + `ruyi_kernel` E2E（隔离临时 `RUYI_HOME`、真实 dry-run 会话、Teams 真实接口、host 与 kernel 子进程零残留断言），本机通过并已接入 [macos-ci.yml](../../.github/workflows/macos-ci.yml)；顺带修复了 `subscribeSse` 在强制关闭连接时 `onCancel` 抛出未处理 `HttpException` 的竞态 |
-| P1-4 Teams 未接线 | 新增 [features/teams](../../clients/desktop/lib/features/teams) 与左侧 IconRail 入口（任务/消息/成员/轮询）；同时修复了 `team_*` 内部流泄漏到 `/sessions`、`/sessions/{id}` 与摘要接口的缺陷（附隔离测试） |
-| P1-5 部分无障碍缺口 | 侧栏会话项补 `selected` 状态语义、工作区分组补 `expanded` 状态语义（附语义断言测试） |
-| P1-6 跨卡片选区 | 时间线改为整个 `ListView` 外层单一 `SelectionArea`（附单 `SelectionArea` 回归测试） |
-| P1-7 Release 无日志可排障 | `AppLogger` 新增脱敏导出，诊断复制现在附带脱敏后的宿主日志尾部与最近 80 条桌面日志（附脱敏与剪贴板测试） |
-| P1-8 子代理清单无 CRUD | 后端新增 `PUT/DELETE /subagents/{id}`（仅限用户目录、0600 原子写、拒绝符号链接越界、参数校验与 OpenAPI golden 同步），桌面设置扩展页支持新建/编辑/删除（附 Go 与 Flutter 测试）；Plan 审批已补独立 `exit_plan` 内核原语（宿主批准原子写 `policy/set` 后内核在当前回合内续跑，不再伪造用户消息；手动 Plan 按钮走 `plan.approve` control） |
-| P1-9 DTO 字段级契约缺失 | 新增 Go `TestDTOSampleGoldenMatchesLiveHost`（校验 live 响应结构形状）与 `dto_samples.json` 及 `dto_field_contract_test.dart`（对 8 类核心 DTO 做字段键与解析值断言） |
+| P0-2 集成测试名不副实 / CI 不跑 | [app_smoke_test.dart](../../clients/desktop/integration_test/app_smoke_test.dart) 已扩展为 **5 条真实 macOS E2E**（隔离临时 `RUYI_HOME`、真实 `ruyi-host` + `ruyi_kernel`、双会话切换/返回/删除、流式输出中切会话与宿主重启去重恢复、真实 `shell` 审批隔离与写盘、长代码块 Markdown 复制、后台 `job` 启动/stdin 回显/kill、全部 5 类 Inspector 标签及新建/关闭、Teams 真实接口、退出零孤儿进程），本机 `-d macos` 5/5 通过并已接入 [macos-ci.yml](../../.github/workflows/macos-ci.yml)（改用 `runner.temp`） |
+| P1-4 Teams 未接线 | 新增 [features/teams](../../clients/desktop/lib/features/teams) 与左侧 IconRail 入口（任务/消息/成员/轮询）；修复 `context.watch` 误入回调、`initState` 本地化崩溃、轮询乱序覆盖与 `team_*` 在全部会话/搜索端点的隔离泄漏（附 Go 与 Flutter 测试） |
+| P1-5 部分无障碍缺口 | 侧栏会话/工作区、Review 文件折叠/评论/回退变更块（新增 `reviewTabRevertHunk`）、Timeline 子代理轨迹/工具/审计折叠、Composer 弹出菜单触发器与行、Files `@` 引用按钮与 Jobs 选择行已补 `Semantics`（附语义断言测试） |
+| P1-6 跨卡片选区 | 时间线改为整个 `ListView` 外层单一 `SelectionArea`（附跨卡共用同一 `SelectionArea` 断言测试） |
+| P1-7 Release 无日志可排障 | `AppLogger` 新增脱敏导出（补齐带空格引号密钥与明文 `Authorization:` 头脱敏），诊断复制对剪贴板全文脱敏并附带宿主日志尾与最近 80 条桌面日志（附脱敏与剪贴板测试） |
+| P1-8 子代理清单无 CRUD | 后端新增 `PUT/DELETE /subagents/{id}`（仅限用户目录、0600 原子写、拒绝符号链接越界、同 ID 原地更新），桌面设置扩展页支持新建/编辑/删除并加刷新序号守卫；Plan 审批已补独立 `exit_plan` 原语与原子串行化的 `plan.approve` control（附并发与隔离测试） |
+| P1-9 DTO 字段级契约缺失 | 新增 Go `TestDTOSampleGoldenMatchesLiveHost` 与 `dto_samples.json` 及 `dto_field_contract_test.dart`（8 类核心 DTO 字段键与解析值断言） |
+| P2-10 超大文件拆分（进行中） | 已完成 `extensions_settings_pane.dart`（2,192 → 5 个 part 文件，主文件 818 行）与 `workbench_bloc.dart`（1,899 → 拆分 `window` 349 行 / `actions` 536 行，主文件 1,025 行）拆分，零行为变更 |
+| P2-11 refactor Live 验收 | [desktop-workbench-refactor.md](../plans/desktop-workbench-refactor.md) PR-01～PR-06 全部 6 项 Live 验收已核销（见上 `app_smoke_test.dart` 5/5） |
+| P2-15 ad-hoc 未签名更新提示 | `update_cubit.dart` 已明确提示未签名构建禁用自动更新并引导下载正式签名包 |
+| OCR 代码检测专项加固 | 修复 `RestorePaths` symlink 后 `verifiedDirs` 缓存越界删除、冷快照可执行位 `0o100` 与 `O_NOFOLLOW` 读取、SSE 回放释放单 SQLite 连接后写网络、`RespondApproval` `exit_plan` TOCTOU，并补齐 `EventProjector` 跨分块增量 parity 单测 |
 | 文档漂移（路线图 host 断点 / README 集成测试描述 / 治理计分卡） | 已同步 [desktop-roadmap.md](../desktop-roadmap.md)、[clients/desktop/README.md](../../clients/desktop/README.md)、[remaining-work.md](../governance/remaining-work.md) 与 `capability-parity.json/.md` |
 
-**本轮未做（需外部条件或非目标/架构专项）**：Developer ID 证书签名与公证真机验收（本机无 Developer ID Application 证书）、真实三家模型/MCP/OTel 密钥冒烟（需用户凭证与配额授权）、5 人可用性测试（需真实参与者）、首次启动向导演示、超大文件进一步瘦身与视觉 golden 基线（避免无基线大批量重排 diff 与跨平台字体快照抖动）、多窗口与跨平台客户端（P3/非目标）。
+**仍需外部条件 / 非目标**：Developer ID 证书签名与公证真机验收（本机无 Developer ID Application 证书）、官方直连三家模型/真实 gopls/pyright/Jaeger 密钥或环境冒烟、5 人可用性测试（需真实参与者）、`timeline_card_item.dart` 单 `build()` 进一步细拆与首次启动向导（非阻断）、多窗口与跨平台客户端（P3/非目标）。
 
 ## 结论
 

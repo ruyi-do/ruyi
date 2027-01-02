@@ -103,13 +103,16 @@ class _JobsInspectorState extends State<_JobsInspector> {
                             ),
                             boxShadow: isSelected ? context.tokens.elevationLow : null,
                           ),
-                          child: InkWell(
-                            borderRadius: RuyiRadius.radiusMd,
-                            hoverColor: palette.bgHover.withValues(alpha: 0.45),
-                            onTap: () => context
-                                .read<WorkbenchBloc>()
-                                .add(WorkbenchJobOutputRequested(job.jobId)),
-                            child: Padding(
+                          child: Semantics(
+                            button: true,
+                            selected: isSelected,
+                            child: InkWell(
+                              borderRadius: RuyiRadius.radiusMd,
+                              hoverColor: palette.bgHover.withValues(alpha: 0.45),
+                              onTap: () => context
+                                  .read<WorkbenchBloc>()
+                                  .add(WorkbenchJobOutputRequested(job.jobId)),
+                              child: Padding(
                               padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -228,6 +231,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                 ],
                               ),
                             ),
+                          ),
                           ),
                         );
                       },
