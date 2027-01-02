@@ -106,9 +106,14 @@ PR-01 -> PR-06
 - [x] Perf/resource 验收：无运行时性能目标。失败条件是 Markdown 渲染新增第三方依赖或把解析结果重复计算一份。
 - [x] Reader-load 验收：`timeline_pane.dart` 中 Markdown 解析、prose 和复制实现为 0；时间线文件降至约 2200 行以内。
 
-## 暂不纳入
+## 后续拆分（PR #1 起，行为不变）
 
-`workbench_page.dart` 的新会话对话框、命令面板和菜单工具条不进入本轮。它们可以先通过更小的独立 PR 提取，但在状态切片和流生命周期收敛前改动会制造大范围合并冲突，reader-load 收益也低于上述五项。`composer_bar.dart` 同理，等输入建议和附件状态有独立行为缺陷或新增需求时再按所有权拆。
+在 PR-01～PR-06 落地后，继续按所有权拆大块 UI（仍不引入新状态管理或依赖）：
+
+- `workbench_page.dart`：命令面板、新建会话对话框、banner、面板布局与拖拽把手已抽出；快捷键帮助在 `keyboard_shortcuts_dialog.dart`。
+- `timeline_pane.dart`：主库保留滚动编排与 `shouldRebuild`；`timeline_list_chrome.dart`、`timeline_card_item.dart`、`timeline_tail_widgets.dart` 为 part（同 `timeline_markdown.dart`）。
+- `composer_bar.dart`：`composer_bar_controls.dart` 与 `composer_bar_pickers.dart` 为 part。
+- `workbench_bloc.dart`：`mergeEventWindow` / `worktreesToMap` 迁入 `workbench_event_window.dart`；单类 BLoC 暂不按 mixin 拆（Dart `on WorkbenchBloc` 与 `class WorkbenchBloc with …` 同库组合会触发递归接口错误），留待后续用组合对象或显式 handler 表重构。
 
 ## 实现与验证记录
 
@@ -138,3 +143,8 @@ PR-01 -> PR-06
 - Markdown（PR-06）：会话 A 的 `seq=708` 回复含标题、列表、表格、行内代码与 bash 代码块；点击代码块“复制”后按钮变为“已复制”，`pbpaste` 得到的文本与代码块源文本逐行一致。新建临时会话让模型返回单行约 160 字符的 bash 代码块，代码块在容器边界处裁切、无溢出条纹或异常；CUA 合成的横向滚轮未使 Flutter 横向 `SingleChildScrollView` 产生位移（纵向滚动与文本选择均正常），故横向滚动改由上面的 widget 测试覆盖。
 - 未执行且对应 Live 复选框保持未勾选的项：通过 GUI 删除会话（本地删除需用户明确确认；行为由 PR-01/PR-03 单测覆盖）；打开 job 并发送/kill、给会话 A 生成 job 输出（副本库中没有后台任务）；流式输出中切换会话并重启 host（由 PR-04 的 fake stream/可控时钟单测覆盖）。Full Live 证据齐备前不勾选这些复选框。
 - PR-06 的 Reader-load 目标为约 2200 行以内，实际 `timeline_pane.dart` 为 2268 行，已移除全部 Markdown 实现并保留时间线卡片编排边界。
+
+### PR #1 追加（2027-01-02）
+
+- `workbench_page.dart` 约 1380 行；`timeline_pane.dart` 编排约 1460 行 + part 文件；`composer_bar.dart` 编排约 1727 行 + part。
+- `flutter test`（全量 297 项）与 `flutter analyze lib/features/workbench` 在分支 `refactor/desktop-workbench-split` 通过。

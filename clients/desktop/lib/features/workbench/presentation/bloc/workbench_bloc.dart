@@ -14,55 +14,10 @@ import '../../domain/usecases/event_projector.dart';
 import 'session_event_connection.dart';
 import 'session_view_state.dart';
 import 'workbench_event.dart';
+import 'workbench_event_window.dart';
 import 'workbench_state.dart';
 
-Map<String, WorktreeStatusEntity> _worktreesToMap(List<WorktreeStatusEntity> items) {
-  final out = <String, WorktreeStatusEntity>{};
-  for (final item in items) {
-    if (item.exists) out[item.sessionId] = item;
-  }
-  return out;
-}
-
-bool _isStrictlyIncreasingSeq(List<EventEntity> events) {
-  for (var i = 1; i < events.length; i++) {
-    if (events[i].seq <= events[i - 1].seq) return false;
-  }
-  return true;
-}
-
-/// Merges two event lists in ascending `seq` order, deduplicating by `seq`
-/// (with [newer] taking precedence on duplicate `seq`).
-///
-/// Fast path: skips map allocation and O(M log M) sorting when inputs are
-/// strictly increasing and non-overlapping (`older.last.seq < newer.first.seq`).
-List<EventEntity> mergeEventWindow(
-  List<EventEntity> older,
-  List<EventEntity> newer,
-) {
-  if (older.isEmpty) {
-    if (_isStrictlyIncreasingSeq(newer)) {
-      return List<EventEntity>.of(newer);
-    }
-  } else if (newer.isEmpty) {
-    if (_isStrictlyIncreasingSeq(older)) {
-      return List<EventEntity>.of(older);
-    }
-  } else if (older.last.seq < newer.first.seq &&
-      _isStrictlyIncreasingSeq(older) &&
-      _isStrictlyIncreasingSeq(newer)) {
-    return <EventEntity>[...older, ...newer];
-  }
-  final bySeq = <int, EventEntity>{};
-  for (final event in older) {
-    bySeq[event.seq] = event;
-  }
-  for (final event in newer) {
-    bySeq[event.seq] = event;
-  }
-  final seqs = bySeq.keys.toList()..sort();
-  return seqs.map((seq) => bySeq[seq]!).toList();
-}
+export 'workbench_event_window.dart' show mergeEventWindow;
 
 class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
   WorkbenchBloc({
@@ -401,7 +356,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       final sessions = await _repo.listSessions();
       var worktrees = state.worktrees;
       try {
-        worktrees = _worktreesToMap(await _repo.listWorktrees());
+        worktrees = worktreesToMap(await _repo.listWorktrees());
       } catch (_) {
         // Best-effort: older hosts or fake repositories have no worktree surface.
       }
@@ -624,12 +579,6 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     return outcome;
   }
 
-  List<EventEntity> _mergeEventWindow(
-    List<EventEntity> older,
-    List<EventEntity> newer,
-  ) =>
-      mergeEventWindow(older, newer);
-
   Future<void> _loadRecentEventWindow(
     String sessionId,
     int token,
@@ -741,7 +690,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         older = false;
         break;
       }
-      merged = _mergeEventWindow(page.events, merged);
+      merged = mergeEventWindow(page.events, merged);
       older = page.hasMore;
       pages++;
     }
@@ -780,7 +729,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       pager,
       sessionId,
       focusSeq,
-      events: _mergeEventWindow(page.events, window),
+      events: mergeEventWindow(page.events, window),
       hasOlder: page.hasMore,
       token: token,
     );
@@ -950,7 +899,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         existingWindow.last.seq < fresh.first.seq) {
       existingWindow.addAll(fresh);
     } else {
-      _eventWindows[event.sessionId] = _mergeEventWindow(
+      _eventWindows[event.sessionId] = mergeEventWindow(
         existingWindow ?? const <EventEntity>[],
         fresh,
       );
@@ -1102,7 +1051,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
         ));
         return;
       }
-      final merged = _mergeEventWindow(page.events, currentWindow);
+      final merged = mergeEventWindow(page.events, currentWindow);
       _eventWindows[sid] = merged;
       final outcome = _projectTranscriptFromScratch(
         merged,
@@ -1192,7 +1141,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
       // Non-fatal in non-git or offline contexts.
     }
     try {
-      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+      emit(state.copyWith(worktrees: worktreesToMap(await _repo.listWorktrees())));
     } catch (_) {
       // Non-fatal: worktree listing is optional.
     }
@@ -1203,7 +1152,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     Emitter<WorkbenchState> emit,
   ) async {
     try {
-      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+      emit(state.copyWith(worktrees: worktreesToMap(await _repo.listWorktrees())));
     } catch (_) {
       // Non-fatal: worktree listing is optional.
     }
@@ -1895,7 +1844,7 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
 
   Future<void> _refreshWorktrees(Emitter<WorkbenchState> emit) async {
     try {
-      emit(state.copyWith(worktrees: _worktreesToMap(await _repo.listWorktrees())));
+      emit(state.copyWith(worktrees: worktreesToMap(await _repo.listWorktrees())));
     } catch (_) {
       // Non-fatal: worktree listing is optional.
     }
