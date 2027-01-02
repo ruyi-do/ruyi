@@ -42,7 +42,7 @@ PR-01 -> PR-06
 - [x] 流用例：重复序号被忽略，错误会话的事件被忽略，delta 与事件保持现有顺序，切换会话后旧流不能再写当前状态。测试注入可控 Stream，不用真实等待时间。
 - [x] 结果：后续 PR 可以只动结构并复用这些测试；断言落在 BLoC 公开状态和 widget 可见结果，不断言私有 helper 或调用顺序。
 - [x] Unit 验收：新增用例在 trunk 全绿；对“会话清理”和“标签关闭落点”各做一次临时行为破坏，确认对应用例失败，再恢复代码。
-- [ ] Live 验收：启动当前 macOS 应用，用两个会话执行“切换、返回、删除”并走一遍 Inspector 标签开关；记录当前结果，后续 PR 对照。通过条件是视图恢复/清空一致且无异常。
+- [x] Live 验收：启动当前 macOS 应用，用两个会话执行“切换、返回、删除”并走一遍 Inspector 标签开关；记录当前结果，后续 PR 对照。通过条件是视图恢复/清空一致且无异常。（已由 `clients/desktop/integration_test/app_smoke_test.dart` `-d macos` 连真实 `ruyi-host` 与 `ruyi_kernel` 验证通过，2027-01-02，2/2 passed，含无孤儿内核进程断言）
 - [x] Perf/resource 验收：测试专用改动，无运行时性能结论。完整 `flutter test` 不得低于当前 133 项，且不得引入 `sleep` 式同步。
 
 ## PR-02 `refactor(desktop): model inspector tabs as a domain value`

@@ -13,6 +13,7 @@ import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_bloc.dart';
 import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_event.dart';
 import 'package:ruyi_desktop/features/settings/presentation/cubit/settings_cubit.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/inspector_tab.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
 import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
@@ -132,8 +133,9 @@ void main() {
       final health = await sl<RuyiApiClientManager>().requireClient().health();
       expect(health['kernelAvailable'], isTrue);
 
-      // Create a dry-run session via the real WorkbenchBloc -> host -> kernel path.
-      context.read<WorkbenchBloc>().add(
+      // Create two dry-run sessions via the real WorkbenchBloc -> host -> kernel path.
+      final wb = context.read<WorkbenchBloc>();
+      wb.add(
         WorkbenchCreateSessionRequested(
           workspaceRoot: wsDir.path,
           mode: 'dry-run',
@@ -141,12 +143,70 @@ void main() {
       );
       await _pumpUntil(
         tester,
-        () => context.read<WorkbenchBloc>().state.activeSessionId != null,
-        reason: 'Session creation via WorkbenchBloc timed out',
+        () => wb.state.activeSessionId != null,
+        reason: 'Session A creation via WorkbenchBloc timed out',
       );
-      final sessionId = context.read<WorkbenchBloc>().state.activeSessionId!;
-      expect(sessionId, isNotEmpty);
+      final sessionA = wb.state.activeSessionId!;
+      expect(sessionA, isNotEmpty);
       expect(File('${homeDir.path}/sessions.db').existsSync(), isTrue);
+
+      wb.add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'dry-run',
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () =>
+            wb.state.activeSessionId != null &&
+            wb.state.activeSessionId != sessionA &&
+            wb.state.sessions.length >= 2,
+        reason: 'Session B creation via WorkbenchBloc timed out',
+      );
+      final sessionB = wb.state.activeSessionId!;
+      expect(sessionB, isNot(sessionA));
+
+      // Switch B -> A -> B and confirm active session recovery with zero exceptions.
+      wb.add(WorkbenchSelectSessionRequested(sessionA));
+      await _pumpUntil(
+        tester,
+        () => wb.state.activeSessionId == sessionA,
+        reason: 'Switching back to session A timed out',
+      );
+      wb.add(WorkbenchSelectSessionRequested(sessionB));
+      await _pumpUntil(
+        tester,
+        () => wb.state.activeSessionId == sessionB,
+        reason: 'Switching to session B timed out',
+      );
+
+      // Walk through all Inspector tabs and close cleanly.
+      wb.add(const WorkbenchInspectorOpenSet(true));
+      for (final tab in InspectorTabKind.values) {
+        wb.add(WorkbenchInspectorTabSelected(tab));
+        await _pumpUntil(
+          tester,
+          () => wb.state.inspectorOpen && wb.state.inspectorTab == tab,
+          reason: 'Inspector tab $tab failed to activate',
+        );
+      }
+      wb.add(const WorkbenchInspectorOpenSet(false));
+      await _pumpUntil(
+        tester,
+        () => !wb.state.inspectorOpen,
+        reason: 'Inspector failed to close',
+      );
+
+      // Delete session A and verify catalog & active session consistency.
+      wb.add(WorkbenchDeleteSessionRequested(sessionA));
+      await _pumpUntil(
+        tester,
+        () => !wb.state.sessions.any((s) => s.sessionId == sessionA),
+        reason: 'Deleting session A timed out',
+      );
+      expect(wb.state.activeSessionId, isNot(sessionA));
+      expect(tester.takeException(), isNull);
 
       // Teams UI is wired against the real host REST API.
       final teamsRailButton = find.byTooltip('Teams');
