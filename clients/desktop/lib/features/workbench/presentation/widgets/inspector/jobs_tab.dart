@@ -113,98 +113,77 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                   .read<WorkbenchBloc>()
                                   .add(WorkbenchJobOutputRequested(job.jobId)),
                               child: Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 12,
-                                        height: 12,
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: statusColor.withValues(alpha: 0.16),
-                                        ),
-                                        child: Container(
-                                          width: 6,
-                                          height: 6,
+                                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          width: 12,
+                                          height: 12,
+                                          alignment: Alignment.center,
                                           decoration: BoxDecoration(
-                                            color: statusColor,
                                             shape: BoxShape.circle,
+                                            color: statusColor.withValues(alpha: 0.16),
+                                          ),
+                                          child: Container(
+                                            width: 6,
+                                            height: 6,
+                                            decoration: BoxDecoration(
+                                              color: statusColor,
+                                              shape: BoxShape.circle,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          job.jobId,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: RuyiTextStyles.mono.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: palette.textPrimary,
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            job.jobId,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: RuyiTextStyles.mono.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: palette.textPrimary,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 1.5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: statusColor.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(RuyiRadius.pill),
-                                          border: Border.all(
-                                            color: statusColor.withValues(alpha: 0.28),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          statusLabel,
-                                          style: RuyiTextStyles.micro.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: statusColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          job.command,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: RuyiTextStyles.mono.copyWith(
-                                            color: palette.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                      TextButton(
-                                        style: TextButton.styleFrom(
-                                          minimumSize: Size.zero,
+                                        const SizedBox(width: 6),
+                                        Container(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 6,
-                                            vertical: 2,
+                                            vertical: 1.5,
                                           ),
-                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        onPressed: () => context
-                                            .read<WorkbenchBloc>()
-                                            .add(WorkbenchJobOutputRequested(job.jobId)),
-                                        child: Text(
-                                          l10n.outputAction,
-                                          style: RuyiTextStyles.caption.copyWith(
-                                            color: palette.accent,
-                                            fontWeight: FontWeight.w600,
+                                          decoration: BoxDecoration(
+                                            color: statusColor.withValues(alpha: 0.12),
+                                            borderRadius: BorderRadius.circular(RuyiRadius.pill),
+                                            border: Border.all(
+                                              color: statusColor.withValues(alpha: 0.28),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            statusLabel,
+                                            style: RuyiTextStyles.micro.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: statusColor,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      if (job.status == 'running')
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            job.command,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: RuyiTextStyles.mono.copyWith(
+                                              color: palette.textSecondary,
+                                            ),
+                                          ),
+                                        ),
                                         TextButton(
                                           style: TextButton.styleFrom(
                                             minimumSize: Size.zero,
@@ -213,25 +192,46 @@ class _JobsInspectorState extends State<_JobsInspector> {
                                               vertical: 2,
                                             ),
                                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                            foregroundColor: palette.error,
                                           ),
                                           onPressed: () => context
                                               .read<WorkbenchBloc>()
-                                              .add(WorkbenchJobKilled(job.jobId)),
+                                              .add(WorkbenchJobOutputRequested(job.jobId)),
                                           child: Text(
-                                            l10n.killAction,
+                                            l10n.outputAction,
                                             style: RuyiTextStyles.caption.copyWith(
-                                              color: palette.error,
+                                              color: palette.accent,
                                               fontWeight: FontWeight.w600,
                                             ),
                                           ),
                                         ),
-                                    ],
-                                  ),
-                                ],
+                                        if (job.status == 'running')
+                                          TextButton(
+                                            style: TextButton.styleFrom(
+                                              minimumSize: Size.zero,
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 2,
+                                              ),
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              foregroundColor: palette.error,
+                                            ),
+                                            onPressed: () => context
+                                                .read<WorkbenchBloc>()
+                                                .add(WorkbenchJobKilled(job.jobId)),
+                                            child: Text(
+                                              l10n.killAction,
+                                              style: RuyiTextStyles.caption.copyWith(
+                                                color: palette.error,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
                           ),
                         );
                       },

@@ -12,7 +12,6 @@ import '../../../../core/utils/error_mapper.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 
-
 part 'extensions_settings_models.dart';
 part 'extensions_settings_rows.dart';
 part 'extensions_settings_dialogs.dart';

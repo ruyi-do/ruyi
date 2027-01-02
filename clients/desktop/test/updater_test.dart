@@ -245,6 +245,37 @@ void main() {
       expect(cubit.state.status, UpdateStatus.error);
       expect(cubit.state.errorMessage, contains('different developer team'));
     });
+
+    test('unsigned app install error directs user to signed release', () async {
+      final fakeService = _FakeUpdateService(
+        installed: const InstalledAppInfo(
+          version: AppVersion(major: 0, minor: 3, patch: 1),
+          build: '1',
+          bundlePath: '/Applications/Ruyi.app',
+        ),
+        available: const AppUpdateInfo(
+          latestVersion: AppVersion(major: 0, minor: 3, patch: 2),
+          releasePageUrl: 'https://example.com/releases/v0.3.2',
+          releaseNotes: 'Fixes',
+          dmgDownloadUrl: 'https://example.com/Ruyi-0.3.2-darwin-arm64.dmg',
+          dmgAssetName: 'Ruyi-0.3.2-darwin-arm64.dmg',
+        ),
+        installResult: 'current_app_unsigned',
+      );
+      final cubit = UpdateCubit(service: fakeService);
+      addTearDown(cubit.close);
+
+      await cubit.loadCurrentVersion();
+      await cubit.checkForUpdates();
+      await cubit.downloadUpdate();
+      await cubit.installDownloadedUpdate();
+
+      expect(cubit.state.status, UpdateStatus.error);
+      expect(
+        cubit.state.errorMessage,
+        'Automatic update is disabled because the current app is not signed with a valid Developer ID. Please download an officially signed release.',
+      );
+    });
   });
 }
 

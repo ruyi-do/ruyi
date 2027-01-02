@@ -24,7 +24,6 @@ part 'workbench_bloc_feedback.dart';
 part 'workbench_bloc_review_handlers.dart';
 part 'workbench_bloc_jobs_handlers.dart';
 part 'workbench_bloc_chrome_handlers.dart';
-
 part 'workbench_bloc_window.dart';
 part 'workbench_bloc_actions.dart';
 
