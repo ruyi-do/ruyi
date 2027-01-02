@@ -33,6 +33,7 @@ import 'session_overview_panel.dart';
 export 'inspector_empty_state.dart';
 
 part 'inspector/review_tab.dart';
+part 'inspector/review_tab_widgets.dart';
 part 'inspector/files_tab.dart';
 part 'inspector/jobs_tab.dart';
 
