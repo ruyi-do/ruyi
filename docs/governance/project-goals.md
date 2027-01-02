@@ -58,7 +58,7 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 
 ## 二、各子系统成功度量
 
-### 2.1 确定性内核（`kernel/` — Blood `0.0.28`）
+### 2.1 确定性内核（`kernel/` — Blood `0.0.30`）
 
 - **成功标准**：
   - `AgentLoop` T1–T21 状态机转换正确；每 24 步检查点续跑，不设每回合步数硬上限。
@@ -68,10 +68,10 @@ cd tests/go && go run ./cmd/ruyi-goals --json   # 输出结构化 JSON 记分卡
 - **验证入口**：`make kernel-test`、`make kernel-integration`、`bash probe/run-p0.sh`。
 - **已知缺口**：Linux P0 探针报告待从 CI 归档。
 
-### 2.2 唯一生产宿主（`host-go/` — Go `1.26`, 17 包）
+### 2.2 唯一生产宿主（`host-go/` — Go `1.26`, 20 包）
 
 - **成功标准**：
-  - **协议与架构**：21/21 EHABI v1 方法（20 个 RPC 方法加 `$/cancelRequest` 通知）全实现（`A3`）；17 包 DAG 无环且零孤立包（`A2`, `A5`）；SQLite 8 表 2 触发器完整（`A4`）。
+  - **协议与架构**：21/21 EHABI v1 方法（20 个 RPC 方法加 `$/cancelRequest` 通知）全实现（`A3`）；20 包 DAG 无环且零孤立包（`A2`, `A5`）；SQLite 8 表 2 触发器完整（`A4`）。
   - **持久与恢复**：只追加事件写盘、幂等入队与晋升、SHA-256 Blob 去重与配额 GC、`RecoverSession` 幂等且重启不重派发副作用。
   - **安全与三模式**：路径收口、Seatbelt/`bwrap` 沙箱与 env 清洗、fail-closed 审批与规则持久化；`DryRun` 零 OS/网络副作用、`Replay` 篡改必报 `REPLAY_MISMATCH`。
   - **工作流与可观测**：Shadow-Git 步前后快照及 stage/commit/cancel/redo；后台 PTY 任务（4/会话上限、16 MiB 输出上限、TERM→KILL）；67 条 HTTP+SSE 路由、`/metrics` 与 `/export`（JSONL/JSON/OTLP）。

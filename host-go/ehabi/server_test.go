@@ -37,7 +37,7 @@ func TestEhabiServerCoreMethodsAndCapabilityChecks(t *testing.T) {
 	ctx := context.Background()
 
 	// Initialize handshake
-	initResp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","kernelVersion":"0.0.28","sessionId":"ses_ehabi","capabilities":["ndjson"]}}`))
+	initResp := srv.Handle(ctx, []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","kernelVersion":"0.0.30","sessionId":"ses_ehabi","capabilities":["ndjson"]}}`))
 	if initResp == nil || initResp.Error != nil {
 		t.Fatalf("initialize failed: %+v", initResp)
 	}

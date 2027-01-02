@@ -99,7 +99,7 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install Blood v0.0.28 if missing
+      - name: Install Blood v0.0.30 if missing
         run: |
           if ! command -v "$BLOOD_BIN" >/dev/null 2>&1 && [ ! -x "$BLOOD_BIN" ]; then
             bash scripts/install-blood.sh

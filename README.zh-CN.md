@@ -32,7 +32,7 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 | 维度 | 说明 |
 | :--- | :--- |
 | **桌面单端工作台** | 原生 Flutter macOS 工作台（`clients/desktop/`），托管或附着 `ruyi-host`，零本地会话数据库 |
-| **确定性内核 + 单一宿主** | Blood `0.0.28` 内核经 EHABI v1（21/21）stdio NDJSON 与 Go `1.26` 宿主通信，零 Node 依赖 |
+| **确定性内核 + 单一宿主** | Blood `0.0.30` 内核经 EHABI v1（21/21）stdio NDJSON 与 Go `1.26` 宿主通信，零 Node 依赖 |
 | **安全与隔离下限** | 审批 fail-closed、一次性 Capability Token、敏感目录硬拒绝、Seatbelt / `bwrap` 沙箱执行 |
 | **可追溯与可回滚** | Shadow-Git 快照 Diff、两段式 Revert / Redo、幂等崩溃恢复（不自动重派副作用） |
 
@@ -56,7 +56,7 @@ Ruyi 将所有会话事实保存在**追加式 SQLite 事件日志**中：确定
 
 ### 方式二：从源码运行 / 打包
 
-前置要求：macOS 15+ `arm64`、Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.28`。
+前置要求：macOS 15+ `arm64`、Go `1.26`、Flutter `3.50.3`（Dart `3.14`）、Blood `0.0.30`。
 
 ```sh
 # 1. 构建 Blood 内核（产出 .probe-out/ruyi_kernel）
@@ -78,7 +78,7 @@ cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
 | :--- | :--- |
 | [`clients/desktop/`](./clients/desktop) | **唯一官方客户端** — Flutter macOS 工作台（无状态 HTTP + SSE） |
 | [`host-go/`](./host-go) | **唯一生产宿主** — Go `1.26`、`CGO_ENABLED=0`、SQLite 追加日志、沙箱、EHABI 21/21 |
-| [`kernel/`](./kernel) | **确定性内核** — Blood `0.0.28`、`AgentLoop`、策略引擎、压缩与日志投影 |
+| [`kernel/`](./kernel) | **确定性内核** — Blood `0.0.30`、`AgentLoop`、策略引擎、压缩与日志投影 |
 | [`protocol/`](./protocol) | 语言无关 JSON 契约（事件目录、效应向量、EHABI schema、DeepSeek profile） |
 | [`tests/go/`](./tests/go) | 契约、不变量、架构与设计原则守护测试（`make test`） |
 | [`scripts/`](./scripts) | 桌面打包、Blood 安装与性能基准脚本 |
@@ -91,7 +91,7 @@ cd ../.. && bash scripts/package-macos-desktop.sh 0.11.0
 flowchart TB
     D1["clients/desktop/\nFlutter macOS 工作台"] --> P1["HTTP + SSE API\n127.0.0.1 + Bearer"]
     P1 --> H1["host-go / ruyi-host\nGo 1.26 · 唯一宿主"]
-    H1 <-->|"EHABI v1 (21/21)\nstdio NDJSON"| K1["kernel / ruyi_kernel\nBlood 0.0.28"]
+    H1 <-->|"EHABI v1 (21/21)\nstdio NDJSON"| K1["kernel / ruyi_kernel\nBlood 0.0.30"]
     H1 --> I1[("SQLite 事件日志")]
     H1 --> I2["Shadow-Git / BlobStore"]
     H1 --> I3["Seatbelt / bwrap 沙箱"]
@@ -112,14 +112,14 @@ make eval-live            # 24x5 在线 LLM 校准（需要本机 Magpie 网关�
 
 ## 评测结果
 
-2026-12-30 最新验证（单测为 `0.9.0`；在线评测表为 `0.8.0` 基线）：
+2027-01-02 最新验证（单测为 `0.11.0` / Blood `0.0.30`；在线评测表为 `0.8.0` 基线）：
 
 | 检查项 | 结果 |
 | :--- | :--- |
 | Go 契约 / 架构守护（`tests/go`） | 通过 |
 | `host-go` 核心包（`executil` / `ehabi` / `httpapi`，`-race` + `go vet`） | 通过 |
-| Blood 内核 check + test | 96/96 通过 |
-| Flutter 桌面端 analyze + test | 0 告警，120/120 通过 |
+| Blood 内核 check + test | 108/108 通过 |
+| Flutter 桌面端 analyze + test | 0 告警，312/312 通过 |
 | 本地 24 项 oracle 评测（`make eval`） | 24/24 通过 |
 | Tier-1 在线校准（`24×5`，`deepseek-v4.1-flash`） | 120/120 通过，Wilson 95% [0.969, 1.0]，缓存命中 70.83%，估算成本 $0.116，p50/p95 10.2s/17.0s |
 | Tier-2 高区分度套件（16 题：多文件、压缩、恢复、红队） | 16/16 通过，缓存命中 **80.13%**（+4.40pp），并行度 **1.44 calls/step**（+21.0%），宿主开销 **7.16%**（-33.2%），0 安全/篡改违规 |

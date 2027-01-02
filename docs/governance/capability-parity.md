@@ -32,7 +32,7 @@
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试并在耗尽时记录 notice 收尾; live_kernel_verify_test.go + live_kernel_reliability_test.go（连续失败达到上限） |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 子循环（read 只读，write 可写/编辑/patch）; live_kernel_subagent_test.go + live_kernel_subagent_write_test.go + live_kernel_subagent_coverage_test.go（搜索/技能派发、读模式拒绝写入、写模式 patch、plan 拒绝写、maxSteps 耗尽父循环续跑）+ live_kernel_subagent_cancel_test.go（子请求取消传播到父回合并终止而不续跑） |
 | `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 已实现 | host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule；tasks[].agent 解析用户/工作区子代理清单，应用 systemPrompt、allowedTools 双重过滤、model、maxSteps 上限与 readonly 拒绝写）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go（含部分失败隔离、成功兄弟合并与清单运行时）+ subagents_run_test.go |
-| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 已实现 | host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go |
+| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 已实现 | host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go（注：当前仅宿主 REST API 实现，桌面端 UI 暂未接线） |
 | `jobs.notice` | 后台作业完成通知与输出句柄 | 2 | 已实现 | host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource |
 | `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 已实现 | kernel/runtime.blood job_output/job_input/job_kill tools; host-go/ehabi/job_control.go shell.exec op=job_*; live_kernel_job_test.go |
 | `parallel.read` | 只读工具并发批处理 | 1 | 已实现 | kernel/effects.blood is_parallel_read_call |
@@ -86,7 +86,7 @@
 | `ui.approval` | 审批/提问 Dock 与快捷键 | 1 | 已实现 | clients/desktop interaction_dock; docs approvals |
 | `ui.terminal` | 终端与 Jobs 面板 | 1 | 已实现 | clients/desktop inspector_terminal_tab |
 | `ui.diff` | Diff、检查器与文件预览 | 1 | 已实现 | clients/desktop inspector_pane; diff_parser |
-| `ui.settings` | Provider/Skills/MCP 设置与本地化 | 1 | 已实现 | Provider Keys/Settings 对话框、Plugins 视图管理 Skills/MCP、中英本地化；自定义 provider 仍走 ruyi.json |
+| `ui.settings` | Provider/Skills/MCP 设置与本地化 | 1 | 已实现 | Provider Keys/Settings 对话框（含 CustomProviderDialog 自定义 provider 增删改与测试连接）、Plugins 视图管理 Skills/MCP、中英本地化 |
 | `ui.search` | 命令面板与全局搜索 | 1 | 已实现 | clients/desktop command palette (_CommandPaletteDialog: actions/sessions/workspace files，消息搜索分页与类型筛选) + sidebar search/filter; Cmd+K |
 | `ui.notify` | 通知、Dock、菜单栏与系统集成 | 1 | 已实现 | macOS UNUserNotificationCenter postNotification + Dock badge (setDockBadge) + flashDock wired in workbench_bloc |
 | `ui.dist` | 签名、公证、自动更新与分发 | 1 | 已实现 | clients/desktop/lib/features/updater GitHub Release 更新检查/下载/.sha256 校验; 正式 release tag 强制 Developer ID 签名与公证，缺凭据失败; 打包脚本签名/公证/staple/spctl; 更新器替换前校验 codesign 与 Team ID |

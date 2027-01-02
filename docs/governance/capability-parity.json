@@ -144,7 +144,7 @@
       "name": "多代理团队、跨会话消息与任务协调",
       "weight": 2,
       "status": "implemented",
-      "evidence": "host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go"
+      "evidence": "host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go（注：当前仅宿主 REST API 实现，桌面端 UI 暂未接线）"
     },
     {
       "id": "jobs.notice",
@@ -576,7 +576,7 @@
       "name": "Provider/Skills/MCP 设置与本地化",
       "weight": 1,
       "status": "implemented",
-      "evidence": "Provider Keys/Settings 对话框、Plugins 视图管理 Skills/MCP、中英本地化；自定义 provider 仍走 ruyi.json"
+      "evidence": "Provider Keys/Settings 对话框（含 CustomProviderDialog 自定义 provider 增删改与测试连接）、Plugins 视图管理 Skills/MCP、中英本地化"
     },
     {
       "id": "ui.search",

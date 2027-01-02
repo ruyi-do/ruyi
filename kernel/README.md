@@ -1,4 +1,4 @@
-# Kernel (`kernel/` — Blood `0.0.28`)
+# Kernel (`kernel/` — Blood `0.0.30`)
 
 确定性、无副作用的编码 Agent 内核。通过 stdio NDJSON EHABI v1 与唯一 Go 宿主（`host-go/`）通信，所有 OS/网络/磁盘副作用均经单次 Capability Token 授权并由宿主执行。
 

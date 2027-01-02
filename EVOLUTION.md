@@ -1,16 +1,16 @@
 # EVOLUTION.md
 
 ## Baseline
-- Tech stack: Go 1.26 `host-go/` (sole host, 14 pkgs, pure-Go SQLite `modernc.org/sqlite`, host-owned policy revision), Blood 0.0.28 `kernel/` (54 tests), Flutter 3.50 / Dart 3.14 `clients/desktop/` (sole first-party client), Go `tests/go` contract/guard/eval/goals/probe tools, language-neutral `protocol/*.json`; retired `host/`, non-desktop clients (`clients/tui`, `clients/cli`, `clients/web-ide`), TypeScript/Node/pnpm toolchain and cross-language canonical JSON contract must stay absent.
+- Tech stack: Go 1.26 `host-go/` (sole host, 20 pkgs = 19 lib + `cmd/ruyi-host`, pure-Go SQLite `modernc.org/sqlite`, host-owned policy revision), Blood 0.0.30 `kernel/` (108 tests), Flutter 3.50 / Dart 3.14 `clients/desktop/` (sole first-party client), Go `tests/go` contract/guard/eval/goals/probe tools, language-neutral `protocol/*.json`; retired `host/`, non-desktop clients (`clients/tui`, `clients/cli`, `clients/web-ide`), TypeScript/Node/pnpm toolchain and cross-language canonical JSON contract must stay absent.
 - Protected uncommitted files at cold start (DO NOT touch/stage/revert): `docs/audit/remaining-deliverables.md`, `docs/governance/project-goals.md`, `host-go/blob/blob.go`, `host-go/cmd/ruyi-host/main.go`, `host-go/ehabi/{recovery,server,sessions,tools,spill,spill_test}.go`, `host-go/extensions/`, `host-go/httpapi/{server.go,server_routes_test.go,extensions.go}`, `kernel/{antiloop,antiloop_tests,effects,effects_tests,ehabi,runtime}.blood`.
-- Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood` (0.0.28); desktop checks use Flutter `~/fvm/default/bin/flutter` (3.50.3). No Node/pnpm required.
+- Local toolchain: Go `/Users/laijihua/sdk/go1.27.5/bin/go`, Blood `~/.blood/bin/blood` (0.0.30); desktop checks use Flutter `~/fvm/default/bin/flutter` (3.50.3). No Node/pnpm required.
 - Check chain (fast -> slow):
   1. `cd tests/go && go test -count=1 ./...` (contract/invariant/architecture/principle)
   2. targeted `cd host-go && go test ./<pkg>` or `cd clients/desktop && flutter analyze && flutter test`
   3. `cd host-go && go test -race ./... && go vet ./...`; `cd clients/desktop && flutter analyze && flutter test`
   4. `BLOOD_BIN=/Users/laijihua/.blood/bin/blood make kernel-test` / `make kernel-integration`
   5. `make eval`; `make goals`; `bash probe/run-p0.sh` (Go probe tool + Blood)
-- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 17/17 pkgs (`-race` + `go vet`) passing; Blood 97/97 passing; Flutter desktop `flutter analyze` clean + 185/185 tests passing (0 raw `TextStyle` font sizes, 0 raw numeric `BorderRadius.circular`).
+- Health: 0 build errors; Go `tests/go` passing (9/9 `ruyi-goals`, 24/24 `ruyi-eval`); `host-go` 20/20 pkgs (`-race` + `go vet`) passing; Blood 108/108 passing; Flutter desktop `flutter analyze` clean + 312/312 tests passing (0 raw `TextStyle` font sizes, 0 raw numeric `BorderRadius.circular`).
 
 ## Invariants & Lessons
 - `event` table is append-only (UPDATE/DELETE triggers); never append events for nonexistent sessions; `blob_ref` tracks explicit refs and must stay consistent on delete/fork.
@@ -79,7 +79,7 @@
 ## Blocked & Proposals
 - `RFC-101`: Full Web-IDE browser E2E automation harness (Web-IDE client retired per ADR 0005; out of scope).
 - `RFC-102`: 100k-file shadow-git snapshot perf benchmark (§7.2 remaining).
-- Known gap: §5.3 parallel tool-call batching remains sequential in `kernel/runtime.blood` (I9 safety holds; read-only concurrency and conflict-graph scheduling not implemented).
+- Known gap: §5.3 read-only `fs.read` parallel batching is implemented in `kernel/effects.blood` + `kernel/runtime.blood` (`is_parallel_read_call` / `fs_read_send` / `collect_read_batch`), while mutating tools remain serial (I9 safety holds; full conflict-graph scheduling not implemented).
 - Known gap: declarative extensions and subagents remain configuration-validation preview only; `webfetch` is disabled by default and needs `enableWebfetch` or `--enable-webfetch`; the live 24×5 calibration suite is small self-contained micro tasks, so large-repo / long-horizon coverage remains unmeasured.
 - Optional follow-up: migrate `tests/go` contract coverage into Dart DTO tests and validate `/openapi.json` in `clients/desktop/test/`; not required by ADR 0005/0007.
 - `RFC-103` (Accepted -> `docs/adr/0008-unified-routing-and-subagent-audit.md`, sliced into `EV-237`–`EV-239`): 子代理与压缩调用接入统一 Routing / 熔断与非投影审计事件。

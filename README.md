@@ -32,7 +32,7 @@ Ruyi stores all session facts in an **append-only SQLite event log**. A determin
 | Area | Details |
 | :--- | :--- |
 | **Desktop-only client** | Native Flutter macOS workbench (`clients/desktop/`) that manages or attaches to `ruyi-host` with zero local session database |
-| **Deterministic kernel + single host** | Blood `0.0.28` kernel communicates with the Go `1.26` host over EHABI v1 (21/21) stdio NDJSON — zero Node runtime |
+| **Deterministic kernel + single host** | Blood `0.0.30` kernel communicates with the Go `1.26` host over EHABI v1 (21/21) stdio NDJSON — zero Node runtime |
 | **Security & isolation floor** | Fail-closed approvals, single-use Capability Tokens, hard denials on sensitive dirs, Seatbelt / `bwrap` sandboxing |
 | **Traceable & reversible** | Shadow-Git diffs, two-phase Revert / Redo, and idempotent crash recovery without replaying side effects |
 
@@ -56,7 +56,7 @@ Download `Ruyi-0.11.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases]
 
 ### Option 2: Run or package from source
 
-Requirements: macOS 15+ `arm64`, Go `1.26`, Flutter `3.50.3` (Dart `3.14`), Blood `0.0.28`.
+Requirements: macOS 15+ `arm64`, Go `1.26`, Flutter `3.50.3` (Dart `3.14`), Blood `0.0.30`.
 
 ```sh
 # 1. Build the Blood kernel (.probe-out/ruyi_kernel)
@@ -78,7 +78,7 @@ Configure API keys in the **Provider Keys** dialog (saved to `~/.ruyi/auth.json`
 | :--- | :--- |
 | [`clients/desktop/`](./clients/desktop) | **Sole official client** — Flutter macOS workbench (stateless HTTP + SSE) |
 | [`host-go/`](./host-go) | **Sole production host** — Go `1.26`, `CGO_ENABLED=0`, SQLite event log, sandbox, EHABI 21/21 |
-| [`kernel/`](./kernel) | **Deterministic kernel** — Blood `0.0.28`, `AgentLoop`, policy engine, compaction, log projection |
+| [`kernel/`](./kernel) | **Deterministic kernel** — Blood `0.0.30`, `AgentLoop`, policy engine, compaction, log projection |
 | [`protocol/`](./protocol) | Language-neutral JSON contracts (event catalog, effect vectors, EHABI schema, DeepSeek profile) |
 | [`tests/go/`](./tests/go) | Contract, invariant, architecture, and design-principle guard tests (`make test`) |
 | [`scripts/`](./scripts) | Desktop DMG packaging, Blood installer, and benchmark scripts |
@@ -91,7 +91,7 @@ Configure API keys in the **Provider Keys** dialog (saved to `~/.ruyi/auth.json`
 flowchart TB
     D1["clients/desktop/\nFlutter macOS workbench"] --> P1["HTTP + SSE API\n127.0.0.1 + Bearer"]
     P1 --> H1["host-go / ruyi-host\nGo 1.26 · single host"]
-    H1 <-->|"EHABI v1 (21/21)\nstdio NDJSON"| K1["kernel / ruyi_kernel\nBlood 0.0.28"]
+    H1 <-->|"EHABI v1 (21/21)\nstdio NDJSON"| K1["kernel / ruyi_kernel\nBlood 0.0.30"]
     H1 --> I1[("SQLite Event Log")]
     H1 --> I2["Shadow-Git / BlobStore"]
     H1 --> I3["Seatbelt / bwrap Sandbox"]
@@ -112,14 +112,14 @@ make eval-live            # 24x5 live LLM calibration (requires local Magpie gat
 
 ## Evaluation
 
-Latest verification on 2026-12-30 (unit checks on `0.9.0`; live-eval rows are the `0.8.0` baseline):
+Latest verification on 2027-01-02 (unit checks on `0.11.0` / Blood `0.0.30`; live-eval rows are the `0.8.0` baseline):
 
 | Check | Result |
 | :--- | :--- |
 | Go contract / architecture guards (`tests/go`) | pass |
 | `host-go` packages (`executil` / `ehabi` / `httpapi`, `-race` + `go vet`) | pass |
-| Blood kernel check + tests | 96/96 pass |
-| Flutter desktop analyze + tests | 0 issues, 120/120 pass |
+| Blood kernel check + tests | 108/108 pass |
+| Flutter desktop analyze + tests | 0 issues, 312/312 pass |
 | Local 24-task oracle eval (`make eval`) | 24/24 pass |
 | Tier-1 live calibration (`24×5`, `deepseek-v4.1-flash`) | 120/120 pass, Wilson 95% [0.969, 1.0], cache hit 70.83%, est. cost $0.116, p50/p95 10.2s/17.0s |
 | Tier-2 high-discrimination suite (16 tasks: multifile, compaction, recovery, redteam) | 16/16 pass, cache hit 80.13% (+4.40pp), parallelism 1.44 calls/step (+21.0%), host overhead 7.16% (-33.2%), 0 security/tamper violations |
