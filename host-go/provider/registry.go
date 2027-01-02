@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -291,18 +292,61 @@ func (r *Registry) ReloadConfig() {
 	}
 }
 
+type openAIModelPricing struct {
+	Prompt         json.RawMessage `json:"prompt,omitempty"`
+	Completion     json.RawMessage `json:"completion,omitempty"`
+	InputCacheRead json.RawMessage `json:"input_cache_read,omitempty"`
+}
+
+func parseTokenRatePerMillion(raw json.RawMessage) float64 {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return 0
+	}
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		var unquoted string
+		if err := json.Unmarshal(raw, &unquoted); err != nil {
+			return 0
+		}
+		s = strings.TrimSpace(unquoted)
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || v <= 0 {
+		return 0
+	}
+	return v * 1_000_000
+}
+
+func toModelPricing(p *openAIModelPricing) *ModelPricing {
+	if p == nil {
+		return nil
+	}
+	in := parseTokenRatePerMillion(p.Prompt)
+	out := parseTokenRatePerMillion(p.Completion)
+	cacheRead := parseTokenRatePerMillion(p.InputCacheRead)
+	if in == 0 && out == 0 && cacheRead == 0 {
+		return nil
+	}
+	return &ModelPricing{
+		InputPerMillion:     in,
+		OutputPerMillion:    out,
+		CacheReadPerMillion: cacheRead,
+	}
+}
+
 type openAIModelsResponse struct {
 	Data []struct {
-		ID              string `json:"id"`
-		Name            string `json:"name,omitempty"`
-		OwnedBy         string `json:"owned_by,omitempty"`
-		ContextWindow   int    `json:"context_window,omitempty"`
-		ContextLimit    int    `json:"context_limit,omitempty"`
-		MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
-		OutputLimit     int    `json:"output_limit,omitempty"`
-		Reasoning       bool   `json:"reasoning,omitempty"`
-		ToolCall        *bool  `json:"tool_call,omitempty"`
-		Vision          bool   `json:"vision,omitempty"`
+		ID              string              `json:"id"`
+		Name            string              `json:"name,omitempty"`
+		OwnedBy         string              `json:"owned_by,omitempty"`
+		ContextWindow   int                 `json:"context_window,omitempty"`
+		ContextLimit    int                 `json:"context_limit,omitempty"`
+		MaxOutputTokens int                 `json:"max_output_tokens,omitempty"`
+		OutputLimit     int                 `json:"output_limit,omitempty"`
+		Reasoning       bool                `json:"reasoning,omitempty"`
+		ToolCall        *bool               `json:"tool_call,omitempty"`
+		Vision          bool                `json:"vision,omitempty"`
+		Pricing         *openAIModelPricing `json:"pricing,omitempty"`
 	} `json:"data"`
 }
 
@@ -528,7 +572,9 @@ func (r *Registry) discoverOpenAIModels(ctx context.Context, cfg discoveryProvid
 		if outLimit <= 0 {
 			outLimit = item.OutputLimit
 		}
-		models[id] = makeDiscoveredModel(id, item.Name, ctxLimit, outLimit, item.ToolCall, item.Reasoning, item.Vision)
+		def := makeDiscoveredModel(id, item.Name, ctxLimit, outLimit, item.ToolCall, item.Reasoning, item.Vision)
+		def.Pricing = toModelPricing(item.Pricing)
+		models[id] = def
 	}
 	return r.storeDiscoveredModels(cfg.providerID, models), nil
 }

@@ -680,3 +680,46 @@ func TestResolveEnvPlaceholderFastPathAndMulti(t *testing.T) {
 		t.Fatalf("unexpected multi interpolation result: %q", got)
 	}
 }
+
+func TestDiscoverOpenAIModelsParsesPricing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"paid-str","pricing":{"prompt":"0.00000015","completion":"0.0000006","input_cache_read":"0.000000003"}},
+			{"id":"paid-num","pricing":{"prompt":0.0000003,"completion":0.0000012}},
+			{"id":"free-zero","pricing":{"prompt":"0","completion":"0"}},
+			{"id":"no-pricing"}
+		]}`))
+	}))
+	defer srv.Close()
+
+	r := NewRegistry(RegistryOptions{
+		Env:          map[string]string{"MAGPIE_BASE_URL": srv.URL},
+		AuthFilePath: filepath.Join(t.TempDir(), "auth.json"),
+	})
+	n, err := r.DiscoverOpenAIModels(context.Background(), "magpie")
+	if err != nil {
+		t.Fatalf("DiscoverOpenAIModels failed: %v", err)
+	}
+	if n != 4 {
+		t.Fatalf("expected 4 models, got %d", n)
+	}
+	def, _ := r.GetProvider("magpie")
+	paidStr := def.Models["paid-str"].Pricing
+	if paidStr == nil || paidStr.InputPerMillion != 0.15 || paidStr.OutputPerMillion != 0.6 || paidStr.CacheReadPerMillion != 0.003 {
+		t.Fatalf("unexpected paid-str pricing: %+v", paidStr)
+	}
+	paidNum := def.Models["paid-num"].Pricing
+	if paidNum == nil || paidNum.InputPerMillion != 0.3 || paidNum.OutputPerMillion != 1.2 || paidNum.CacheReadPerMillion != 0 {
+		t.Fatalf("unexpected paid-num pricing: %+v", paidNum)
+	}
+	if def.Models["free-zero"].Pricing != nil {
+		t.Fatalf("expected nil pricing for zero-priced model, got %+v", def.Models["free-zero"].Pricing)
+	}
+	if def.Models["no-pricing"].Pricing != nil {
+		t.Fatalf("expected nil pricing for unpriced model, got %+v", def.Models["no-pricing"].Pricing)
+	}
+}
