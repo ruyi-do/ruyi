@@ -17,6 +17,7 @@ import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/usecases/diff_parser.dart';
+import '../../domain/usecases/event_projector.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
 import '../bloc/workbench_state.dart';
@@ -117,16 +118,9 @@ class _TimelinePaneState extends State<TimelinePane> {
   int? _prependOldGroupCount;
   int _lastCardCount = 0;
   String? _lastErrorMessage;
-  List<TimelineCard>? _derivedCardsSource;
-  bool _derivedShowAudit = false;
-  bool _derivedFiltering = false;
-  String _derivedQuery = '';
-  List<TimelineCard> _derivedVisibleCards = const <TimelineCard>[];
-  List<TimelineCard> _derivedDedupedCards = const <TimelineCard>[];
-  Map<int, String> _derivedApprovalOutcome = const <int, String>{};
-  int? _derivedLastAssistantSeq;
-  List<List<TimelineCard>> _derivedGrouped = const <List<TimelineCard>>[];
-  bool _derivedHasRunningTool = false;
+  final _TimelineDerivedCache _derivedCache = _TimelineDerivedCache();
+  List<TimelineCard> get _derivedDedupedCards => _derivedCache.dedupedCards;
+  List<List<TimelineCard>> get _derivedGrouped => _derivedCache.grouped;
   String? _cachedDiffText;
   String? _pendingDiffText;
   List<DiffFileSection> _cachedDiffSections = const <DiffFileSection>[];
@@ -677,59 +671,22 @@ class _TimelinePaneState extends State<TimelinePane> {
         final cardsIdentity = state.session.cards;
         final trimmedQuery = _searchQuery.trim().toLowerCase();
         final filtering = widget.searchOpen && trimmedQuery.isNotEmpty;
-        if (!identical(cardsIdentity, _derivedCardsSource) ||
-            state.showAuditCards != _derivedShowAudit ||
-            filtering != _derivedFiltering ||
-            trimmedQuery != _derivedQuery) {
-          final allVisibleCards = state.showAuditCards
-              ? cardsIdentity
-              : cardsIdentity
-                  .where(
-                    (c) =>
-                        c.kind != TimelineCardKind.audit &&
-                        !_isSeriesDividerCard(c),
-                  )
-                  .toList(growable: false);
-          final visible = filtering
-              ? allVisibleCards
-                  .where(
-                    (c) =>
-                        c.title.toLowerCase().contains(trimmedQuery) ||
-                        c.body.toLowerCase().contains(trimmedQuery),
-                  )
-                  .toList(growable: false)
-              : allVisibleCards;
-          final collapsed = _collapseResolvedApprovals(visible);
-          int? lastAssistantSeq;
-          for (var i = collapsed.cards.length - 1; i >= 0; i--) {
-            if (collapsed.cards[i].kind == TimelineCardKind.assistant) {
-              lastAssistantSeq = collapsed.cards[i].seq;
-              break;
-            }
-          }
-          _derivedCardsSource = cardsIdentity;
-          _derivedShowAudit = state.showAuditCards;
-          _derivedFiltering = filtering;
-          _derivedQuery = trimmedQuery;
-          _derivedVisibleCards = visible;
-          _derivedDedupedCards = collapsed.cards;
-          _derivedApprovalOutcome = collapsed.approvalOutcomeByToolSeq;
-          _derivedLastAssistantSeq = lastAssistantSeq;
-          _derivedGrouped = _groupTimelineCards(collapsed.cards);
-          _derivedHasRunningTool = collapsed.cards.any(
-            (c) => c.kind == TimelineCardKind.tool && c.toolStatus == 'running',
-          );
-        }
-        final visibleCards = _derivedVisibleCards;
-        final dedupedCards = _derivedDedupedCards;
+        _derivedCache.update(
+          cardsIdentity,
+          showAudit: state.showAuditCards,
+          filtering: filtering,
+          query: trimmedQuery,
+        );
+        final visibleCards = _derivedCache.visibleCards;
+        final dedupedCards = _derivedCache.dedupedCards;
         final searchHitCount = filtering ? dedupedCards.length : 0;
         final searchHitIndex = searchHitCount == 0
             ? 0
             : _searchHitIndex.clamp(0, searchHitCount - 1);
-        final approvalOutcomeByToolSeq = _derivedApprovalOutcome;
-        final lastAssistantSeq = _derivedLastAssistantSeq;
-        final grouped = _derivedGrouped;
-        final hasRunningTool = _derivedHasRunningTool;
+        final approvalOutcomeByToolSeq = _derivedCache.approvalOutcomeByToolSeq;
+        final lastAssistantSeq = _derivedCache.lastAssistantSeq;
+        final grouped = _derivedCache.grouped;
+        final hasRunningTool = _derivedCache.hasRunningTool;
         final focusGroupIndex = _focusGroupIndexForSeq(
           grouped,
           _highlightedSeq ?? _pendingFocusSeq,

@@ -402,20 +402,77 @@ class _OnboardHint extends StatelessWidget {
   }
 }
 
-({List<TimelineCard> cards, Map<int, String> approvalOutcomeByToolSeq})
-    _collapseResolvedApprovals(List<TimelineCard> cards) {
-  final out = <TimelineCard>[];
-  final outcomes = <int, String>{};
-  for (final card in cards) {
+/// Incrementally maintains filtered, approval-collapsed, and tool-grouped
+/// timeline views across live appends and tail edits on 50k+ card histories.
+///
+/// Uses [firstPossibleCardDiffIndex] to skip the immutable prefix in O(N/256)
+/// pointer comparisons and replays only the affected tail through the exact
+/// same per-card logic as a full rebuild.
+class _TimelineDerivedCache {
+  List<TimelineCard>? _source;
+  bool _showAudit = false;
+  bool _filtering = false;
+  String _query = '';
+
+  final List<TimelineCard> _visible = <TimelineCard>[];
+  final List<int> _visibleSrcIdx = <int>[];
+  final List<TimelineCard> _deduped = <TimelineCard>[];
+  final List<int> _dedupedSrcIdx = <int>[];
+  final Map<int, String> _approvalOutcomes = <int, String>{};
+  final List<({int approvalSrcIdx, int toolSeq})> _outcomeLog =
+      <({int approvalSrcIdx, int toolSeq})>[];
+  final List<List<TimelineCard>> _grouped = <List<TimelineCard>>[];
+  final List<int> _groupStartSrcIdx = <int>[];
+  final Set<int> _runningToolSeqs = <int>{};
+  int? _lastAssistantSeq;
+
+  List<TimelineCard> get visibleCards => _visible;
+  List<TimelineCard> get dedupedCards => _deduped;
+  Map<int, String> get approvalOutcomeByToolSeq => _approvalOutcomes;
+  int? get lastAssistantSeq => _lastAssistantSeq;
+  List<List<TimelineCard>> get grouped => _grouped;
+  bool get hasRunningTool => _runningToolSeqs.isNotEmpty;
+
+  void _reset() {
+    _visible.clear();
+    _visibleSrcIdx.clear();
+    _deduped.clear();
+    _dedupedSrcIdx.clear();
+    _approvalOutcomes.clear();
+    _outcomeLog.clear();
+    _grouped.clear();
+    _groupStartSrcIdx.clear();
+    _runningToolSeqs.clear();
+    _lastAssistantSeq = null;
+  }
+
+  bool _matchesFilter(TimelineCard c) {
+    if (!_showAudit &&
+        (c.kind == TimelineCardKind.audit || _isSeriesDividerCard(c))) {
+      return false;
+    }
+    if (_filtering &&
+        !c.title.toLowerCase().contains(_query) &&
+        !c.body.toLowerCase().contains(_query)) {
+      return false;
+    }
+    return true;
+  }
+
+  void _processCard(TimelineCard card, int srcIdx) {
+    if (!_matchesFilter(card)) return;
+    _visible.add(card);
+    _visibleSrcIdx.add(srcIdx);
+
     final isResolvedApproval = card.kind == TimelineCardKind.approval &&
         (card.toolStatus == 'ok' ||
             card.toolStatus == 'error' ||
             card.toolStatus == 'interrupted');
     if (isResolvedApproval) {
       TimelineCard? matchedTool;
-      final lower = (out.length - 4).clamp(0, out.length);
-      for (var i = out.length - 1; i >= lower; i--) {
-        final prev = out[i];
+      final lower = (_deduped.length - 4).clamp(0, _deduped.length);
+      for (var i = _deduped.length - 1; i >= lower; i--) {
+        final prev = _deduped[i];
         final name = prev.toolName;
         if (prev.kind == TimelineCardKind.tool &&
             name != null &&
@@ -428,13 +485,149 @@ class _OnboardHint extends StatelessWidget {
         }
       }
       if (matchedTool != null) {
-        outcomes[matchedTool.seq] = card.toolStatus!;
-        continue;
+        _approvalOutcomes[matchedTool.seq] = card.toolStatus!;
+        _outcomeLog.add((approvalSrcIdx: srcIdx, toolSeq: matchedTool.seq));
+        return;
       }
     }
-    out.add(card);
+
+    _deduped.add(card);
+    _dedupedSrcIdx.add(srcIdx);
+    if (card.kind == TimelineCardKind.assistant) {
+      _lastAssistantSeq = card.seq;
+    } else if (card.kind == TimelineCardKind.tool &&
+        card.toolStatus == 'running') {
+      _runningToolSeqs.add(card.seq);
+    }
+
+    final isGroupable = card.kind == TimelineCardKind.tool;
+    if (isGroupable &&
+        _grouped.isNotEmpty &&
+        _grouped.last.last.kind == TimelineCardKind.tool) {
+      _grouped.last.add(card);
+    } else {
+      _grouped.add(<TimelineCard>[card]);
+      _groupStartSrcIdx.add(srcIdx);
+    }
   }
-  return (cards: out, approvalOutcomeByToolSeq: outcomes);
+
+  /// Rolls back all derived lists strictly before [minSrcIdx] (plus any
+  /// dependent tool group boundary) and returns the exact source index to
+  /// resume replaying from.
+  int _rollbackTo(int minSrcIdx) {
+    // Rewind to the start of any group overlapping minSrcIdx so adjacent
+    // tool-group merging stays identical to a full pass.
+    var resumeIdx = minSrcIdx;
+    while (_groupStartSrcIdx.isNotEmpty &&
+        _groupStartSrcIdx.last >= resumeIdx) {
+      _grouped.removeLast();
+      _groupStartSrcIdx.removeLast();
+    }
+    if (_grouped.isNotEmpty && _dedupedSrcIdx.isNotEmpty) {
+      // Check whether the surviving last group contains any item >= resumeIdx.
+      final lastGroupStart = _groupStartSrcIdx.last;
+      if (_dedupedSrcIdx.last >= resumeIdx && lastGroupStart < resumeIdx) {
+        resumeIdx = lastGroupStart;
+        _grouped.removeLast();
+        _groupStartSrcIdx.removeLast();
+      }
+    }
+
+    while (_visibleSrcIdx.isNotEmpty && _visibleSrcIdx.last >= resumeIdx) {
+      _visible.removeLast();
+      _visibleSrcIdx.removeLast();
+    }
+    var needLastAssistant = false;
+    while (_dedupedSrcIdx.isNotEmpty && _dedupedSrcIdx.last >= resumeIdx) {
+      final removed = _deduped.removeLast();
+      _dedupedSrcIdx.removeLast();
+      if (removed.kind == TimelineCardKind.tool) {
+        _runningToolSeqs.remove(removed.seq);
+      }
+      if (removed.seq == _lastAssistantSeq) {
+        needLastAssistant = true;
+      }
+    }
+    while (_outcomeLog.isNotEmpty &&
+        _outcomeLog.last.approvalSrcIdx >= resumeIdx) {
+      final entry = _outcomeLog.removeLast();
+      _approvalOutcomes.remove(entry.toolSeq);
+    }
+    // If a popped approval overwrote an earlier outcome for the same toolSeq,
+    // fall back to a full rebuild so approvalOutcomeByToolSeq stays exact.
+    if (_approvalOutcomes.length < _outcomeLog.length) {
+      return -1;
+    }
+    if (needLastAssistant) {
+      _lastAssistantSeq = null;
+      for (var i = _deduped.length - 1; i >= 0; i--) {
+        if (_deduped[i].kind == TimelineCardKind.assistant) {
+          _lastAssistantSeq = _deduped[i].seq;
+          break;
+        }
+      }
+    }
+    return resumeIdx;
+  }
+
+  void update(
+    List<TimelineCard> cards, {
+    required bool showAudit,
+    required bool filtering,
+    required String query,
+  }) {
+    final prev = _source;
+    if (identical(prev, cards) &&
+        showAudit == _showAudit &&
+        filtering == _filtering &&
+        query == _query) {
+      return;
+    }
+    final configChanged =
+        prev == null ||
+        showAudit != _showAudit ||
+        filtering != _filtering ||
+        query != _query;
+
+    _showAudit = showAudit;
+    _filtering = filtering;
+    _query = query;
+
+    if (configChanged) {
+      _reset();
+      for (var i = 0; i < cards.length; i++) {
+        _processCard(cards[i], i);
+      }
+      _source = cards;
+      return;
+    }
+
+    final firstDiff = firstPossibleCardDiffIndex(prev, cards);
+    if (firstDiff == 0 || (prev.length - firstDiff) > 512) {
+      _reset();
+      for (var i = 0; i < cards.length; i++) {
+        _processCard(cards[i], i);
+      }
+      _source = cards;
+      return;
+    }
+
+    final startIdx = firstDiff == prev.length
+        ? firstDiff
+        : _rollbackTo(firstDiff);
+    if (startIdx < 0) {
+      _reset();
+      for (var i = 0; i < cards.length; i++) {
+        _processCard(cards[i], i);
+      }
+      _source = cards;
+      return;
+    }
+    for (var i = startIdx; i < cards.length; i++) {
+      _processCard(cards[i], i);
+    }
+    _source = cards;
+  }
 }
 
 int? _focusGroupIndexForSeq(
@@ -455,21 +648,6 @@ int? _focusGroupIndexForSeq(
     }
   }
   return nearestBefore ?? 0;
-}
-
-List<List<TimelineCard>> _groupTimelineCards(List<TimelineCard> cards) {
-  final result = <List<TimelineCard>>[];
-  for (final card in cards) {
-    final isGroupable = card.kind == TimelineCardKind.tool;
-    if (isGroupable &&
-        result.isNotEmpty &&
-        result.last.last.kind == TimelineCardKind.tool) {
-      result.last.add(card);
-    } else {
-      result.add([card]);
-    }
-  }
-  return result;
 }
 
 /// Compact breakdown of the tools inside a collapsed group, e.g.

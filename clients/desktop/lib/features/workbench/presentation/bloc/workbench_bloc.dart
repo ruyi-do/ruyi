@@ -1066,11 +1066,12 @@ class WorkbenchBloc extends Bloc<WorkbenchEvent, WorkbenchState> {
     final sawUserMessage = fresh.any((e) => e.type == 'user/message');
     final shouldClearOptimistic =
         state.session.optimisticPrompt != null &&
-        nextCards.any(
-          (c) =>
-              c.kind == TimelineCardKind.user &&
-              c.rawPrompt == state.session.optimisticPrompt,
-        );
+        (projectorIndex.lastUserPrompt == state.session.optimisticPrompt ||
+            outcome.newCards.any(
+              (c) =>
+                  c.kind == TimelineCardKind.user &&
+                  c.rawPrompt == state.session.optimisticPrompt,
+            ));
     final clearSseError =
         state.errorMessage != null &&
         state.errorMessage!.startsWith('SSE stream error:');

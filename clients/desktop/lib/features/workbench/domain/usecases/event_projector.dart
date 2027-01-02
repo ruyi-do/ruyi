@@ -1,6 +1,151 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import '../entities/workbench_entities.dart';
+
+/// Immutable chunked list of [TimelineCard]s with O(1) append and O(1)
+/// single-slot update by copying only the touched 256-entry chunk and chunk
+/// spine (~3-4 KB) instead of cloning all N card pointers on every live event.
+class _PersistentCardList extends ListBase<TimelineCard> {
+  _PersistentCardList._(this._chunks, this._length);
+
+  static const int _shift = 8;
+  static const int _chunkSize = 1 << _shift; // 256
+  static const int _mask = _chunkSize - 1;
+
+  final List<List<TimelineCard?>> _chunks;
+  final int _length;
+
+  static _PersistentCardList fromList(List<TimelineCard> source) {
+    final len = source.length;
+    if (len == 0) {
+      return _PersistentCardList._(const <List<TimelineCard?>>[], 0);
+    }
+    final numChunks = (len + _chunkSize - 1) >> _shift;
+    final chunks = List<List<TimelineCard?>>.generate(numChunks, (c) {
+      final start = c << _shift;
+      final end = (start + _chunkSize) < len ? (start + _chunkSize) : len;
+      final chunk = List<TimelineCard?>.filled(_chunkSize, null);
+      for (var i = start; i < end; i++) {
+        chunk[i - start] = source[i];
+      }
+      return chunk;
+    }, growable: false);
+    return _PersistentCardList._(chunks, len);
+  }
+
+  _PersistentCardBuilder mutate() => _PersistentCardBuilder(this);
+
+  @override
+  int get length => _length;
+
+  @override
+  set length(int newLength) {
+    throw UnsupportedError('_PersistentCardList is immutable');
+  }
+
+  @override
+  TimelineCard operator [](int index) {
+    RangeError.checkValidIndex(index, this);
+    return _chunks[index >> _shift][index & _mask]!;
+  }
+
+  @override
+  void operator []=(int index, TimelineCard value) {
+    throw UnsupportedError('_PersistentCardList is immutable');
+  }
+}
+
+class _PersistentCardBuilder {
+  _PersistentCardBuilder(_PersistentCardList base)
+      : _chunks = List<List<TimelineCard?>>.from(base._chunks, growable: true),
+        _ownedChunks = <int>{},
+        _length = base._length;
+
+  final List<List<TimelineCard?>> _chunks;
+  final Set<int> _ownedChunks;
+  int _length;
+
+  int get length => _length;
+
+  TimelineCard operator [](int index) {
+    return _chunks[index >> _PersistentCardList._shift]
+        [index & _PersistentCardList._mask]!;
+  }
+
+  void operator []=(int index, TimelineCard value) {
+    final chunkIdx = index >> _PersistentCardList._shift;
+    final slot = index & _PersistentCardList._mask;
+    if (_ownedChunks.add(chunkIdx)) {
+      _chunks[chunkIdx] = List<TimelineCard?>.from(_chunks[chunkIdx]);
+    }
+    _chunks[chunkIdx][slot] = value;
+  }
+
+  void add(TimelineCard value) {
+    final chunkIdx = _length >> _PersistentCardList._shift;
+    final slot = _length & _PersistentCardList._mask;
+    if (chunkIdx >= _chunks.length) {
+      final chunk = List<TimelineCard?>.filled(_PersistentCardList._chunkSize, null);
+      chunk[0] = value;
+      _chunks.add(chunk);
+      _ownedChunks.add(chunkIdx);
+    } else {
+      if (_ownedChunks.add(chunkIdx)) {
+        _chunks[chunkIdx] = List<TimelineCard?>.from(_chunks[chunkIdx]);
+      }
+      _chunks[chunkIdx][slot] = value;
+    }
+    _length++;
+  }
+
+  List<TimelineCard> toImmutable() {
+    if (_chunks.isEmpty) {
+      return _PersistentCardList._(const <List<TimelineCard?>>[], 0);
+    }
+    return _PersistentCardList._(
+      List<List<TimelineCard?>>.from(_chunks, growable: false),
+      _length,
+    );
+  }
+}
+
+/// Returns the earliest index where [next] may differ from [prev].
+///
+/// When both lists come from [EventProjector] ([_PersistentCardList]), this
+/// scans chunk pointers in O(N/256) and inspects only the first differing
+/// chunk, so live appends on 50k cards detect the exact tail in ~200 pointer
+/// checks. Returns `0` when lists are unrelated or require a full rebuild.
+int firstPossibleCardDiffIndex(
+  List<TimelineCard> prev,
+  List<TimelineCard> next,
+) {
+  if (identical(prev, next)) return prev.length;
+  if (prev is! _PersistentCardList || next is! _PersistentCardList) return 0;
+  final prevChunks = prev._chunks;
+  final nextChunks = next._chunks;
+  final minChunks = prevChunks.length < nextChunks.length
+      ? prevChunks.length
+      : nextChunks.length;
+  final minLen = prev._length < next._length ? prev._length : next._length;
+  for (var c = 0; c < minChunks; c++) {
+    final pc = prevChunks[c];
+    final nc = nextChunks[c];
+    if (identical(pc, nc)) continue;
+    final base = c << _PersistentCardList._shift;
+    final end = (base + _PersistentCardList._chunkSize) < minLen
+        ? (base + _PersistentCardList._chunkSize)
+        : minLen;
+    for (var i = base; i < end; i++) {
+      final slot = i & _PersistentCardList._mask;
+      if (!identical(pc[slot], nc[slot])) {
+        return i;
+      }
+    }
+    return end;
+  }
+  return minLen;
+}
 
 class ProjectionOutcome {
   const ProjectionOutcome({
@@ -257,10 +402,17 @@ class EventProjector {
     var refreshAux = false;
     var notifyUser = false;
     final added = <TimelineCard>[];
-    final merged = List<TimelineCard>.from(existingCards);
+    final baseCards = existingCards is _PersistentCardList
+        ? existingCards
+        : _PersistentCardList.fromList(existingCards);
+    final merged = baseCards.mutate();
     final idxState = index ?? EventProjectorIndex();
     if (!idxState.isSyncedWith(existingCards)) {
-      idxState.rebuildFrom(merged);
+      idxState.clear();
+      idxState._rebuildCount++;
+      for (var i = 0; i < merged.length; i++) {
+        idxState.indexCard(merged[i], i);
+      }
     }
     final callIndex = idxState.callIndex;
     final runningToolIndices = idxState.runningToolIndices;
@@ -1519,7 +1671,8 @@ class EventProjector {
       }
     }
 
-    idxState.bindTo(merged);
+    final finalCards = merged.toImmutable();
+    idxState.bindTo(finalCards);
 
     return ProjectionOutcome(
       turnRunning: nextTurnRunning,
@@ -1532,7 +1685,7 @@ class EventProjector {
       lastPreSnapSeq: nextPreSnapSeq,
       stagedRevertSeq: nextStagedRevert,
       newCards: added,
-      updatedCards: merged,
+      updatedCards: finalCards,
       refreshAux: refreshAux,
       notifyUser: notifyUser,
       trustByTurn: nextTrust,

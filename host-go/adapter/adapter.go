@@ -634,8 +634,9 @@ func (c *Client) streamOpenAI(ctx context.Context, req streamRequest) error {
 	defer stream.Close()
 
 	assembler := NewToolCallAssembler()
+	var evt openAIStreamEvent
 	_, err = forEachSSEData(stream, true, func(raw []byte) (bool, error) {
-		return false, handleOpenAIStreamEvent(raw, stream.resp.StatusCode, assembler, req.onChunk)
+		return false, handleOpenAIStreamEventInto(&evt, raw, stream.resp.StatusCode, assembler, req.onChunk)
 	})
 	if err != nil {
 		return err
@@ -696,7 +697,26 @@ func (u *openAIStreamUsage) applyTo(chunk *StreamChunk) bool {
 
 func handleOpenAIStreamEvent(raw []byte, statusCode int, assembler *ToolCallAssembler, onChunk func(StreamChunk)) error {
 	var evt openAIStreamEvent
-	if err := json.Unmarshal(raw, &evt); err != nil {
+	return handleOpenAIStreamEventInto(&evt, raw, statusCode, assembler, onChunk)
+}
+
+func resetOpenAIStreamEvent(evt *openAIStreamEvent) {
+	evt.Error = nil
+	evt.Usage = nil
+	for i := range evt.Choices {
+		evt.Choices[i].Delta.Content = ""
+		evt.Choices[i].Delta.ReasoningContent = ""
+		tc := evt.Choices[i].Delta.ToolCalls
+		clear(tc[:cap(tc)])
+		evt.Choices[i].Delta.ToolCalls = tc[:0]
+		evt.Choices[i].FinishReason = ""
+	}
+	evt.Choices = evt.Choices[:0]
+}
+
+func handleOpenAIStreamEventInto(evt *openAIStreamEvent, raw []byte, statusCode int, assembler *ToolCallAssembler, onChunk func(StreamChunk)) error {
+	resetOpenAIStreamEvent(evt)
+	if err := json.Unmarshal(raw, evt); err != nil {
 		return nil
 	}
 	if evt.Error != nil {
