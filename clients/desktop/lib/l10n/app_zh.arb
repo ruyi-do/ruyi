@@ -787,6 +787,8 @@
   "tlCardItemStopped": "已停止",
   "tlCardItemRequestTimedOut": "请求超时",
   "tlCardItemApprovalBlockedThisTurn": "审批阻止了本轮操作",
+  "tlCardItemVerifyFailedThisTurn": "验证未通过",
+  "tlCardItemVerifyFailedDetail": "重试后验证仍未通过，本轮未标记为已完成。",
   "tlCardItemTurnBudgetExhausted": "本轮预算已用尽",
   "tlCardItemStepLimitReached": "已达单轮步数上限",
   "tlCardItemTimeLimitReached": "已达单轮时间上限",

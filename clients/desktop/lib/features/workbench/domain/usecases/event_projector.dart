@@ -438,6 +438,19 @@ class EventProjector {
               rawPrompt: findLastUserPrompt(),
             ));
           }
+          if (reason == 'verify_failed') {
+            appendCard(TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: endedTurn,
+              kind: TimelineCardKind.error,
+              title: 'verify_failed',
+              body:
+                  'Verification failed after retry budget was exhausted; this turn was not marked completed.',
+              errorCode: 'VERIFY_FAILED',
+              rawPrompt: findLastUserPrompt(),
+            ));
+          }
           appendCard(TimelineCard(
             seq: ev.seq,
             endSeq: ev.seq,

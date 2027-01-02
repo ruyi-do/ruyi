@@ -2666,6 +2666,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tlCardItemApprovalBlockedThisTurn => 'Approval blocked this turn';
 
   @override
+  String get tlCardItemVerifyFailedThisTurn => 'Verification failed';
+
+  @override
+  String get tlCardItemVerifyFailedDetail =>
+      'Verification still failed after retries; this turn was not marked completed.';
+
+  @override
   String get tlCardItemTurnBudgetExhausted => 'Turn budget exhausted';
 
   @override

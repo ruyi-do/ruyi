@@ -1415,6 +1415,7 @@ class _CardItemState extends State<_CardItem> {
       final isError = card.kind == TimelineCardKind.error;
       final isCancelled = _isCancelledAttempt(card);
       final isApprovalBlocked = card.errorCode == 'APPROVAL_BLOCKED';
+      final isVerifyFailed = card.errorCode == 'VERIFY_FAILED';
       final loopRule = card.title == 'loop/tripped' ? (card.errorCode ?? '') : '';
       final approvalParts =
           isApprovalBlocked ? card.body.split(':') : const <String>[];
@@ -1459,6 +1460,8 @@ class _CardItemState extends State<_CardItem> {
               ? context.l10n.tlCardItemRequestTimedOut
               : isApprovalBlocked
                   ? context.l10n.tlCardItemApprovalBlockedThisTurn
+              : isVerifyFailed
+                  ? context.l10n.tlCardItemVerifyFailedThisTurn
               : card.title == 'assistant/attempt'
                   ? l10n.requestFailed
                   : card.title == 'approval/asked'
@@ -1482,6 +1485,8 @@ class _CardItemState extends State<_CardItem> {
                   ? (approvalPolicy == 'never'
                       ? context.l10n.tlCardItemCurrentApprovalPolicyIsAuto((approvalCount).toString())
                       : context.l10n.tlCardItemActionSWereRejectedAnd((approvalCount).toString()))
+              : isVerifyFailed
+                  ? context.l10n.tlCardItemVerifyFailedDetail
               : loopRule == 'token_budget'
                   ? context.l10n.tlCardItemEffectiveTokensExceededTheTurn
                   : loopRule == 'step_budget'

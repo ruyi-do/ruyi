@@ -1365,6 +1365,8 @@
   "tlCardItemStopped": "Stopped",
   "tlCardItemRequestTimedOut": "Request timed out",
   "tlCardItemApprovalBlockedThisTurn": "Approval blocked this turn",
+  "tlCardItemVerifyFailedThisTurn": "Verification failed",
+  "tlCardItemVerifyFailedDetail": "Verification still failed after retries; this turn was not marked completed.",
   "tlCardItemTurnBudgetExhausted": "Turn budget exhausted",
   "tlCardItemStepLimitReached": "Step limit reached",
   "tlCardItemTimeLimitReached": "Time limit reached",

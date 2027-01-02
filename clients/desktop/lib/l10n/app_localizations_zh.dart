@@ -2569,6 +2569,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tlCardItemApprovalBlockedThisTurn => '审批阻止了本轮操作';
 
   @override
+  String get tlCardItemVerifyFailedThisTurn => '验证未通过';
+
+  @override
+  String get tlCardItemVerifyFailedDetail => '重试后验证仍未通过，本轮未标记为已完成。';
+
+  @override
   String get tlCardItemTurnBudgetExhausted => '本轮预算已用尽';
 
   @override

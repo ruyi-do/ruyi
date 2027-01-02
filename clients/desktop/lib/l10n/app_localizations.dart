@@ -4830,6 +4830,18 @@ abstract class AppLocalizations {
   /// **'Approval blocked this turn'**
   String get tlCardItemApprovalBlockedThisTurn;
 
+  /// No description provided for @tlCardItemVerifyFailedThisTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Verification failed'**
+  String get tlCardItemVerifyFailedThisTurn;
+
+  /// No description provided for @tlCardItemVerifyFailedDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Verification still failed after retries; this turn was not marked completed.'**
+  String get tlCardItemVerifyFailedDetail;
+
   /// No description provided for @tlCardItemTurnBudgetExhausted.
   ///
   /// In en, this message translates to:

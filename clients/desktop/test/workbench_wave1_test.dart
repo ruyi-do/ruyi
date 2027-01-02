@@ -530,6 +530,58 @@ void main() {
       expect(blocked.body, 'approval_blocked:never:2');
       expect(blocked.kind, TimelineCardKind.error);
     });
+
+    test('turn/end verify_failed emits an explicit error card', () {
+      final outcome = projector.applyBatch(
+        events: const [
+          EventEntity(
+            seq: 1,
+            time: 1000,
+            type: 'turn/start',
+            data: {'turn': 1},
+          ),
+          EventEntity(
+            seq: 2,
+            time: 1050,
+            type: 'user/message',
+            data: {
+              'source': {'kind': 'user'},
+              'content': [
+                {'type': 'text', 'text': 'fix tests'},
+              ],
+            },
+          ),
+          EventEntity(
+            seq: 3,
+            time: 2000,
+            type: 'turn/end',
+            data: {'turn': 1, 'reason': 'verify_failed'},
+          ),
+        ],
+        lastSeq: -1,
+        turnRunning: true,
+        turn: 0,
+        step: 0,
+        preset: 'build',
+        approvalPolicy: 'ask',
+        activeModel: '',
+        lastPreSnapId: null,
+        lastPreSnapSeq: null,
+        stagedRevertSeq: null,
+      );
+
+      final failed = outcome.updatedCards.firstWhere(
+        (c) => c.title == 'verify_failed',
+      );
+      expect(failed.kind, TimelineCardKind.error);
+      expect(failed.errorCode, 'VERIFY_FAILED');
+      expect(failed.body, contains('not marked completed'));
+      expect(failed.rawPrompt, 'fix tests');
+      final turnEnd = outcome.updatedCards.firstWhere(
+        (c) => c.title == 'turn/end',
+      );
+      expect(turnEnd.body, 'verify_failed');
+    });
   });
 
   group('WorkbenchBloc trust fixes', () {
