@@ -2936,6 +2936,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get trustBarCacheNA => 'Cache n/a';
 
   @override
+  String get trustBarVerifyPassed => 'Verified';
+
+  @override
+  String get trustBarVerifyFailed => 'Verify failed';
+
+  @override
+  String get trustBarVerifyStale => 'Verify stale';
+
+  @override
   String get trustBarRollbackWorkspace => 'Rollback workspace?';
 
   @override

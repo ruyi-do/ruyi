@@ -581,6 +581,79 @@ void main() {
         (c) => c.title == 'turn/end',
       );
       expect(turnEnd.body, 'verify_failed');
+      expect(outcome.trustByTurn[1]?.verifyStatus, 'failed');
+    });
+
+    test('verify status becomes passed then stale after subsequent write', () {
+      final passed = projector.applyBatch(
+        events: const [
+          EventEntity(seq: 1, time: 1000, type: 'turn/start', data: {'turn': 1}),
+          EventEntity(
+            seq: 2,
+            time: 1100,
+            type: 'effect/intent',
+            data: {'effectId': 'eff_verify_1', 'kind': 'ShellExec'},
+          ),
+          EventEntity(
+            seq: 3,
+            time: 1200,
+            type: 'effect/outcome',
+            data: {'effectId': 'eff_verify_1', 'status': 'ok', 'turn': 1},
+          ),
+        ],
+        lastSeq: -1,
+        turnRunning: true,
+        turn: 0,
+        step: 0,
+        preset: 'build',
+        approvalPolicy: 'ask',
+        activeModel: '',
+        lastPreSnapId: null,
+        lastPreSnapSeq: null,
+        stagedRevertSeq: null,
+      );
+      expect(passed.trustByTurn[1]?.verifyStatus, 'passed');
+
+      final stale = projector.applyBatch(
+        events: const [
+          EventEntity(seq: 1, time: 1000, type: 'turn/start', data: {'turn': 1}),
+          EventEntity(
+            seq: 2,
+            time: 1100,
+            type: 'effect/intent',
+            data: {'effectId': 'eff_verify_1', 'kind': 'ShellExec'},
+          ),
+          EventEntity(
+            seq: 3,
+            time: 1200,
+            type: 'effect/outcome',
+            data: {'effectId': 'eff_verify_1', 'status': 'ok', 'turn': 1},
+          ),
+          EventEntity(
+            seq: 4,
+            time: 1300,
+            type: 'effect/intent',
+            data: {'effectId': 'eff_write_1', 'kind': 'FsWrite'},
+          ),
+          EventEntity(
+            seq: 5,
+            time: 1400,
+            type: 'effect/outcome',
+            data: {'effectId': 'eff_write_1', 'status': 'ok', 'turn': 1},
+          ),
+        ],
+        lastSeq: -1,
+        turnRunning: true,
+        turn: 0,
+        step: 0,
+        preset: 'build',
+        approvalPolicy: 'ask',
+        activeModel: '',
+        lastPreSnapId: null,
+        lastPreSnapSeq: null,
+        stagedRevertSeq: null,
+      );
+      expect(stale.trustByTurn[1]?.verifyStatus, 'stale');
     });
   });
 

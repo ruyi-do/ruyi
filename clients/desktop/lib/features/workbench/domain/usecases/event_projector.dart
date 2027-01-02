@@ -421,6 +421,9 @@ class EventProjector {
               durationMs: explicitDur ?? wallDur ?? prevTrust.durationMs,
               endSeq: ev.seq,
               endedAtMs: ev.time > 0 ? ev.time : prevTrust.endedAtMs,
+              verifyStatus: reason == 'verify_failed'
+                  ? 'failed'
+                  : prevTrust.verifyStatus,
             ),
           );
           final deniedApprovals = idxState.deniedApprovalsForTurn(endedTurn);
@@ -1016,6 +1019,21 @@ class EventProjector {
           }
           if (effectId.isNotEmpty) {
             final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
+            if (effectId.startsWith('eff_verify_')) {
+              final prevT = trustFor(turnIdx);
+              if (status == 'ok') {
+                putTrust(turnIdx, prevT.copyWith(verifyStatus: 'passed'));
+              } else if (errCode == 'VERIFY_FAILED' ||
+                  errCode == 'VERIFY_TIMEOUT') {
+                putTrust(turnIdx, prevT.copyWith(verifyStatus: 'failed'));
+              }
+            } else if (status == 'ok' &&
+                (kind == 'FsWrite' || kind == 'FsPatch' || kind == 'FsEdit')) {
+              final prevT = trustFor(turnIdx);
+              if (prevT.verifyStatus == 'passed') {
+                putTrust(turnIdx, prevT.copyWith(verifyStatus: 'stale'));
+              }
+            }
             final outcomeLine = errMsg != null && errMsg.isNotEmpty
                 ? '$rawStatus: $errMsg'
                 : (rawStatus == 'ok' ? 'ok' : rawStatus);

@@ -5281,6 +5281,24 @@ abstract class AppLocalizations {
   /// **'Cache n/a'**
   String get trustBarCacheNA;
 
+  /// No description provided for @trustBarVerifyPassed.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified'**
+  String get trustBarVerifyPassed;
+
+  /// No description provided for @trustBarVerifyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify failed'**
+  String get trustBarVerifyFailed;
+
+  /// No description provided for @trustBarVerifyStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify stale'**
+  String get trustBarVerifyStale;
+
   /// No description provided for @trustBarRollbackWorkspace.
   ///
   /// In en, this message translates to:

@@ -1550,6 +1550,9 @@
     }
   },
   "trustBarCacheNA": "Cache n/a",
+  "trustBarVerifyPassed": "Verified",
+  "trustBarVerifyFailed": "Verify failed",
+  "trustBarVerifyStale": "Verify stale",
   "trustBarRollbackWorkspace": "Rollback workspace?",
   "trustBarThisStagesARevertOf": "This stages a revert of workspace files to snapshot {snapshotId}. You can review and commit or cancel the revert before it finalizes.",
   "@trustBarThisStagesARevertOf": {

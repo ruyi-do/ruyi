@@ -177,6 +177,10 @@ class TurnTrustBar extends StatelessWidget {
               ),
             ),
           ],
+          if (s.verifyStatus != null) ...[
+            const SizedBox(width: 8),
+            _VerifyStatusBadge(status: s.verifyStatus!),
+          ],
         ],
       ),
     );
@@ -222,6 +226,8 @@ class TurnTrustBar extends StatelessWidget {
         '\$${s.costUsd!.toStringAsFixed(4)}',
       if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
         context.l10n.trustBarSnapshot((_shortId(s.snapshotId!)).toString()),
+      if (s.verifyStatus != null)
+        'verify: ${s.verifyStatus}',
     ];
     return lines.join('\n');
   }
@@ -240,6 +246,7 @@ class TurnTrustBar extends StatelessWidget {
       if (s.durationMs != null) '${s.durationMs}ms',
       if (s.costUsd != null) '\$${s.costUsd!.toStringAsFixed(4)}',
       if (s.snapshotId != null) 'snapshot ${s.snapshotId}',
+      if (s.verifyStatus != null) 'verify ${s.verifyStatus}',
       if (s.startsSeries && (s.seriesReason ?? '').isNotEmpty)
         'series ${s.seriesReason}',
       'read ${s.observedFileCount}',
@@ -259,6 +266,49 @@ class TurnTrustBar extends StatelessWidget {
   static String _shortId(String id) {
     if (id.length <= 12) return id;
     return id.substring(0, 12);
+  }
+}
+
+class _VerifyStatusBadge extends StatelessWidget {
+  const _VerifyStatusBadge({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final (icon, label, color) = switch (status) {
+      'passed' => (
+          RuyiIcons.verified,
+          context.l10n.trustBarVerifyPassed,
+          palette.success,
+        ),
+      'failed' => (
+          RuyiIcons.error,
+          context.l10n.trustBarVerifyFailed,
+          palette.error,
+        ),
+      _ => (
+          RuyiIcons.warning,
+          context.l10n.trustBarVerifyStale,
+          palette.warning,
+        ),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        HugeIcon(icon: icon, size: 12, color: color),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: RuyiTextStyles.caption.copyWith(
+            height: 1.2,
+            color: color,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
   }
 }
 

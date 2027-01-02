@@ -2830,6 +2830,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get trustBarCacheNA => '缓存未上报';
 
   @override
+  String get trustBarVerifyPassed => '已验证';
+
+  @override
+  String get trustBarVerifyFailed => '验证未通过';
+
+  @override
+  String get trustBarVerifyStale => '验证已失效';
+
+  @override
   String get trustBarRollbackWorkspace => '回滚工作区？';
 
   @override

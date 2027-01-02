@@ -707,6 +707,7 @@ class TurnTrustStats extends Equatable {
     this.endSeq,
     this.revertTargetSeq,
     this.endedAtMs,
+    this.verifyStatus,
   });
 
   final int turnIndex;
@@ -739,6 +740,10 @@ class TurnTrustStats extends Equatable {
   /// Unix timestamp (ms) when this turn ended, used for display (e.g. 16:29).
   final int? endedAtMs;
 
+  /// Verification gate outcome for this turn's final snapshot:
+  /// `passed`, `failed`, `stale` (edited after passing), or null if not run.
+  final String? verifyStatus;
+
   int get totalTokens => (inputTokens ?? 0) + (outputTokens ?? 0);
 
   TurnTrustStats copyWith({
@@ -759,6 +764,7 @@ class TurnTrustStats extends Equatable {
     int? endSeq,
     int? revertTargetSeq,
     int? endedAtMs,
+    String? verifyStatus,
   }) {
     return TurnTrustStats(
       turnIndex: turnIndex ?? this.turnIndex,
@@ -778,6 +784,7 @@ class TurnTrustStats extends Equatable {
       endSeq: endSeq ?? this.endSeq,
       revertTargetSeq: revertTargetSeq ?? this.revertTargetSeq,
       endedAtMs: endedAtMs ?? this.endedAtMs,
+      verifyStatus: verifyStatus ?? this.verifyStatus,
     );
   }
 
@@ -800,6 +807,7 @@ class TurnTrustStats extends Equatable {
         endSeq,
         revertTargetSeq,
         endedAtMs,
+        verifyStatus,
       ];
 }
 
