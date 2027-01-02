@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"ruyi.local/host/capability"
 )
@@ -575,17 +577,25 @@ func tagName(s string) string {
 		i++
 	}
 	start := i
+	hasUpper := false
 	for i < len(s) {
 		c := s[i]
 		if isHTMLSpace(c) || c == '/' || c == '>' {
 			break
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
 		}
 		i++
 	}
 	if start == i {
 		return ""
 	}
+	if !hasUpper {
+		return s[start:i]
+	}
 	var b strings.Builder
+	b.Grow(i - start)
 	for j := start; j < i; j++ {
 		b.WriteByte(asciiLowerByte(s[j]))
 	}
@@ -593,8 +603,14 @@ func tagName(s string) string {
 }
 
 func skipRawElement(s string, pos int, name string) int {
-	for i := pos; i < len(s); i++ {
-		if s[i] != '<' || i+1 >= len(s) || s[i+1] != '/' {
+	for i := pos; i < len(s); {
+		rel := strings.IndexByte(s[i:], '<')
+		if rel < 0 {
+			return len(s)
+		}
+		i += rel
+		if i+1 >= len(s) || s[i+1] != '/' {
+			i++
 			continue
 		}
 		j := i + 2
@@ -603,10 +619,12 @@ func skipRawElement(s string, pos int, name string) int {
 			k++
 		}
 		if k != len(name) {
+			i++
 			continue
 		}
 		after := j + len(name)
 		if after < len(s) && !isHTMLSpace(s[after]) && s[after] != '>' {
+			i++
 			continue
 		}
 		gt := strings.IndexByte(s[after:], '>')
@@ -625,6 +643,62 @@ func isHTMLBlockTag(name string) bool {
 		return true
 	}
 	return false
+}
+
+func collapseHTMLWhitespace(s string) string {
+	var out strings.Builder
+	out.Grow(len(s))
+	lineHasContent := false
+	pendingSpace := false
+	hasOutput := false
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c == '\n' {
+			lineHasContent = false
+			pendingSpace = false
+			i++
+			continue
+		}
+		if c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v' {
+				if lineHasContent {
+					pendingSpace = true
+				}
+				i++
+				continue
+			}
+			if !lineHasContent && hasOutput {
+				out.WriteByte('\n')
+			} else if pendingSpace {
+				out.WriteByte(' ')
+			}
+			out.WriteByte(c)
+			lineHasContent = true
+			pendingSpace = false
+			hasOutput = true
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			if lineHasContent {
+				pendingSpace = true
+			}
+			i += size
+			continue
+		}
+		if !lineHasContent && hasOutput {
+			out.WriteByte('\n')
+		} else if pendingSpace {
+			out.WriteByte(' ')
+		}
+		out.WriteString(s[i : i+size])
+		lineHasContent = true
+		pendingSpace = false
+		hasOutput = true
+		i += size
+	}
+	return out.String()
 }
 
 func extractHTMLText(input string) string {
@@ -676,14 +750,9 @@ func extractHTMLText(input string) string {
 			b.WriteByte('\n')
 		}
 	}
-	text := html.UnescapeString(b.String())
-	lines := strings.Split(text, "\n")
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) > 0 {
-			out = append(out, strings.Join(fields, " "))
-		}
+	text := b.String()
+	if strings.IndexByte(text, '&') >= 0 {
+		text = html.UnescapeString(text)
 	}
-	return strings.Join(out, "\n")
+	return collapseHTMLWhitespace(text)
 }

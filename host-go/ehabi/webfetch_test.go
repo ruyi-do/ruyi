@@ -277,6 +277,9 @@ func TestExtractHTMLTextMalformedInput(t *testing.T) {
 	if got := extractHTMLText("<div class='a>b'>Hi &amp; bye</div>"); got != "Hi & bye" {
 		t.Errorf("quoted attribute extraction = %q", got)
 	}
+	if got := extractHTMLText("<P>  Hello&nbsp;&nbsp;世界  </P>\n\n  <div>\tfoo\r\nbar</div><SCRIPT>x()</SCRIPT>"); got != "Hello 世界\nfoo\nbar" {
+		t.Errorf("whitespace/entity collapse = %q", got)
+	}
 }
 
 func TestWebFetchBlocksMetadataHostByName(t *testing.T) {

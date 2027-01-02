@@ -380,8 +380,12 @@ func (s *ShadowGit) createColdSnapshotFastImport(repoDir, realRoot, label string
 		return "", err
 	}
 	// Upgrade the stat-populated index to v4, untrackedCache, and splitIndex
-	// without re-hashing any committed blobs.
+	// without re-hashing any committed blobs, then prime the TREE cache-tree
+	// and untrackedCache once so the very first warm snapshot hits fast paths
+	// without a priming spike.
 	_, _ = s.gitCmd(repoDir, realRoot, []string{"update-index", "--index-version", "4", "--untracked-cache", "--split-index"}, nil, true)
+	_, _ = s.gitCmdOpt(repoDir, realRoot, []string{"write-tree"}, nil, true, true)
+	_, _ = s.gitCmdOpt(repoDir, realRoot, []string{"status", "--porcelain=v1", "-z", "-uall", "--no-renames"}, nil, true, true)
 	oid := s.readShadowRef(repoDir, realRoot)
 	if oid == "" {
 		return "", fmt.Errorf("git fast-import did not create refs/ruyi/shadow")
