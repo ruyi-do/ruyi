@@ -278,7 +278,7 @@ fn job_tools_json() -> str {
 }
 
 fn core_tool_schema_entries() -> str {
-    let entries = "${skill_tool_json()},{\"name\":\"read\",\"description\":\"Read UTF-8 file, PDF text, or blob:// range (offset/limit in bytes)\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"path\"]}}"
+    let entries = "${skill_tool_json()},{\"name\":\"read\",\"description\":\"Read UTF-8 file, PDF text, or blob:// range. offset/limit are BYTE offsets (NOT line numbers); omit both to read the full file or use shell sed -n 'start,endp' for line ranges.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"path\"]}}"
     entries = "${entries},{\"name\":\"list_dir\",\"description\":\"List directory entries\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}},\"required\":[\"path\"]}}"
     entries = "${entries},{\"name\":\"glob\",\"description\":\"Find files by glob\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"pattern\"]}}"
     entries = "${entries},{\"name\":\"grep\",\"description\":\"Regex search file contents\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"glob\":{\"type\":\"string\"},\"caseSensitive\":{\"type\":\"boolean\"},\"maxResults\":{\"type\":\"integer\"}},\"required\":[\"pattern\"]}}"
