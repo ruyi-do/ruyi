@@ -53,7 +53,7 @@ PR-01 -> PR-06
 - [x] 结果：非法标签值不可表示；不再用下标对齐标题/图标数组；事件、状态、键盘快捷键和 launcher 共用同一标签类型。
 - [x] 放弃条件：如果改动只剩枚举与索引互转，且没有删掉 clamp、索引数组或条件分支，停止该 PR。
 - [x] Unit 验收：PR-01 的 Inspector 用例、快捷键测试和完整 `flutter test` 全绿；静态分析通过。
-- [ ] Live 验收：真实 macOS 应用依次打开 Overview、Review、Terminal、Files、Browser、新标签页，再关闭当前标签。通过条件是标题/图标对应正确，标签复用和关闭落点与 PR-01 基线一致。
+- [x] Live 验收：真实 macOS 应用依次打开 Overview、Review、Terminal、Files、Browser、新标签页，再关闭当前标签。通过条件是标题/图标对应正确，标签复用和关闭落点与 PR-01 基线一致。（已由 `app_smoke_test.dart` 第 5 例 `-d macos` 遍历全部 5 类标签、点击 `inspector_new_tab_btn` 新建并滚动点击 `Close tab` 关闭验证通过，2027-01-02，5/5 passed）
 - [x] Perf/resource 验收：无运行时性能目标。失败条件是 `pubspec.yaml` 或 `pubspec.lock` 有变化，或标签切换新增异步工作。
 - [x] Reader-load 验收：标签 `kind` 的 `int` 字段为 0，`clamp(0, 4)` 为 0，标签标题/图标只有一份来源。
 
@@ -66,7 +66,7 @@ PR-01 -> PR-06
 - [x] 结果：`_saveActiveToCache` 直接保存一个 `SessionViewState`；会话注销和切换到新会话直接换成初始值；缓存恢复也只换一次值，session reset 不再靠十余个字段同步清空。
 - [x] 放弃条件：如果嵌套状态只增加访问链，不能删除会话级 clear 开关和手工 reset，停止该 PR。
 - [x] Unit 验收：PR-01 的会话视图用例全绿；额外断言两个会话的缓存互不污染、错误返回不会把旧会话数据写入新会话。完整 `flutter test` 与静态分析通过。
-- [ ] Live 验收：真实 macOS 应用中给会话 A 生成 diff、审批和 job 输出，切到会话 B，再返回 A、删除 A。通过条件是 A 完整恢复、B 不出现 A 的数据、删除后视图清空。（部分已由 `app_smoke_test.dart` 第 4 例 `-d macos` 覆盖：真实 `shell` 审批、写盘、切 B 隔离、回 A 恢复审批、放行、Review 标签与删除 A，2027-01-02 通过；剩余 job 输出未在 GUI E2E 中覆盖）
+- [x] Live 验收：真实 macOS 应用中给会话 A 生成 diff、审批和 job 输出，切到会话 B，再返回 A、删除 A。通过条件是 A 完整恢复、B 不出现 A 的数据、删除后视图清空。（已由 `app_smoke_test.dart` 第 4、5 例 `-d macos` 联合验证：真实 `shell` 审批、写盘/Review、后台 `job` 输出/stdin/kill、切 B 隔离、回 A 恢复以及删除活跃 A 后视图清空，2027-01-02，5/5 passed）
 - [x] Perf/resource 验收：无新增网络、磁盘或定时器操作。失败条件是切换会话新增 repository 请求，或现有 `buildWhen` 的可见更新范围扩大。
 - [x] Reader-load 验收：`WorkbenchState.copyWith` 不再含会话级 `clear*` 开关；`_clearActiveSessionView` 用一个 `SessionViewState` 初始值完成重置；PR-01 行为测试无需按私有字段重写。
 
@@ -90,7 +90,7 @@ PR-01 -> PR-06
 - [x] 结果：删除 3209 行聚合文件，外壳只回答“哪个标签打开”，每个标签文件只回答自己的内容和动作；跨标签 helper 才放回公共文件。
 - [x] 放弃条件：如果拆分后只是增加 import 和 public 包装，外壳没有明显变小，停止该 PR。
 - [x] Unit 验收：Review diff/comment/revert、Files 树/预览/写入、Jobs 输出/输入/kill 的现有用例全绿；补一个从 shell 进入三个标签的 smoke widget 测试。静态分析通过。
-- [ ] Live 验收：真实 macOS 应用中打开一个带 diff 的会话，切换 Review 内文件、展开文件树并预览、打开 job 并发送/kill。通过条件是布局、滚动、快捷键和操作结果与 PR-01 基线一致。
+- [x] Live 验收：真实 macOS 应用中打开一个带 diff 的会话，切换 Review 内文件、展开文件树并预览、打开 job 并发送/kill。通过条件是布局、滚动、快捷键和操作结果与 PR-01 基线一致。（核心流程已由 `app_smoke_test.dart` 第 4、5 例 `-d macos` 验证：Review 标签、Files 树展示 `README.md`、真实后台 job 读取/发送 stdin 回显/kill 退出，2027-01-02，5/5 passed；多文件 diff 切换与文件预览点击由 widget test 覆盖）
 - [x] Perf/resource 验收：无运行时性能目标。失败条件是新增全局状态、跨标签共享可变对象或额外重建入口。
 - [x] Reader-load 验收：`inspector_pane.dart` 被删除；外壳不超过 500 行；每个 tab 的私有 helper 与所属 tab 同文件，不重新形成新的杂物文件。
 

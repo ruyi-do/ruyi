@@ -6,7 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold, Text;
-import 'package:flutter/widgets.dart' show Builder, Locale, SizedBox;
+import 'package:flutter/widgets.dart' show Builder, Locale, SizedBox, ValueKey;
 import 'package:ruyi_desktop/app/app.dart';
 import 'package:ruyi_desktop/app/di/injection.dart';
 import 'package:ruyi_desktop/core/host/daemon_manager.dart';
@@ -793,6 +793,274 @@ void main() {
         () => !wb.state.sessions.any((s) => s.sessionId == sessionA),
       );
       expect(wb.state.activeSessionId, sessionB);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await daemon.stop();
+      expect(daemon.processId, isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  testWidgets(
+    'inspector new/close tab, Files tree, and background job stdin/kill isolate across sessions',
+    (tester) async {
+      final tmpRoot = await Directory.systemTemp.createTemp(
+        'ruyi_desktop_job_e2e_',
+      );
+      final homeDir = Directory('${tmpRoot.path}/home')
+        ..createSync(recursive: true);
+      final wsDir = Directory('${tmpRoot.path}/workspace')
+        ..createSync(recursive: true);
+      File('${wsDir.path}/README.md').writeAsStringSync('# Job E2E\n');
+
+      final mockServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async => mockServer.close(force: true));
+      mockServer.listen((req) async {
+        final rawBody = await utf8.decoder.bind(req).join();
+        req.response.headers.contentType = ContentType('text', 'event-stream');
+        req.response.bufferOutput = false;
+        void emitSse(Map<String, Object?> payload) {
+          req.response.write('data: ${jsonEncode(payload)}\n\n');
+        }
+
+        if (rawBody.contains('BG_JOB_PROMPT') &&
+            !rawBody.contains('"role":"tool"') &&
+            !rawBody.contains('"role": "tool"')) {
+          emitSse(<String, Object?>{
+            'choices': [
+              {
+                'delta': {
+                  'tool_calls': [
+                    {
+                      'index': 0,
+                      'id': 'call_bg_1',
+                      'function': {
+                        'name': 'shell',
+                        'arguments': jsonEncode(<String, Object?>{
+                          'command': 'echo JOB_READY && cat',
+                          'background': true,
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          emitSse(<String, Object?>{
+            'choices': [
+              {'delta': <String, Object?>{}, 'finish_reason': 'tool_calls'},
+            ],
+            'usage': {'prompt_tokens': 6, 'completion_tokens': 10},
+          });
+        } else {
+          emitSse(<String, Object?>{
+            'choices': [
+              {
+                'delta': {'content': 'Background job launched.'},
+              },
+            ],
+          });
+          emitSse(<String, Object?>{
+            'choices': [
+              {'delta': <String, Object?>{}, 'finish_reason': 'stop'},
+            ],
+            'usage': {'prompt_tokens': 6, 'completion_tokens': 5},
+          });
+        }
+        req.response.write('data: [DONE]\n\n');
+        await req.response.close();
+      });
+
+      File('${homeDir.path}/ruyi.json').writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'providers': {
+            'local': {
+              'name': 'Local Mock',
+              'baseUrl': 'http://127.0.0.1:${mockServer.port}',
+              'authOptional': true,
+              'models': {
+                'mock-1': {'name': 'Mock 1'},
+              },
+            },
+          },
+        }),
+      );
+
+      final daemon = HostDaemonManager();
+      addTearDown(() async {
+        await daemon.stop();
+        try {
+          await tmpRoot.delete(recursive: true);
+        } on FileSystemException {
+          // Best-effort temp cleanup.
+        }
+      });
+      final ep = await daemon.startManaged(
+        workspaceRoot: wsDir.path,
+        dbPath: '${homeDir.path}/sessions.db',
+        blobRoot: '${homeDir.path}/blobs',
+        snapRoot: '${homeDir.path}/snapshots',
+        environment: <String, String>{
+          ...Platform.environment,
+          'RUYI_HOME': homeDir.path,
+          'RUYI_MODEL': 'local/mock-1',
+        },
+      );
+
+      await configureDependencies(
+        authFilePath: '${homeDir.path}/auth.json',
+        settingsFilePath: '${homeDir.path}/desktop_settings.json',
+        initialWorkspaceRoot: wsDir.path,
+      );
+      addTearDown(sl.reset);
+      await sl<SettingsCubit>().setLocaleCode('en');
+
+      await tester.pumpWidget(const RuyiDesktopApp(autoConnect: false));
+      await _pumpUntil(
+        tester,
+        () => find.byType(WorkbenchPage).evaluate().isNotEmpty,
+      );
+      final ctx = tester.element(find.byType(WorkbenchPage));
+      final hostBloc = ctx.read<HostBloc>();
+      final wb = ctx.read<WorkbenchBloc>();
+
+      hostBloc.add(
+        HostAttachExternalRequested(baseUrl: ep.baseUrl, token: ep.token),
+      );
+      await _pumpUntil(tester, () => hostBloc.state.isConnected);
+
+      // Session A creates a real interactive background job.
+      wb.add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'real',
+        ),
+      );
+      await _pumpUntil(tester, () => wb.state.activeSessionId != null);
+      final sessionA = wb.state.activeSessionId!;
+
+      wb.add(const WorkbenchPromptSubmitted(text: 'BG_JOB_PROMPT'));
+      await _pumpUntil(
+        tester,
+        () => wb.state.session.pendingApprovals.isNotEmpty,
+        timeout: const Duration(seconds: 20),
+        reason: 'Expected background shell tool to request approval',
+      );
+      wb.add(
+        WorkbenchApprovalResponded(
+          approval: wb.state.session.pendingApprovals.first,
+          decision: 'allow',
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () => wb.state.session.jobs.isNotEmpty,
+        timeout: const Duration(seconds: 20),
+        reason: 'Expected background job to appear in session A jobs list',
+      );
+      final jobId = wb.state.session.jobs.first.jobId;
+
+      // Read initial job output, send stdin, and verify echoed output.
+      wb.add(WorkbenchJobOutputRequested(jobId));
+      await _pumpUntil(
+        tester,
+        () =>
+            (wb.state.session.activeJobOutput?.content ?? '').contains(
+              'JOB_READY',
+            ),
+        timeout: const Duration(seconds: 15),
+        reason: 'Expected JOB_READY in background job output',
+      );
+      wb.add(WorkbenchJobInputSent(jobId: jobId, data: 'PING_FROM_E2E\n'));
+      await _pumpUntil(
+        tester,
+        () =>
+            (wb.state.session.activeJobOutput?.content ?? '').contains(
+              'PING_FROM_E2E',
+            ),
+        timeout: const Duration(seconds: 15),
+        reason: 'Expected echoed stdin PING_FROM_E2E in job output',
+      );
+
+      // Cycle Inspector tabs (Overview/Review/Terminal/Files/Browser), open new tab, close active tab.
+      wb.add(const WorkbenchInspectorOpenSet(true));
+      for (final tab in InspectorTabKind.values) {
+        wb.add(WorkbenchInspectorTabSelected(tab));
+        await _pumpUntil(
+          tester,
+          () => wb.state.inspectorOpen && wb.state.inspectorTab == tab,
+        );
+      }
+      // Open Files tab and confirm workspace README.md is visible.
+      wb.add(const WorkbenchInspectorTabSelected(InspectorTabKind.files));
+      await _pumpUntil(
+        tester,
+        () => find.text('README.md').evaluate().isNotEmpty,
+        timeout: const Duration(seconds: 10),
+        reason: 'Expected README.md in Files tab tree',
+      );
+      // Open a new Inspector tab via UI button, scroll its close button into view, and close it.
+      final tabsBefore = find.byTooltip('Close tab').evaluate().length;
+      final newTabBtn = find.byKey(const ValueKey('inspector_new_tab_btn'));
+      expect(newTabBtn, findsOneWidget);
+      await tester.tap(newTabBtn);
+      await tester.pump(const Duration(milliseconds: 100));
+      final closeTabBtn = find.byTooltip('Close tab');
+      expect(closeTabBtn.evaluate().length, greaterThan(tabsBefore));
+      await tester.ensureVisible(closeTabBtn.last);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(closeTabBtn.last);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byTooltip('Close tab').evaluate().length, tabsBefore);
+      expect(wb.state.inspectorOpen, isTrue);
+      expect(tester.takeException(), isNull);
+
+      // Switch to session B: job list & output must be isolated.
+      wb.add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'dry-run',
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () =>
+            wb.state.activeSessionId != null &&
+            wb.state.activeSessionId != sessionA,
+      );
+      final sessionB = wb.state.activeSessionId!;
+      expect(wb.state.session.jobs, isEmpty);
+      expect(wb.state.session.activeJobOutput, isNull);
+
+      // Return to A: job is restored, then kill it and delete session A.
+      wb.add(WorkbenchSelectSessionRequested(sessionA));
+      await _pumpUntil(
+        tester,
+        () =>
+            wb.state.activeSessionId == sessionA &&
+            wb.state.session.jobs.any((j) => j.jobId == jobId),
+      );
+      wb.add(WorkbenchJobKilled(jobId));
+      await _pumpUntil(
+        tester,
+        () => wb.state.session.jobs.any(
+          (j) => j.jobId == jobId && j.status != 'running',
+        ),
+        timeout: const Duration(seconds: 15),
+        reason: 'Expected background job to exit after kill',
+      );
+      wb.add(WorkbenchDeleteSessionRequested(sessionA));
+      await _pumpUntil(
+        tester,
+        () => !wb.state.sessions.any((s) => s.sessionId == sessionA),
+      );
+      expect(wb.state.activeSessionId, isNull);
+      expect(wb.state.session.jobs, isEmpty);
+      expect(wb.state.session.activeJobOutput, isNull);
+      expect(wb.state.sessions.any((s) => s.sessionId == sessionB), isTrue);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
