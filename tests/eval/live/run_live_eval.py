@@ -474,7 +474,7 @@ def run_one(api, task, run_idx, args, pricing):
                     except Exception:
                         pass
                 try:
-                    evs = api.req("GET", f"/sessions/{session_id}/events?afterSeq=-1")
+                    evs = api.req("GET", f"/sessions/{session_id}/events?after=-1")
                     items = evs.get("events") if isinstance(evs, dict) else evs
                 except Exception:
                     items = []
@@ -503,7 +503,7 @@ def run_one(api, task, run_idx, args, pricing):
             record["metrics"] = {"error": str(e)}
         events = []
         try:
-            evs = api.req("GET", f"/sessions/{session_id}/events?afterSeq=-1")
+            evs = api.req("GET", f"/sessions/{session_id}/events?after=-1")
             events = evs.get("events") if isinstance(evs, dict) else evs
         except Exception:
             events = []
