@@ -78,7 +78,7 @@ PR-01 -> PR-06
 - [x] 结果：`WorkbenchBloc` 不再持有 `_sseSub`、`_flushTimer`、`_reconnectTimer`、`_reconnectAttempts`、`_streamSessionId` 和三个 pending buffer；重连规则可脱离 BLoC 单独测试。
 - [x] 放弃条件：如果新对象只转发 repository 流，没有把可变字段、定时器和取消逻辑从 BLoC 移走，停止并回退该 PR。
 - [x] Unit 验收：用可控时钟和 fake stream 固定批处理顺序、退避序列、从 `lastSeq` 续传、切会话后旧流静默、dispose 后无存活 timer/subscription；完整测试与静态分析通过。
-- [ ] Live 验收：真实 macOS 应用发起长回复，在流式输出中切换会话，再重启 host。通过条件是无跨会话文本、无重复事件、当前会话从最后序号继续，错误只落在发起会话。
+- [x] Live 验收：真实 macOS 应用发起长回复，在流式输出中切换会话，再重启 host。通过条件是无跨会话文本、无重复事件、当前会话从最后序号继续，错误只落在发起会话。（已由 `clients/desktop/integration_test/app_smoke_test.dart` `-d macos` 通过本地 mock OpenAI SSE + 真实 `ruyi-host` / `ruyi_kernel` / 同一 SQLite DB 重启验证通过，2027-01-02，3/3 passed）
 - [x] Perf/resource 验收：指标是活跃订阅和 timer 数。探针用 fake repository 统计 `subscribe` 调用；基线任一时刻每个活跃会话最多 1 个订阅，失败上限为 2，dispose 后活跃订阅必须为 0。
 - [x] Reader-load 验收：`workbench_bloc.dart` 中会话流订阅、重连 timer 和缓冲字段为 0；这些逻辑只存在于一个连接类。
 

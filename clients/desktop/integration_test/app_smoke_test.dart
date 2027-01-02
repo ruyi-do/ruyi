@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -263,6 +265,269 @@ void main() {
         ]).stdout.toString().trim(),
         isEmpty,
       );
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  testWidgets(
+    'mid-stream session switch isolates output and resumes cleanly after host restart',
+    (tester) async {
+      final tmpRoot = await Directory.systemTemp.createTemp(
+        'ruyi_desktop_stream_e2e_',
+      );
+      final homeDir = Directory('${tmpRoot.path}/home')
+        ..createSync(recursive: true);
+      final wsDir = Directory('${tmpRoot.path}/workspace')
+        ..createSync(recursive: true);
+      File('${wsDir.path}/README.md').writeAsStringSync('# Stream E2E\n');
+
+      final releaseStreamA = Completer<void>();
+      final firstChunkSent = Completer<void>();
+      final mockServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async {
+        if (!releaseStreamA.isCompleted) releaseStreamA.complete();
+        await mockServer.close(force: true);
+      });
+      mockServer.listen((req) async {
+        final rawBody = await utf8.decoder.bind(req).join();
+        req.response.headers.contentType = ContentType('text', 'event-stream');
+        req.response.bufferOutput = false;
+        void emitSse(String jsonLine) {
+          req.response.write('data: $jsonLine\n\n');
+        }
+
+        if (rawBody.contains('STREAM_A_PROMPT')) {
+          emitSse(
+            jsonEncode(<String, Object?>{
+              'choices': [
+                {
+                  'delta': {'content': 'ALPHA_PART_1 '},
+                },
+              ],
+            }),
+          );
+          await req.response.flush();
+          if (!firstChunkSent.isCompleted) firstChunkSent.complete();
+          await releaseStreamA.future.timeout(
+            const Duration(seconds: 20),
+            onTimeout: () {},
+          );
+          emitSse(
+            jsonEncode(<String, Object?>{
+              'choices': [
+                {
+                  'delta': {'content': 'ALPHA_PART_2'},
+                },
+              ],
+            }),
+          );
+        } else {
+          emitSse(
+            jsonEncode(<String, Object?>{
+              'choices': [
+                {
+                  'delta': {'content': 'BETA_ONLY_REPLY'},
+                },
+              ],
+            }),
+          );
+        }
+        emitSse(
+          jsonEncode(<String, Object?>{
+            'choices': [
+              {'delta': <String, Object?>{}, 'finish_reason': 'stop'},
+            ],
+            'usage': {'prompt_tokens': 5, 'completion_tokens': 4},
+          }),
+        );
+        req.response.write('data: [DONE]\n\n');
+        await req.response.close();
+      });
+
+      final mockBaseUrl = 'http://127.0.0.1:${mockServer.port}';
+      File('${homeDir.path}/ruyi.json').writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'providers': {
+            'local': {
+              'name': 'Local Mock',
+              'baseUrl': mockBaseUrl,
+              'authOptional': true,
+              'models': {
+                'mock-1': {'name': 'Mock 1'},
+              },
+            },
+          },
+        }),
+      );
+
+      final dbPath = '${homeDir.path}/sessions.db';
+      final blobRoot = '${homeDir.path}/blobs';
+      final snapRoot = '${homeDir.path}/snapshots';
+      final env = <String, String>{
+        ...Platform.environment,
+        'RUYI_HOME': homeDir.path,
+        'RUYI_MODEL': 'local/mock-1',
+      };
+
+      final daemon1 = HostDaemonManager();
+      HostDaemonManager? daemon2;
+      addTearDown(() async {
+        await daemon1.stop();
+        await daemon2?.stop();
+        try {
+          await tmpRoot.delete(recursive: true);
+        } on FileSystemException {
+          // Best-effort temp cleanup.
+        }
+      });
+
+      final ep1 = await daemon1.startManaged(
+        workspaceRoot: wsDir.path,
+        dbPath: dbPath,
+        blobRoot: blobRoot,
+        snapRoot: snapRoot,
+        environment: env,
+      );
+
+      await configureDependencies(
+        authFilePath: '${homeDir.path}/auth.json',
+        settingsFilePath: '${homeDir.path}/desktop_settings.json',
+        initialWorkspaceRoot: wsDir.path,
+      );
+      addTearDown(sl.reset);
+      await sl<SettingsCubit>().setLocaleCode('en');
+
+      await tester.pumpWidget(const RuyiDesktopApp(autoConnect: false));
+      await _pumpUntil(
+        tester,
+        () => find.byType(WorkbenchPage).evaluate().isNotEmpty,
+      );
+      final ctx = tester.element(find.byType(WorkbenchPage));
+      final hostBloc = ctx.read<HostBloc>();
+      final wb = ctx.read<WorkbenchBloc>();
+
+      hostBloc.add(
+        HostAttachExternalRequested(baseUrl: ep1.baseUrl, token: ep1.token),
+      );
+      await _pumpUntil(tester, () => hostBloc.state.isConnected);
+
+      // Session A starts a slow streaming reply.
+      wb.add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'real',
+        ),
+      );
+      await _pumpUntil(tester, () => wb.state.activeSessionId != null);
+      final sessionA = wb.state.activeSessionId!;
+
+      wb.add(const WorkbenchPromptSubmitted(text: 'STREAM_A_PROMPT'));
+      await _pumpUntil(
+        tester,
+        () =>
+            firstChunkSent.isCompleted &&
+            (wb.state.session.streamingText.contains('ALPHA_PART_1') ||
+                wb.state.session.cards.any(
+                  (c) => c.body.contains('ALPHA_PART_1'),
+                )),
+        reason: 'Did not observe first streamed chunk for session A',
+      );
+
+      // Switch to a brand-new session B while session A is paused mid-stream.
+      wb.add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'real',
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () =>
+            wb.state.activeSessionId != null &&
+            wb.state.activeSessionId != sessionA,
+      );
+      final sessionB = wb.state.activeSessionId!;
+
+      // Release session A's stream while session B is active.
+      if (!releaseStreamA.isCompleted) releaseStreamA.complete();
+
+      wb.add(const WorkbenchPromptSubmitted(text: 'PROMPT_B'));
+      await _pumpUntil(
+        tester,
+        () => wb.state.session.cards.any(
+          (c) => c.body.contains('BETA_ONLY_REPLY'),
+        ),
+        reason: 'Session B did not receive BETA_ONLY_REPLY',
+      );
+      // Session B must never contain session A's streamed text.
+      expect(wb.state.session.streamingText, isNot(contains('ALPHA_PART_')));
+      expect(
+        wb.state.session.cards.any((c) => c.body.contains('ALPHA_PART_')),
+        isFalse,
+      );
+
+      // Wait for session A's final persisted message before restarting host.
+      final api1 = sl<RuyiApiClientManager>().requireClient();
+      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      while (DateTime.now().isBefore(deadline)) {
+        final evRes = await api1.requestJson(
+          'GET',
+          '/sessions/${Uri.encodeComponent(sessionA)}/events?after=-1',
+        );
+        final raw = jsonEncode(evRes);
+        if (raw.contains('ALPHA_PART_2') && raw.contains('turn/end')) {
+          break;
+        }
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      // Restart ruyi-host against the same SQLite DB and re-attach.
+      await daemon1.stop();
+      daemon2 = HostDaemonManager();
+      final ep2 = await daemon2.startManaged(
+        workspaceRoot: wsDir.path,
+        dbPath: dbPath,
+        blobRoot: blobRoot,
+        snapRoot: snapRoot,
+        environment: env,
+      );
+      hostBloc.add(
+        HostAttachExternalRequested(baseUrl: ep2.baseUrl, token: ep2.token),
+      );
+      await _pumpUntil(
+        tester,
+        () =>
+            hostBloc.state.isConnected &&
+            hostBloc.state.endpoint?.baseUrl == ep2.baseUrl,
+      );
+
+      // Switch back to session A and verify complete, deduplicated recovery.
+      wb.add(WorkbenchSelectSessionRequested(sessionA));
+      await _pumpUntil(
+        tester,
+        () =>
+            wb.state.activeSessionId == sessionA &&
+            wb.state.session.cards.any(
+              (c) => c.body.contains('ALPHA_PART_2'),
+            ),
+        reason: 'Session A did not recover complete reply after host restart',
+      );
+      final alphaBodies = wb.state.session.cards
+          .where((c) => c.body.contains('ALPHA_PART_1'))
+          .toList();
+      expect(alphaBodies, hasLength(1));
+      expect(alphaBodies.single.body, contains('ALPHA_PART_2'));
+      expect(
+        wb.state.session.cards.any((c) => c.body.contains('BETA_ONLY_REPLY')),
+        isFalse,
+      );
+      expect(sessionB, isNot(sessionA));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await daemon2.stop();
+      expect(daemon2.processId, isNull);
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
