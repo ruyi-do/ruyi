@@ -36,6 +36,21 @@ A native **macOS Apple Silicon** coding agent workbench — zero Node runtime, i
 
 > **Platform scope**: Ruyi currently ships as a single-window **macOS 15+ Apple Silicon (`arm64`)** desktop app. Intel Mac, Windows, and Linux desktop builds are not shipped yet.
 
+## How Ruyi Compares
+
+Ruyi is not trying to replace your editor. It targets developers who already use CLI or IDE coding agents and want **stronger guardrails, zero-Node deployment, painless rollbacks, and predictable token bills**.
+
+| Pain point | CLI agents (e.g. Claude Code / Codex) | Full AI IDEs (e.g. Cursor) | **Ruyi** |
+| :--- | :--- | :--- | :--- |
+| **Runtime & footprint** | Often require Node/npm or separate CLI setup | Full Electron IDE replacing your editor | Single native macOS `.app` (Flutter + embedded Go `1.26` + Blood `0.0.30`), **zero Node** |
+| **Undoing bad edits** | Relies on your git working tree / manual undo | Editor checkpoints tied to IDE state | Built-in **Shadow-Git snapshots**, two-phase Hunk/turn revert & crash recovery without replaying side effects |
+| **Shell & file safety** | Permission prompts vary by mode/config | Runs inside editor terminal trust boundary | **Seatbelt isolation**, hard denies on `.git`/`.ssh`/`.aws`/`.gnupg`/`.kube`, single-use Capability Tokens |
+| **Preview & determinism** | Live execution by default | Live execution by default | Built-in **`/dry-run`** (zero side effects) and **`/replay`** (tamper check via `REPLAY_MISMATCH`) |
+| **Cost & cache visibility** | Typically summarized at turn/CLI end | Abstracted behind plan quotas/credits | Live context meter, prompt cache hit rate (**80%+** in `0.8.0` eval), and per-turn cost |
+| **Multi-provider / local** | Usually centered on one vendor ecosystem | Subscription-coupled model catalog | DeepSeek-native, Magpie local gateway, Anthropic & custom OpenAI-compatible endpoints (`0600 auth.json`) |
+
+> **Honest trade-off**: Stick with Cursor, Claude Code, or Codex if you need Windows/Linux/Intel Mac, a full code editor, multi-window cloud collaboration, or commercial terms outside `MITNC-1.0`.
+
 ## Quick Start
 
 1. **Download** `Ruyi-0.11.0-darwin-arm64.dmg` and its `.sha256` from [GitHub Releases](https://github.com/ruyi-do/ruyi/releases). Verify the checksum and drag `Ruyi.app` to Applications. (Official tags are Developer ID signed and notarized by Apple.)

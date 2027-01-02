@@ -36,6 +36,21 @@
 
 > **当前支持范围**：仅提供单窗口 **macOS 15+ Apple Silicon (`arm64`)** 桌面端；暂未发布 Intel Mac、Windows 或 Linux 桌面安装包。
 
+## 与常见工具的定位对比
+
+Ruyi 不打算取代你的编辑器，而是面向已经用过 CLI 或 IDE 编码 Agent、但希望**依赖更轻、改坏可退、命令更安全、账单更透明**的开发者：
+
+| 核心痛点 | CLI 工具（如 Claude Code / Codex） | 全功能 AI IDE（如 Cursor） | **Ruyi（如意）** |
+| :--- | :--- | :--- | :--- |
+| **依赖与体积** | 通常需 Node/npm 或额外 CLI 环境 | Electron 全家桶，需替换主力编辑器 | 单个原生 macOS `.app`（Flutter + 内嵌 Go `1.26` + Blood `0.0.30`），**零 Node** |
+| **改坏如何反悔** | 主要依赖仓库 git 状态或手动撤回 | 检查点绑定在 IDE 会话内 | 内置 **Shadow-Git 快照** + 两段式 Hunk/轮次级回滚，崩溃恢复不重放副作用 |
+| **命令与敏感目录安全** | 权限提示依赖各自模式配置 | 运行在编辑器终端信任边界内 | 默认 **Seatbelt 沙箱** + `.git`/`.ssh`/`.aws`/`.gnupg`/`.kube` 硬拒绝 + 一次性授权令牌 |
+| **预演与可复现调试** | 默认直接执行真实副作用 | 默认直接执行真实副作用 | 内置 **`/dry-run`**（零副作用预演）与 **`/replay`**（篡改必报 `REPLAY_MISMATCH`） |
+| **成本与缓存透明度** | 多在回合/命令结束时汇总 | 常封装为套餐额度/积分 | 工作台实时显示上下文占比、Prompt Cache 命中率（`0.8.0` 实测 **80%+**）与每轮费用 |
+| **模型与本地可控** | 通常围绕单一厂商生态 | 与订阅方案及托管路由强绑定 | DeepSeek 原生优化，支持 Magpie 本地网关、Anthropic 及自定义 OpenAI 兼容端点（`0600 auth.json`） |
+
+> **诚实的取舍**：如果你需要 Windows / Linux / Intel Mac 桌面端、想用一个软件替代 VS Code，或需要不受 `MITNC-1.0` 限制的商业授权，请优先选择 Cursor、Claude Code 或 Codex。
+
 ## 快速开始
 
 1. **下载安装**：前往 [GitHub Releases](https://github.com/ruyi-do/ruyi/releases) 下载 `Ruyi-0.11.0-darwin-arm64.dmg` 与 `.sha256`，校验后拖入「应用程序」（正式版标签经 Apple Developer ID 签名与公证）。

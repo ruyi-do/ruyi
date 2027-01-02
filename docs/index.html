@@ -515,6 +515,27 @@
       margin-bottom: 12px;
     }
 
+    .cmp-wrap {
+      overflow-x: auto; border: 1px solid var(--line); border-radius: 14px;
+      background: var(--card); box-shadow: 0 6px 20px rgba(35, 34, 39, 0.04);
+    }
+    .cmp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 680px; }
+    .cmp-table th, .cmp-table td {
+      padding: 13px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top;
+      line-height: 1.55;
+    }
+    .cmp-table th {
+      background: var(--bg-soft); color: var(--ink); font-weight: 600; font-size: 13px;
+    }
+    .cmp-table th.col-ruyi, .cmp-table td.col-ruyi {
+      background: color-mix(in srgb, var(--accent-soft) 65%, var(--card));
+    }
+    .cmp-table tr:last-child td { border-bottom: none; }
+    .cmp-note {
+      text-align: center; font-size: 12.5px; color: var(--muted);
+      margin: 14px auto 0; max-width: 760px; line-height: 1.6;
+    }
+
     .stat-card {
       padding: 22px 18px; text-align: center;
       border: 1px solid var(--line); border-radius: 14px; background: var(--card);
@@ -657,6 +678,56 @@
           <p>单个 <code>Ruyi.app</code> 内嵌 Go 宿主与 Blood 内核，拖进「应用程序」即用。实时展示上下文占比、Prompt Cache 命中率与每轮费用。</p>
         </div>
       </div>
+    </section>
+
+    <section class="lp-section">
+      <h2 class="lp-title">与现有工具的定位对比</h2>
+      <p class="lp-desc">不吹「全面吊打」，只把架构取舍和真实差异摊开说清楚。</p>
+      <div class="cmp-wrap">
+        <table class="cmp-table">
+          <thead>
+            <tr>
+              <th>核心痛点</th>
+              <th>CLI 工具（Claude Code / Codex）</th>
+              <th>全功能 AI IDE（Cursor）</th>
+              <th class="col-ruyi">Ruyi（如意）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>依赖与体积</strong></td>
+              <td>通常需 Node/npm 或额外 CLI 环境</td>
+              <td>Electron 全家桶，需替换主力编辑器</td>
+              <td class="col-ruyi">单个原生 macOS <code>.app</code>（Flutter + Go 1.26 + Blood 0.0.30），<strong>零 Node</strong></td>
+            </tr>
+            <tr>
+              <td><strong>改坏如何反悔</strong></td>
+              <td>依赖仓库 git 状态或手动撤回</td>
+              <td>检查点绑定在 IDE 会话内</td>
+              <td class="col-ruyi">内置 <strong>Shadow-Git 快照</strong> + 两段式 Hunk/轮次回滚，崩溃恢复不重放副作用</td>
+            </tr>
+            <tr>
+              <td><strong>命令与敏感目录安全</strong></td>
+              <td>权限提示依赖各自模式配置</td>
+              <td>运行在编辑器终端信任边界内</td>
+              <td class="col-ruyi">默认 <strong>Seatbelt 沙箱</strong> + <code>.git</code>/<code>.ssh</code>/<code>.aws</code> 等硬拒绝 + 一次性令牌</td>
+            </tr>
+            <tr>
+              <td><strong>预演与可复现调试</strong></td>
+              <td>默认直接执行真实副作用</td>
+              <td>默认直接执行真实副作用</td>
+              <td class="col-ruyi">内置 <strong><code>/dry-run</code></strong>（零副作用预演）与 <strong><code>/replay</code></strong>（篡改报 <code>REPLAY_MISMATCH</code>）</td>
+            </tr>
+            <tr>
+              <td><strong>成本与缓存透明度</strong></td>
+              <td>多在回合结束时汇总</td>
+              <td>常封装为套餐额度/积分</td>
+              <td class="col-ruyi">实时上下文占比、Prompt Cache 命中率（<code>0.8.0</code> 实测 <strong>80%+</strong>）与每轮费用</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cmp-note"><strong>诚实的取舍：</strong>如果你需要 Windows / Linux / Intel Mac 桌面端、想替代 VS Code 作为主力编辑器，或需要不受 <code>MITNC-1.0</code> 限制的商业授权，请优先选择 Cursor、Claude Code 或 Codex。</p>
     </section>
 
     <section class="lp-section">
