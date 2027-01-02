@@ -662,3 +662,49 @@ func TestEhabiShellExecBackgroundPTY(t *testing.T) {
 		t.Fatalf("expected PTY_OK output from sandboxed PTY job, got %q", out)
 	}
 }
+
+func TestEhabiFsReadOffsetLimit(t *testing.T) {
+	ws := t.TempDir()
+	root, _ := filepath.EvalSymlinks(ws)
+	target := filepath.Join(root, "sample.txt")
+	full := "0123456789abcdefghij"
+	if err := os.WriteFile(target, []byte(full), 0o644); err != nil {
+		t.Fatalf("write sample file: %v", err)
+	}
+	store, err := eventstore.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	srv := NewServer(Options{Store: store, WorkspaceRoots: []string{root}, Fixtures: NewFixtureStore()})
+	digest := srv.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":1,"method":"ehabi.initialize","params":{"protocolVersion":"1","sessionId":"ses_read_range"}}`)).Result.(map[string]any)["policyDigest"].(string)
+	now := time.Now().UnixMilli()
+	readRange := func(id int, capID string, offset, limit int64) map[string]any {
+		tok, _ := json.Marshal(&capability.Token{
+			CapID: capID, SessionID: "ses_read_range", Turn: 1, Step: 1,
+			EffectKind: "FsRead", Ops: []string{"read"}, Resources: []string{target},
+			Write: false, Preset: "build", PolicyDigest: digest, IssuedAt: now, ExpiresAt: now + 60000,
+		})
+		req, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "fs.read",
+			"params": map[string]any{"path": target, "offset": offset, "limit": limit, "token": json.RawMessage(tok)},
+		})
+		resp := srv.Handle(context.Background(), req)
+		return resp.Result.(map[string]any)
+	}
+	r1 := readRange(2, "cap_r1", 5, 6)
+	if r1["content"] != "56789a" || r1["truncated"] != true || r1["size"] != len(full) {
+		t.Fatalf("unexpected slice result: %+v", r1)
+	}
+	if r1["contentHash"] != workspace.SHA256Bytes([]byte(full)) {
+		t.Fatalf("contentHash must describe full file, got %v", r1["contentHash"])
+	}
+	r2 := readRange(3, "cap_r2", 18, 10)
+	if r2["content"] != "ij" || r2["truncated"] != false {
+		t.Fatalf("unexpected tail slice result: %+v", r2)
+	}
+	r3 := readRange(4, "cap_r3", 999, 10)
+	if r3["content"] != "" || r3["truncated"] != false {
+		t.Fatalf("unexpected past-eof slice result: %+v", r3)
+	}
+}

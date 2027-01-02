@@ -161,6 +161,26 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		s.appendFsObserved(sessionID, resolved, contentHash, len(data), info.ModTime().UnixNano(), p.CallID, p.Token)
 	}
 	outContent := string(data)
+	ranged := false
+	rangeOffset := int64(0)
+	rangeTruncated := false
+	if p.Offset > 0 || p.Limit > 0 {
+		ranged = true
+		start := p.Offset
+		if start < 0 {
+			start = 0
+		}
+		if start > int64(len(data)) {
+			start = int64(len(data))
+		}
+		end := int64(len(data))
+		if p.Limit > 0 && start+p.Limit < end {
+			end = start + p.Limit
+		}
+		outContent = string(data[start:end])
+		rangeOffset = start
+		rangeTruncated = end < int64(len(data))
+	}
 	spilled := false
 	blobHash := ""
 	// Only spill observing model reads; hook-only subagent reads keep plain content.
@@ -176,6 +196,11 @@ func (s *Server) handleFsRead(id, rawParams json.RawMessage, sessionID string) *
 		outContent += footer
 	}
 	res := map[string]any{"ok": true, "path": resolved, "content": outContent, "size": len(data), "contentHash": contentHash}
+	if ranged {
+		res["offset"] = rangeOffset
+		res["limit"] = p.Limit
+		res["truncated"] = rangeTruncated
+	}
 	if spilled {
 		res["spilled"] = true
 		res["blobHandle"] = BlobHandlePrefix + blobHash
