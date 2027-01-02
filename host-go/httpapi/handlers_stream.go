@@ -29,10 +29,8 @@ func appendJSONString(dst []byte, s string) []byte {
 	return append(dst, '"')
 }
 
-func appendRawSSEEventFrame(dst []byte, seq int, evTime int64, evType, data string, ignorable bool, surfaceOp, sourceSeqs string) []byte {
-	dst = append(dst, "id: "...)
-	dst = strconv.AppendInt(dst, int64(seq), 10)
-	dst = append(dst, "\nevent: session.event\ndata: {\"seq\":"...)
+func appendRawEventJSON(dst []byte, seq int, evTime int64, evType, data string, ignorable bool, surfaceOp, sourceSeqs string) []byte {
+	dst = append(dst, "{\"seq\":"...)
 	dst = strconv.AppendInt(dst, int64(seq), 10)
 	dst = append(dst, ",\"time\":"...)
 	dst = strconv.AppendInt(dst, evTime, 10)
@@ -55,7 +53,15 @@ func appendRawSSEEventFrame(dst []byte, seq int, evTime int64, evType, data stri
 		dst = append(dst, ",\"sourceEventSeqs\":"...)
 		dst = append(dst, sourceSeqs...)
 	}
-	return append(dst, "}\n\n"...)
+	return append(dst, '}')
+}
+
+func appendRawSSEEventFrame(dst []byte, seq int, evTime int64, evType, data string, ignorable bool, surfaceOp, sourceSeqs string) []byte {
+	dst = append(dst, "id: "...)
+	dst = strconv.AppendInt(dst, int64(seq), 10)
+	dst = append(dst, "\nevent: session.event\ndata: "...)
+	dst = appendRawEventJSON(dst, seq, evTime, evType, data, ignorable, surfaceOp, sourceSeqs)
+	return append(dst, "\n\n"...)
 }
 
 func appendSSEEventFrame(dst []byte, ev eventstore.Event) ([]byte, bool) {

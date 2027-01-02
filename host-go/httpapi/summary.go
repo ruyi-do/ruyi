@@ -53,14 +53,15 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 		return sum
 	}
 	title := ""
-	if ses, ok, err := s.store.GetSession(sessionID); err == nil && ok {
-		title = ses.Title
-		if ses.UpdatedAt > sum.UpdatedAt {
-			sum.UpdatedAt = ses.UpdatedAt
+	maxSeq := -1
+	if t, upd, seq, ok, err := s.store.GetSessionSummaryMeta(sessionID); err == nil && ok {
+		title = t
+		maxSeq = seq
+		if upd > sum.UpdatedAt {
+			sum.UpdatedAt = upd
 		}
 	}
 	baseUpdatedAt := sum.UpdatedAt
-	maxSeq, _ := s.store.MaxEventSeq(sessionID)
 
 	startAfter := -1
 	openApprovals := map[string]struct{}{}
@@ -86,10 +87,6 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 	s.summaryCacheMu.Unlock()
 
 	sum.Title = title
-	events, err := s.store.ReadAfter(sessionID, startAfter)
-	if err != nil {
-		return sum
-	}
 	var attemptData struct {
 		Failure *struct {
 			Code    string `json:"code"`
@@ -102,7 +99,7 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 	var questionData struct {
 		QuestionID string `json:"questionId"`
 	}
-	for _, ev := range events {
+	err := s.store.ForEachEventAfter(sessionID, startAfter, func(ev eventstore.RawEvent) error {
 		if ev.Seq > sum.LastSeq {
 			sum.LastSeq = ev.Seq
 		}
@@ -117,7 +114,7 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 			sum.TurnRunning = false
 		case "assistant/attempt":
 			attemptData.Failure = nil
-			if err := json.Unmarshal(ev.Data, &attemptData); err == nil && attemptData.Failure != nil {
+			if err := json.Unmarshal([]byte(ev.Data), &attemptData); err == nil && attemptData.Failure != nil {
 				msg := attemptData.Failure.Message
 				code := attemptData.Failure.Code
 				if msg != "" && code != "" {
@@ -132,25 +129,29 @@ func (s *Server) computeSessionSummary(sessionID string, updatedAt int64) Sessio
 			sum.LastError = ""
 		case "approval/asked":
 			approvalData.ApprovalID = ""
-			if err := json.Unmarshal(ev.Data, &approvalData); err == nil && approvalData.ApprovalID != "" {
+			if err := json.Unmarshal([]byte(ev.Data), &approvalData); err == nil && approvalData.ApprovalID != "" {
 				openApprovals[approvalData.ApprovalID] = struct{}{}
 			}
 		case "approval/decided":
 			approvalData.ApprovalID = ""
-			if err := json.Unmarshal(ev.Data, &approvalData); err == nil && approvalData.ApprovalID != "" {
+			if err := json.Unmarshal([]byte(ev.Data), &approvalData); err == nil && approvalData.ApprovalID != "" {
 				delete(openApprovals, approvalData.ApprovalID)
 			}
 		case "question/asked":
 			questionData.QuestionID = ""
-			if err := json.Unmarshal(ev.Data, &questionData); err == nil && questionData.QuestionID != "" {
+			if err := json.Unmarshal([]byte(ev.Data), &questionData); err == nil && questionData.QuestionID != "" {
 				openQuestions[questionData.QuestionID] = struct{}{}
 			}
 		case "question/answered":
 			questionData.QuestionID = ""
-			if err := json.Unmarshal(ev.Data, &questionData); err == nil && questionData.QuestionID != "" {
+			if err := json.Unmarshal([]byte(ev.Data), &questionData); err == nil && questionData.QuestionID != "" {
 				delete(openQuestions, questionData.QuestionID)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return sum
 	}
 	if s.sessions != nil {
 		if srv := s.sessions.GetServer(sessionID); srv != nil {

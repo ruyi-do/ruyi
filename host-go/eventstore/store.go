@@ -544,6 +544,26 @@ func (s *Store) MaxEventSeq(sessionID string) (int, error) {
 	return seq, err
 }
 
+// GetSessionSummaryMeta fetches a session's effective title, updatedAt, and
+// maximum event sequence in a single SQLite query for incremental summary caching.
+func (s *Store) GetSessionSummaryMeta(sessionID string) (title string, updatedAt int64, maxSeq int, ok bool, err error) {
+	err = s.db.QueryRow(
+		`SELECT s.title, s.updated_at, COALESCE((SELECT MAX(seq) FROM event WHERE session_id = s.id), -1)
+		 FROM session s WHERE s.id = ?`,
+		sessionID,
+	).Scan(&title, &updatedAt, &maxSeq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, -1, false, nil
+	}
+	if err != nil {
+		return "", 0, -1, false, err
+	}
+	if title == "" {
+		title = s.firstPromptTitle(sessionID)
+	}
+	return title, updatedAt, maxSeq, true, nil
+}
+
 func (s *Store) GetInput(sessionID, inputID string) (InputRecord, bool, error) {
 	var r InputRecord
 	var content string

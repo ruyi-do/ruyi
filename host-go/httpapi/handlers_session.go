@@ -590,13 +590,32 @@ func (s *Server) handleGetEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	if tail == 0 && before < 0 && limit == 0 {
+		buf := make([]byte, 0, 8192)
+		buf = append(buf, `{"events":[`...)
+		first := true
+		if err := s.store.ForEachEventAfter(sid, after, func(ev eventstore.RawEvent) error {
+			if !first {
+				buf = append(buf, ',')
+			}
+			first = false
+			buf = appendRawEventJSON(buf, ev.Seq, ev.Time, ev.Type, ev.Data, ev.Ignorable, ev.SurfaceOp, ev.SourceEventSeqs)
+			return nil
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+			return
+		}
+		buf = append(buf, `],"hasMore":false}`...)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(buf)
+		return
+	}
 	var events []eventstore.Event
 	var hasMore bool
 	var err error
 	if tail > 0 {
 		events, hasMore, err = s.store.ReadTail(sid, tail)
-	} else if before < 0 && limit == 0 {
-		events, err = s.store.ReadAfter(sid, after)
 	} else {
 		events, hasMore, err = s.store.ReadPage(sid, after, before, limit)
 	}
