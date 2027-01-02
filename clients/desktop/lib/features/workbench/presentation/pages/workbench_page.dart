@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -30,7 +29,9 @@ import '../bloc/workbench_state.dart';
 import '../widgets/command_palette_dialog.dart';
 import '../widgets/composer_bar.dart';
 import '../widgets/icon_rail.dart';
+import '../widgets/keyboard_shortcuts_dialog.dart';
 import '../widgets/new_session_dialog.dart';
+import '../widgets/session_markdown_export.dart';
 import '../widgets/workbench_banners.dart';
 import '../widgets/workbench_panel_layout.dart';
 import '../widgets/workbench_panel_resize_handle.dart';
@@ -438,201 +439,10 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     _submitPrompt();
   }
 
-  Future<void> _showShortcutsHelp() async {
-    final l10n = context.l10n;
-    final rows = <(String, String)>[
-      ('⌘N', l10n.newSession),
-      ('⌘K', l10n.commandPaletteMenu),
-      ('⌘F', tr(context, en: 'Search in conversation', zh: '会话内搜索')),
-      ('⌘O', l10n.openWorkspace),
-      ('⌘,', l10n.preferencesMenu),
-      ('⇧⌘K', l10n.providerKeysMenu),
-      ('⌘1–⌘5', tr(context, en: 'Inspector: New Tab / Review / Terminal / Files / Browser', zh: '检查器：新标签 / 审阅 / 终端 / 文件 / 浏览器')),
-      ('⌘\\', l10n.toggleSidebar),
-      ('⇧⌘I', l10n.toggleInspector),
-      ('⌘J', tr(context, en: 'Toggle inspector', zh: '切换检查器')),
-      ('⌥Space', tr(context, en: 'Global quick composer', zh: '全局快速输入')),
-      ('⌘.', l10n.interruptTurn),
-      ('⌥A', tr(context, en: 'Allow the first pending approval', zh: '允许首个待审批')),
-      ('⌥⇧A', tr(context, en: 'Always allow the first pending approval', zh: '总是允许首个待审批')),
-      ('⌥D', tr(context, en: 'Deny the first pending approval', zh: '拒绝首个待审批')),
-      ('⌘/ ', tr(context, en: 'Shortcut help', zh: '快捷键帮助')),
-    ];
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        final palette = ctx.palette;
-        return AlertDialog(
-          backgroundColor: palette.bgCanvas,
-          surfaceTintColor: Colors.transparent,
-          title: Text(tr(ctx, en: 'Keyboard shortcuts', zh: '键盘快捷键')),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final row in rows)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Container(
-                            constraints: const BoxConstraints(minWidth: 120),
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: palette.bgSubtle,
-                              borderRadius: BorderRadius.circular(RuyiRadius.sm),
-                              border: Border.all(color: palette.borderHairline),
-                            ),
-                            child: Text(
-                              row.$1,
-                              textAlign: TextAlign.center,
-                              style: RuyiTextStyles.caption.copyWith(
-                                
-                                fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              row.$2,
-                              style: RuyiTextStyles.bodySmall.copyWith( color: palette.textSecondary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(ctx.l10n.close),
-            ),
-          ],
-        );
-      },
-    );
-  }
+  Future<void> _showShortcutsHelp() =>
+      showWorkbenchKeyboardShortcutsDialog(context);
 
-  Future<void> _exportSessionMarkdown() async {
-    final wb = context.read<WorkbenchBloc>();
-    final state = wb.state;
-    final sid = state.activeSessionId;
-    if (sid == null) {
-      RuyiToast.show(
-        context,
-        tr(context, en: 'Select a session first', zh: '请先选择会话'),
-        kind: RuyiToastKind.warning,
-      );
-      return;
-    }
-    final outPath = await MacosBridge.saveFile(suggestedName: '$sid.md');
-    if (outPath == null || outPath.isEmpty || !mounted) return;
-    String title = sid;
-    for (final s in state.sessions) {
-      if (s.sessionId == sid && s.title.isNotEmpty) {
-        title = s.title;
-        break;
-      }
-    }
-    final buffer = StringBuffer()
-      ..writeln('# Ruyi session: $title')
-      ..writeln()
-      ..writeln('- session: `$sid`')
-      ..writeln('- exported: ${DateTime.now().toIso8601String()}')
-      ..writeln('- model: `${state.session.activeModel}` · preset: `${state.session.preset}` · approval: `${state.session.approvalPolicy}`')
-      ..writeln();
-    for (final card in state.visibleCards) {
-      switch (card.kind) {
-        case TimelineCardKind.user:
-          buffer
-            ..writeln('## User')
-            ..writeln()
-            ..writeln(card.body)
-            ..writeln();
-        case TimelineCardKind.assistant:
-          final trust =
-              card.turnIndex != null ? state.session.trustByTurn[card.turnIndex!] : null;
-          buffer.writeln('## Assistant');
-          if (trust != null) {
-            final meta = <String>[
-              if (trust.model != null) trust.model!,
-              if (trust.cacheHitPercent != null)
-                'cache ${trust.cacheHitPercent!.toStringAsFixed(0)}%',
-              if (trust.durationMs != null)
-                '${(trust.durationMs! / 1000).toStringAsFixed(1)}s',
-              if (trust.snapshotId != null) 'snapshot ${trust.snapshotId}',
-            ].join(' · ');
-            if (meta.isNotEmpty) {
-              buffer
-                ..writeln()
-                ..writeln('> $meta');
-            }
-          }
-          buffer
-            ..writeln()
-            ..writeln(card.body)
-            ..writeln();
-        case TimelineCardKind.tool:
-          buffer
-            ..writeln('### Tool `${card.toolName ?? card.title}` (${card.toolStatus ?? ''})')
-            ..writeln();
-          if ((card.toolArgs ?? '').isNotEmpty) {
-            buffer
-              ..writeln('```')
-              ..writeln(card.toolArgs)
-              ..writeln('```')
-              ..writeln();
-          }
-          if ((card.toolOutput ?? '').isNotEmpty) {
-            buffer
-              ..writeln('```')
-              ..writeln(card.toolOutput)
-              ..writeln('```')
-              ..writeln();
-          }
-        case TimelineCardKind.reasoning:
-          buffer
-            ..writeln('### Reasoning')
-            ..writeln()
-            ..writeln(card.body)
-            ..writeln();
-        case TimelineCardKind.error:
-        case TimelineCardKind.approval:
-          buffer
-            ..writeln('> **${card.title}**${card.errorCode != null ? ' (`${card.errorCode}`)' : ''}: ${card.body}')
-            ..writeln();
-        case TimelineCardKind.system:
-        case TimelineCardKind.audit:
-        case TimelineCardKind.plan:
-          if (card.body.isNotEmpty) {
-            buffer
-              ..writeln('---')
-              ..writeln()
-              ..writeln('*${card.title}: ${card.body}*')
-              ..writeln();
-          }
-      }
-    }
-    try {
-      await File(outPath).writeAsString(buffer.toString(), flush: true);
-      if (!mounted) return;
-      RuyiToast.show(
-        context,
-        tr(context, en: 'Session report exported to Markdown', zh: '已导出会话 Markdown 报告'),
-        kind: RuyiToastKind.success,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      RuyiToast.show(context, e.toString(), kind: RuyiToastKind.error);
-    }
-  }
+  Future<void> _exportSessionMarkdown() => exportActiveSessionMarkdown(context);
 
   Future<void> _openCommandPalette() async {
     final wbBloc = context.read<WorkbenchBloc>();
