@@ -5,3 +5,7 @@
 # Xcode-related
 **/dgph
 **/xcuserdata/
+
+# macOS Flutter build output
+/build/
+**/build/
